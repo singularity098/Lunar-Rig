@@ -5,59 +5,66 @@
   </picture>
 </h1>
 
-**A free, open source guitar rig plugin for Linux, Windows and macOS.** Load your [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) captures and cab IRs, put them in a chain with over 60 built-in pedals, and play. VST3 and LV2, plus AU on macOS.
+**A free, open source guitar rig plugin for Linux, Windows and macOS.** Load your [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) captures and cab IRs, put them in a chain with over 100 built-in pedals, synths and bass DI boxes, and play. VST3 and LV2, plus AU on macOS.
 
 ![Xythos](docs/images/screenshot.png)
 
-> **Status: pre-release.** Everything below works and is tested, but v1.0 isn't out yet: there are no release downloads, so for now you build it yourself (it's easy, see [Building](#building)), or grab the latest build from the [Actions](https://github.com/singularity098/xythos/actions) tab. Bug reports and ideas are welcome in [Issues](https://github.com/singularity098/xythos/issues).
+> **Status: pre-release.** Everything below works and is tested, but v1.0 isn't out yet: there are no release downloads, so for now you build it yourself (it's easy, see [Building](#building)), or grab the latest build from the [Actions](https://github.com/singularity098/xythos/actions) tab (open the latest successful run and download `Xythos-<version>-<platform>-<architecture>`). Bug reports and ideas are welcome in [Issues](https://github.com/singularity098/xythos/issues).
 
 ## Features
 
 **Amps and cabs**
 - NAM models, both A1 and the newer A2. One A2 file runs in Full or Lite mode (Lite costs less CPU), set globally or per block.
-- Cab IRs from `.wav` files, with low and high cut, and zero latency.
-- Optional per-block volume normalization from the loudness stored in NAM files, so models come in at a similar level.
+- Cab IRs from `.wav` files, at any sample rate, with low and high cut, and zero latency.
+- Bass, middle and treble on every NAM block, to shape each side of a split.
+- Optional per-block level normalization (on by default): NAM models from the loudness stored in the file, IRs on a guitar amp's spectrum, so everything comes in at a similar level. The target levels are in Settings.
+- Every block shows a picture: amp heads, half stacks and speaker cabinets for your NAM models and IRs (picked to suit the file, and changeable), and pedal photos whose knobs and footswitches work.
 
 **Your library**
 - Point it at your NAM and IR folders. It browses them as they're organised, looks inside `.zip` files without unpacking them, and searches everything at once (names, folders, gear metadata).
 - Star your favorites. Favorites follow the file's content, so they survive renaming and moving.
-- Put an image next to a model (`My Amp.nam` + `My Amp.png`) and it shows on the block.
+- Shows each model's gear type (amp head, amp + cab, pedal...) and architecture, and warns about a missing or doubled cab.
+- Use your own pictures for any block (PNG, JPEG or WebP): right-click its image, or **Image…** on its panel.
 
 **The chain**
-- Up to 32 blocks, left to right. Drag to reorder, middle-click to enable or bypass, double-click to replace.
-- Split the chain into two parallel paths and merge them back, with balance, level, pan and phase invert per path. Run two amps at once, or a wet/dry rig. The second path can run on a second CPU core.
-- Zero latency: nothing in the chain adds latency, and the plugin reports zero to your DAW.
+- Up to 32 blocks, left to right. Drag to reorder, middle-click to enable or bypass, double-click to replace, copy and paste. Add Block plays the block you pick in the chain before you commit to it.
+- Split the chain into two parallel paths and merge them back, with balance, level, pan and phase invert per path. Run two amps at once, or a wet/dry rig. A fine time alignment lines the paths up, Xythos warns when two amps or cabs are out of phase, and the second path can run on a second CPU core.
+- Zero latency by default: nothing in the chain adds latency unless you turn on a pitch pedal's optional HQ mode (about 150 ms, reported to your DAW).
 - Mono or stereo processing, with a global input level, bass/middle/treble, output level, meters and an output limiter.
 
 **Built-in pedals**, written from scratch, most with several types:
 
 | Category | Pedals |
 | --- | --- |
-| Distortion | Boost, Overdrive, Distortion, Fuzz, Gated Fuzz, Envelope Drive, Bitcrusher |
-| Dynamics | Compressor, Noise Gate, Volume, Auto Swell, Kill Switch |
-| EQ | Graphic EQ, Parametric EQ |
-| Modulation | Chorus (and vibrato), Flanger, Phaser, Barber Pole, Modulation Sweeper, Tremolo, Rotary, Doubler, Ring Mod, Warble, Slicer |
-| Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb |
-| Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Looper |
-| Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Detune, Capo, Sustainer |
-| Synth | Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Arpeggiator, Organ |
+| DI (bass) | Studio DI, Valve DI, Opto DI, Hi-Fi Preamp, Tube Preamp, British Preamp, Driver DI, Dual Drive, Modern Drive, Crossover Drive |
+| Distortion | Boost, Overdrive, Distortion, Fuzz, Gated Fuzz, Envelope Drive, Bitcrusher, Jawari |
+| Dynamics | Compressor, Diode Bridge, Console Comp, Opto Leveler, Opto Stomp, FET Limiter, Squash Comp, Noise Gate, Hum Eliminator, Volume, Auto Swell, Kill Switch |
+| EQ | Graphic EQ, Parametric EQ, Acoustic Sim |
+| Modulation | Chorus (and vibrato), Flanger, Phaser, Barber Pole, Modulation Sweeper, Tremolo, Rotary, Doubler, Ring Mod, Warble, Slicer, Swarm, Chaos Mod |
+| Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
+| Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
+| Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Capo, Sustainer |
+| Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Trumpet, Violin, Piano, Drum Trigger, Fart, MIDI Out |
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |
 
-A few that you won't find everywhere: the **Doppelganger Delay**, whose echoes alternate between a flanger and a chorus; the **Modulation Sweeper**, which morphs back and forth between two or three of chorus, flanger, phaser and vibrato; and a **Poly** mode on every synth and every other pedal that follows your notes, so the synths play chords, each note with its own voice.
+A few that you won't find everywhere: the **Doppelganger Delay**, whose echoes alternate between a flanger and a chorus; the **Modulation Sweeper**, which morphs back and forth between two or three of chorus, flanger, phaser and vibrato; the **Hum Eliminator**, which learns a single coil's mains hum while you're not playing and subtracts it, without filtering your guitar; a **Poly** mode on every synth and every other pedal that follows your notes, so the synths play chords, each note with its own voice; **MIDI Out**, which turns your playing into MIDI notes for a synth plugin after Xythos; and an optional **HQ** mode on the pitch shifting pedals for a cleaner sound.
 
 Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs lock to the beat.
 
 **Built-in tools**
-- **Tuner**: accurate to ±0.1 cent from a 5-string bass's low B to the 24th fret of the high E. Needle or strobe view, adjustable reference pitch (A4 = 415–466 Hz), mutes your guitar while you tune.
+- **Tuner**: accurate to ±0.1 cent from a 5-string bass's low B to the 24th fret of the high E. Three views (a needle, the Aurora strobe and Runes), adjustable reference pitch (A4 = 415–466 Hz), mutes your guitar while you tune.
 - **Metronome**: 20–300 BPM, tap tempo, odd meters with beat grouping (7/8 as 2+2+3), per-beat accents, subdivisions including swing, tempo and gap trainers, and DAW sync. Sample-accurate.
+- **Looper**: always at hand from the top bar, and outside the chain, so a loop keeps playing when you change presets. Record a set number of bars after a count-in with a click, or freely; overdub, delete any pass, reverse, half speed, set where playback starts, compensate for your interface's latency, and save the loop as a WAV or FLAC file.
 
 **Everything else**
 - Presets: save them into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Xythos finds it in your library by its content.
 - Undo and redo (200 steps) for every chain edit and block setting.
 - Every block control can be automated in your DAW and mapped to MIDI (right-click → MIDI Learn). Automation and MIDI follow the block when you move it.
+- MIDI footswitches that send Program Change work too: learn one onto any switch, or assign one to a preset in **Manage Presets** to load it, even with the plugin window closed.
 - Hover over any knob, button or pedal for a plain-English explanation of what it does.
-- A resizable, HiDPI-aware, very dark interface, with a choice of themes.
+- A resizable, HiDPI-aware, very dark interface with a choice of themes. It scales down evenly to fit small screens, and a touch mode suits a touchscreen on a pedalboard.
+- A notice in the top bar when a new version is out (checked at most once a day; can be turned off in Settings). Xythos never updates itself.
 
 ## Requirements
 
@@ -88,11 +95,11 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/*/xythos.*
 
 1. Open **Settings** (the gear at the top right) and choose your NAM folder and IR folder.
 2. Click **+** in the chain to add a block: pick **NAM** for an amp, **IR** for a cab, or any pedal category. The search box at the top searches all of them.
-3. Click a block to see its controls below the chain. Drag blocks to reorder them; right-click one for bypass, replace, remove and MIDI learn.
+3. Click a block to see its controls below the chain. Drag blocks to reorder them; right-click one to bypass, replace, remove, copy it, change its image or MIDI-learn its bypass.
 4. Hover the gap between two blocks for buttons to insert a block there or split the chain.
-5. Save the rig from the preset menu at the top left.
+5. Save the rig from the preset menu at the top, next to the logo.
 
-Handy shortcuts: double-click a knob to reset it, Shift-drag (or Shift + mouse wheel) for fine control, Ctrl+Z / Ctrl+Shift+Z to undo and redo.
+Handy shortcuts: double-click a knob to reset it, Shift-drag (or Shift + mouse wheel) for fine control, Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) to undo and redo.
 
 ## Building
 
@@ -143,7 +150,8 @@ Xythos is built on:
 
 - [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org/) and [nlohmann/json](https://github.com/nlohmann/json)
 - [DPF](https://github.com/DISTRHO/DPF), the DISTRHO Plugin Framework (ISC), with NanoVG
-- [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [doctest](https://github.com/doctest/doctest) (MIT)
+- [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [stb_image](https://github.com/nothings/stb) (public domain/MIT, decoding your own images) and [doctest](https://github.com/doctest/doctest) (MIT)
+- [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear) (MIT), for the pitch pedals' HQ mode
 - The [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License)
 
 Also from the same author: [Fretbored](https://singularity098.github.io/fretbored/), a free web app for learning the guitar neck.
