@@ -101,3 +101,19 @@ TEST_CASE("phase check: the same NAM model on both sides is in phase; nothing to
     CHECK(compareBranchPolarity({ block(kIrBlockDescriptor, "/no/such/file.wav") }, { block(kIrBlockDescriptor, ir) }, 0.0).polarity
           == Polarity::Unknown);
 }
+
+TEST_CASE("phase check: a model converting rates is lined up as the merge lines it up, by its latency")
+{
+    // wavenet.nam says 48 kHz; the same model saying 44.1 kHz runs converted, about 1 ms late
+    const std::string model = std::string(XYTHOS_EXAMPLE_MODELS) + "/wavenet.nam";
+    std::ifstream in(model, std::ios::binary);
+    nlohmann::json json = nlohmann::json::parse(in);
+    json["sample_rate"] = 44100;
+    const std::string converted = (std::filesystem::temp_directory_path() / "xythos-phase-44k.nam").string();
+    std::ofstream(converted) << json.dump();
+
+    const PhaseResult result =
+        compareBranchPolarity({ block(kNamBlockDescriptor, model) }, { block(kNamBlockDescriptor, converted) }, 0.0);
+    CHECK(result.polarity == Polarity::Same);
+    CHECK(std::abs(result.lag) <= 4);
+}

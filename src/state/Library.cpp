@@ -14,6 +14,7 @@
 #include <xxhash.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdio>
 #include <memory>
@@ -27,7 +28,7 @@ using nlohmann::json;
 namespace {
 
 // 2: NAM files' gear type and architecture
-constexpr int kIndexVersion = 2;
+constexpr int kIndexVersion = 3; // 3: NAM sample rates
 
 
 std::string lower(std::string text)
@@ -151,14 +152,15 @@ std::string waveNetArchitecture(const json& config)
     return "A1";
 }
 
-std::string describe(LibraryKind kind, const std::string& bytes, std::string* gearType, std::string* arch)
+void describe(LibraryKind kind, const std::string& bytes, LibraryEntry& entry)
 {
     if (kind != LibraryKind::Nam)
-        return "";
+        return;
     NamFileInfo nam = describeNamFile(bytes);
-    *gearType = std::move(nam.gearType);
-    *arch = std::move(nam.arch);
-    return nam.info;
+    entry.info = std::move(nam.info);
+    entry.gearType = std::move(nam.gearType);
+    entry.arch = std::move(nam.arch);
+    entry.sampleRate = nam.sampleRate;
 }
 
 std::string relativeFolder(const fs::path& root, const fs::path& dir)
@@ -384,6 +386,12 @@ NamFileInfo describeNamFile(std::string_view bytes)
             result.arch = waveNetArchitecture(root.value("config", json::object()));
         else
             result.arch = arch;
+        if (const auto rate = root.find("sample_rate"); rate != root.end() && rate->is_number())
+        {
+            const double hz = rate->get<double>();
+            if (std::isfinite(hz) && hz >= 1000.0 && hz <= 1e6)
+                result.sampleRate = static_cast<int>(std::lround(hz));
+        }
 
         const auto meta = root.find("metadata");
         if (meta == root.end() || !meta->is_object())
@@ -498,6 +506,7 @@ void LibraryIndex::load(const fs::path& path)
             entry.info = item.value("info", std::string());
             entry.gearType = item.value("gearType", std::string());
             entry.arch = item.value("arch", std::string());
+            entry.sampleRate = jsonInt(item, "sampleRate", 0);
             entry.size = jsonInt<uint64_t>(item.at("size"));
             entry.mtime = jsonInt<int64_t>(item.at("mtime"));
             fEntries[entry.path] = std::move(entry);
@@ -519,6 +528,7 @@ bool LibraryIndex::save(const fs::path& path) const
                             { "info", entry.info },
                             { "gearType", entry.gearType },
                             { "arch", entry.arch },
+                            { "sampleRate", entry.sampleRate },
                             { "size", entry.size },
                             { "mtime", entry.mtime } });
     }
@@ -560,13 +570,14 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
             entry.info = cached->info;
             entry.gearType = cached->gearType;
             entry.arch = cached->arch;
+            entry.sampleRate = cached->sampleRate;
             return true;
         }
         const std::optional<std::string> bytes = readBytes();
         if (!bytes)
             return false;
         entry.hash = hashBytes(*bytes);
-        entry.info = describe(kind, *bytes, &entry.gearType, &entry.arch);
+        describe(kind, *bytes, entry);
         return true;
     };
 

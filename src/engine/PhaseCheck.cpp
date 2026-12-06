@@ -70,6 +70,10 @@ bool runBranch(const std::vector<PhaseBlock>& branch, std::vector<float>& signal
     }
     if (blocks.empty())
         return false;
+    // the merge lines the branches' latencies up (a NAM model converting rates has some), so take it out here too
+    size_t latency = 0;
+    for (const std::unique_ptr<Block>& block : blocks)
+        latency += block->latency();
     for (size_t at = 0; at < signal.size(); at += kChunk)
     {
         float* io[1] = { signal.data() + at };
@@ -80,6 +84,9 @@ bool runBranch(const std::vector<PhaseBlock>& branch, std::vector<float>& signal
     for (const float v : signal)
         if (!std::isfinite(v))
             return false;
+    latency = std::min(latency, signal.size());
+    signal.erase(signal.begin(), signal.begin() + static_cast<std::ptrdiff_t>(latency));
+    signal.resize(signal.size() + latency, 0.0f);
     return true;
 }
 

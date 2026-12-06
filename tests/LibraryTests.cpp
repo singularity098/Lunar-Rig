@@ -203,6 +203,13 @@ TEST_CASE("NAM files describe their architecture")
         R"({"architecture": "LSTM", "metadata": {"name": "Plexi", "gear_type": "amp-cab"}})");
     CHECK(info.info == "Plexi");
     CHECK(info.gearType == "amp-cab");
+    CHECK(info.sampleRate == 0);
+
+    CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": 48000.0})").sampleRate == 48000);
+    CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": 44100})").sampleRate == 44100);
+    CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": "48000"})").sampleRate == 0);
+    CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": 1e300})").sampleRate == 0);
+    CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": -48000})").sampleRate == 0);
 }
 
 #ifdef XYTHOS_EXAMPLE_MODELS

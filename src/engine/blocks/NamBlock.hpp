@@ -17,8 +17,9 @@ namespace xythos {
 // stays flat whatever they're set to, and the UI moves such blocks to flat controls and adds "tone"
 // (migrateBlocks()).
 //
-// Not done yet: resampling when the host rate differs from the model's training rate (the model runs at the host
-// rate, which changes its tone slightly). See docs/Architecture.md 4.5.
+// A model runs at the rate it was trained at (its file's "sample_rate"): when the host runs at another, the block
+// converts to that rate and back (Resampler), adding about 0.6 ms of latency, which it reports. See docs/Architecture.md
+// 4.5.
 extern const BlockDescriptor kNamBlockDescriptor;
 
 enum NamParam {
