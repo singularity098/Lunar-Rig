@@ -56,6 +56,28 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: Check LV2 bundle
         run: LV2_PATH=$PWD/build/bin lv2info https://github.com/singularity098/xythos
+      # pluginval (Tracktion) loads the VST3 as hosts do and checks it at several rates and buffer sizes, with its
+      # parameters, state, bypass and editor; level 5 is what it suggests for host compatibility
+      - name: Validate the VST3 (pluginval)
+        run: |
+          sudo apt-get install -y xvfb libfreetype6 libasound2t64 libcurl4t64
+          curl -sSL --retry 3 -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_Linux.zip
+          unzip -q -o pluginval.zip -d pluginval
+          ldd pluginval/pluginval | grep "not found" || true
+          xvfb-run -a pluginval/pluginval --strictness-level 5 --validate-in-process --timeout-ms 600000 build/bin/xythos.vst3
+        env:
+          PLUGINVAL_VERSION: v1.0.4
+      # lv2lint (Open Music Kontrollers) checks the LV2 bundle's metadata, its binaries' exported symbols and the
+      # plugin's instantiation; not packaged for Ubuntu 24.04, so built from source
+      - name: Validate the LV2 (lv2lint)
+        run: |
+          sudo apt-get install -y meson liblilv-dev lv2-dev libelf-dev libcurl4-openssl-dev
+          git clone --depth 1 --branch ${LV2LINT_VERSION} https://git.open-music-kontrollers.ch/~hp/lv2lint
+          meson setup lv2lint/build lv2lint
+          ninja -C lv2lint/build
+          xvfb-run -a lv2lint/build/lv2lint -I "$PWD/build/bin/xythos.lv2/" https://github.com/singularity098/xythos
+        env:
+          LV2LINT_VERSION: 0.16.2
       - uses: actions/upload-artifact@v4
         with:
           name: Xythos-${{ steps.version.outputs.version }}-linux-x86_64
@@ -108,6 +130,17 @@ jobs:
         run: cmake --build build --config Release -j 2
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Fetch pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip" -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval -Force
+      # As on Linux; cmd waits for pluginval (a GUI program) and passes its exit code on
+      - name: Validate the VST3 (pluginval)
+        shell: cmd
+        run: |
+          pluginval\pluginval.exe --strictness-level 5 --validate-in-process --timeout-ms 600000 build\bin\xythos.vst3
+          if %ERRORLEVEL% neq 0 exit /b 1
       - uses: actions/upload-artifact@v4
         with:
           name: Xythos-${{ steps.version.outputs.version }}-windows-x86_64
