@@ -50,6 +50,7 @@ struct NamFileInfo {
     std::string gearType; // metadata gear_type as written (namGear() reads it)
     std::string arch;     // "A1 Standard" (Lite, Feather, Nano; "A1" for other sizes), "A2", "LSTM", ...; "" if unreadable
     int sampleRate = 0;   // the rate it was trained at (its "sample_rate"), Hz; 0 if it doesn't say
+    bool hasLoudness = false; // its metadata gives a loudness, which Normalize levels it by
 };
 
 NamFileInfo describeNamFile(std::string_view bytes);
@@ -73,6 +74,7 @@ struct LibraryEntry {
     std::string gearType; // NAM: metadata gear_type, as written (namGear())
     std::string arch;     // NAM: the architecture, e.g. "A1 Standard" or "A2" (describeNamFile())
     int sampleRate = 0;   // NAM: the rate it was trained at, 0 if unknown (describeNamFile())
+    bool hasLoudness = false; // NAM: its metadata gives a loudness (describeNamFile())
     uint64_t size = 0;  // bytes
     int64_t mtime = 0;  // modification time (of the archive, for zip entries)
 

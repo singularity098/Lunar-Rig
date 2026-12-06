@@ -204,6 +204,10 @@ TEST_CASE("NAM files describe their architecture")
     CHECK(info.info == "Plexi");
     CHECK(info.gearType == "amp-cab");
     CHECK(info.sampleRate == 0);
+    CHECK_FALSE(info.hasLoudness);
+    CHECK(describeNamFile(R"({"architecture": "LSTM", "metadata": {"loudness": -18.2}})").hasLoudness);
+    CHECK_FALSE(describeNamFile(R"({"architecture": "LSTM", "metadata": {"loudness": null}})").hasLoudness);
+    CHECK_FALSE(describeNamFile(R"({"architecture": "LSTM", "metadata": {"loudness": "loud"}})").hasLoudness);
 
     CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": 48000.0})").sampleRate == 48000);
     CHECK(describeNamFile(R"({"architecture": "LSTM", "sample_rate": 44100})").sampleRate == 44100);
