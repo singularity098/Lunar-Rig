@@ -3,6 +3,7 @@
 
 #include "engine/blocks/NamBlock.hpp"
 
+#include "engine/dsp/Resampler.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/ToneStack.hpp"
 #include "state/Library.hpp"
@@ -12,6 +13,7 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -35,7 +37,7 @@ public:
         fInputGain.snap(dbToGain(fInputDb));
         fOutputGain.snap(targetOutputGain());
         fTone.prepare(sampleRate);
-        resetModels();
+        updateRates();
     }
 
     bool configure(const nlohmann::json& config) override
@@ -74,7 +76,7 @@ public:
 
         fLoudnessDb = fModels[0]->HasLoudness() ? fModels[0]->GetLoudness() : 0.0;
         fHasLoudness = fModels[0]->HasLoudness();
-        resetModels();
+        updateRates();
         fOutputGain.snap(targetOutputGain());
         return true;
     }
@@ -129,9 +131,28 @@ public:
             for (uint32_t i = 0; i < frames; ++i)
                 x[i] *= fInputGain.next();
 
-            NAM_SAMPLE* in[1] = { x };
-            NAM_SAMPLE* out[1] = { fOut[ch].data() };
-            fModels[ch]->process(in, out, static_cast<int>(frames));
+            if (fResample)
+            {
+                // to the model's rate, through the model, and back: the same frames come out, `fLatency` later
+                Conversion& conv = fConversion[ch];
+                conv.down.push(x, frames);
+                const uint32_t made = conv.down.pull(conv.modelIn.data(), static_cast<uint32_t>(conv.modelIn.size()));
+                if (made > 0)
+                {
+                    NAM_SAMPLE* in[1] = { conv.modelIn.data() };
+                    NAM_SAMPLE* out[1] = { conv.modelOut.data() };
+                    fModels[ch]->process(in, out, static_cast<int>(made));
+                    conv.up.push(conv.modelOut.data(), made);
+                }
+                const uint32_t back = conv.up.pull(fOut[ch].data(), frames);
+                std::fill(fOut[ch].begin() + back, fOut[ch].begin() + frames, 0.0f); // never short (see updateRates())
+            }
+            else
+            {
+                NAM_SAMPLE* in[1] = { x };
+                NAM_SAMPLE* out[1] = { fOut[ch].data() };
+                fModels[ch]->process(in, out, static_cast<int>(frames));
+            }
 
             const float* y = fOut[ch].data();
             float dcIn = fDcIn[ch], dcOut = fDcOut[ch];
@@ -146,6 +167,8 @@ public:
         }
         fTone.process(io, numChannels, frames);
     }
+
+    uint32_t latency() const override { return fResample ? fLatency : 0; }
 
     void reset() override
     {
@@ -172,14 +195,75 @@ private:
             fTone.setGains(0.0f, 0.0f, 0.0f);
     }
 
+    // Non-RT. Whether the model runs at the host's rate or its own, and the converters for its own. A model is
+    // trained at one rate (most at 48 kHz) and its filters are in samples, not seconds: run at 96 kHz, everything it
+    // learnt sits an octave higher, which sounds thin and fizzy. So unless the host runs at the model's rate (or the
+    // model adapts itself, as NAM Core's linear models do), the block converts to the model's rate and back.
+    //
+    // The input converter delays by its half width wa (host samples), the output one by the rest of the latency D, so
+    // the block is a whole number of host samples late: D is the least that lets the output converter make a full
+    // buffer from what the model has made so far (each model sample appears once its last input has arrived).
+    void updateRates()
+    {
+        fResample = false;
+        fLatency = 0;
+        fModelFrames = fMaxFrames;
+        if (fModels[0] && fMaxFrames > 0)
+        {
+            const double expected = fModels[0]->GetExpectedSampleRate();
+            const long host = std::lround(fSampleRate);
+            const long model = std::isfinite(expected) ? std::lround(expected) : 0;
+            if (model >= kMinModelRate && model <= kMaxModelRate && host > 0 && model != host &&
+                !fModels[0]->SupportsArbitrarySampleRate())
+            {
+                fResample = true;
+                fModelRate = static_cast<double>(model);
+                const auto h = static_cast<uint32_t>(host);
+                const auto m = static_cast<uint32_t>(model);
+                const double ratio = static_cast<double>(h) / m; // host samples per model sample
+                const double wa = Resampler::halfWidth(h, m);
+                const double wb = Resampler::halfWidth(m, h);
+                fLatency = static_cast<uint32_t>(std::ceil(wa + (wb + 1.0) * ratio - 1e-9));
+                fModelFrames = static_cast<uint32_t>(std::ceil(fMaxFrames / ratio)) + 2;
+                for (Conversion& conv : fConversion)
+                {
+                    conv.down.prepare(h, m, wa, fMaxFrames);
+                    conv.up.prepare(m, h, (fLatency - wa) / ratio, fModelFrames);
+                    conv.modelIn.assign(fModelFrames, 0.0f);
+                    conv.modelOut.assign(fModelFrames, 0.0f);
+                }
+            }
+        }
+        resetModels();
+    }
+
     void resetModels()
     {
         for (auto& model : fModels)
         {
             if (model && fMaxFrames > 0)
-                model->Reset(fSampleRate, static_cast<int>(fMaxFrames));
+                model->Reset(fResample ? fModelRate : fSampleRate, static_cast<int>(fModelFrames));
+        }
+        for (Conversion& conv : fConversion)
+        {
+            conv.down.reset();
+            conv.up.reset();
         }
     }
+
+    // NAM files that say something odd about their rate run at the host's
+    static constexpr long kMinModelRate = 8000;
+    static constexpr long kMaxModelRate = 768000;
+
+    struct Conversion {
+        Resampler down, up; // host -> model, model -> host
+        std::vector<float> modelIn, modelOut;
+    };
+    Conversion fConversion[2];
+    bool fResample = false;
+    double fModelRate = 48000.0;
+    uint32_t fModelFrames = 0;
+    uint32_t fLatency = 0;
 
     std::unique_ptr<nam::DSP> fModels[2];
     std::vector<float> fOut[2];

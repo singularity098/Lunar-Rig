@@ -376,3 +376,120 @@ TEST_CASE("a WaveNet whose layer arrays don't fit together fails to load instead
     }
     CHECK_NOTHROW(nam::get_dsp(wavenet));
 }
+
+namespace {
+
+// A 220 Hz sine through a NAM block prepared at `rate`, `seconds` long
+std::vector<float> renderAt(Block& block, double rate, double seconds, uint32_t buffer, int* allocations = nullptr)
+{
+    const auto total = static_cast<size_t>(seconds * rate);
+    std::vector<float> out(total);
+    std::vector<float> buf(buffer);
+    for (size_t at = 0; at < total; at += buffer)
+    {
+        const auto n = static_cast<uint32_t>(std::min<size_t>(buffer, total - at));
+        for (uint32_t i = 0; i < n; ++i)
+            buf[i] = 0.3f * static_cast<float>(std::sin(2.0 * M_PI * 220.0 * static_cast<double>(at + i) / rate));
+        float* io[2] = { buf.data(), buf.data() };
+        testing::AllocationGuard guard;
+        block.process(io, 1, n);
+        if (allocations)
+            *allocations += guard.count();
+        std::copy(buf.begin(), buf.begin() + n, out.begin() + static_cast<std::ptrdiff_t>(at));
+    }
+    return out;
+}
+
+std::unique_ptr<Block> loadBlockAt(const std::string& path, double rate, uint32_t buffer)
+{
+    std::unique_ptr<Block> block = kNamBlockDescriptor.create();
+    block->prepare(rate, buffer);
+    if (!block->configure({ { "path", path }, { "a2Size", 1.0 }, { kNamToneKey, true } }))
+        return nullptr;
+    for (int p = 0; p < kNamBlockDescriptor.numParams; ++p)
+        block->setParam(p, kNamBlockDescriptor.params[p].def);
+    return block;
+}
+
+} // namespace
+
+TEST_CASE("NAM block runs a model at the rate it was trained at, whatever the host's, and reports the latency")
+{
+    for (const char* name : { "wavenet_a2_feature_test.nam", "A2.nam", "lstm.nam" })
+    {
+        CAPTURE(name);
+        // at the model's own rate (48 kHz) there's nothing to convert
+        std::unique_ptr<Block> native = loadBlockAt(exampleModel(name), 48000.0, kBuffer);
+        REQUIRE(native);
+        CHECK(native->latency() == 0);
+        const std::vector<float> ref = renderAt(*native, 48000.0, 1.0, kBuffer);
+
+        // at 96 kHz the block sounds as it does at 48 kHz, a little later
+        std::unique_ptr<Block> block = loadBlockAt(exampleModel(name), 96000.0, 256);
+        REQUIRE(block);
+        const uint32_t latency = block->latency();
+        CHECK(latency > 0);
+        CHECK(latency <= 60); // about 0.6 ms
+        int allocations = 0;
+        const std::vector<float> out = renderAt(*block, 96000.0, 1.0, 256, &allocations);
+        CHECK(allocations == 0);
+
+        double signal = 0.0, error = 0.0;
+        for (size_t i = 24000; i < ref.size() && 2 * i + latency < out.size(); ++i)
+        {
+            const double a = ref[i], b = out[2 * i + latency];
+            signal += a * a;
+            error += (a - b) * (a - b);
+        }
+        REQUIRE(signal > 0.0);
+        const double errorDb = 10.0 * std::log10(error / signal);
+        MESSAGE("error against 48 kHz: " << errorDb << " dB");
+        CHECK(errorDb < -30.0);
+    }
+}
+
+TEST_CASE("NAM block's conversion follows the host's rate when it changes, and the engine reports its latency")
+{
+    std::unique_ptr<Block> block = loadBlockAt(exampleModel("A2.nam"), 48000.0, kBuffer);
+    REQUIRE(block);
+    CHECK(block->latency() == 0);
+    block->prepare(44100.0, 512);
+    CHECK(block->latency() > 0);
+    int allocations = 0;
+    std::vector<float> out = renderAt(*block, 44100.0, 0.5, 512, &allocations);
+    CHECK(allocations == 0);
+    CHECK(rms(out, out.size() / 2) > 1e-4f);
+    block->prepare(48000.0, 64);
+    CHECK(block->latency() == 0);
+    out = renderAt(*block, 48000.0, 0.2, 64);
+    CHECK(rms(out, out.size() / 2) > 1e-4f);
+
+    // a model that doesn't say its rate runs at the host's
+    std::unique_ptr<Block> unknown = loadBlockAt(exampleModel("wavenet_a1_standard.nam"), 96000.0, kBuffer);
+    REQUIRE(unknown);
+    CHECK(unknown->latency() == 0);
+}
+
+TEST_CASE("a NAM block converting rates in the engine: the host is told its latency")
+{
+    Engine engine;
+    engine.prepare(96000.0, 256);
+    ChainState chain;
+    BlockState block;
+    block.typeId = "nam";
+    block.slot = 0;
+    block.config = { { "path", exampleModel("A2.nam") } };
+    chain.blocks.push_back(block);
+    REQUIRE(engine.setChain(chain));
+    std::vector<float> in(256, 0.0f), out(256, 0.0f);
+    const float* ins[2] = { in.data(), in.data() };
+    float* outs[2] = { out.data(), out.data() };
+    for (int b = 0; b < 4; ++b)
+        engine.process(ins, outs, 256);
+    const uint32_t latency = engine.latency();
+    CHECK(latency > 0);
+    CHECK(latency <= 60);
+
+    engine.prepare(48000.0, 256); // the host switches to the model's rate
+    CHECK(engine.latency() == 0);
+}

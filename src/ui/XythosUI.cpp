@@ -2973,12 +2973,32 @@ private:
         const auto entry = std::find_if(fNamLibrary.begin(), fNamLibrary.end(),
                                         [&](const LibraryEntry& e) { return e.path == path; });
         if (entry != fNamLibrary.end())
-            info = { entry->info, entry->gearType, entry->arch };
+            info = { entry->info, entry->gearType, entry->arch, entry->sampleRate };
         else if (!fileExists(path))
             return kNone; // not kept: it may be located or put back
         else if (const std::optional<std::string> bytes = readLibraryFile(path))
             info = describeNamFile(*bytes);
         return fNamInfo.emplace(path, std::move(info)).first->second;
+    }
+
+    // The rate a NAM model was trained at, and whether the block converts to it ("48 kHz, converted from 96 kHz"):
+    // the DSP runs a model at its own rate (NamBlock.cpp, updateRates()), except linear models, which adapt
+    std::string namRateText(const NamFileInfo& nam) const
+    {
+        if (nam.sampleRate <= 0)
+            return "";
+        auto khz = [](double hz) {
+            char text[32];
+            if (std::fmod(hz, 1000.0) == 0.0)
+                std::snprintf(text, sizeof(text), "%.0f kHz", hz / 1000.0);
+            else
+                std::snprintf(text, sizeof(text), "%.1f kHz", hz / 1000.0);
+            return std::string(text);
+        };
+        const long host = std::lround(getSampleRate());
+        if (host <= 0 || host == nam.sampleRate || nam.arch == "Linear")
+            return khz(nam.sampleRate);
+        return "Trained at " + khz(nam.sampleRate) + ", converted from " + khz(static_cast<double>(host));
     }
 
     // "Amp Head · A1 Standard": a NAM model's gear type and architecture, either of them if only one is known
@@ -8587,6 +8607,8 @@ private:
         if (type == &kNamBlockDescriptor)
         {
             const NamFileInfo& nam = namFileInfo(block);
+            if (const std::string rate = namRateText(nam); !rate.empty())
+                detail = rate + "  ·  " + detail;
             if (const std::string text = namTypeText(nam.gearType, path, nam.arch); !text.empty())
                 detail = text + "  ·  " + detail;
         }

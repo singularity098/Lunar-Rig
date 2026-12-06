@@ -377,6 +377,7 @@ if(XYTHOS_BUILD_TESTS)
     tests/PresetTests.cpp
     tests/RealTrackingTests.cpp
     tests/RasterImageTests.cpp
+    tests/ResamplerTests.cpp
     tests/ReverbBlockTests.cpp
     tests/SettingsTests.cpp
     tests/SynthTests.cpp
