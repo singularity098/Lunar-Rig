@@ -68,16 +68,20 @@ jobs:
         env:
           PLUGINVAL_VERSION: v1.0.4
       # lv2lint (Open Music Kontrollers) checks the LV2 bundle's metadata, its binaries' exported symbols and the
-      # plugin's instantiation; not packaged for Ubuntu 24.04, so built from source
+      # plugin's instantiation; not packaged for Ubuntu 24.04, so built from source. DPF's TTL uses KXStudio's
+      # extensions (NonAutomatable ports, the port change request feature), which lv2lint only accepts with their
+      # definitions installed, so those come from KXStudio's LV2-Extensions (pinned)
       - name: Validate the LV2 (lv2lint)
         run: |
           sudo apt-get install -y meson liblilv-dev lv2-dev libelf-dev libcurl4-openssl-dev
           git clone --depth 1 --branch ${LV2LINT_VERSION} https://git.open-music-kontrollers.ch/~hp/lv2lint
           meson setup lv2lint/build lv2lint
           ninja -C lv2lint/build
-          xvfb-run -a lv2lint/build/lv2lint -I "$PWD/build/bin/xythos.lv2/" https://github.com/singularity098/xythos
+          git init -q kx && git -C kx fetch -q --depth 1 https://github.com/KXStudio/LV2-Extensions ${KX_COMMIT} && git -C kx checkout -q FETCH_HEAD
+          LV2_PATH="$PWD/kx:/usr/lib/lv2" xvfb-run -a lv2lint/build/lv2lint -I "$PWD/build/bin/xythos.lv2/" https://github.com/singularity098/xythos
         env:
           LV2LINT_VERSION: 0.16.2
+          KX_COMMIT: 08b09df09299a8be6912ec68eaaeff19359e00e0
       - uses: actions/upload-artifact@v4
         with:
           name: Xythos-${{ steps.version.outputs.version }}-linux-x86_64

@@ -141,7 +141,7 @@ resources/knobs/      The face knobs (knob.png black, rim.png the owner's blue-r
                       tools/embed_knob_images.py makes KnobImages.cpp
 resources/leds/       The face LED, photos made with Krea-2: off (in its bezel), lit lens, bloom, glass; tools/embed_led_images.py makes LedImages.cpp
 deps/khronos/         Vendored glext.h + khrplatform.h (MSVC has none; DPF's download is unreliable)
-.github/workflows/    CI: Linux (Ninja), Windows (MSVC) and macOS (universal, ad-hoc signed, auval) builds + tests; pluginval (level 5) on the VST3 on Linux and Windows, lv2lint (built from source) on the LV2 on Linux
+.github/workflows/    CI: Linux (Ninja), Windows (MSVC) and macOS (universal, ad-hoc signed, auval) builds + tests; pluginval (level 5) on the VST3 on Linux and Windows, lv2lint (built from source, with KXStudio's LV2-Extensions for the terms DPF writes) on the LV2 on Linux. LV2 category: `lv2:SimulatorPlugin` (`DISTRHO_PLUGIN_LV2_CATEGORY`; 2026-12-06, lv2lint failed the class without one)
 .github/scripts/      CI helper scripts
 patches/dpf/          Our DPF patches (VST3: X11 events wake the UI at once), applied by CMake (not on Windows)
 patches/nam/          Our NAM Core patches (safe loading of hostile .nam files; see its README), applied by CMake on every platform

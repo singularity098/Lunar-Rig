@@ -11,6 +11,9 @@
 #define DISTRHO_PLUGIN_BRAND_ID  S098
 #define DISTRHO_PLUGIN_UNIQUE_ID NMsy
 
+// Amp simulation: hosts file it under Simulator (LV2; without a category lilv took doap:Project for its class)
+#define DISTRHO_PLUGIN_LV2_CATEGORY "lv2:SimulatorPlugin"
+
 #define DISTRHO_PLUGIN_HAS_UI       1
 #define DISTRHO_PLUGIN_IS_RT_SAFE   1
 #define DISTRHO_PLUGIN_NUM_INPUTS   2
