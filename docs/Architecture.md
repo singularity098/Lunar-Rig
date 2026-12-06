@@ -373,7 +373,7 @@ Notes:
 - **CI** (GitHub Actions):
   - Linux and Windows builds of VST3 and LV2 on every push, and a macOS universal build (VST3, LV2, AU; ad-hoc signed, the AU checked with `auval`, tests run on arm64)
   - unit tests
-  - plugin validation with pluginval (VST3, strictness 5, on Linux under Xvfb and on Windows) and lv2lint (LV2, on Linux; built from source, as Ubuntu 24.04 doesn't package it). Added 2026-12-06; planned from the start
+  - plugin validation with pluginval (VST3, strictness 5, on Linux under Xvfb and on Windows) and lv2lint (LV2, on Linux; built from source, as Ubuntu 24.04 doesn't package it, and given KXStudio's LV2-Extensions so it knows the KXStudio terms DPF's TTL uses). Added 2026-12-06; planned from the start. Its first run also found the plugin had no LV2 category, so lilv took doap:Project for its class: it's an lv2:SimulatorPlugin now
 - **Unit tests**:
   - tuner accuracy
   - metronome sample timing
