@@ -196,6 +196,7 @@ enum class Hit {
     TileBypass,
     TileRemove,
     CabWarning,   // index = position in the chain (a NAM block with no cab after it, or with two)
+    NoLoudness,   // index = position in the chain (a NAM model Normalize can't level: its file gives no loudness)
     PhaseFix,     // the merge panel's out-of-phase warning: click to flip the Invert switch it names
     AddBlock,     // index = Section
     Split,        // add an empty split; index = position in the chain
@@ -1103,6 +1104,7 @@ protected:
             return true;
 
         case Hit::CabWarning:
+        case Hit::NoLoudness:
             fSelected = hit->index;
             fMergeSelected = false;
             repaint();
@@ -2973,7 +2975,7 @@ private:
         const auto entry = std::find_if(fNamLibrary.begin(), fNamLibrary.end(),
                                         [&](const LibraryEntry& e) { return e.path == path; });
         if (entry != fNamLibrary.end())
-            info = { entry->info, entry->gearType, entry->arch, entry->sampleRate };
+            info = { entry->info, entry->gearType, entry->arch, entry->sampleRate, entry->hasLoudness };
         else if (!fileExists(path))
             return kNone; // not kept: it may be located or put back
         else if (const std::optional<std::string> bytes = readLibraryFile(path))
@@ -2981,7 +2983,7 @@ private:
         return fNamInfo.emplace(path, std::move(info)).first->second;
     }
 
-    // The rate a NAM model was trained at, and whether the block converts to it ("48 kHz, converted from 96 kHz"):
+    // The rate a NAM model was trained at, and whether the block converts to it ("48 kHz (converted from 96 kHz)"):
     // the DSP runs a model at its own rate (NamBlock.cpp, updateRates()), except linear models, which adapt
     std::string namRateText(const NamFileInfo& nam) const
     {
@@ -2998,7 +3000,7 @@ private:
         const long host = std::lround(getSampleRate());
         if (host <= 0 || host == nam.sampleRate || nam.arch == "Linear")
             return khz(nam.sampleRate);
-        return "Trained at " + khz(nam.sampleRate) + ", converted from " + khz(static_cast<double>(host));
+        return khz(nam.sampleRate) + " (converted from " + khz(static_cast<double>(host)) + ")";
     }
 
     // "Amp Head · A1 Standard": a NAM model's gear type and architecture, either of them if only one is known
@@ -3063,6 +3065,31 @@ private:
     }
 
     // A small warning sign: a triangle with "!", centred at (cx, cy)
+    // A NAM block whose model gives no loudness while Normalize is on: Normalize can't level it (NamBlock.cpp plays
+    // such models at their own level), so the tile and panel say so
+    bool lacksLoudness(const BlockState& block) const
+    {
+        if (block.typeId != kNamBlockDescriptor.typeId)
+            return false;
+        if (fParams[slotParam(block.slot, kNamParamNormalize)] < 0.5f)
+            return false;
+        const NamFileInfo& nam = namFileInfo(block);
+        return !nam.arch.empty() && !nam.hasLoudness; // arch: the file was read
+    }
+
+    // "dB" in a small amber outline, centred at (cx, cy)
+    void drawNoLoudnessBadge(float cx, float cy)
+    {
+        beginPath();
+        roundedRect(cx - 9.0f, cy - 6.0f, 18.0f, 12.0f, 3.0f);
+        fillColor(Color(0x00, 0x00, 0x00, 0.6f));
+        fill();
+        strokeColor(theme::warn);
+        strokeWidth(1.2f);
+        stroke();
+        label(cx, cy + 0.5f, "dB", theme::warn, 7.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
     void drawWarningSign(float cx, float cy, float r)
     {
         beginPath();
@@ -5554,6 +5581,12 @@ private:
                      "This NAM model is an amp without its cab (Amp Head), so on its own it sounds harsh and fizzy, "
                      "like an amp's output without a speaker. Add an IR block after it, or a cabinet model, for the "
                      "sound of the amp through a speaker cab. With a split, each path after it needs one." };
+        case Hit::NoLoudness:
+            return { "No Loudness",
+                     "This NAM model's file doesn't say how loud it is, so Normalize can't bring it to the level "
+                     "set in Settings: it plays at whatever level it was captured at, which may be much louder or "
+                     "quieter than your other models. Set its Output by ear. Models made with a recent NAM trainer "
+                     "store their loudness; training the model again with one adds it." };
         case Hit::Tile:
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size()))
                 return typeHelp(BlockRegistry::builtin().find(fChain.blocks[hit.index].typeId));
@@ -8401,6 +8434,11 @@ private:
               ALIGN_CENTER | ALIGN_MIDDLE);
         if (cab != CabProblem::None)
             drawWarningSign(kTileSize - 36, 14, 7.0f);
+        // a model Normalize can't level: a "dB" badge left of the remove button (and of the cab warning)
+        const bool noLoudness = !missing && lacksLoudness(block);
+        const float loudnessX = cab != CabProblem::None ? kTileSize - 60.0f : kTileSize - 38.0f;
+        if (noLoudness)
+            drawNoLoudnessBadge(loudnessX, 14.0f);
 
         // bypass (top left) and remove (top right)
         const bool powerHover = hitRect(4, 3, 24, 24).contains(fMouseX, fMouseY);
@@ -8413,6 +8451,8 @@ private:
         fHits.push_back({ hitRect(kTileSize - 24, 4, 18, 18), Hit::TileRemove, i });
         if (cab != CabProblem::None)
             fHits.push_back({ hitRect(kTileSize - 46, 4, 20, 20), Hit::CabWarning, i });
+        if (noLoudness)
+            fHits.push_back({ hitRect(loudnessX - 11, 4, 22, 20), Hit::NoLoudness, i });
     }
 
     // A block's power button: a round black button with a hairline bezel and the power symbol, white with a soft glow
@@ -8607,10 +8647,10 @@ private:
         if (type == &kNamBlockDescriptor)
         {
             const NamFileInfo& nam = namFileInfo(block);
-            if (const std::string rate = namRateText(nam); !rate.empty())
-                detail = rate + "  ·  " + detail;
             if (const std::string text = namTypeText(nam.gearType, path, nam.arch); !text.empty())
                 detail = text + "  ·  " + detail;
+            if (const std::string rate = namRateText(nam); !rate.empty())
+                detail = rate + "  ·  " + detail;
         }
         fontSize(11.0f);
         detail = fitText(detail, std::max(0.0f, buttonsX - 12.0f - textX));
@@ -8625,6 +8665,14 @@ private:
             drawWarningSign(textX + 7.0f, top + 70.0f, 7.0f);
             label(textX + 20.0f, top + 70.0f, text, theme::warn, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             fHits.push_back({ { textX, top + 61.0f, 420.0f, 18.0f }, Hit::CabWarning, fSelected });
+        }
+        else if (!path.empty() && fileExists(path) && lacksLoudness(block))
+        {
+            // one line fits under the header: the cab warning goes first, the tile's badge still says this
+            drawNoLoudnessBadge(textX + 9.0f, top + 70.0f);
+            label(textX + 24.0f, top + 70.0f, "This model doesn't store its loudness: Normalize leaves it as it is.",
+                  theme::warn, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            fHits.push_back({ { textX, top + 61.0f, 440.0f, 18.0f }, Hit::NoLoudness, fSelected });
         }
 
         if (!path.empty() && !fileExists(path))
