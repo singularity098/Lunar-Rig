@@ -11,6 +11,7 @@ hands the plugin, and the audio engine under any sequence of host events.
 | `preset_entries` | a preset's zip contents (`preset.json`, entry names and bytes; zipped by the target) | the same, reaching the path handling |
 | `settings` | `settings.json` | no crash; round trip unchanged |
 | `update_check` | the update check's cache file, GitHub's release JSON, version strings | round trips; "newer" is a strict order |
+| `tone3000` | TONE3000's API JSON (users, tones, models, lists, tokens, errors), the browser's redirect, a block's origin from a preset | no crash; links stay http(s), downloads https; file names stay plain, inside the models folder; round trips |
 | `wav` | WAV reading (`AudioFile`) | float WAV round trip is bit exact; 24-bit and FLAC encoders take any float |
 | `ir_wav` | an IR file loaded by the IR block, then audio through it | no crash; a loaded IR outputs finite audio |
 | `nam_model` | a `.nam` file: `describeNamFile()`, then loaded by the NAM block and run | no crash |

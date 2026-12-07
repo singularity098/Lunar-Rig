@@ -24,7 +24,14 @@
 - Point it at your NAM and IR folders. It browses them as they're organised, looks inside `.zip` files without unpacking them, and searches everything at once (names, folders, gear metadata).
 - Star your favorites. Favorites follow the file's content, so they survive renaming and moving.
 - Shows each model's gear type (amp head, amp + cab, pedal...) and architecture, and warns about a missing or doubled cab.
-- Use your own pictures for any block (PNG, JPEG or WebP): right-click its image, or **Image…** on its panel.
+- Use your own pictures for any block (PNG, JPEG or WebP): right-click its image, or **Image…** on its panel. For a NAM model or IR, put a picture with the same name next to it (`My Amp.png` next to `My Amp.nam`) and it shows up by itself; **Image…** can save one there for you too.
+
+**Tones from TONE3000**
+
+<a href="https://www.tone3000.com"><img src="resources/tone3000/tone3000-logo.png" alt="TONE3000" height="28"></a>
+
+- Powered by [TONE3000](https://www.tone3000.com): a free library of NAM captures and IRs of real amps, pedals and cabinets, made by musicians around the world. Open **Add Block → TONE3000**, sign in once (in your browser), and pick from your favorites, your uploads and your downloads, TONE3000's trending and latest tones, or browse the whole library. A model you pick is downloaded and heard in your chain at once, with its creator, license and a link back to its page.
+- Presets with TONE3000 tones carry where each one came from rather than the file, so whoever opens one gets it from TONE3000 with a click.
 
 **The chain**
 - Up to 32 blocks, left to right. Drag to reorder, middle-click to enable or bypass, double-click to replace, copy and paste. Add Block plays the block you pick in the chain before you commit to it.
@@ -140,6 +147,8 @@ The plugins are written to `build/bin/` (`xythos.vst3` and `xythos.lv2`, and `xy
 
 To run the tests: `ctest --test-dir build --output-on-failure`.
 
+TONE3000 needs a publishable API key ([tone3000.com](https://www.tone3000.com) → Settings → API Keys): add `-DXYTHOS_TONE3000_CLIENT_ID=t3k_pub_…` to the first `cmake` command. Without one, TONE3000 is left out of the build's Add Block. Never use the secret key (`t3k_cs_…`); CMake refuses it.
+
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. For a larger change, open an issue first so we can talk it through. The design is described in [docs/Architecture.md](docs/Architecture.md) and the agreed feature list is in [docs/Requirements.md](docs/Requirements.md). New effects are one class and one line in the block registry; see `src/engine/BlockRegistry.cpp`.
@@ -153,6 +162,7 @@ Xythos is built on:
 - [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [stb_image](https://github.com/nothings/stb) (public domain/MIT, decoding your own images) and [doctest](https://github.com/doctest/doctest) (MIT)
 - [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear) (MIT), for the pitch pedals' HQ mode
 - The [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License)
+- Tones from [TONE3000](https://www.tone3000.com), through its API; the TONE3000 logos in `resources/tone3000/` are TONE3000's trademarks, not covered by Xythos's license
 
 Also from the same author: [Fretbored](https://singularity098.github.io/fretbored/), a free web app for learning the guitar neck.
 

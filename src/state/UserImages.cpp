@@ -3,6 +3,7 @@
 
 #include "state/UserImages.hpp"
 
+#include "state/Library.hpp"
 #include "state/Paths.hpp"
 
 #include <algorithm>
@@ -162,6 +163,110 @@ bool deleteUserImage(ImageKind kind, const std::string& id)
     const std::string path = userImagePath(kind, id);
     std::error_code ec;
     return !path.empty() && fs::remove(pathFromUtf8(path), ec);
+}
+
+namespace {
+
+// A sidecar's extensions, in the order they're looked for
+constexpr const char* kSidecarExtensions[] = { ".png", ".PNG", ".jpg", ".JPG", ".jpeg", ".JPEG", ".webp", ".WEBP" };
+
+// The file's path without its extension ("a/b.nam" -> "a/b"; also for "x.zip!/b.nam"); "" if it has none to drop
+std::string withoutExtension(const std::string& path)
+{
+    const size_t slash = path.find_last_of("/\\");
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash) || dot == 0
+        || (slash != std::string::npos && dot == slash + 1))
+        return {};
+    return path.substr(0, dot);
+}
+
+} // namespace
+
+std::string findSidecarImage(const std::string& path)
+{
+    const std::string base = withoutExtension(path);
+    if (base.empty())
+        return {};
+    if (const std::optional<ArchivePath> archived = splitArchivePath(path))
+    {
+        // inside a zip: one inside the same zip (readable, and an image)
+        for (const char* ext : kSidecarExtensions)
+        {
+            const std::optional<std::string> bytes = readLibraryFile(base + ext);
+            if (bytes && isUsableImage(*bytes))
+                return base + ext;
+        }
+        return {};
+    }
+    for (const char* ext : kSidecarExtensions)
+    {
+        std::error_code ec;
+        const fs::path candidate = pathFromUtf8(base + ext);
+        if (fs::is_regular_file(candidate, ec))
+            return pathToUtf8(candidate);
+    }
+    return {};
+}
+
+std::string sidecarExtension(const std::string& bytes)
+{
+    if (!isUsableImage(bytes))
+        return {};
+    if (bytes.compare(0, 4, "\x89PNG") == 0)
+        return ".png";
+    if (bytes.compare(0, 3, "\xff\xd8\xff") == 0)
+        return ".jpg";
+    return ".webp";
+}
+
+bool canWriteSidecar(const std::string& path)
+{
+    if (path.empty() || splitArchivePath(path) || withoutExtension(path).empty())
+        return false;
+    const fs::path file = pathFromUtf8(path);
+    std::error_code ec;
+    if (!fs::is_regular_file(file, ec))
+        return false;
+    // Xythos's own copies (a preset's extracted files, TONE3000 downloads) aren't the user's files
+    const fs::path cache = fs::weakly_canonical(cacheDir(), ec);
+    const fs::path real = fs::weakly_canonical(file, ec);
+    if (ec)
+        return true;
+    const auto [end, rest] = std::mismatch(cache.begin(), cache.end(), real.begin(), real.end());
+    (void)rest;
+    return end != cache.end();
+}
+
+std::optional<std::string> writeSidecarImage(const std::string& path, const std::string& bytes, std::string* error)
+{
+    const std::string ext = sidecarExtension(bytes);
+    if (ext.empty())
+    {
+        fail(error, "not a PNG, JPEG or WebP image");
+        return std::nullopt;
+    }
+    if (!canWriteSidecar(path))
+    {
+        fail(error, "can't put an image next to " + path);
+        return std::nullopt;
+    }
+    const std::string base = withoutExtension(path);
+    const fs::path target = pathFromUtf8(base + ext);
+    if (!writeFileAtomic(target, bytes))
+    {
+        fail(error, "can't write " + pathToUtf8(target));
+        return std::nullopt;
+    }
+    // the file's other sidecars go, so this one is the one shown (findSidecarImage() takes the first it finds)
+    for (const char* other : kSidecarExtensions)
+    {
+        const fs::path old = pathFromUtf8(base + other);
+        std::error_code ec;
+        if (old != target && fs::is_regular_file(old, ec) && !fs::equivalent(old, target, ec))
+            fs::remove(old, ec);
+    }
+    return pathToUtf8(target);
 }
 
 } // namespace xythos

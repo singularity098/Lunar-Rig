@@ -6,6 +6,7 @@
 #include "engine/Params.hpp"
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
+#include "state/Tone3000.hpp"
 #include "state/UserImages.hpp"
 
 #include <miniz.h>
@@ -111,6 +112,16 @@ private:
 };
 
 // Where a block's own image is in a preset file: images/<amps|cabs|pedals>/<id>
+// The name a model's sidecar image has in a preset file, next to the model under files/<hash>/: the model's name with
+// the image's extension (lowercase), so it's the extracted copy's sidecar too
+std::string sidecarEntryName(const std::string& modelName, const std::string& ext)
+{
+    const size_t dot = modelName.find_last_of('.');
+    return (dot == std::string::npos ? modelName : modelName.substr(0, dot)) + ext;
+}
+
+constexpr const char* kSidecarEntryExtensions[] = { ".png", ".jpg", ".webp" };
+
 std::string imageEntry(ImageKind kind, const std::string& id)
 {
     return "images/" + pathToUtf8(userImagesDir(kind).filename()) + "/" + id;
@@ -182,22 +193,33 @@ bool savePresetFile(const std::string& path, const Preset& preset, bool embedFil
         const std::string file = block.config.value("path", std::string());
         if (file.empty())
             continue;
+        // a model from TONE3000 is never embedded (their API terms: no redistributing their content); the preset
+        // carries where it came from instead, and whoever opens it gets it from TONE3000 (Get from TONE3000)
+        const bool fromTone3000 = t3k::blockOrigin(block.config).has_value();
         // the content hash lets a missing file be found again (embedded copy or library match)
         const std::optional<std::string> bytes = readLibraryFile(file);
         if (!bytes)
         {
-            if (embedFiles)
+            if (embedFiles && !fromTone3000)
                 return fail(error, "can't read " + file);
             continue;
         }
         const std::string hash = hashBytes(*bytes);
         block.config["hash"] = hash;
-        if (!embedFiles || !written.insert(hash).second)
+        if (!embedFiles || fromTone3000 || !written.insert(hash).second)
             continue;
 
         const std::string dir = "files/" + hash + "/";
         if (!zip.add(dir + fileName(file), *bytes))
             return fail(error, "can't write the preset");
+        // its sidecar image goes with it, next to it (owner, 2026-12-07)
+        if (const std::string sidecar = findSidecarImage(file); !sidecar.empty())
+        {
+            const std::optional<std::string> image = readLibraryFile(sidecar);
+            const std::string ext = image ? sidecarExtension(*image) : std::string();
+            if (!ext.empty() && !zip.add(dir + sidecarEntryName(fileName(file), ext), *image))
+                return fail(error, "can't write the preset");
+        }
     }
 
     // the user's own block images; one the library no longer has is left out (the block shows its stock image)
@@ -282,6 +304,21 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
                 {
                     block.config["path"] = pathToUtf8(target);
                     source = FileSource::Embedded;
+                    // the model's sidecar image, if the preset carries one, next to the copy so it shows
+                    for (const char* ext : kSidecarEntryExtensions)
+                    {
+                        const std::string sidecarName = sidecarEntryName(name, ext);
+                        const fs::path sidecar = target.parent_path() / pathFromUtf8(sidecarName);
+                        if (fs::exists(sidecar, ec))
+                            break;
+                        const std::optional<std::string> image =
+                            readLibraryFile(archive + "files/" + hash + "/" + sidecarName);
+                        if (image && sidecarExtension(*image) == ext)
+                        {
+                            writeFileAtomic(sidecar, *image);
+                            break;
+                        }
+                    }
                 }
             }
             if (source == FileSource::Missing && !hash.empty() && findByHash)

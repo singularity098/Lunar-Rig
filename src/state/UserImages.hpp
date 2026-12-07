@@ -54,4 +54,29 @@ std::optional<std::string> importUserImage(ImageKind kind, const std::string& so
 // Removes an image from its library. Blocks that use it show their stock image again.
 bool deleteUserImage(ImageKind kind, const std::string& id);
 
+// What `BlockState::image` holds for a NAM or IR block whose user picked its stock (built-in) image over the sidecar
+// image next to its file. Never a library id: those can't have a colon (validId()), so userImagePath() gives "".
+inline constexpr const char* kStockImageId = ":stock";
+
+// Sidecar images (brought back by the owner, 2026-12-07; they were replaced by the libraries on 2026-10-29): an image
+// file next to a NAM model or IR with the same name, "My Amp.png" next to "My Amp.nam", shown by its blocks without
+// anything to set up. PNG, JPEG or WebP, by the extension (.png, .jpg, .jpeg, .webp, in either case), the first found
+// in that order. Files inside a zip ("a.zip!/b/c.nam") can have one inside the same zip ("a.zip!/b/c.png").
+
+// The sidecar image of the file `path` (UTF-8, also a zip entry), or "" if it has none
+std::string findSidecarImage(const std::string& path);
+
+// The extension a sidecar of these image bytes gets (".png", ".jpg", ".webp"), or "" if they're no usable image
+std::string sidecarExtension(const std::string& bytes);
+
+// Whether a sidecar can be written next to `path`: a file on disk (not in a zip, not one of Xythos's own copies in the
+// cache directory, such as a preset's extracted files or a TONE3000 download) that exists
+bool canWriteSidecar(const std::string& path);
+
+// Writes `bytes` (a PNG, JPEG or WebP) as the sidecar image of the file `path`: its name with the image's extension.
+// Other sidecars of the file (another extension) are removed, so this one is shown. The new sidecar's path, or
+// nullopt with the reason in `error`.
+std::optional<std::string> writeSidecarImage(const std::string& path, const std::string& bytes,
+                                             std::string* error = nullptr);
+
 } // namespace xythos

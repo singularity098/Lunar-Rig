@@ -21,6 +21,8 @@
 #include "ParamHelp.hpp"
 #include "PedalFaces.hpp"
 #include "TextEdit.hpp"
+#include "Tone3000Logos.hpp"
+#include "Tone3000Platform.hpp"
 #include "Vsync.hpp"
 #include "engine/BlockRegistry.hpp"
 #include "engine/Params.hpp"
@@ -41,6 +43,7 @@
 #include "state/Paths.hpp"
 #include "state/Preset.hpp"
 #include "state/Settings.hpp"
+#include "state/Tone3000.hpp"
 #include "state/UndoStack.hpp"
 #include "state/UpdateCheck.hpp"
 #include "state/UserImages.hpp"
@@ -282,6 +285,28 @@ enum class Hit {
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
     ImageDelete,    // index = image in fImageList: the first click asks, the second deletes
     ImageAdd,       // add an image file to the library and use it
+    SidecarChoose,  // Images / Cab Image dialog: show the sidecar image next to the block's file
+    SidecarAdd,     // write an image file next to the block's NAM model or IR as its sidecar, and show it
+    // TONE3000 (src/state/Tone3000.hpp; owner, 2026-12-07)
+    T3kOpen,        // Add Block: the TONE3000 entry under the categories
+    T3kContinue,    // the page before signing in: Continue (signs in through the Select flow)
+    T3kCancel,      // waiting for the browser: stop waiting
+    T3kOpenPage,    // waiting for the browser: open its page again
+    T3kTab,         // index = t3k::List
+    T3kBrowse,      // Browse TONE3000: the Select flow, for fT3kFormat
+    T3kFormat,      // index 0: NAM, 1: IR (what Browse TONE3000 looks for)
+    T3kTone,        // index = the tone in the shown list
+    T3kMore,        // the list's next page
+    T3kRetry,       // the list or tone again, after it failed
+    T3kBack,        // a tone's details: back to the list
+    T3kArch,        // a tone's details: index = its architecture (architecturesOf())
+    T3kModel,       // a tone's details: index = the model, to download and hear
+    T3kLink,        // index = fT3kLinks: a TONE3000 page, opened in the browser
+    T3kBlock,       // index = position in the chain: the tone a block came from, in Add Block (to replace it)
+    T3kGet,         // index = position in the chain: get a TONE3000 block's missing model again
+    T3kSignIn,      // Settings: sign in to TONE3000
+    T3kSignOut,     // Settings: sign out
+    SettingsTone3000, // Settings: TONE3000 on or off
     CabImage,       // an IR block's cab image (block panel): index = position in the chain; opens the Cab Image dialog
     CabSection,     // Cab Image dialog: index = size in kCabSizes: show or hide its images
     CabChoose,      // Cab Image dialog: index = image in builtinCabIds(), -1 for the default
@@ -365,7 +390,7 @@ enum class PhotoKind { Cab, Pedal, Amp };
 enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages };
 
 // What a file picked in the file browser is for
-enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, SaveLoop };
+enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop };
 
 // The folders a library list showed before and after the current one (back and forward)
 struct LibraryHistory {
@@ -842,6 +867,9 @@ protected:
         case BrowseTarget::AddImage:
             addImageFile(filename);
             return;
+        case BrowseTarget::AddSidecar:
+            addSidecarFile(filename);
+            return;
         default:
             break;
         }
@@ -874,6 +902,7 @@ protected:
         fWidth = getWidth() / scale;
         fHeight = getHeight() / scale;
         fHits.clear();
+        fT3kLinks.clear();
         fDrawnFields.clear();
         ++fFrame;
 
@@ -1211,9 +1240,131 @@ protected:
 
         case Hit::DialogCategory:
             fDialogCategory = static_cast<Category>(hit->index);
+            fT3kPane = false;
             fFields[kFieldSearch].clear(); // leave the search results for the category
             fListScroll = 0.0f;
             repaint();
+            return true;
+
+        // TONE3000 (Add Block's pane, the chain's marks, Settings)
+        case Hit::T3kOpen:
+            openT3kPane();
+            return true;
+
+        case Hit::T3kContinue:
+        case Hit::T3kSignIn:
+            t3kService().startFlow(t3k::Prompt::SelectTone, fT3kFormat);
+            if (hit->kind == Hit::T3kSignIn)
+                fT3kView = T3kView::List;
+            repaint();
+            return true;
+
+        case Hit::T3kCancel:
+            t3kService().cancelFlow();
+            fT3kRedownload.reset();
+            repaint();
+            return true;
+
+        case Hit::T3kOpenPage:
+            if (const std::string& url = t3kService().flowUrl(); !url.empty())
+                openUrl(url.c_str());
+            return true;
+
+        case Hit::T3kTab:
+            if (hit->index >= 0 && hit->index < t3k::kListCount)
+            {
+                fT3kList = static_cast<t3k::List>(hit->index);
+                fListScroll = 0.0f;
+                t3k::Service& service = t3kService();
+                if (service.list(fT3kList).page == 0 || !service.list(fT3kList).error.empty())
+                    service.loadList(fT3kList);
+                repaint();
+            }
+            return true;
+
+        case Hit::T3kBrowse:
+            t3kService().startFlow(t3k::Prompt::SelectTone, fT3kFormat);
+            repaint();
+            return true;
+
+        case Hit::T3kFormat:
+            fT3kFormat = hit->index == 1 ? "ir" : "nam";
+            repaint();
+            return true;
+
+        case Hit::T3kTone: {
+            const std::vector<t3k::Tone>& tones = t3kService().list(fT3kList).tones;
+            if (hit->index >= 0 && hit->index < static_cast<int>(tones.size()))
+            {
+                t3kService().rememberTone(tones[static_cast<size_t>(hit->index)]);
+                openT3kTone(tones[static_cast<size_t>(hit->index)].id);
+            }
+            return true;
+        }
+
+        case Hit::T3kMore:
+            t3kService().loadList(fT3kList, true);
+            repaint();
+            return true;
+
+        case Hit::T3kRetry:
+            if (fT3kView == T3kView::Details)
+                t3kService().tone(fT3kTone, true);
+            else
+                t3kService().loadList(fT3kList);
+            repaint();
+            return true;
+
+        case Hit::T3kBack:
+            fT3kView = T3kView::List;
+            fListScroll = 0.0f;
+            repaint();
+            return true;
+
+        case Hit::T3kArch: {
+            const t3k::Service::ToneState& state = t3kService().tone(fT3kTone);
+            if (state.tone)
+            {
+                const std::vector<std::string> architectures = t3k::architecturesOf(*state.tone);
+                if (hit->index >= 0 && hit->index < static_cast<int>(architectures.size()))
+                    t3kService().setArchitecture(fT3kTone, architectures[static_cast<size_t>(hit->index)]);
+            }
+            fListScroll = 0.0f;
+            repaint();
+            return true;
+        }
+
+        case Hit::T3kModel: {
+            const t3k::Service::ToneState& state = t3kService().tone(fT3kTone);
+            if (state.tone && hit->index >= 0 && hit->index < static_cast<int>(state.models.size()))
+            {
+                const t3k::Tone tone = *state.tone;
+                const t3k::Model model = state.models[static_cast<size_t>(hit->index)];
+                pickT3kModel(tone, model, doubleClick);
+            }
+            return true;
+        }
+
+        case Hit::T3kLink:
+            if (hit->index >= 0 && hit->index < static_cast<int>(fT3kLinks.size()))
+                openUrl(fT3kLinks[static_cast<size_t>(hit->index)].c_str());
+            return true;
+
+        case Hit::T3kBlock:
+            openBlockTone(hit->index);
+            return true;
+
+        case Hit::T3kGet:
+            getT3kModel(hit->index);
+            return true;
+
+        case Hit::T3kSignOut:
+            t3kService().signOut();
+            repaint();
+            return true;
+
+        case Hit::SettingsTone3000:
+            updateSettings([](Settings& settings) { settings.tone3000 = !settings.tone3000; });
             return true;
 
         // Add Block: a click picks a block and puts it in the chain to hear it (a live preview); OK, Enter or a
@@ -1507,19 +1658,37 @@ protected:
                 else
                     picks[key] = id;
             });
-            // opened for a block that shows one of the user's images: the built-in photo picked replaces it
-            if (const BlockState* block = imagesBlock(); block && !block->image.empty())
-                setBlockImage(fImagesBlock, std::string());
+            // opened for a block that shows one of the user's images (or the sidecar next to its file): the built-in
+            // photo picked replaces it; Reset to Default goes back to what shows with nothing picked, the sidecar if
+            // there's one
+            if (const BlockState* block = imagesBlock())
+            {
+                const std::string image = !id.empty() && !sidecarPath(*block).empty() ? kStockImageId : std::string();
+                if (block->image != image)
+                    setBlockImage(fImagesBlock, image);
+            }
             closeDialog();
             return true;
         }
 
+        case Hit::SidecarChoose:
+            if (const BlockState* block = imagesBlock(); block && !block->image.empty())
+                setBlockImage(fImagesBlock, std::string());
+            closeDialog();
+            return true;
+
+        case Hit::SidecarAdd:
+            browse(BrowseTarget::AddSidecar, "Put an image next to the file (PNG, JPEG or WebP)", fImageBrowseDir);
+            return true;
+
         case Hit::ImageChoose:
             if (const BlockState* block = imagesBlock())
             {
+                // the stock image over a sidecar next to the file is kept as kStockImageId
                 const std::string id = hit->index >= 0 && hit->index < static_cast<int>(fImageList.size())
                                            ? fImageList[hit->index].id
-                                           : std::string();
+                                       : sidecarPath(*block).empty() ? std::string()
+                                                                     : std::string(kStockImageId);
                 if (id != block->image)
                     setBlockImage(fImagesBlock, id);
             }
@@ -2122,6 +2291,7 @@ protected:
             repaint();
         }
         pollFolderPicker();
+        pollT3k();
         // give the host a moment to deliver a saved chain before deciding this is a new instance
         if (fDefaultPending && fInstanceId != 0 && std::chrono::steady_clock::now() - fOpenedAt > std::chrono::seconds(1))
             loadDefaultPreset();
@@ -2644,6 +2814,48 @@ private:
         fImageList = listUserImages(fImageKind);
         if (const BlockState* block = imagesBlock(); block && block->image != *id)
             setBlockImage(fImagesBlock, *id);
+        closeDialog();
+    }
+
+    // The file browser picked an image to put next to the dialog's block's file: written there as its sidecar
+    // ("My Amp.png" next to "My Amp.nam"; owner, 2026-12-07), so it shows wherever the file is used, and shown on the
+    // block
+    void addSidecarFile(const std::string& filename)
+    {
+        fImageBrowseDir = pathToUtf8(pathFromUtf8(filename).parent_path());
+        const BlockState* block = imagesBlock();
+        if (block == nullptr)
+            return;
+        const std::string file = block->config.value("path", std::string());
+        const std::optional<std::string> bytes = readFile(pathFromUtf8(filename));
+        if (!bytes)
+        {
+            showToast("Couldn't read " + fileStem(filename));
+            return;
+        }
+        // decodes, before anything is written
+        {
+            RgbaImage decoded;
+            const auto* data = reinterpret_cast<const uchar*>(bytes->data());
+            const auto size = static_cast<uint>(bytes->size());
+            if (!isUsableImage(*bytes) || !(isWebp(data, size) ? decodeWebp(data, size, decoded)
+                                                                : decodeRaster(data, size, decoded)))
+            {
+                showToast("Couldn't show " + fileStem(filename) + ": use a PNG, JPEG or WebP of up to 50 megapixels");
+                return;
+            }
+        }
+        std::string error;
+        const std::optional<std::string> written = writeSidecarImage(file, *bytes, &error);
+        if (!written)
+        {
+            showToast("Couldn't put the image next to the file: " + error);
+            return;
+        }
+        forgetSidecar(file);
+        if (!block->image.empty())
+            setBlockImage(fImagesBlock, std::string());
+        showToast("Saved " + pathToUtf8(pathFromUtf8(*written).filename()) + " next to " + fileStem(file));
         closeDialog();
     }
 
@@ -3338,8 +3550,16 @@ private:
         const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
         std::string name = type ? type->displayName : "Slot";
         if (block && !block->config.value("path", std::string()).empty())
-            name = fileStem(block->config.value("path", std::string()));
+            name = blockFileName(*block);
         return name + " " + (param < 0 ? "Bypass" : (type && param < type->numParams ? type->params[param].name : "?"));
+    }
+
+    // The name a NAM or IR block shows: its tone's title for one from TONE3000, else its file's name
+    static std::string blockFileName(const BlockState& block)
+    {
+        if (const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block))
+            return origin->title;
+        return fileStem(block.config.value("path", std::string()));
     }
 
     // The parameter a treadle block's pedal moves (the one to map an expression pedal to), if the block at this
@@ -3774,6 +3994,9 @@ private:
         {
             fPickKey.clear();
             fPreviewing = false;
+            fT3kPane = false;
+            fT3kPendingModel = 0;
+            fT3kCommitPending = false;
             // ready to type a new search
             fFields[kFieldSearch].clear();
             focusField(kFieldSearch);
@@ -3963,7 +4186,8 @@ private:
         if (it == fImages.end())
         {
             it = fImages.emplace(path, std::make_unique<NanoImage>()).first;
-            if (const std::optional<std::string> bytes = readFile(pathFromUtf8(path)))
+            // readLibraryFile(): a sidecar image may be inside a zip, next to its model
+            if (const std::optional<std::string> bytes = readLibraryFile(path))
                 loadImage(*it->second, reinterpret_cast<const uchar*>(bytes->data()), static_cast<uint>(bytes->size()));
             // damaged, not an image, or past decodeRaster()'s size limits
             if (!it->second->isValid())
@@ -3978,13 +4202,84 @@ private:
     {
         if (NanoImage* img = userImage(block))
             return img;
+        if (NanoImage* img = sidecarImage(block))
+            return img;
         return stockImage(block, thumb);
+    }
+
+    // The sidecar image next to a NAM or IR block's file ("My Amp.png" next to "My Amp.nam"; owner, 2026-12-07),
+    // unless the user picked the stock image over it (kStockImageId)
+    NanoImage* sidecarImage(const BlockState& block)
+    {
+        if (block.image == kStockImageId)
+            return nullptr;
+        const std::string sidecar = sidecarPath(block);
+        return sidecar.empty() ? nullptr : image(sidecar);
+    }
+
+    // The sidecar image of a NAM or IR block's file, "" if it has none
+    std::string sidecarPath(const BlockState& block)
+    {
+        if (block.typeId != kNamBlockDescriptor.typeId && block.typeId != kIrBlockDescriptor.typeId)
+            return {};
+        return sidecarFor(block.config.value("path", std::string()));
+    }
+
+    // The sidecar image of a file, "" if it has none. Looked up again every couple of seconds (a zip's every 15), so
+    // one the user puts next to the file, changes or removes outside Xythos shows up by itself.
+    std::string sidecarFor(const std::string& file)
+    {
+        if (file.empty())
+            return {};
+        const auto now = std::chrono::steady_clock::now();
+        auto it = fSidecars.find(file);
+        const bool archived = file.find(kArchiveSeparator) != std::string::npos;
+        if (it != fSidecars.end() && now - it->second.checked < std::chrono::seconds(archived ? 15 : 2))
+            return it->second.image;
+        if (it == fSidecars.end())
+            it = fSidecars.emplace(file, SidecarCheck {}).first;
+        SidecarCheck& check = it->second;
+        check.checked = now;
+        const std::string image = findSidecarImage(file);
+        int64_t mtime = 0;
+        if (!image.empty())
+        {
+            std::error_code ec;
+            const std::optional<ArchivePath> inZip = splitArchivePath(image);
+            const auto time = std::filesystem::last_write_time(pathFromUtf8(inZip ? inZip->archive : image), ec);
+            if (!ec)
+                mtime = static_cast<int64_t>(time.time_since_epoch().count());
+        }
+        if (image != check.image || mtime != check.mtime)
+        {
+            // a changed image is decoded again
+            if (!check.image.empty())
+                fImages.erase(check.image);
+            fImages.erase(image);
+            check.image = image;
+            check.mtime = mtime;
+            repaint();
+        }
+        return check.image;
+    }
+
+    // Forgets what's known about a file's sidecar, so the next look finds it at once
+    void forgetSidecar(const std::string& file)
+    {
+        if (auto it = fSidecars.find(file); it != fSidecars.end())
+        {
+            fImages.erase(it->second.image);
+            fSidecars.erase(it);
+        }
     }
 
     // A block's own built-in image: IR blocks show their cab image (cabImageFor()), NAM pedal captures a generic
     // pedal (pedalImageFor()), the others their type's (typeImage())
     NanoImage* stockImage(const BlockState& block, bool thumb)
     {
+        // a tone from TONE3000: its own image
+        if (NanoImage* img = toneImage(block))
+            return img;
         if (block.typeId == kIrBlockDescriptor.typeId)
             return cabImage(cabImageFor(block), thumb);
         if (isNamPedal(block))
@@ -4783,6 +5078,8 @@ private:
     // one is previewed as it's reached
     void movePick(int dx, int dy)
     {
+        if (fT3kPane && t3kEnabled() && fFields[kFieldSearch].empty())
+            return; // TONE3000's lists are picked with the mouse
         const bool rows = !fFields[kFieldSearch].empty() || isLibraryCategory(fDialogCategory);
         if (rows)
         {
@@ -5578,7 +5875,9 @@ private:
             return { "Image",
                      "Picks the image this block shows: its stock image (for IRs and NAM models, any of the built-in "
                      "cabs, pedals, amp heads or half stacks) or one of your own, from your library of amp, cab or "
-                     "pedal images. Add a photo of your real gear (PNG, JPEG or WebP) and pick it. Your images are shown as they "
+                     "pedal images. Add a photo of your real gear (PNG, JPEG or WebP) and pick it. For a NAM model or IR you "
+                     "can instead save it next to the file, with the same name (My Amp.png next to My Amp.nam): an "
+                     "image put there by hand shows up by itself too. Your images are shown as they "
                      "are, with no knobs, power light or footswitch on them. Deleting an image from the library puts "
                      "the stock image back on the blocks that used it. Right-clicking the block's image opens the "
                      "same chooser." };
@@ -5596,6 +5895,84 @@ private:
             return { "Add Image",
                      "Picks an image file (PNG, JPEG or WebP) and copies it into your library, so it stays "
                      "even if you move or delete the original, and shows it on this block." };
+        case Hit::SidecarAdd:
+            return { "Add Next to File",
+                     "Picks an image file (PNG, JPEG or WebP) and saves a copy next to this block's NAM model or IR, "
+                     "with the same name (My Amp.png next to My Amp.nam): a sidecar image. Every block that uses the "
+                     "file shows it, in every project and preset, and it moves with the file. Replaces a sidecar "
+                     "the file already has. You can also put one there yourself: Xythos finds it on its own." };
+        case Hit::T3kOpen:
+            return { "TONE3000",
+                     "Tones from TONE3000 (tone3000.com): a free library of NAM captures and IRs of real amps, pedals "
+                     "and cabs, made by musicians around the world. Sign in once, then pick from your favorites, your "
+                     "uploads and your downloads, or browse the whole library in your browser. A model you pick is "
+                     "downloaded and heard in the chain like any other; Add keeps it." };
+        case Hit::T3kContinue:
+            return { "Continue",
+                     "Opens TONE3000 in your browser to sign in (or make a free account) and pick a tone. The tone "
+                     "comes back here by itself. Xythos keeps your sign-in in your system's keychain, for every "
+                     "instance; sign out in Settings." };
+        case Hit::T3kSignIn:
+            return { "Sign In",
+                     "Opens TONE3000 in your browser to sign in (or make a free account), then pick a tone if you like." };
+        case Hit::T3kCancel:
+            return { "Cancel", "Stops waiting for your browser. Nothing you picked there comes back." };
+        case Hit::T3kOpenPage:
+            return { "Open the Page Again",
+                     "Opens TONE3000's page in your browser again, if it didn't come up or you closed it." };
+        case Hit::T3kTab:
+            return { "Your Tones",
+                     "Favorites: the tones you starred on TONE3000. Created: the ones you uploaded. Downloaded: the "
+                     "ones you've downloaded before. Trending and Latest: TONE3000's top ten right now. Click a tone "
+                     "for its details and models." };
+        case Hit::T3kBrowse:
+            return { "Browse TONE3000",
+                     "Opens TONE3000's library in your browser, to search everything there and pick a tone (NAM "
+                     "models or IRs, as the buttons beside it say). The tone comes back here with its models." };
+        case Hit::T3kFormat:
+            return { "NAM or IR",
+                     "What Browse TONE3000 looks for: NAM models (amps, pedals, rigs) or IRs (speaker cabinets)." };
+        case Hit::T3kTone:
+            return { "Tone", "Shows this tone's details and its models, to pick one to hear." };
+        case Hit::T3kMore:
+            return { "More", "Loads the next page of this list." };
+        case Hit::T3kRetry:
+            return { "Try Again", "Asks TONE3000 again." };
+        case Hit::T3kBack:
+            return { "Back", "Back to your lists." };
+        case Hit::T3kArch:
+            return { "Architecture",
+                     "Which kind of NAM model to list: A2 (the newest, and the lightest to run), A1 (the original "
+                     "standard models) or Custom (others the creator trained). They sound alike; A2 uses less CPU." };
+        case Hit::T3kModel:
+            return { "Model",
+                     "Downloads this model (only the first time) and puts it in the chain to hear it; double-click, "
+                     "Add or Enter keeps it. Its creator's name, the tone's licence and a link to its page go with the "
+                     "block, and with presets made from it (presets carry where it came from, not the file, so "
+                     "anyone opening one gets it from TONE3000)." };
+        case Hit::T3kLink:
+            return { "TONE3000", "Opens this page of tone3000.com in your browser." };
+        case Hit::T3kBlock:
+            return { "From TONE3000",
+                     "This block's tone came from TONE3000. Click to see its details and models, to pick another "
+                     "model of the same tone." };
+        case Hit::T3kGet:
+            return { "Get from TONE3000",
+                     "This block's model came from TONE3000 but isn't on this computer (a preset or project from "
+                     "another one, or a cleared cache). Downloads it again, signing you in first if needed." };
+        case Hit::T3kSignOut:
+            return { "Sign Out",
+                     "Signs out of TONE3000 in every instance and deletes your sign-in from this computer. Blocks "
+                     "already loaded keep working." };
+        case Hit::SettingsTone3000:
+            return { "TONE3000",
+                     "Shows TONE3000 in Add Block: tones from tone3000.com's library of NAM captures and IRs. Off "
+                     "hides it; blocks already loaded from it keep working." };
+        case Hit::SidecarChoose:
+            return { "Next to the File",
+                     "The image next to this block's file with the same name (My Amp.png next to My Amp.nam): its "
+                     "sidecar image, shown on every block that uses the file unless you pick another here. Put one "
+                     "there yourself, or use Add Next to File; rename or delete it to stop showing it." };
         case Hit::Split:
             return { "Split",
                      "Splits the chain here into two parallel paths, A and B, which both start empty. Add blocks to "
@@ -8444,10 +8821,13 @@ private:
             drawBlockImage(*img, type, static_cast<int>(block.slot), 16, 24, kTileSize - 32, 58, 4.0f, false, led);
         else
             drawBlockArt(type, 16, 24, kTileSize - 32, 58, false, fileLookKey(block), led);
+        const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
+        if (origin)
+            drawT3kBadge(kTileSize - 18.0f, 24.0f + 58.0f, 9.0f);
         std::string name = missing ? "Missing file"
                          : notRunning ? "Not running"
                          : path.empty() ? (type ? type->displayName : block.typeId)
-                         : fileStem(path);
+                         : blockFileName(block);
         fontSize(12.0f);
         name = fitText(name, kTileSize - 12.0f);
         label(kTileSize / 2, 92, name.c_str(), missing || notRunning ? theme::bad : theme::text, 12.0f,
@@ -8464,6 +8844,8 @@ private:
             if (const std::string text = namTypeText(nam.gearType, path, nam.arch, " · "); !text.empty())
                 kind = text;
         }
+        if (origin)
+            kind = t3k::gearLabel(origin->gear) + " · " + origin->creatorShown();
         fontSize(9.0f);
         kind = fitText(kind, kTileSize - 12.0f);
         label(kTileSize / 2, 109, kind.c_str(), cab != CabProblem::None ? theme::warn : theme::textFaint, 9.0f,
@@ -8653,13 +9035,23 @@ private:
                 drawBlockArt(type, imageX + imageW * 0.1f, imageY + imageH * 0.1f, imageW * 0.8f, imageH * 0.8f, true,
                              fileLookKey(block), led);
             globalAlpha(1.0f);
+            // a tone from TONE3000: its mark, which opens the tone's details
+            if (t3kOrigin(block) && t3kEnabled())
+            {
+                const float markH = 12.0f, markW = markH * 470.0f / 160.0f;
+                const float right = imageX + imageW - kImagePad - 2.0f, bottom = imageY + imageH - kImagePad - 2.0f;
+                drawT3kBadge(right, bottom, markH);
+                fHits.push_back({ { right - markW - 8.0f, bottom - markH - 6.0f, markW + 8.0f, markH + 6.0f },
+                                  Hit::T3kBlock, fSelected });
+            }
         }
 
         // Header: name and file, above the controls, and the Image button (the user's own images) on the right
         const float textX = showImage ? imageX + imageW + kPanelMargin : left + kPanelMargin;
         const std::string path = block.config.value("path", std::string());
         const Rect imageButton { left + width - kPanelMargin - 92.0f, top + 14.0f, 92.0f, 28.0f };
-        drawButton(imageButton, "Image…", userImage(block) != nullptr, theme::accent, Hit::BlockImage, fSelected);
+        drawButton(imageButton, "Image…", userImage(block) != nullptr || sidecarImage(block) != nullptr, theme::accent,
+                   Hit::BlockImage, fSelected);
         // the user's own defaults for new blocks of this type (owner, 2026-10-31)
         float buttonsX = imageButton.x;
         if (hasBlockDefaults(type->typeId))
@@ -8672,7 +9064,8 @@ private:
         drawButton(setDefault, "Set as Default", false, theme::accent, Hit::SetDefaults, fSelected);
         buttonsX = setDefault.x;
         fontSize(16.0f);
-        const std::string name = fitText(path.empty() ? type->displayName : fileStem(path),
+        const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
+        const std::string name = fitText(path.empty() ? type->displayName : blockFileName(block),
                                          std::max(0.0f, buttonsX - 12.0f - textX));
         label(textX, top + 28.0f, name.c_str(), theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         // the slot names the block's parameters in the DAW ("Slot 05 P2")
@@ -8687,6 +9080,18 @@ private:
                 detail = text + "  ·  " + detail;
             if (const std::string rate = namRateText(nam); !rate.empty())
                 detail = rate + "  ·  " + detail;
+        }
+        if (origin)
+        {
+            // where its tone came from: the model, gear, format, creator and licence (TONE3000's guidelines)
+            std::string from = origin->modelName.empty() || origin->modelName == origin->title
+                                   ? std::string()
+                                   : origin->modelName + "  ·  ";
+            from += t3k::gearLabel(origin->gear) + "  ·  " + t3k::formatLabel(origin->format) + "  ·  by "
+                  + origin->creatorShown();
+            if (!origin->license.empty())
+                from += "  ·  " + t3k::licenseLabel(origin->license);
+            detail = from + "  ·  TONE3000  ·  " + slotText;
         }
         fontSize(11.0f);
         detail = fitText(detail, std::max(0.0f, buttonsX - 12.0f - textX));
@@ -8722,6 +9127,11 @@ private:
                 drawButton({ bx, top + 86.0f, 260.0f, 28.0f }, text.c_str(), true, theme::accent, Hit::UseLibraryMatch,
                            fSelected);
                 bx += 268.0f;
+            }
+            if (origin && t3k::available())
+            {
+                drawT3kButton({ bx, top + 86.0f, 190.0f, 28.0f }, "Get from TONE3000", Hit::T3kGet, fSelected);
+                bx += 198.0f;
             }
             drawButton({ bx, top + 86.0f, 96.0f, 28.0f }, "Locate…", false, theme::accent, Hit::Locate, fSelected);
         }
@@ -8831,12 +9241,13 @@ private:
         const bool searching = !fFields[kFieldSearch].empty();
         drawTextField({ listX + listW + 16.0f, y + 11.0f, close.x - 8.0f - (listX + listW + 16.0f), 30.0f },
                       kFieldSearch, "Search all blocks, models and IRs", true);
-        const float rowH = std::min(26.0f, (h - 64.0f) / kCategoryCount);
+        const bool t3kEntry = t3kEnabled();
+        const float rowH = std::min(26.0f, (h - 64.0f - (t3kEntry ? 64.0f : 0.0f)) / kCategoryCount);
         for (int c = 0; c < kCategoryCount; ++c)
         {
             const auto category = static_cast<Category>(c);
             const Rect r { listX, listTop + c * rowH, listW, rowH - 2.0f };
-            const bool selected = category == fDialogCategory && !searching;
+            const bool selected = category == fDialogCategory && !searching && !(fT3kPane && t3kEntry);
             const bool available = isLibraryCategory(category) || !addItems(category).empty();
             if (selected)
                 fillRect(r.x, r.y, r.w, r.h, theme::accent.withAlpha(0.25f), 5.0f);
@@ -8846,6 +9257,8 @@ private:
                   ALIGN_LEFT | ALIGN_MIDDLE);
             fHits.push_back({ r, Hit::DialogCategory, c });
         }
+        if (t3kEntry)
+            drawT3kEntry({ listX, listTop + kCategoryCount * rowH + 10.0f, listW, 50.0f });
 
         // the footer: what's being heard, Cancel and OK (Enter and Esc do the same; a double-click is pick and OK)
         constexpr float kFooterH = 48.0f;
@@ -8860,7 +9273,9 @@ private:
             fontSize(12.0f);
             const std::string hint = fPreviewing
                 ? fitText("Hearing " + fPickLabel + " in the chain", std::max(0.0f, cancel.x - 16.0f - (x + 20.0f)))
-                : fitText("Pick a block to hear it in the chain; double-click to add it",
+                : fitText(fT3kPane && t3kEntry && fT3kPendingModel != 0 ? "Downloading from TONE3000…"
+                          : fT3kPane && t3kEntry ? "Pick a tone, then one of its models to hear it in the chain"
+                                                 : "Pick a block to hear it in the chain; double-click to add it",
                           std::max(0.0f, cancel.x - 16.0f - (x + 20.0f)));
             label(x + 20.0f, ok.y + ok.h / 2, hint.c_str(), fPreviewing ? theme::text : theme::textDim, 12.0f,
                   ALIGN_LEFT | ALIGN_MIDDLE);
@@ -8871,6 +9286,11 @@ private:
         if (searching)
         {
             drawSearchResults(itemsX, listTop, itemsW, listBottomY - listTop);
+            return;
+        }
+        if (fT3kPane && t3kEntry)
+        {
+            drawT3kPane(itemsX, listTop, itemsW, listBottomY - listTop);
             return;
         }
         if (isLibraryCategory(fDialogCategory))
@@ -9715,11 +10135,14 @@ private:
         const std::string folderText = pathToUtf8(userImagesDir(fImageKind));
         label(x + 20.0f, y + 48.0f, folderText.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
 
-        // a grid of tiles: the stock image first, then the library's
+        // a grid of tiles: the stock image first, the sidecar image next to the block's file if it has one, then the
+        // library's
+        const std::string sidecar = sidecarPath(*block);
+        const int sidecarTiles = sidecar.empty() ? 0 : 1;
         constexpr float tileW = 120.0f, tileH = 188.0f, gap = 10.0f, thumbH = 140.0f;
         const float listX = x + 16.0f, listY = y + 66.0f, listH = h - 66.0f - 64.0f;
         float listW = w - 32.0f;
-        const int count = static_cast<int>(fImageList.size()) + 1;
+        const int count = static_cast<int>(fImageList.size()) + 1 + sidecarTiles;
         const auto columnsFor = [&](float width) { return std::max(1, static_cast<int>((width + gap) / (tileW + gap))); };
         const auto heightFor = [&](int columns) { return ((count + columns - 1) / columns) * (tileH + gap) - gap; };
         int columns = columnsFor(listW);
@@ -9736,16 +10159,20 @@ private:
 
         save();
         scissor(listX, listY, listW, listH);
+        const bool showsSidecar = userImage(*block) == nullptr && sidecarImage(*block) != nullptr;
         for (int i = 0; i < count; ++i)
         {
-            const int image = i - 1; // -1: the stock image
+            const bool sidecarTile = sidecarTiles > 0 && i == 1;
+            const int image = i == 0 ? -1 : sidecarTile ? -2 : i - 1 - sidecarTiles; // -1: stock, -2: the sidecar
             const Rect r { listX + (i % columns) * (tileW + gap), listY + (i / columns) * (tileH + gap) - fListScroll,
                            tileW, tileH };
             if (r.y + r.h < listY || r.y > listY + listH)
                 continue;
             const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
             surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
-            const bool current = image < 0 ? userImage(*block) == nullptr : fImageList[image].id == block->image;
+            const bool current = image == -1 ? userImage(*block) == nullptr && !showsSidecar
+                               : image == -2 ? showsSidecar
+                                             : fImageList[image].id == block->image;
             if (current)
             {
                 beginPath();
@@ -9757,7 +10184,16 @@ private:
 
             const Rect thumb { r.x + 8.0f, r.y + 8.0f, r.w - 16.0f, thumbH };
             std::string name;
-            if (image < 0)
+            if (image == -2)
+            {
+                name = "Next to the file";
+                if (NanoImage* img = this->image(sidecar))
+                    drawImageFit(*img, thumb.x, thumb.y, thumb.w, thumb.h, 3.0f);
+                else
+                    label(thumb.x + thumb.w / 2, thumb.y + thumb.h / 2, "Can't show it", theme::bad, 11.0f,
+                          ALIGN_CENTER | ALIGN_MIDDLE);
+            }
+            else if (image < 0)
             {
                 name = "Stock";
                 if (NanoImage* img = stockImage(*block, true))
@@ -9784,7 +10220,7 @@ private:
                 const float top = std::max(b.y, listY), bottom = std::min(b.y + b.h, listY + listH);
                 return Rect { b.x, top, b.w, std::max(0.0f, bottom - top) };
             };
-            fHits.push_back({ clipped(r), Hit::ImageChoose, image });
+            fHits.push_back({ clipped(r), image == -2 ? Hit::SidecarChoose : Hit::ImageChoose, image });
             const bool armed = image >= 0 && fImageList[image].id == fImageDeleteArmed;
             if (image >= 0 && (hover || armed))
             {
@@ -9802,10 +10238,21 @@ private:
 
         const Rect add { x + w - 24.0f - 120.0f, y + h - 48.0f, 120.0f, 30.0f };
         drawButton(add, "Add Image…", false, theme::accent, Hit::ImageAdd, 0);
-        label(x + 20.0f, y + h - 40.0f, "Your images are shown as they are: no knobs, power light or footswitch on them.",
-              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(x + 20.0f, y + h - 24.0f, "Delete asks again. Blocks that used a deleted image show their stock image.",
-              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        // a NAM model or IR on disk: or put the image next to it, as its sidecar (owner, 2026-12-07)
+        float notesRight = add.x - 12.0f;
+        if (canWriteSidecar(block->config.value("path", std::string())))
+        {
+            const Rect addSidecar { add.x - 8.0f - 160.0f, add.y, 160.0f, 30.0f };
+            drawButton(addSidecar, "Add Next to File…", false, theme::accent, Hit::SidecarAdd, 0);
+            notesRight = addSidecar.x - 12.0f;
+        }
+        fontSize(11.0f);
+        const std::string note1 = fitText("Your images are shown as they are: no knobs, power light or footswitch on them.",
+                                          notesRight - (x + 20.0f));
+        const std::string note2 = fitText("Delete asks again. Blocks that used a deleted image show their stock image.",
+                                          notesRight - (x + 20.0f));
+        label(x + 20.0f, y + h - 40.0f, note1.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(x + 20.0f, y + h - 24.0f, note2.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     // The Cab Image dialog: the built-in cab images by size, in sections to open (bass: 1x10, 2x10, 4x10; guitar:
@@ -9862,7 +10309,13 @@ private:
         const bool own = block != nullptr && !block->image.empty()
                       && std::any_of(fImageList.begin(), fImageList.end(),
                                      [&](const UserImage& image) { return image.id == block->image; });
-        const size_t ownTiles = block != nullptr ? fImageList.size() + 1 : 0;
+        // ... with the sidecar image next to its file first, if it has one, and after Add Image… an Add Next to File…
+        // tile when the file is one on disk (owner, 2026-12-07)
+        const std::string sidecar = block != nullptr ? sidecarPath(*block) : std::string();
+        const size_t sidecarTiles = sidecar.empty() ? 0 : 1;
+        const bool sidecarAdd = block != nullptr && canWriteSidecar(block->config.value("path", std::string()));
+        const size_t ownTiles = block != nullptr ? sidecarTiles + fImageList.size() + 1 + (sidecarAdd ? 1 : 0) : 0;
+        const bool showsSidecar = block != nullptr && !own && sidecarImage(*block) != nullptr;
 
         constexpr float groupH = 30.0f, sectionH = 40.0f, gap = 10.0f;
         const float tile = amp ? 160.0f : 124.0f; // the heads are wide (and the user's images take their shape)
@@ -9925,9 +10378,32 @@ private:
                     continue;
                 const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
                 surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
-                if (k == fImageList.size())
+                const auto outlineCurrent = [&] {
+                    beginPath();
+                    roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 6.0f);
+                    strokeColor(theme::accent);
+                    strokeWidth(2.0f);
+                    stroke();
+                };
+                if (k < sidecarTiles)
                 {
-                    // the last tile adds one: a plus and its name
+                    // the image next to the model or IR
+                    if (NanoImage* img = this->image(sidecar))
+                        drawImageFit(*img, r.x + 6.0f, r.y + 6.0f, r.w - 12.0f, r.h - 26.0f, 3.0f);
+                    else
+                        label(r.x + r.w / 2, r.y + r.h / 2 - 10.0f, "Can't show it", theme::bad, 11.0f,
+                              ALIGN_CENTER | ALIGN_MIDDLE);
+                    label(r.x + r.w / 2, r.y + r.h - 11.0f, "Next to the file",
+                          showsSidecar ? theme::accent : theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+                    if (showsSidecar)
+                        outlineCurrent();
+                    fHits.push_back({ clipped(r), Hit::SidecarChoose, 0 });
+                    continue;
+                }
+                if (k >= sidecarTiles + fImageList.size())
+                {
+                    // the last tiles add one: a plus and its name; into the library, or next to the file
+                    const bool next = k > sidecarTiles + fImageList.size();
                     const float cx = r.x + r.w / 2, cy = r.y + r.h / 2 - 8.0f, arm = 12.0f;
                     beginPath();
                     moveTo(cx - arm, cy);
@@ -9937,12 +10413,13 @@ private:
                     strokeColor(hover ? theme::accent : theme::textDim);
                     strokeWidth(1.5f);
                     stroke();
-                    label(cx, cy + arm + 14.0f, "Add Image…", hover ? theme::accent : theme::text, 12.0f,
-                          ALIGN_CENTER | ALIGN_MIDDLE);
-                    fHits.push_back({ clipped(r), Hit::ImageAdd, 0 });
+                    label(cx, cy + arm + 14.0f, next ? "Add Next to File…" : "Add Image…",
+                          hover ? theme::accent : theme::text, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+                    fHits.push_back({ clipped(r), next ? Hit::SidecarAdd : Hit::ImageAdd, 0 });
                     continue;
                 }
-                const UserImage& image = fImageList[k];
+                const size_t index = k - sidecarTiles;
+                const UserImage& image = fImageList[index];
                 if (NanoImage* img = this->image(image.path))
                     drawImageFit(*img, r.x + 6.0f, r.y + 6.0f, r.w - 12.0f, r.h - 26.0f, 3.0f);
                 else
@@ -9954,20 +10431,14 @@ private:
                 label(r.x + r.w / 2, r.y + r.h - 11.0f, name.c_str(), current ? theme::accent : theme::textDim, 11.0f,
                       ALIGN_CENTER | ALIGN_MIDDLE);
                 if (current)
-                {
-                    beginPath();
-                    roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 6.0f);
-                    strokeColor(theme::accent);
-                    strokeWidth(2.0f);
-                    stroke();
-                }
-                fHits.push_back({ clipped(r), Hit::ImageChoose, static_cast<int>(k) });
+                    outlineCurrent();
+                fHits.push_back({ clipped(r), Hit::ImageChoose, static_cast<int>(index) });
                 const bool armed = image.id == fImageDeleteArmed;
                 if (hover || armed)
                 {
                     const Rect del { r.x + r.w - 70.0f, r.y + 6.0f, 64.0f, 24.0f };
                     drawButton(del, armed ? "Delete?" : "Delete", armed, theme::bad, Hit::ImageDelete,
-                               static_cast<int>(k));
+                               static_cast<int>(index));
                     fHits.back().rect = clipped(del);
                 }
             }
@@ -10024,7 +10495,7 @@ private:
                 fillColor(hover ? theme::accent : theme::textDim);
                 fill();
                 const std::string name = std::string(kCabSizes[i]) + "\"";
-                const bool holdsCurrent = !own && cabImageSize(current) == kCabSizes[i];
+                const bool holdsCurrent = !own && !showsSidecar && cabImageSize(current) == kCabSizes[i];
                 label(heading.x + 34.0f, ay, name.c_str(), holdsCurrent ? theme::accent : theme::text, 14.0f,
                       ALIGN_LEFT | ALIGN_MIDDLE);
                 char count[32];
@@ -10048,7 +10519,7 @@ private:
                 surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
                 if (NanoImage* img = amp ? ampImage(id, true) : pedal ? pedalImage(id, true) : cabImage(id, true))
                     drawImageFit(*img, r.x + 6.0f, r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f);
-                if (id == current && !own)
+                if (id == current && !own && !showsSidecar)
                 {
                     beginPath();
                     roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 6.0f);
@@ -10076,10 +10547,12 @@ private:
         const bool picked = (amp ? fSettings.ampImages : pedal ? fSettings.pedalImages : fSettings.cabImages)
                                 .count(cabKey(fCabHash, fCabPath)) != 0;
         const Rect reset { x + w - 24.0f - 150.0f, y + h - 48.0f, 150.0f, 30.0f };
-        if (picked || own)
+        const bool stockOverSidecar = block != nullptr && block->image == kStockImageId;
+        if (picked || own || stockOverSidecar)
             drawButton(reset, "Reset to Default", false, theme::accent, Hit::CabChoose, -1);
         label(x + 20.0f, y + h - 40.0f,
               own ? "This block shows one of your images, as it is: no knobs, power light or footswitch on it."
+              : showsSidecar ? "This block shows the image next to its file, as it is: no knobs, power light or footswitch."
               : amp ? (picked ? "You picked this model's amp. It follows the file into every chain and preset."
                        : fCabStack ? "This model includes its cab, so it shows a half stack, picked from the file's content."
                                    : "This model shows its default head, picked from the file's content and name.")
@@ -10228,13 +10701,712 @@ private:
         label(x + 20.0f, y + h - 20.0f, hint.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
+    // ---- TONE3000 (owner, 2026-12-07; docs/Architecture.md, "TONE3000"). Their API terms and design guidelines,
+    // followed: the entry where a block gets its tone (Add Block), a page saying what TONE3000 is before signing in,
+    // the user's lists first after signing in, each tone with its image, title, gear, format and creator, the full
+    // logo first and the T3K mark only in compact places, "Powered by TONE3000" with a link, downloads only when the
+    // user picks a model, nothing of the catalogue kept but the models of blocks and their tone images.
+
+    // Whether TONE3000 is shown: this build has a key, and it's on in Settings
+    bool t3kEnabled() const { return t3k::available() && fSettings.tone3000; }
+
+    // The service, made the first time it's needed: reading the sign-in may ask the system's keychain
+    t3k::Service& t3kService()
+    {
+        if (!fT3k)
+            fT3k = std::make_unique<t3k::Service>(makeTone3000Platform());
+        return *fT3k;
+    }
+
+    // Where a block's tone came from, if it was loaded from TONE3000
+    static std::optional<t3k::BlockOrigin> t3kOrigin(const BlockState& block)
+    {
+        return t3k::blockOrigin(block.config);
+    }
+
+    // A loaded block's tone image: kept beside its model when it was downloaded, else fetched again (memory only)
+    // while the service is up
+    NanoImage* toneImage(const BlockState& block)
+    {
+        const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
+        if (!origin || origin->imageUrl.empty())
+            return nullptr;
+        const std::filesystem::path file = t3k::toneImageFile(origin->modelId, origin->imageUrl);
+        if (fImages.count(pathToUtf8(file)) != 0 || fileExists(pathToUtf8(file)))
+            return image(pathToUtf8(file));
+        return fT3k ? t3kImage(origin->imageUrl, file) : nullptr;
+    }
+
+    // An image from TONE3000 (a tone's, an avatar) by URL, decoded once it has come; kept in memory only
+    NanoImage* t3kImage(const std::string& url, const std::filesystem::path& keepAs = {})
+    {
+        if (url.empty() || !fT3k)
+            return nullptr;
+        if (const auto it = fT3kImages.find(url); it != fT3kImages.end())
+            return it->second->isValid() ? it->second.get() : nullptr;
+        const std::string* bytes = fT3k->image(url, keepAs);
+        if (bytes == nullptr)
+            return nullptr;
+        if (fT3kImages.size() >= t3k::Service::kMaxImages)
+            fT3kImages.clear(); // they come back from the service's own cache, or the network
+        auto img = std::make_unique<NanoImage>();
+        loadImage(*img, reinterpret_cast<const uchar*>(bytes->data()), static_cast<uint>(bytes->size()));
+        NanoImage* const result = img->isValid() ? img.get() : nullptr;
+        fT3kImages.emplace(url, std::move(img));
+        return result;
+    }
+
+    // TONE3000's full logo (or its T3K mark), unaltered, `h` high with its left edge at x and centred on cy; returns
+    // its width
+    float drawT3kLogo(float x, float cy, float h, bool mark)
+    {
+        if (!fT3kLogosTried)
+        {
+            fT3kLogosTried = true;
+            loadImage(fT3kLogo, kTone3000Logo, kTone3000LogoSize);
+            loadImage(fT3kMark, kTone3000Mark, kTone3000MarkSize);
+        }
+        NanoImage& img = mark ? fT3kMark : fT3kLogo;
+        const Size<uint> size = img.getSize();
+        if (!img.isValid() || size.getHeight() == 0)
+        {
+            label(x, cy, mark ? "T3K" : "TONE3000", theme::text, h, ALIGN_LEFT | ALIGN_MIDDLE);
+            return h * (mark ? 2.0f : 5.0f);
+        }
+        const float w = h * static_cast<float>(size.getWidth()) / static_cast<float>(size.getHeight());
+        beginPath();
+        rect(x, cy - h / 2, w, h);
+        fillPaint(imagePattern(x, cy - h / 2, w, h, 0.0f, img, 1.0f));
+        fill();
+        return w;
+    }
+
+    // An image filling a rounded rectangle (cropped to cover it)
+    void drawCoverImage(NanoImage& img, float x, float y, float w, float h, float radius)
+    {
+        const Size<uint> size = img.getSize();
+        if (size.getWidth() == 0 || size.getHeight() == 0)
+            return;
+        const float scale = std::max(w / size.getWidth(), h / size.getHeight());
+        const float iw = size.getWidth() * scale, ih = size.getHeight() * scale;
+        beginPath();
+        roundedRect(x, y, w, h, radius);
+        fillPaint(imagePattern(x + (w - iw) / 2, y + (h - ih) / 2, iw, ih, 0.0f, img, 1.0f));
+        fill();
+    }
+
+    // A creator's avatar in a circle, or their initial while it loads (or if they have none)
+    void drawAvatar(const std::string& url, const std::string& name, float cx, float cy, float r)
+    {
+        if (NanoImage* img = t3kImage(url))
+        {
+            const Size<uint> size = img->getSize();
+            const float scale = 2 * r / std::max(1u, std::min(size.getWidth(), size.getHeight()));
+            const float iw = size.getWidth() * scale, ih = size.getHeight() * scale;
+            beginPath();
+            circle(cx, cy, r);
+            fillPaint(imagePattern(cx - iw / 2, cy - ih / 2, iw, ih, 0.0f, *img, 1.0f));
+            fill();
+            return;
+        }
+        beginPath();
+        circle(cx, cy, r);
+        NanoVG::fillColor(theme::tileHover);
+        fill();
+        const std::string initial = name.empty() ? std::string("?")
+                                                 : std::string(1, static_cast<char>(std::toupper(
+                                                       static_cast<unsigned char>(name[0]))));
+        label(cx, cy, initial.c_str(), theme::textDim, r * 1.1f, ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
+    // A link to a TONE3000 page (only https), drawn as text; returns its width
+    float drawT3kLink(float x, float y, const std::string& text, const std::string& url, float size, int align)
+    {
+        fontSize(size);
+        Rectangle<float> bounds;
+        const float w = textBounds(0, 0, text.c_str(), nullptr, bounds);
+        const float left = (align & ALIGN_RIGHT) ? x - w : (align & ALIGN_CENTER) ? x - w / 2 : x;
+        const Rect r { left - 2.0f, y - size * 0.8f, w + 4.0f, size * 1.6f };
+        const bool hover = r.contains(fMouseX, fMouseY);
+        label(x, y, text.c_str(), hover ? theme::text : theme::accent.withAlpha(0.85f), size, align);
+        fillRect(left, y + size * 0.62f, w, 1.0f, (hover ? theme::text : theme::accent).withAlpha(0.45f));
+        if (url.starts_with("https://"))
+        {
+            fT3kLinks.push_back(url);
+            fHits.push_back({ r, Hit::T3kLink, static_cast<int>(fT3kLinks.size()) - 1 });
+        }
+        return w;
+    }
+
+    // A button with the T3K mark before its text (the buttons that open TONE3000's library)
+    void drawT3kButton(const Rect& r, const char* text, Hit hit, int index)
+    {
+        drawButton(r, "", false, theme::accent, hit, index);
+        fontSize(13.0f);
+        Rectangle<float> bounds;
+        const float textW = textBounds(0, 0, text, nullptr, bounds);
+        const float markH = 11.0f, markW = markH * 470.0f / 160.0f;
+        const float left = r.x + (r.w - markW - 8.0f - textW) / 2;
+        drawT3kLogo(left, r.y + r.h / 2, markH, true);
+        label(left + markW + 8.0f, r.y + r.h / 2, text, theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    // Add Block's TONE3000 pane: the page before signing in, else the user's lists or a tone's details
+    void openT3kPane()
+    {
+        t3k::Service& service = t3kService();
+        fT3kPane = true;
+        fT3kView = T3kView::List;
+        fListScroll = 0.0f;
+        fFields[kFieldSearch].clear();
+        const BlockState* replaced = blockInSlot(fPreviewing ? fPreviewReplaceSlot : fReplaceSlot);
+        if (replaced != nullptr && replaced->typeId == kIrBlockDescriptor.typeId)
+            fT3kFormat = "ir";
+        if (service.authState() == t3k::Service::AuthState::SignedIn && service.list(fT3kList).page == 0)
+            service.loadList(fT3kList);
+        repaint();
+    }
+
+    void openT3kTone(int64_t id)
+    {
+        fT3kPane = true;
+        fT3kView = T3kView::Details;
+        fT3kTone = id;
+        fListScroll = 0.0f;
+        fFields[kFieldSearch].clear();
+        repaint();
+    }
+
+    // A block's tone, in Add Block (Replace Block), from its tile's or panel's TONE3000 mark
+    void openBlockTone(int index)
+    {
+        if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
+            return;
+        const std::optional<t3k::BlockOrigin> origin = t3kOrigin(fChain.blocks[index]);
+        if (!origin)
+            return;
+        t3kService();
+        openReplaceDialog(index);
+        if (origin->format == "ir")
+            fT3kFormat = "ir";
+        openT3kTone(origin->toneId);
+    }
+
+    // A model picked in a tone's details: downloaded (unless it's here already), then heard in the chain
+    void pickT3kModel(const t3k::Tone& tone, const t3k::Model& model, bool doubleClick)
+    {
+        const std::string key = "t3k:" + std::to_string(model.id);
+        if (fPreviewing && fPickKey == key)
+        {
+            if (doubleClick)
+                commitPreview();
+            return;
+        }
+        if (fT3kPendingModel == model.id)
+        {
+            fT3kCommitPending = fT3kCommitPending || doubleClick;
+            return;
+        }
+        fPickKey = key;
+        fPickLabel = tone.title + (model.name.empty() || model.name == tone.title ? "" : " · " + model.name);
+        fT3kPendingModel = model.id;
+        fT3kCommitPending = doubleClick;
+        t3kService().download(tone, model);
+        repaint();
+    }
+
+    // Gets a block's model again (a preset or project from another computer, or a cleared cache): signing in first
+    // through TONE3000's Load Tone page if needed
+    void getT3kModel(int index)
+    {
+        if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
+            return;
+        const std::optional<t3k::BlockOrigin> origin = t3kOrigin(fChain.blocks[index]);
+        if (!origin)
+            return;
+        t3k::Service& service = t3kService();
+        if (service.authState() == t3k::Service::AuthState::SignedIn)
+        {
+            service.redownload(*origin);
+            showToast("Getting " + origin->title + " from TONE3000…");
+        }
+        else
+        {
+            fT3kRedownload = origin;
+            service.startFlow(t3k::Prompt::LoadTone, origin->format, origin->toneId);
+            showToast("Sign in to TONE3000 in your browser to get " + origin->title + " again.");
+        }
+    }
+
+    // What the service's jobs finished (uiIdle())
+    void pollT3k()
+    {
+        if (!fT3k)
+            return;
+        if (fT3k->poll())
+            repaint();
+        for (t3k::Service::Event& event : fT3k->takeEvents())
+        {
+            using Kind = t3k::Service::Event::Kind;
+            switch (event.kind)
+            {
+            case Kind::SignedIn:
+                if (fT3kRedownload)
+                {
+                    fT3k->redownload(*std::exchange(fT3kRedownload, std::nullopt));
+                    break;
+                }
+                fT3k->loadList(fT3kList);
+                break;
+            case Kind::Selected:
+                if (fT3kRedownload && fT3kRedownload->toneId == event.toneId)
+                {
+                    fT3k->redownload(*std::exchange(fT3kRedownload, std::nullopt));
+                    break;
+                }
+                if (fDialog != Dialog::AddBlock)
+                    openDialog(Dialog::AddBlock);
+                openT3kTone(event.toneId);
+                break;
+            case Kind::Downloaded:
+                t3kDownloaded(event);
+                break;
+            case Kind::Failed:
+                if (event.modelId == fT3kPendingModel)
+                {
+                    fT3kPendingModel = 0;
+                    fT3kCommitPending = false;
+                    fPickKey.clear();
+                }
+                showToast(event.message.empty() ? "TONE3000 didn't answer." : event.message);
+                break;
+            case Kind::SignedOut:
+            case Kind::Message:
+                fT3kRedownload.reset();
+                if (!event.message.empty())
+                    showToast(event.message);
+                break;
+            }
+            repaint();
+        }
+    }
+
+    // A model is here: the one picked in Add Block is heard in the chain; blocks missing it get it back
+    void t3kDownloaded(const t3k::Service::Event& event)
+    {
+        nlohmann::json config = { { "path", event.path }, { "hash", event.hash },
+                                  { t3k::kConfigKey, event.origin.toJson() } };
+        const BlockDescriptor* type = event.origin.format == "ir" ? &kIrBlockDescriptor : &kNamBlockDescriptor;
+        if (event.modelId == fT3kPendingModel)
+        {
+            fT3kPendingModel = 0;
+            const bool commit = std::exchange(fT3kCommitPending, false);
+            if (fDialog == Dialog::AddBlock && fPickKey == "t3k:" + std::to_string(event.modelId))
+            {
+                previewBlock(type, std::move(config));
+                if (commit)
+                    commitPreview();
+                return;
+            }
+        }
+        bool repaired = false;
+        for (size_t i = 0; i < fChain.blocks.size(); ++i)
+        {
+            const BlockState& block = fChain.blocks[i];
+            const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
+            const std::string path = block.config.value("path", std::string());
+            if (!origin || origin->modelId != event.modelId || (!path.empty() && fileExists(path)))
+                continue;
+            if (!repaired)
+                beginEdit();
+            repaired = true;
+            nlohmann::json& blockConfig = fChain.blocks[i].config;
+            blockConfig["path"] = event.path;
+            blockConfig["hash"] = event.hash;
+        }
+        if (repaired)
+        {
+            sendChain();
+            showToast("Got " + event.origin.title + " from TONE3000");
+        }
+    }
+
+    // Add Block's entry under the categories: TONE3000's full logo and "Browse tones"
+    void drawT3kEntry(const Rect& r)
+    {
+        const bool searching = !fFields[kFieldSearch].empty();
+        if (fT3kPane && !searching)
+            fillRect(r.x, r.y, r.w, r.h, theme::accent.withAlpha(0.25f), 5.0f);
+        else if (r.contains(fMouseX, fMouseY))
+            fillRect(r.x, r.y, r.w, r.h, theme::tileHover, 5.0f);
+        beginPath();
+        roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 5.0f);
+        strokeColor(theme::border);
+        strokeWidth(1.0f);
+        stroke();
+        drawT3kLogo(r.x + 10.0f, r.y + r.h * 0.36f, 17.0f, false);
+        label(r.x + 10.0f, r.y + r.h * 0.74f, "Browse tones", theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        fHits.push_back({ r, Hit::T3kOpen, 0 });
+    }
+
+    void drawT3kPane(float x, float y, float w, float h)
+    {
+        t3k::Service& service = t3kService();
+        if (service.authState() == t3k::Service::AuthState::Waiting)
+            drawT3kWaiting(x, y, w, h);
+        else if (service.authState() == t3k::Service::AuthState::SignedOut)
+            drawT3kSplash(x, y, w, h);
+        else if (fT3kView == T3kView::Details)
+            drawT3kDetails(x, y, w, h);
+        else
+            drawT3kList(x, y, w, h);
+    }
+
+    // Before signing in: what TONE3000 is, and Continue (their guidelines' partner page; worded so it implies no
+    // partnership, which their API terms rule out without their written approval)
+    void drawT3kSplash(float x, float y, float w, float h)
+    {
+        surface(x, y, w, h, 8.0f, Surface::Item);
+        const float cx = x + w / 2;
+        float row = y + std::max(36.0f, h * 0.16f);
+        const float logoH = 30.0f, logoW = logoH * 1050.0f / 160.0f;
+        drawT3kLogo(cx - logoW / 2, row, logoH, false);
+        row += 44.0f;
+        const float textW = std::min(w - 48.0f, 460.0f);
+        fontSize(14.0f);
+        fillColor(theme::text);
+        textAlign(ALIGN_CENTER | ALIGN_TOP);
+        textBox(cx - textW / 2, row, textW,
+                "Xythos works with TONE3000 to give you access to a massive library of Neural Amp Modeler (NAM) "
+                "captures and IRs of real analog gear, created by a global community of musicians.");
+        row += 92.0f;
+        drawButton({ cx - 70.0f, row, 140.0f, 32.0f }, "Continue", true, theme::accent, Hit::T3kContinue, 0);
+        row += 56.0f;
+        fontSize(11.0f);
+        fillColor(theme::textDim);
+        textAlign(ALIGN_CENTER | ALIGN_TOP);
+        textBox(cx - textW / 2, row, textW,
+                "TONE3000 opens in your browser: sign in or create a free account there and pick a tone. Xythos keeps "
+                "your sign-in in your system's keychain; sign out in Settings.");
+        drawT3kPoweredBy(x, y, w, h);
+    }
+
+    // "Powered by TONE3000", with a link to it, along the pane's bottom edge
+    void drawT3kPoweredBy(float x, float y, float w, float h)
+    {
+        drawT3kLink(x + w - 12.0f, y + h - 14.0f, "Powered by TONE3000", "https://www.tone3000.com", 11.0f,
+                    ALIGN_RIGHT | ALIGN_MIDDLE);
+    }
+
+    void drawT3kWaiting(float x, float y, float w, float h)
+    {
+        surface(x, y, w, h, 8.0f, Surface::Item);
+        const float cx = x + w / 2;
+        float row = y + std::max(36.0f, h * 0.2f);
+        const float logoH = 24.0f, logoW = logoH * 1050.0f / 160.0f;
+        drawT3kLogo(cx - logoW / 2, row, logoH, false);
+        row += 40.0f;
+        label(cx, row, "Continue in your browser", theme::text, 16.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        row += 22.0f;
+        const float textW = std::min(w - 48.0f, 460.0f);
+        fontSize(12.0f);
+        fillColor(theme::textDim);
+        textAlign(ALIGN_CENTER | ALIGN_TOP);
+        textBox(cx - textW / 2, row, textW,
+                "TONE3000 has opened in your browser. Sign in there if it asks, and pick a tone: it comes back here "
+                "by itself.");
+        row += 56.0f;
+        const bool hasUrl = !t3kService().flowUrl().empty();
+        if (hasUrl)
+            drawButton({ cx - 150.0f, row, 180.0f, 30.0f }, "Open the Page Again", false, theme::accent,
+                       Hit::T3kOpenPage, 0);
+        drawButton({ hasUrl ? cx + 38.0f : cx - 56.0f, row, 112.0f, 30.0f }, "Cancel", false, theme::accent,
+                   Hit::T3kCancel, 0);
+        drawT3kPoweredBy(x, y, w, h);
+    }
+
+    // The signed-in user's lists: their avatar and name, Browse TONE3000, the tabs, then the tones
+    void drawT3kList(float x, float y, float w, float h)
+    {
+        t3k::Service& service = t3kService();
+        // the header: the full logo, Browse TONE3000 (the Select flow, for NAM or IR), the user
+        const float logoW = drawT3kLogo(x + 4.0f, y + 14.0f, 18.0f, false);
+        float userW = 0.0f;
+        if (const std::optional<t3k::User>& user = service.user())
+        {
+            fontSize(12.0f);
+            Rectangle<float> bounds;
+            const std::string name = "@" + user->username;
+            const float nameW = textBounds(0, 0, name.c_str(), nullptr, bounds);
+            const float right = x + w - 4.0f;
+            drawAvatar(user->avatarUrl, user->username, right - nameW - 20.0f, y + 14.0f, 11.0f);
+            drawT3kLink(right, y + 14.0f, name, user->url, 12.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            userW = nameW + 36.0f;
+        }
+        const float groupW = 44.0f + 4.0f + 40.0f + 8.0f + 164.0f;
+        const float groupX = std::max(x + logoW + 16.0f, x + w - userW - 12.0f - groupW);
+        const Rect formatNam { groupX, y, 44.0f, 28.0f };
+        const Rect formatIr { formatNam.x + 48.0f, y, 40.0f, 28.0f };
+        const Rect browse { formatIr.x + 48.0f, y, 164.0f, 28.0f };
+        drawButton(formatNam, "NAM", fT3kFormat == "nam", theme::accent, Hit::T3kFormat, 0);
+        drawButton(formatIr, "IR", fT3kFormat == "ir", theme::accent, Hit::T3kFormat, 1);
+        drawT3kButton(browse, "Browse TONE3000", Hit::T3kBrowse, 0);
+
+        // the tabs: the user's lists, then TONE3000's top ten
+        const float tabsY = y + 38.0f;
+        const float tabW = std::min(110.0f, (w + 4.0f) / t3k::kListCount - 4.0f);
+        for (int i = 0; i < t3k::kListCount; ++i)
+        {
+            const auto list = static_cast<t3k::List>(i);
+            drawButton({ x + i * (tabW + 4.0f), tabsY, tabW, 28.0f }, t3k::listLabel(list), list == fT3kList,
+                       theme::accent, Hit::T3kTab, i);
+        }
+
+        // the tones
+        const float listY = tabsY + 36.0f, listH = y + h - 24.0f - listY;
+        const t3k::Service::ListState& state = service.list(fT3kList);
+        if (state.page == 0 && !state.loading && state.error.empty())
+            service.loadList(fT3kList);
+        constexpr float rowH = 64.0f, gap = 6.0f;
+        const int count = static_cast<int>(state.tones.size());
+        const bool more = t3k::listPaged(fT3kList) && state.page < state.totalPages;
+        const float contentH = count * (rowH + gap) + 40.0f;
+        float listW = w;
+        fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
+        if (contentH > listH)
+        {
+            listW -= kListBarWidth + 4.0f;
+            drawListScrollBar(x + listW + 4.0f, listY, listH, contentH);
+        }
+        save();
+        scissor(x, listY, listW, listH);
+        const bool inside = fMouseY >= listY && fMouseY < listY + listH;
+        for (int i = 0; i < count; ++i)
+        {
+            const Rect r { x, listY + i * (rowH + gap) - fListScroll, listW, rowH };
+            if (r.y + r.h < listY || r.y > listY + listH)
+                continue;
+            const t3k::Tone& tone = state.tones[static_cast<size_t>(i)];
+            drawT3kToneRow(r, tone, inside && r.contains(fMouseX, fMouseY));
+            const float top = std::max(r.y, listY), bottom = std::min(r.y + r.h, listY + listH);
+            if (bottom > top)
+                fHits.push_back({ { r.x, top, r.w, bottom - top }, Hit::T3kTone, i });
+        }
+        // under the tones: loading, the error, More, or a nudge to find more on TONE3000
+        const float endY = listY + count * (rowH + gap) - fListScroll + 16.0f;
+        if (state.loading)
+            label(x + 8.0f, endY, "Loading…", theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        else if (!state.error.empty())
+        {
+            fontSize(12.0f);
+            const std::string error = fitText(state.error, listW - 120.0f);
+            label(x + 8.0f, endY, error.c_str(), theme::bad, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            drawButton({ x + listW - 96.0f, endY - 14.0f, 96.0f, 28.0f }, "Try Again", false, theme::accent,
+                       Hit::T3kRetry, 0);
+        }
+        else if (more)
+            drawButton({ x, endY - 14.0f, 140.0f, 28.0f }, "More", false, theme::accent, Hit::T3kMore, 0);
+        else
+        {
+            const char* empty = fT3kList == t3k::List::Favorited ? "No favorites yet."
+                              : fT3kList == t3k::List::Created   ? "You haven't uploaded any tones."
+                              : fT3kList == t3k::List::Downloaded ? "Nothing downloaded yet."
+                                                                   : "Nothing here right now.";
+            float lx = x + 8.0f;
+            if (count == 0)
+            {
+                label(lx, endY, empty, theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                fontSize(13.0f);
+                Rectangle<float> bounds;
+                lx += textBounds(0, 0, empty, nullptr, bounds) + 8.0f;
+            }
+            drawT3kLink(lx, endY, "Discover more tones on TONE3000", "https://www.tone3000.com", 13.0f,
+                        ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        restore();
+        drawT3kPoweredBy(x, y, w, h + 6.0f);
+    }
+
+    // A tone in a list: its image, title, gear and format, and its creator with their avatar; the T3K mark on the
+    // right says where it's from. Formats Xythos can't play are dimmed.
+    void drawT3kToneRow(const Rect& r, const t3k::Tone& tone, bool hover)
+    {
+        surface(r.x, r.y, r.w, r.h, 8.0f, Surface::Item, hover);
+        const bool playable = t3k::playableFormat(tone.format);
+        if (!playable)
+            globalAlpha(0.45f);
+        const float thumb = r.h - 12.0f;
+        if (NanoImage* img = t3kImage(tone.image()))
+            drawCoverImage(*img, r.x + 6.0f, r.y + 6.0f, thumb, thumb, 5.0f);
+        else
+            fillRect(r.x + 6.0f, r.y + 6.0f, thumb, thumb, theme::tile, 5.0f);
+        const float textX = r.x + thumb + 18.0f;
+        const float markW = 12.0f * 470.0f / 160.0f;
+        const float textW = r.x + r.w - textX - markW - 24.0f;
+        fontSize(14.0f);
+        const std::string title = fitText(tone.title, textW);
+        label(textX, r.y + 15.0f, title.c_str(), theme::text, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        std::string kind = t3k::gearLabel(tone.gear) + "  ·  " + t3k::formatLabel(tone.format);
+        if (!playable)
+            kind += "  ·  Xythos plays NAM and IR";
+        fontSize(11.0f);
+        kind = fitText(kind, textW);
+        label(textX, r.y + 32.0f, kind.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawAvatar(tone.user.avatarUrl, tone.user.username, textX + 7.0f, r.y + 49.0f, 7.0f);
+        fontSize(11.0f);
+        const std::string creator = fitText(tone.user.name(), textW - 20.0f);
+        label(textX + 20.0f, r.y + 49.0f, creator.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        globalAlpha(1.0f);
+        drawT3kLogo(r.x + r.w - 12.0f - markW, r.y + r.h / 2, 12.0f, true);
+    }
+
+    // A tone's details: image, title, gear, format, creator, licence, description, and its models to pick from
+    void drawT3kDetails(float x, float y, float w, float h)
+    {
+        t3k::Service& service = t3kService();
+        const t3k::Service::ToneState& state = service.tone(fT3kTone);
+        drawButton({ x, y, 80.0f, 28.0f }, "‹ Back", false, theme::accent, Hit::T3kBack, 0);
+        const float markW = 14.0f * 470.0f / 160.0f;
+        drawT3kLogo(x + w - 4.0f - markW, y + 14.0f, 14.0f, true);
+        if (!state.tone)
+        {
+            if (!state.error.empty())
+            {
+                const char* why = state.status == 404 ? "This tone isn't on TONE3000 any more."
+                                : state.status == 403 ? "This tone is private on TONE3000."
+                                                      : state.error.c_str();
+                label(x + 4.0f, y + 56.0f, why, theme::bad, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                drawButton({ x, y + 74.0f, 96.0f, 28.0f }, "Try Again", false, theme::accent, Hit::T3kRetry, 0);
+            }
+            else
+                label(x + 4.0f, y + 56.0f, "Loading…", theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            drawT3kPoweredBy(x, y, w, h);
+            return;
+        }
+        const t3k::Tone& tone = *state.tone;
+
+        // the image and what the tone is
+        const float top = y + 40.0f, imageS = std::min(150.0f, h * 0.36f);
+        if (NanoImage* img = t3kImage(tone.image()))
+            drawCoverImage(*img, x, top, imageS, imageS, 8.0f);
+        else
+            fillRect(x, top, imageS, imageS, theme::tile, 8.0f);
+        const float textX = x + imageS + 16.0f, textW = x + w - textX;
+        fontSize(18.0f);
+        const std::string title = fitText(tone.title, textW);
+        label(textX, top + 12.0f, title.c_str(), theme::text, 18.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        std::string kind = t3k::gearLabel(tone.gear) + "  ·  " + t3k::formatLabel(tone.format);
+        if (!tone.makes.empty())
+            kind += "  ·  " + tone.makes.front();
+        fontSize(12.0f);
+        kind = fitText(kind, textW);
+        label(textX, top + 36.0f, kind.c_str(), theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawAvatar(tone.user.avatarUrl, tone.user.username, textX + 9.0f, top + 60.0f, 9.0f);
+        const float creatorW = drawT3kLink(textX + 24.0f, top + 60.0f, tone.user.name(), tone.user.url, 12.0f,
+                                           ALIGN_LEFT | ALIGN_MIDDLE);
+        if (!tone.license.empty())
+        {
+            const std::string license = "License: " + t3k::licenseLabel(tone.license);
+            label(textX + 24.0f + creatorW + 16.0f, top + 60.0f, license.c_str(), theme::textDim, 11.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        drawT3kLink(textX, top + 84.0f, "View on TONE3000", tone.url, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (!tone.description.empty())
+        {
+            // as much of it as fits beside the image
+            save();
+            scissor(textX, top + 98.0f, textW, std::max(0.0f, imageS - 98.0f));
+            fontSize(11.0f);
+            fillColor(theme::textDim);
+            textAlign(ALIGN_LEFT | ALIGN_TOP);
+            textBox(textX, top + 100.0f, textW, tone.description.c_str());
+            restore();
+        }
+
+        // the models: which architecture (NAM), then the list
+        float row = top + imageS + 14.0f;
+        if (!t3k::playableFormat(tone.format))
+        {
+            label(x + 4.0f, row + 14.0f, (t3k::formatLabel(tone.format) + " tones don't play in Xythos: it plays NAM "
+                                          "models and IRs.").c_str(),
+                  theme::warn, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            drawT3kPoweredBy(x, y, w, h);
+            return;
+        }
+        const std::vector<std::string> architectures = t3k::architecturesOf(tone);
+        if (architectures.size() > 1)
+        {
+            float ax = x;
+            for (size_t i = 0; i < architectures.size(); ++i)
+            {
+                drawButton({ ax, row, 76.0f, 26.0f }, t3k::architectureLabel(architectures[i]).c_str(),
+                           architectures[i] == state.architecture, theme::accent, Hit::T3kArch, static_cast<int>(i));
+                ax += 82.0f;
+            }
+            label(ax + 6.0f, row + 13.0f, "Pick a model to hear it; double-click to add it", theme::textDim, 11.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+            row += 34.0f;
+        }
+        const float listY = row, listH = y + h - 24.0f - listY;
+        constexpr float modelH = 30.0f;
+        const int count = static_cast<int>(state.models.size());
+        const float contentH = count * modelH;
+        float listW = w;
+        fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
+        if (contentH > listH)
+        {
+            listW -= kListBarWidth + 4.0f;
+            drawListScrollBar(x + listW + 4.0f, listY, listH, contentH);
+        }
+        if (count == 0)
+            label(x + 4.0f, listY + 14.0f,
+                  state.modelsLoading ? "Loading…" : !state.error.empty() ? state.error.c_str() : "No models.",
+                  state.error.empty() ? theme::textDim : theme::bad, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        save();
+        scissor(x, listY, listW, std::max(0.0f, listH));
+        for (int i = 0; i < count; ++i)
+        {
+            const t3k::Model& model = state.models[static_cast<size_t>(i)];
+            const Rect r { x, listY + i * modelH - fListScroll, listW, modelH - 2.0f };
+            if (r.y + r.h < listY || r.y > listY + listH)
+                continue;
+            const bool hover = fMouseY >= listY && fMouseY < listY + listH && r.contains(fMouseX, fMouseY);
+            if (fPickKey == "t3k:" + std::to_string(model.id))
+                drawPickOutline(r, 5.0f);
+            else if (hover)
+                fillRect(r.x, r.y, r.w, r.h, theme::tileHover, 5.0f);
+            std::string right = service.downloading(model.id) ? "Downloading…"
+                              : model.size.empty() || model.size == "custom" ? std::string()
+                                                                              : model.size;
+            if (!right.empty() && right != "Downloading…")
+                right[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(right[0])));
+            fontSize(13.0f);
+            const std::string name = fitText(model.name.empty() ? tone.title : model.name, r.w - 130.0f);
+            label(r.x + 10.0f, r.y + r.h / 2, name.c_str(), theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            label(r.x + r.w - 10.0f, r.y + r.h / 2, right.c_str(), theme::textDim, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            const float hitTop = std::max(r.y, listY), hitBottom = std::min(r.y + r.h, listY + listH);
+            if (hitBottom > hitTop)
+                fHits.push_back({ { r.x, hitTop, r.w, hitBottom - hitTop }, Hit::T3kModel, i });
+        }
+        restore();
+        drawT3kPoweredBy(x, y, w, h + 6.0f);
+    }
+
+    // A small T3K mark on a dark backing, bottom right of a block's image: where its tone came from
+    void drawT3kBadge(float right, float bottom, float h)
+    {
+        const float w = h * 470.0f / 160.0f;
+        fillRect(right - w - 8.0f, bottom - h - 6.0f, w + 8.0f, h + 6.0f, Color(0, 0, 0, 0.75f), 3.0f);
+        drawT3kLogo(right - w - 4.0f, bottom - h / 2 - 3.0f, h, true);
+    }
+
     void drawSettingsDialog()
     {
         fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
         const float w = std::min(800.0f, fWidth - 64.0f);
-        const float h = std::min(536.0f, fHeight - 48.0f);
+        const float h = std::min(t3k::available() ? 576.0f : 536.0f, fHeight - 48.0f);
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -10330,6 +11502,47 @@ private:
         label(controlX + 88.0f, row + 14.0f, "for touchscreens: hold for right-click or help, drag to scroll",
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
+
+        // TONE3000 (owner, 2026-12-07): on or off, the account, and "Powered by TONE3000"
+        if (t3k::available())
+        {
+            rowLabel("TONE3000");
+            drawButton({ controlX, row, 72.0f, 28.0f }, fSettings.tone3000 ? "On" : "Off", fSettings.tone3000,
+                       theme::accent, Hit::SettingsTone3000, 0);
+            float cx = controlX + 88.0f;
+            if (fSettings.tone3000)
+            {
+                t3k::Service& service = t3kService();
+                if (service.authState() == t3k::Service::AuthState::SignedIn)
+                {
+                    const std::optional<t3k::User>& user = service.user();
+                    const std::string who = user ? "Signed in as @" + user->username : std::string("Signed in");
+                    if (user)
+                    {
+                        drawAvatar(user->avatarUrl, user->username, cx + 10.0f, row + 14.0f, 10.0f);
+                        cx += 26.0f;
+                    }
+                    label(cx, row + 14.0f, who.c_str(), theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                    fontSize(12.0f);
+                    Rectangle<float> bounds;
+                    cx += textBounds(0, 0, who.c_str(), nullptr, bounds) + 12.0f;
+                    drawButton({ cx, row, 92.0f, 28.0f }, "Sign Out", false, theme::accent, Hit::T3kSignOut, 0);
+                }
+                else if (service.authState() == t3k::Service::AuthState::Waiting)
+                {
+                    label(cx, row + 14.0f, "Waiting for your browser…", theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                    drawButton({ cx + 180.0f, row, 80.0f, 28.0f }, "Cancel", false, theme::accent, Hit::T3kCancel, 0);
+                }
+                else
+                    drawButton({ cx, row, 92.0f, 28.0f }, "Sign In…", false, theme::accent, Hit::T3kSignIn, 0);
+            }
+            else
+                label(cx, row + 14.0f, "tones from TONE3000 in Add Block", theme::textDim, 11.0f,
+                      ALIGN_LEFT | ALIGN_MIDDLE);
+            drawT3kLink(x + w - 24.0f, row + 14.0f, "Powered by TONE3000", "https://www.tone3000.com", 11.0f,
+                        ALIGN_RIGHT | ALIGN_MIDDLE);
+            row += rowH;
+        }
 
         // A fixed look per theme (owner, 2026-11-08): six to a row, each with its colours along the bottom edge
         rowLabel("Theme");
@@ -10563,6 +11776,12 @@ private:
     bool fScanned = false;
 
     std::map<std::string, std::unique_ptr<NanoImage>> fImages;        // by image path
+    struct SidecarCheck {
+        std::string image;  // the sidecar found, "" for none
+        int64_t mtime = 0;  // its modification time (its zip's), to see it change
+        std::chrono::steady_clock::time_point checked {};
+    };
+    std::map<std::string, SidecarCheck> fSidecars;                     // by the NAM model's or IR's path
     // The built-in block images (BlockImages.cpp), by typeId: the full ones (the block panel's) are freed once a few
     // others have been drawn since, so browsing every block doesn't keep every image in memory; thumbnails stay.
     struct CachedImage {
@@ -10687,6 +11906,23 @@ private:
     int fPreviewReplaceSlot = -1;
     std::string fPickKey;          // the picked row or item (pickKey()); empty: none
     std::string fPickLabel;        // its name, for the dialog's footer
+
+    // TONE3000 (owner, 2026-12-07; docs/Architecture.md, "TONE3000"): the service, made when it's first needed (its
+    // sign-in is read from the system's keychain), and Add Block's TONE3000 pane
+    std::unique_ptr<t3k::Service> fT3k;
+    enum class T3kView { List, Details };
+    bool fT3kPane = false;                 // Add Block shows TONE3000 in place of a category
+    T3kView fT3kView = T3kView::List;
+    t3k::List fT3kList = t3k::List::Favorited;
+    int64_t fT3kTone = 0;                  // the tone whose details are shown
+    std::string fT3kFormat = "nam";        // what Browse TONE3000 looks for: "nam" or "ir"
+    int64_t fT3kPendingModel = 0;          // the model picked in the details, downloading, to be heard when it's here
+    bool fT3kCommitPending = false;        // ... and kept (it was double-clicked)
+    std::optional<t3k::BlockOrigin> fT3kRedownload; // a block's model to get again once signed in
+    std::vector<std::string> fT3kLinks;    // the TONE3000 pages Hit::T3kLink opens, this frame
+    std::map<std::string, std::unique_ptr<NanoImage>> fT3kImages; // tone images and avatars, by URL (memory only)
+    NanoImage fT3kLogo, fT3kMark;
+    bool fT3kLogosTried = false;
     bool fScrollToPick = false;    // scroll the list to show it (picked with the arrow keys)
     int fItemColumns = 1;          // the block types' grid, as drawn
     std::vector<Field> fDrawnFields;
