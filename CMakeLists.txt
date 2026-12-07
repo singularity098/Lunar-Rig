@@ -223,7 +223,9 @@ target_include_directories(xythos-engine PUBLIC src)
 # TONE3000's publishable key for this integration (t3k_pub_..., made in TONE3000's Settings > API Keys): the OAuth
 # client_id. Publishable keys are meant to ship in apps; never put a secret key (t3k_cs_...) here. Empty: TONE3000
 # shows as unavailable.
-set(XYTHOS_TONE3000_CLIENT_ID "" CACHE STRING "TONE3000 publishable key (OAuth client_id) for the integration")
+# The owner's publishable key (a public OAuth client id, safe to ship; given 2026-12-07). Never the secret key.
+set(XYTHOS_TONE3000_CLIENT_ID "t3k_pub_MIfTxfnh5jNh4F33eHErHdt4OjnGJwpZ" CACHE STRING
+    "TONE3000 publishable key (OAuth client_id) for the integration; empty leaves TONE3000 out")
 if(XYTHOS_TONE3000_CLIENT_ID)
   if(XYTHOS_TONE3000_CLIENT_ID MATCHES "^t3k_cs_")
     message(FATAL_ERROR "XYTHOS_TONE3000_CLIENT_ID is a secret key: use the publishable key (t3k_pub_...)")

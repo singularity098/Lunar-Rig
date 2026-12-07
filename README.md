@@ -147,7 +147,7 @@ The plugins are written to `build/bin/` (`xythos.vst3` and `xythos.lv2`, and `xy
 
 To run the tests: `ctest --test-dir build --output-on-failure`.
 
-TONE3000 needs a publishable API key ([tone3000.com](https://www.tone3000.com) → Settings → API Keys): add `-DXYTHOS_TONE3000_CLIENT_ID=t3k_pub_…` to the first `cmake` command. Without one, TONE3000 is left out of the build's Add Block. Never use the secret key (`t3k_cs_…`); CMake refuses it.
+TONE3000 uses Xythos's publishable API key, the default of `XYTHOS_TONE3000_CLIENT_ID`. A fork that ships its own builds should use its own key ([tone3000.com](https://www.tone3000.com) → Settings → API Keys); `-DXYTHOS_TONE3000_CLIENT_ID=` leaves TONE3000 out. Never use a secret key (`t3k_cs_…`); CMake refuses it.
 
 ## Contributing
 

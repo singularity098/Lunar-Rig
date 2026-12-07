@@ -9825,7 +9825,10 @@ private:
                 continue;
             }
 
-            NanoImage* img = row.entry == nullptr ? typeImage(row.type, true)
+            // a file's sidecar image (My Amp.png next to My Amp.nam) first, as its blocks show it
+            NanoImage* const sidecar = row.entry == nullptr ? nullptr : image(sidecarFor(row.entry->path));
+            NanoImage* img = sidecar != nullptr ? sidecar
+                           : row.entry == nullptr ? typeImage(row.type, true)
                            : row.type == &kIrBlockDescriptor
                                ? cabImage(cabImageFor(row.entry->hash, row.entry->path), true)
                            : namGear(row.entry->gearType, row.entry->path) == NamGear::Pedal
