@@ -29,8 +29,9 @@ constexpr double kMaxWindowMs = 120.0;
 // What the pitch blocks share: a delay line per channel and N voices per channel reading it, a period finder and a
 // pitch tracker on the mono input (so windows can be pitch-synchronous), a tone filter per channel, the window.
 //
-// HQ mode (block config "hq": true; BlockDescriptor::hq shows the panel's Quality button): each voice is a spectral
-// shifter (dsp/SpectralShifter.hpp) instead, and the dry signal is delayed to match; the block reports that latency.
+// HQ mode (block config "hq": true, at the "hqLatency" step; BlockDescriptor::hq shows the panel's Quality menu): each
+// voice is a spectral shifter (dsp/SpectralShifter.hpp) instead, and the dry signal is delayed to match; the block
+// reports that latency.
 // Blocks process in chunks of kChunk samples: beginChunk() runs the HQ voices over the chunk, then per sample dryIn()
 // gives the dry sample (delayed in HQ; in the standard mode it also feeds the delay line) and voice() a voice's
 // output. In HQ a voice's ratio takes effect from the next chunk (0.7 ms later). Voices a block marks inactive
@@ -93,6 +94,7 @@ protected:
     void configureHq(const nlohmann::json& config)
     {
         fHq = hqFromConfig(config);
+        fHqLatencyMs = hqLatencyFromConfig(config);
         if (fHq)
             prepareHq();
         reset();
@@ -201,7 +203,7 @@ private:
     void prepareHq()
     {
         for (SpectralShifter& shifter : fHqVoices)
-            shifter.prepare(fSampleRate);
+            shifter.prepare(fSampleRate, fHqLatencyMs);
         for (DelayLine& line : fHqDry)
             line.prepare(fHqVoices[0].latency() + 8);
     }
@@ -225,6 +227,7 @@ private:
     PeriodFinder fFinder;
 
     bool fHq = false;
+    int fHqLatencyMs = kHqLegacyLatencyMs;
     SpectralShifter fHqVoices[N];
     DelayLine fHqDry[2];
     float fHqIn[2][kChunk] {};
