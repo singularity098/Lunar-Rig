@@ -155,6 +155,13 @@ std::string lookaheadText(double ms)
     return ms > 0.0 ? std::to_string(static_cast<int>(std::lround(ms))) + " ms" : std::string("Off");
 }
 
+// The Quality button's text: Standard, or HQ and its latency in ms ("HQ 150 ms" is too wide for the button; the menu
+// says ms)
+std::string qualityText(const nlohmann::json& config)
+{
+    return hqFromConfig(config) ? "HQ " + std::to_string(hqLatencyFromConfig(config)) : std::string("Standard");
+}
+
 constexpr const char* kLookaheadHelp =
     "Lets the pedal hear your notes a few milliseconds before it plays them, so it can find each note's pitch "
     "before the note starts: notes start on time, without wrong notes from the pick's attack. The whole plugin's "
@@ -169,9 +176,12 @@ constexpr const char* kA2SizeHelp =
 constexpr const char* kQualityHelp =
     "Standard or HQ pitch shifting. Standard has no delay, but a slight warble, most on low notes and chords. HQ "
     "shifts in the frequency domain: much cleaner, especially on single notes, fifths and big intervals, but the "
-    "pedal's sound comes about 150 ms late (more than you can play against live; your DAW makes up for it on "
-    "playback and recording) and it uses more CPU. Shimmer and Pitch Delay hide the delay inside their tails and "
-    "repeats, so in them HQ adds none (Pitch Delay's shortest repeats become about 150 ms). Click to switch.";
+    "pedal's sound comes late, by the time you pick (25, 40, 60, 75 or 150 ms), and it uses more CPU. The shorter the "
+    "delay, the easier it is to play against live, and the more chords and low notes smear and the further notes "
+    "shifted down drift out of tune (by about 10 cents at 25-40 ms): 25-40 ms suits leads and shifts up, 60-75 ms "
+    "keeps chords and low strings nearly as clean as 150 ms. Your DAW makes up for the "
+    "delay on playback and recording. Shimmer and Pitch Delay hide the delay inside their tails and repeats, so in "
+    "them HQ adds none (Pitch Delay's shortest repeats become as long as it). Click to pick.";
 constexpr const char* kTrackingHelp =
     "How this pedal hears your notes. Mono (the default) follows single notes: it's the fastest and surest, and "
     "chords confuse it. Poly hears every note of a chord: the synths give each note its own voice (up to six), and "
@@ -220,7 +230,7 @@ enum class Hit {
     FaceSwitch,   // a pedal image's footswitch; index = position in the chain: turn the block on or off
     A2Size,       // index = position in the chain
     Lookahead,    // index = position in the chain: a menu of the lookaheads
-    Quality,      // index = position in the chain: toggles the "hq" config
+    Quality,      // index = position in the chain: a menu of Standard and the HQ latencies ("hq", "hqLatency")
     Tracking,     // index = position in the chain: toggles the "poly" config (Mono or Poly)
     Choice,       // index = host parameter; click opens a menu of the choices
     InClip,
@@ -298,6 +308,7 @@ enum class MenuAction {
     PresetLoad,   // arg = index in fMenuPresets (the preset folder's presets)
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
+    SetQuality,   // arg = 0 for Standard, else 1 + index in kHqLatenciesMs, for the block fMenuTile
     CabImage,     // the Cab Image dialog for the IR block fMenuTile
 };
 
@@ -1581,10 +1592,23 @@ protected:
         }
 
         case Hit::Quality: {
-            beginEdit();
-            nlohmann::json& config = fChain.blocks[hit->index].config;
-            config["hq"] = !hqFromConfig(config);
-            sendChain();
+            fMenuTile = hit->index;
+            fMenuParam = kNoParam;
+            const nlohmann::json& config = fChain.blocks[hit->index].config;
+            const bool hq = hqFromConfig(config);
+            const int latency = hqLatencyFromConfig(config);
+            std::vector<MenuEntry> entries;
+            MenuEntry standard { "Standard (no delay)", MenuAction::SetQuality, 0 };
+            standard.current = !hq;
+            entries.push_back(std::move(standard));
+            for (size_t i = 0; i < std::size(kHqLatenciesMs); ++i)
+            {
+                MenuEntry item { "HQ " + std::to_string(kHqLatenciesMs[i]) + " ms", MenuAction::SetQuality,
+                                 static_cast<int>(i) + 1 };
+                item.current = hq && kHqLatenciesMs[i] == latency;
+                entries.push_back(std::move(item));
+            }
+            openMenu(hit->rect.x, hit->rect.y + hit->rect.h + 4.0f, std::move(entries), 180.0f);
             return true;
         }
 
@@ -3639,6 +3663,18 @@ private:
             {
                 beginEdit();
                 fChain.blocks[fMenuTile].config["lookahead"] = kLookaheads[entry.arg];
+                sendChain();
+            }
+            break;
+        case MenuAction::SetQuality:
+            if (fMenuTile >= 0 && fMenuTile < static_cast<int>(fChain.blocks.size()) && entry.arg >= 0
+                && entry.arg <= static_cast<int>(std::size(kHqLatenciesMs)))
+            {
+                beginEdit();
+                nlohmann::json& config = fChain.blocks[fMenuTile].config;
+                config["hq"] = entry.arg > 0;
+                if (entry.arg > 0)
+                    config["hqLatency"] = kHqLatenciesMs[entry.arg - 1];
                 sendChain();
             }
             break;
@@ -8723,9 +8759,10 @@ private:
             if (control.cell == Cell::Quality)
             {
                 const bool hq = hqFromConfig(block.config);
+                const std::string text = qualityText(block.config);
                 label(cx, cy - 26.0f, "Quality", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-                drawButton({ cx - 42.0f, cy - 14.0f, 84.0f, 28.0f }, hq ? "HQ" : "Standard", hq, theme::accent,
-                           Hit::Quality, fSelected);
+                drawButton({ cx - 42.0f, cy - 14.0f, 84.0f, 28.0f }, text.c_str(), hq, theme::accent, Hit::Quality,
+                           fSelected);
                 continue;
             }
             if (control.cell == Cell::Tracking)

@@ -1,6 +1,23 @@
 --- a/signalsmith-stretch.h
 +++ b/signalsmith-stretch.h
-@@ -696,6 +696,8 @@
+@@ -68,11 +68,14 @@
+ 	}
+ 
+ 	// Manual setup
+-	void configure(int nChannels, int blockSamples, int intervalSamples, bool splitComputation=false) {
++	// Xythos: `asymmetry` (0 to 1) moves the analysis window's peak towards the newest input and the synthesis
++	// window's towards the oldest output: the latency falls (by about half the block at 0.5) while the block, and so
++	// the frequency resolution, stays the same. 0 is upstream's symmetric window.
++	void configure(int nChannels, int blockSamples, int intervalSamples, bool splitComputation=false, Sample asymmetry=0) {
+ 		_splitComputation = splitComputation;
+ 		channels = nChannels;
+ 		stft.configure(channels, channels, blockSamples, intervalSamples + 1);
+-		stft.setInterval(intervalSamples, stft.kaiser);
++		stft.setInterval(intervalSamples, stft.kaiser, asymmetry);
+ 		stft.reset(Sample(0.1));
+ 		stashedInput = stft.input;
+ 		stashedOutput = stft.output;
+@@ -696,6 +699,8 @@
  		// Preliminary output prediction from phase-vocoder
  		if (step < size_t(channels)) {
  			int c = int(step);
@@ -9,7 +26,7 @@
  			Band *bins = bandsForChannel(c);
  			auto *predictions = predictionsForChannel(c);
  			for (int b = 0; b < bands; ++b) {
-@@ -710,8 +712,14 @@
+@@ -710,8 +715,14 @@
  				prediction.input = getFractional<&Band::input>(c, lowIndex, fracIndex);
  
  				auto &outputBin = bins[b];
@@ -26,7 +43,7 @@
  				Complex phase = _impl::mul(outputBin.output, freqTwist);
  				outputBin.output = phase/(std::max(prevEnergy, prediction.energy) + noiseFloor);
  			}
-@@ -785,6 +793,10 @@
+@@ -785,6 +796,10 @@
  					}
  				}
  
@@ -37,7 +54,7 @@
  				outputBin.output = prediction.makeOutput(phase);
  				
  				// All other bins are locked in phase
-@@ -870,6 +882,26 @@
+@@ -870,6 +885,26 @@
  					++end;
  				}
  				Sample avgBand = bandSum/energySum;

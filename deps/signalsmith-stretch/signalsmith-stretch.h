@@ -68,11 +68,14 @@ struct SignalsmithStretch {
 	}
 
 	// Manual setup
-	void configure(int nChannels, int blockSamples, int intervalSamples, bool splitComputation=false) {
+	// Xythos: `asymmetry` (0 to 1) moves the analysis window's peak towards the newest input and the synthesis
+	// window's towards the oldest output: the latency falls (by about half the block at 0.5) while the block, and so
+	// the frequency resolution, stays the same. 0 is upstream's symmetric window.
+	void configure(int nChannels, int blockSamples, int intervalSamples, bool splitComputation=false, Sample asymmetry=0) {
 		_splitComputation = splitComputation;
 		channels = nChannels;
 		stft.configure(channels, channels, blockSamples, intervalSamples + 1);
-		stft.setInterval(intervalSamples, stft.kaiser);
+		stft.setInterval(intervalSamples, stft.kaiser, asymmetry);
 		stft.reset(Sample(0.1));
 		stashedInput = stft.input;
 		stashedOutput = stft.output;

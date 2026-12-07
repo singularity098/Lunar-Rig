@@ -41,7 +41,7 @@ public:
         fMix.prepare(sampleRate);
         fFeedbackHighPass.setLowPass(sampleRate, 150.0);
         if (fHq)
-            fHqShifter.prepare(sampleRate);
+            fHqShifter.prepare(sampleRate, fHqLatencyMs);
         applyAll();
         reset();
     }
@@ -51,8 +51,9 @@ public:
     bool configure(const nlohmann::json& config) override
     {
         fHq = hqFromConfig(config);
+        fHqLatencyMs = hqLatencyFromConfig(config);
         if (fHq)
-            fHqShifter.prepare(fSampleRate);
+            fHqShifter.prepare(fSampleRate, fHqLatencyMs);
         reset();
         return true;
     }
@@ -180,6 +181,7 @@ private:
     float fLastL = 0.0f, fLastR = 0.0f;
     bool fSnap = true;
     bool fHq = false;
+    int fHqLatencyMs = kHqLegacyLatencyMs;
     SpectralShifter fHqShifter;
     float fHqIn[kHqChunk] {};
     float fHqOut[kHqChunk] {};

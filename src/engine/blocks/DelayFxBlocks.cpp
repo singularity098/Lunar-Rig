@@ -183,20 +183,21 @@ public:
         fFeedback.prepare(sampleRate);
         fMix.prepare(sampleRate);
         if (fHq)
-            fHqShifter.prepare(sampleRate);
+            fHqShifter.prepare(sampleRate, fHqLatencyMs);
         updateTime();
         updateTone();
         reset();
     }
 
     // "hq": the repeats are shifted by a spectral shifter (cleaner, no splice warble). The repeat is read that much
-    // earlier from the delay line, so the echoes still land on time, down to the shifter's latency (about 150 ms;
-    // shorter times play at that). The dry signal isn't delayed, so the block reports no latency.
+    // earlier from the delay line, so the echoes still land on time, down to the shifter's latency (the "hqLatency"
+    // step, 25 to 150 ms; shorter times play at that). The dry signal isn't delayed, so the block reports no latency.
     bool configure(const nlohmann::json& config) override
     {
         fHq = hqFromConfig(config);
+        fHqLatencyMs = hqLatencyFromConfig(config);
         if (fHq)
-            fHqShifter.prepare(fSampleRate);
+            fHqShifter.prepare(fSampleRate, fHqLatencyMs);
         reset();
         return true;
     }
@@ -353,6 +354,7 @@ private:
     Smoother fTime, fFeedback, fMix;
     bool fSnap = true;
     bool fHq = false;
+    int fHqLatencyMs = kHqLegacyLatencyMs;
     SpectralShifter fHqShifter;
     float fHqIn[2][kHqChunk] {};
     float fHqOut[2][kHqChunk] {};

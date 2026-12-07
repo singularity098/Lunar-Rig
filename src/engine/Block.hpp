@@ -208,6 +208,31 @@ inline bool hqFromConfig(const nlohmann::json& config)
     return it->is_number() && it->get<double>() >= 0.5;
 }
 
+// HQ's latencies (owner, 2026-12-07: 150 ms wasn't playable): the Quality menu offers HQ at each of these (ms), and
+// the "hqLatency" block config picks one (dsp/SpectralShifter.hpp has each step's window). A shorter one smears
+// chords and low notes more. Blocks saved before the steps have no "hqLatency" and keep 150 ms, the last step. Never
+// remove or change one: the values are stored.
+inline constexpr int kHqLatenciesMs[] = { 25, 40, 60, 75, 150 };
+inline constexpr int kHqLegacyLatencyMs = 150;
+
+// The "hqLatency" block config: the listed latency nearest to it; absent or not a number: 150 ms
+inline int hqLatencyFromConfig(const nlohmann::json& config)
+{
+    if (!config.is_object())
+        return kHqLegacyLatencyMs;
+    const auto it = config.find("hqLatency");
+    if (it == config.end() || !it->is_number())
+        return kHqLegacyLatencyMs;
+    const double ms = it->get<double>();
+    if (!std::isfinite(ms))
+        return kHqLegacyLatencyMs;
+    int best = kHqLatenciesMs[0];
+    for (const int step : kHqLatenciesMs)
+        if (std::abs(step - ms) < std::abs(best - ms))
+            best = step;
+    return best;
+}
+
 // The "poly" block config (BlockDescriptor::poly): true for Poly tracking; absent, false or not an object: Mono
 inline bool polyFromConfig(const nlohmann::json& config)
 {
