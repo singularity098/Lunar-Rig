@@ -215,9 +215,22 @@ add_library(xythos-engine STATIC
   src/state/Paths.cpp
   src/state/Preset.cpp
   src/state/Settings.cpp
+  src/state/Sha256.cpp
+  src/state/Tone3000.cpp
   src/state/UpdateCheck.cpp
   src/state/UserImages.cpp)
 target_include_directories(xythos-engine PUBLIC src)
+# TONE3000's publishable key for this integration (t3k_pub_..., made in TONE3000's Settings > API Keys): the OAuth
+# client_id. Publishable keys are meant to ship in apps; never put a secret key (t3k_cs_...) here. Empty: TONE3000
+# shows as unavailable.
+set(XYTHOS_TONE3000_CLIENT_ID "" CACHE STRING "TONE3000 publishable key (OAuth client_id) for the integration")
+if(XYTHOS_TONE3000_CLIENT_ID)
+  if(XYTHOS_TONE3000_CLIENT_ID MATCHES "^t3k_cs_")
+    message(FATAL_ERROR "XYTHOS_TONE3000_CLIENT_ID is a secret key: use the publishable key (t3k_pub_...)")
+  endif()
+  set_source_files_properties(src/state/Tone3000.cpp PROPERTIES
+    COMPILE_DEFINITIONS "XYTHOS_TONE3000_CLIENT_ID=\"${XYTHOS_TONE3000_CLIENT_ID}\"")
+endif()
 # The plugin's version (the update check compares it with the latest release)
 target_compile_definitions(xythos-engine PUBLIC XYTHOS_VERSION="${PROJECT_VERSION}"
   XYTHOS_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} XYTHOS_VERSION_MINOR=${PROJECT_VERSION_MINOR}
@@ -318,6 +331,8 @@ dpf_add_plugin(xythos
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
     src/ui/TextEdit.cpp
+    src/ui/Tone3000Logos.cpp
+    src/ui/Tone3000Platform.cpp
     src/ui/RasterImage.cpp
     src/ui/Vsync.cpp
     src/ui/WebpImage.cpp
@@ -333,8 +348,12 @@ target_link_libraries(xythos PUBLIC xythos-engine webpdecoder)
 # stb_image (deps/stb, header only) for PNG and JPEG, in RasterImage.cpp
 target_include_directories(xythos SYSTEM PUBLIC deps/stb)
 if(WIN32)
-  # ShellExecute (Fretbored link); IFileOpenDialog (folder picker); WinHTTP (update check)
-  target_link_libraries(xythos PUBLIC shell32 ole32 winhttp)
+  # ShellExecute (Fretbored link); IFileOpenDialog (folder picker); WinHTTP (update check, TONE3000); Winsock (the
+  # TONE3000 sign-in's loopback server); DPAPI (its tokens)
+  target_link_libraries(xythos PUBLIC shell32 ole32 winhttp ws2_32 crypt32)
+elseif(APPLE)
+  # the Keychain (TONE3000's tokens)
+  target_link_libraries(xythos PUBLIC "-framework Security" "-framework CoreFoundation")
 endif()
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -382,6 +401,8 @@ if(XYTHOS_BUILD_TESTS)
     tests/SettingsTests.cpp
     tests/SynthTests.cpp
     tests/TextEditTests.cpp
+    tests/Tone3000PlatformTests.cpp
+    tests/Tone3000Tests.cpp
     tests/ThirdSetTests.cpp
     tests/TrackingTests.cpp
     tests/TunerTests.cpp
@@ -397,13 +418,17 @@ if(XYTHOS_BUILD_TESTS)
     src/ui/KnobImages.cpp
     src/ui/LedImages.cpp
     src/ui/LogoImage.cpp
+    src/ui/OpenUrl.cpp
+    src/ui/Tone3000Platform.cpp
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
     src/ui/RasterImage.cpp
     src/ui/TextEdit.cpp
     src/ui/WebpImage.cpp)
   if(WIN32)
-    target_link_libraries(xythos-tests PRIVATE winhttp)
+    target_link_libraries(xythos-tests PRIVATE winhttp ws2_32 crypt32 shell32)
+  elseif(APPLE)
+    target_link_libraries(xythos-tests PRIVATE "-framework Security" "-framework CoreFoundation")
   endif()
   target_include_directories(xythos-tests PRIVATE tests deps/doctest src)
   target_include_directories(xythos-tests SYSTEM PRIVATE deps/stb)

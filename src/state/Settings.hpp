@@ -41,6 +41,8 @@ struct Settings {
     // Touch mode (owner, 2026-11-08: a touchscreen on the pedalboard): a long press acts as a right-click (or shows the
     // help), dragging scrolls the chain and lists, taps reach controls a little outside them, no hover help
     bool touchMode = false;
+    // TONE3000 in Add Block and Settings (owner, 2026-12-07; on by default, off hides it)
+    bool tone3000 = true;
     std::string dismissedUpdate; // the release whose banner was closed: it and older ones stay hidden
     std::map<std::string, std::string> cabImages; // IR content hash -> the built-in cab image the user picked for it
     std::map<std::string, std::string> pedalImages; // NAM pedal content hash -> the generic pedal image picked for it

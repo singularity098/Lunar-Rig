@@ -100,3 +100,60 @@ TEST_CASE("an image file is imported by copying it into the library")
     CHECK(readFile(pathFromUtf8(userImagePath(ImageKind::Cab, "Cab.jpg"))) == "\xff\xd8\xff cab");
     CHECK_FALSE(importUserImage(ImageKind::Cab, pathToUtf8(source)));
 }
+
+TEST_CASE("a sidecar image next to a model is found by its name, in either case of extension")
+{
+    ImageFixture fixture;
+    const fs::path dir = fixture.root / "models";
+    fs::create_directories(dir);
+    const std::string model = pathToUtf8(dir / "My Amp.nam");
+    writeFileAtomic(dir / "My Amp.nam", "{}");
+    CHECK(findSidecarImage(model).empty());
+    writeFileAtomic(dir / "My Amp.JPG", "\xff\xd8\xff\xe0 jpeg");
+    CHECK(fs::path(findSidecarImage(model)).filename() == "My Amp.JPG");
+    // .png comes first
+    writeFileAtomic(dir / "My Amp.png", pngBytes('\x08'));
+    CHECK(findSidecarImage(model) == pathToUtf8(dir / "My Amp.png"));
+    // another model's image isn't its sidecar, nor is a file without an extension's
+    CHECK(findSidecarImage(pathToUtf8(dir / "Other.nam")).empty());
+    CHECK(findSidecarImage(pathToUtf8(dir / "noext")).empty());
+    CHECK(findSidecarImage("").empty());
+}
+
+TEST_CASE("a sidecar image is written next to its model with the image's own extension, replacing the old one")
+{
+    ImageFixture fixture;
+    testing::setEnv("XYTHOS_CACHE_DIR", pathToUtf8(fixture.root / "cache"));
+    const fs::path dir = fixture.root / "models";
+    fs::create_directories(dir);
+    const std::string model = pathToUtf8(dir / "Lead.nam");
+    std::string error;
+    // the model must exist
+    CHECK_FALSE(writeSidecarImage(model, pngBytes('\x08'), &error));
+    writeFileAtomic(dir / "Lead.nam", "{}");
+    CHECK(canWriteSidecar(model));
+    CHECK_FALSE(writeSidecarImage(model, "GIF89a", &error));
+    CHECK(!error.empty());
+
+    writeFileAtomic(dir / "Lead.jpeg", "\xff\xd8\xff\xe0 old");
+    const std::optional<std::string> written = writeSidecarImage(model, pngBytes('\x08'));
+    REQUIRE(written);
+    CHECK(*written == pathToUtf8(dir / "Lead.png"));
+    CHECK(readFile(dir / "Lead.png") == pngBytes('\x08'));
+    CHECK_FALSE(fs::exists(dir / "Lead.jpeg")); // the old one went, so the new one shows
+    CHECK(findSidecarImage(model) == *written);
+    CHECK(sidecarExtension(std::string("RIFF\0\0\0\0WEBPVP8 ", 16)) == ".webp");
+    CHECK(sidecarExtension("\xff\xd8\xff\xe0") == ".jpg");
+
+    // not inside a zip, nor next to Xythos's own copies in the cache
+    CHECK_FALSE(canWriteSidecar(pathToUtf8(dir / "pack.zip") + "!/Lead.nam"));
+    fs::create_directories(fixture.root / "cache" / "tone3000");
+    writeFileAtomic(fixture.root / "cache" / "tone3000" / "x.nam", "{}");
+    CHECK_FALSE(canWriteSidecar(pathToUtf8(fixture.root / "cache" / "tone3000" / "x.nam")));
+}
+
+TEST_CASE("the stock image's marker is never a library id")
+{
+    ImageFixture fixture;
+    CHECK(userImagePath(ImageKind::Amp, kStockImageId).empty());
+}

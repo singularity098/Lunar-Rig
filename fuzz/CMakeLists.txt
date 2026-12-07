@@ -10,6 +10,7 @@ set(XYTHOS_FUZZ_TARGETS
   FuzzSettings.cpp
   FuzzStbImage.cpp
   FuzzText.cpp
+  FuzzTone3000.cpp
   FuzzWebp.cpp)
 list(TRANSFORM XYTHOS_FUZZ_TARGETS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 set(XYTHOS_FUZZ_UI_SOURCES ${CMAKE_SOURCE_DIR}/src/ui/RasterImage.cpp ${CMAKE_SOURCE_DIR}/src/ui/TextEdit.cpp

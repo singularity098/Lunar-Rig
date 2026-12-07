@@ -8,6 +8,7 @@
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
 #include "state/Preset.hpp"
+#include "state/Tone3000.hpp"
 #include "state/UserImages.hpp"
 
 #include <miniz.h>
@@ -357,4 +358,55 @@ TEST_CASE("a preset's embedded files only go into the cache, under their real co
         REQUIRE(loaded);
         CHECK(loaded->sources[0] == FileSource::Embedded);
     }
+}
+
+TEST_CASE("an exported preset carries a model's sidecar image, which lands next to the extracted copy")
+{
+    PresetFixture fixture;
+    const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + std::string(16, '\0') + "\x08 pixels";
+    writeFileAtomic(fixture.root / "lib" / "Amp.PNG", png);
+    const std::string embedded = pathToUtf8(fixture.root / "Sidecar.xythos");
+    REQUIRE(savePresetFile(embedded, fixture.preset(), true));
+    fs::remove_all(fixture.root / "lib");
+
+    const std::optional<LoadedPreset> loaded = loadPresetFile(embedded, nullptr);
+    REQUIRE(loaded);
+    REQUIRE(loaded->sources[0] == FileSource::Embedded);
+    const std::string path = loaded->preset.chain.blocks[0].config["path"];
+    const std::string sidecar = findSidecarImage(path);
+    CHECK(fs::path(pathFromUtf8(sidecar)).filename() == "Amp.png");
+    CHECK(readFile(pathFromUtf8(sidecar)) == png);
+    // the IR had none
+    CHECK(findSidecarImage(loaded->preset.chain.blocks[1].config["path"]).empty());
+}
+
+TEST_CASE("an exported preset never embeds a model from TONE3000, but keeps where it came from")
+{
+    PresetFixture fixture;
+    Preset preset = fixture.preset();
+    t3k::BlockOrigin origin;
+    origin.toneId = 42;
+    origin.modelId = 7;
+    origin.title = "Plexi";
+    origin.creator = "someone";
+    origin.format = "nam";
+    preset.chain.blocks[0].config[t3k::kConfigKey] = origin.toJson();
+    const std::string exported = pathToUtf8(fixture.root / "FromTone3000.xythos");
+    REQUIRE(savePresetFile(exported, preset, true));
+    fs::remove_all(fixture.root / "lib");
+
+    const std::optional<LoadedPreset> loaded = loadPresetFile(exported, nullptr);
+    REQUIRE(loaded);
+    CHECK(loaded->sources[0] == FileSource::Missing); // not in the zip: it's got from TONE3000 again
+    CHECK(loaded->sources[1] == FileSource::Embedded); // the IR, the user's own, is
+    const std::optional<t3k::BlockOrigin> kept = t3k::blockOrigin(loaded->preset.chain.blocks[0].config);
+    REQUIRE(kept);
+    CHECK(kept->toneId == 42);
+    CHECK(kept->modelId == 7);
+    CHECK(kept->creator == "someone");
+
+    // and a TONE3000 block whose model isn't on this computer doesn't stop an export
+    preset.chain.blocks[0].config["path"] = "/nowhere/Plexi.nam";
+    preset.chain.blocks.resize(1); // the IR's file is gone too now
+    CHECK(savePresetFile(exported, preset, true));
 }

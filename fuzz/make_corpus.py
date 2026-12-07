@@ -128,6 +128,30 @@ def main():
     put("update_check", "cache.json", json.dumps({"checkedAt": 1767225600, "latest": "1.0.1"}))
     put("update_check", "version.txt", "v10.20.30")
 
+    user = {"id": "c5b78330", "username": "amalgamaudio", "avatar_url": "https://assets.tone3000.com/b.jpg",
+            "display_name": "AmalgamAudio", "is_verified": True, "url": "https://www.tone3000.com/amalgamaudio"}
+    tone = {"id": 117833, "user_id": "c5b78330", "title": "Friedman BE-100", "description": "Drive",
+            "images": ["https://assets.tone3000.com/a.jpg"], "is_public": True, "license": "cc-by-nc-sa",
+            "models_count": 2, "sizes": None, "a1_models_count": 1, "a2_models_count": 2, "custom_models_count": 0,
+            "irs_count": 0, "makes": [{"id": 1, "name": "Friedman"}], "user": user,
+            "url": "https://www.tone3000.com/tones/friedman-117833", "format": "nam", "gear": "amp-cab"}
+    put("tone3000", "user.json", json.dumps(user))
+    put("tone3000", "tone.json", json.dumps(tone))
+    put("tone3000", "tones.json", json.dumps({"data": [tone], "page": 1, "page_size": 25, "total": 1,
+                                               "total_pages": 1}))
+    put("tone3000", "models.json", json.dumps({"data": [
+        {"id": 5, "tone_id": 117833, "name": "Drive 1", "size": "standard", "architecture_version": "2",
+         "model_url": "https://www.tone3000.com/api/v1/models/5/download"},
+        {"id": 6, "name": "../../Evil", "model_url": "file:///etc/passwd"}], "page": 1, "total_pages": 1}))
+    put("tone3000", "token.json", json.dumps({"access_token": "a", "refresh_token": "r", "expires_in": 3600,
+                                               "token_type": "bearer"}))
+    put("tone3000", "error.json", json.dumps({"error": "invalid_grant", "error_description": "expired"}))
+    put("tone3000", "callback.txt", "/callback?code=abc&state=xyz&tone_id=42")
+    put("tone3000", "origin.json", json.dumps({"tone3000": {
+        "tone": 42, "model": 7, "title": "Plexi", "modelName": "Gain 5", "gear": "amp", "format": "nam",
+        "creator": "someone", "creatorName": "", "avatar": "", "license": "cc-by",
+        "image": "https://assets.tone3000.com/x.jpg", "url": "https://www.tone3000.com/tones/plexi-42"}}))
+
     put("wav", "pcm16-mono.wav", wav(decaying(32)))
     put("wav", "pcm24-stereo.wav", wav(decaying(32), channels=2, bits=24))
     put("wav", "float-stereo.wav", wav(decaying(32), channels=2, bits=32, fmt=3))

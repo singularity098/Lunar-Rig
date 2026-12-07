@@ -41,6 +41,7 @@ std::string Settings::toJson() const
         { "recentPresets", recentPresets },
         { "checkUpdates", checkUpdates },
         { "touchMode", touchMode },
+        { "tone3000", tone3000 },
         { "dismissedUpdate", dismissedUpdate },
         { "cabImages", cabImages },
         { "pedalImages", pedalImages },
@@ -94,6 +95,7 @@ Settings Settings::fromJson(std::string_view text)
         get("recentPresets", settings.recentPresets);
         get("checkUpdates", settings.checkUpdates);
         get("touchMode", settings.touchMode);
+        get("tone3000", settings.tone3000);
         get("dismissedUpdate", settings.dismissedUpdate);
         get("cabImages", settings.cabImages);
         get("pedalImages", settings.pedalImages);
