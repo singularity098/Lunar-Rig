@@ -998,8 +998,9 @@ Session::Result Session::fetch(HttpTransport& http, const std::string& url, size
 // TaskQueue
 
 TaskQueue::TaskQueue()
-    : fThread([this] { run(); })
 {
+    // started once the members it uses (declared after it) exist
+    fThread = std::thread([this] { run(); });
 }
 
 TaskQueue::~TaskQueue() { stop(); }
