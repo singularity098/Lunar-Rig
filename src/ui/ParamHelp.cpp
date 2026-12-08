@@ -1032,6 +1032,42 @@ constexpr BlockHelp kBlockHelp[] = {
       "Whammy plays only the shifted sound, for bends. Harmony adds your dry signal, for a fixed harmony." },
     { "whammy", "Window", HQ_WINDOW_HELP },
 
+    // Laser Whammy
+    { "laserwhammy", "Mode",
+      "The laser's sound, a pitch shift and a ring modulator set from heel to toe. Laser, Pew Pew, Zap, Sci-Fi and "
+      "Warp bend the pitch through a sweeping ring modulator; Ray Gun, Ring Low and Ring High are the ring modulator "
+      "alone; Tractor Beam and Robot growl an octave down; Scream and Dive Bomb are plain whammy bends; Octave Up, "
+      "Octave Down, Fifth Up and Doubler keep your dry note under the shifted one." },
+    { "laserwhammy", "Position",
+      "With Pedal: the pedal itself, heel (0%) to toe (100%); map an expression pedal to it with MIDI learn. With "
+      "Envelope and LFO: where the pedal rests; the sweep goes from there to the toe." },
+    { "laserwhammy", "Source",
+      "What moves the pedal: Envelope (your playing: pick harder and the laser fires further), LFO (a steady sweep "
+      "at Rate, in the chosen Shape) or Pedal (the Position knob, for an expression pedal)." },
+    { "laserwhammy", "Sensitivity",
+      "With Envelope: how easily your playing pushes the pedal down. Turn it up if you play lightly or quiet notes "
+      "don't move it; down if every note goes straight to the toe." },
+    { "laserwhammy", "Attack",
+      "With Envelope: how fast the pedal goes down when you pick. Short is an instant zap on every note; long makes "
+      "each note swoop up into the laser." },
+    { "laserwhammy", "Decay",
+      "With Envelope: how fast the pedal comes back as a note fades. Short snaps back for staccato zaps; long lets "
+      "held notes glide back slowly." },
+    { "laserwhammy", "Direction",
+      "Up: playing moves the pedal from Position towards the toe. Down turns it over: the pedal rests at the toe "
+      "and playing brings it back towards Position, so each pick dives." },
+    { "laserwhammy", "Rate",
+      "With LFO: how fast the pedal sweeps, in cycles per second. Slow is a rising and falling siren; fast a "
+      "warbling, sci-fi trill." },
+    { "laserwhammy", "Sync", SYNC_HELP("rate") " Each cycle starts on the beat while the DAW plays." },
+    { "laserwhammy", "Shape",
+      "With LFO: how the pedal moves. Sine and Triangle sweep up and down; Ramp Up rises and drops back (a repeating "
+      "rising laser); Ramp Down dives and jumps up; Square jumps between rest and toe." },
+    { "laserwhammy", "Mix", MIX_HELP("laser") " Turned well down, the Laser mode is a shimmering doubler." },
+    { "laserwhammy", "Level",
+      "Output volume of the effect. 0 dB leaves it as it is; lower it if the ring modulator modes jump out." },
+    { "laserwhammy", "Window", HQ_WINDOW_HELP },
+
     // Harmonizer
     { "harmonizer", "Key",
       "The key of the song. The harmonies stay in this key, so a 'third above' is major or minor as the key needs." },
@@ -1132,6 +1168,21 @@ constexpr BlockHelp kBlockHelp[] = {
       "The filter's voicing: Wah like a wah pedal, Low-pass for a bubbly, synth-like sound, Band-pass for a vocal "
       "sound, or High-pass for a thin, quirky one." },
     { "autowah", "Mix", MIX_HELP("filtered sound") },
+    { "autowah", "Type",
+      "A wah pedal's voicing, like the Wah block's: Classic (the familiar pedal), Vox (smoother), Wide (sweeps "
+      "further) or Bass (for low notes). Each sets its own sweep range, so Low and High do nothing, and Resonance "
+      "makes it sharper or softer than the type's own. Custom uses Low, High and Resonance as they are." },
+    { "autowah", "Source",
+      "What moves the filter: Envelope (your playing: harder picking opens it, the classic envelope filter), LFO "
+      "(a steady sweep from Low to High and back, at Rate) or Pedal (the Position knob: map an expression pedal to "
+      "it with MIDI learn)." },
+    { "autowah", "Position",
+      "With Pedal: where the filter sits, from Low (0%) to High (100%). Map an expression pedal to it with MIDI "
+      "learn to rock it like a wah." },
+    { "autowah", "Rate",
+      "With LFO: how fast the filter sweeps, in cycles per second. Slow rates give a lazy, breathing wah; fast "
+      "ones a wobbling, gurgling one." },
+    { "autowah", "Sync", SYNC_HELP("rate") " The sweep starts from the bottom on the beat while the DAW plays." },
 
     // Gated Fuzz
     { "gatedfuzz", "Drive",
@@ -2322,6 +2373,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "The classic pitch-bending pedal. Position bends the pitch from no shift to the chosen Interval, for "
       "dive bombs, octave squeals and smooth bends. Map Position to an expression pedal with MIDI learn. Harmony "
       "mode keeps the dry sound so you get a fixed interval harmony instead." },
+    { "laserwhammy",
+      "A whammy that plays itself, crossed with a ring modulator, for laser beams, sci-fi zaps and dive bombs. Pick "
+      "a Mode, then let your picking (Envelope), an LFO or an expression pedal (Pedal) move it from heel to toe. "
+      "Put it early in the chain, before drive, or after it for harsher zaps." },
     { "harmonizer",
       "Adds harmony voices that follow the key and scale you choose, so a third above stays in key as you play "
       "up the neck. Set Key and Scale to the song, then pick intervals for the two voices. Play single notes "
@@ -2341,7 +2396,8 @@ constexpr TypeHelp kTypeHelp[] = {
     { "autowah",
       "A wah that sweeps by itself as you play: the harder you pick, the further it opens, for funky, quacking "
       "rhythms. Sensitivity sets how much your picking moves it, Decay how fast it falls back. Down reverses the "
-      "sweep for a different, vocal feel. Put it before drive." },
+      "sweep for a different, vocal feel. Type gives it a wah pedal's voicing (Classic, Vox, Wide, Bass), and "
+      "Source can have an LFO or an expression pedal move it instead of your playing. Put it before drive." },
     { "gatedfuzz",
       "A wild, unstable fuzz in the style of the Fuzz Factory. Comp starves it into a sputtery, velcro-like rasp, "
       "Gate chops it off between notes, and turning Stab down makes it squeal and oscillate along with your notes. "

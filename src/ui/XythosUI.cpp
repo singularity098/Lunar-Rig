@@ -4929,6 +4929,7 @@ private:
         block.typeId = type->typeId;
         block.slot = slot;
         block.config = std::move(config);
+        markMigrated(block);
 
         setHostParameter(slotBypassParam(slot), 0.0f);
         for (int p = 0; p < type->numParams; ++p)

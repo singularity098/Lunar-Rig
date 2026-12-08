@@ -394,6 +394,232 @@ private:
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+// The Laser Whammy's modes: never reorder, remove or add one once released (a Choice; add a new block type instead)
+constexpr LaserMode kLaserModes[] = {
+    //  name           pitch heel, toe  ring heel, toe (Hz)  ring  detune dry
+    { "Laser",          0.0f,  12.0f,   1200.0f, 4800.0f,    0.5f, 12.0f, false },
+    { "Pew Pew",        0.0f,  24.0f,   2000.0f, 8000.0f,    0.35f, 0.0f, false },
+    { "Ray Gun",        0.0f,   0.0f,     80.0f, 2400.0f,    1.0f,  0.0f, false },
+    { "Tractor Beam", -12.0f,   0.0f,     30.0f,   90.0f,    0.6f,  0.0f, false },
+    { "Sci-Fi",       -12.0f,  24.0f,    300.0f, 2400.0f,    0.5f,  0.0f, false },
+    { "Zap",            0.0f,  36.0f,   1000.0f, 6000.0f,    0.6f, 20.0f, false },
+    { "Warp",          12.0f, -12.0f,    500.0f,   50.0f,    0.4f, 25.0f, false },
+    { "Robot",        -12.0f, -12.0f,    100.0f,  200.0f,    0.7f,  0.0f, false },
+    { "Ring Low",       0.0f,   0.0f,     20.0f,  300.0f,    1.0f,  0.0f, false },
+    { "Ring High",      0.0f,   0.0f,    400.0f, 4000.0f,    1.0f,  0.0f, false },
+    { "Scream",         0.0f,  24.0f,      0.0f,    0.0f,    0.0f,  0.0f, false },
+    { "Dive Bomb",      0.0f, -36.0f,      0.0f,    0.0f,    0.0f,  0.0f, false },
+    { "Octave Up",      0.0f,  12.0f,      0.0f,    0.0f,    0.0f,  0.0f, true },
+    { "Octave Down",    0.0f, -12.0f,      0.0f,    0.0f,    0.0f,  0.0f, true },
+    { "Fifth Up",       0.0f,   7.0f,      0.0f,    0.0f,    0.0f,  0.0f, true },
+    { "Doubler",        0.0f,  -0.3f,      0.0f,    0.0f,    0.0f, 15.0f, true },
+};
+constexpr int kLaserModeCount = sizeof(kLaserModes) / sizeof(kLaserModes[0]);
+constexpr const char* kLaserModeNames[] = { "Laser",     "Pew Pew",   "Ray Gun",   "Tractor Beam", "Sci-Fi", "Zap",
+                                            "Warp",      "Robot",     "Ring Low",  "Ring High",    "Scream", "Dive Bomb",
+                                            "Octave Up", "Octave Down", "Fifth Up", "Doubler" };
+static_assert(sizeof(kLaserModeNames) / sizeof(kLaserModeNames[0]) == kLaserModeCount);
+constexpr const char* kLaserSourceNames[] = { "Envelope", "LFO", "Pedal" };
+constexpr const char* kLaserDirectionNames[] = { "Up", "Down" };
+constexpr const char* kLaserShapeNames[] = { "Sine", "Triangle", "Ramp Up", "Ramp Down", "Square" };
+constexpr LfoShape kLaserShapes[] = { LfoShape::Sine, LfoShape::Triangle, LfoShape::SawUp, LfoShape::SawDown,
+                                      LfoShape::Square };
+// The envelope opens the pedal over this many dB, up to Sensitivity below full scale
+constexpr float kLaserEnvelopeRangeDb = 30.0f;
+
+class LaserWhammyBlock : public PitchBase<2> {
+public:
+    LaserWhammyBlock()
+    {
+        fPosition.snap(0.0f);
+        fMix.snap(1.0f);
+        fLevel.snap(1.0f);
+    }
+
+    void prepare(double sampleRate, uint32_t maxFrames) override
+    {
+        fPosition.prepare(sampleRate, 0.005); // a glide, so steps (the square, the pedal) don't click
+        fMix.prepare(sampleRate);
+        fLevel.prepare(sampleRate);
+        fLfo.prepare(sampleRate);
+        updateRate();
+        PitchBase::prepare(sampleRate, maxFrames);
+        updateEnvelope();
+        fSnap = true;
+    }
+
+    void setParam(int index, float value) override
+    {
+        switch (index)
+        {
+        case kLaserWhammyParamMode:        fMode = std::clamp(static_cast<int>(value), 0, kLaserModeCount - 1); break;
+        case kLaserWhammyParamPosition:    fRest = std::clamp(value / 100.0f, 0.0f, 1.0f); break;
+        case kLaserWhammyParamSource:      fSource = std::clamp(static_cast<int>(value), 0, 2); break;
+        case kLaserWhammyParamSensitivity: fSensitivityDb = value; break;
+        case kLaserWhammyParamAttack:
+            fAttackMs = value;
+            updateEnvelope();
+            break;
+        case kLaserWhammyParamDecay:
+            fDecayMs = value;
+            updateEnvelope();
+            break;
+        case kLaserWhammyParamDirection: fDown = value >= 0.5f; break;
+        case kLaserWhammyParamRate:
+            fRateHz = value;
+            updateRate();
+            break;
+        case kLaserWhammyParamSync:
+            fSync = value >= 0.5f;
+            updateRate();
+            break;
+        case kLaserWhammyParamShape: fShape = kLaserShapes[std::clamp(static_cast<int>(value), 0, 4)]; break;
+        case kLaserWhammyParamMix:   fMix.setTarget(value / 100.0f); break;
+        case kLaserWhammyParamLevel: fLevel.setTarget(dbToGain(value)); break;
+        case kLaserWhammyParamWindow: setWindowMs(value); break;
+        }
+    }
+
+    void setTempo(double bpm) override
+    {
+        if (bpm != fBpm)
+        {
+            fBpm = bpm;
+            updateRate();
+        }
+    }
+
+    void setSongPosition(double beats) override
+    {
+        // synced: lock the LFO to the song, so each cycle starts on the beat
+        if (fSync)
+        {
+            const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamRate];
+            fLfo.syncTo(songPhase(beats, rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz)))));
+        }
+    }
+
+    void process(float* const* io, uint32_t numChannels, uint32_t frames) override
+    {
+        if (fSnap)
+        {
+            fSnap = false;
+            fPosition.snap(fSource == 2 ? fRest : laserPedalPosition(fRest, 0.0f, fDown));
+            fMix.snap(fMix.target());
+            fLevel.snap(fLevel.target());
+        }
+        const LaserMode& mode = kLaserModes[fMode];
+        const bool shifts = mode.pitchHeel != 0.0f || mode.pitchToe != 0.0f;
+        const bool detuned = mode.detune != 0.0f;
+        const bool rings = mode.ring > 0.0f;
+        const float ringLogRatio = rings ? std::log2(mode.ringToe / mode.ringHeel) : 0.0f;
+        for (uint32_t start = 0; start < frames; start += kChunk)
+        {
+            const uint32_t n = std::min(kChunk, frames - start);
+            setVoiceActive(0, shifts || detuned);
+            setVoiceActive(1, detuned);
+            beginChunk(io, numChannels, start, n);
+            for (uint32_t i = start; i < start + n; ++i)
+            {
+                const float in = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
+                fPosition.setTarget(target(in));
+                const float position = fPosition.next();
+                const float mix = fMix.next();
+                const float level = fLevel.next();
+                const float window = track(in);
+
+                const double semitones = mode.pitchHeel + (mode.pitchToe - mode.pitchHeel) * position;
+                const double ratio = semitonesToRatio(semitones);
+                const double ratio2 = semitonesToRatio(semitones + mode.detune / 100.0);
+                float ringGain = 1.0f;
+                if (rings)
+                {
+                    const double hz = mode.ringHeel * std::exp2(ringLogRatio * position);
+                    fRingPhase += hz / fSampleRate;
+                    fRingPhase -= std::floor(fRingPhase);
+                    // the carrier at sqrt 2, so the ring modulated sound is about as loud as what goes in
+                    const float carrier = static_cast<float>(M_SQRT2) * Lfo::shape(LfoShape::Sine, fRingPhase);
+                    ringGain = 1.0f - mode.ring + mode.ring * carrier;
+                }
+
+                for (uint32_t ch = 0; ch < numChannels; ++ch)
+                {
+                    const float x = dryIn(io, ch, i);
+                    float shifted = x;
+                    if (shifts || detuned)
+                    {
+                        shifted = voice(ch, 0, i, ratio, window);
+                        if (detuned)
+                            shifted = 0.7071f * (shifted + voice(ch, 1, i, ratio2, window));
+                    }
+                    float wet = shifted * ringGain;
+                    if (mode.dry)
+                        wet = 0.7071f * (x + wet);
+                    io[ch][i] = (x + (wet - x) * mix) * level;
+                }
+            }
+        }
+    }
+
+    void reset() override
+    {
+        PitchBase::reset();
+        fEnvelope.reset();
+        fLfo.reset();
+        fRingPhase = 0.0;
+        fSnap = true;
+    }
+
+private:
+    // The pedal position the source asks for now; the envelope follows the input whatever the source, so switching
+    // to it doesn't start from silence
+    float target(float in)
+    {
+        const float env = fEnvelope.process(in);
+        const double phase = fLfo.advance();
+        switch (fSource)
+        {
+        case 1: // LFO
+            return laserPedalPosition(fRest, 0.5f + 0.5f * Lfo::shape(fShape, phase), fDown);
+        case 2: // Pedal
+            return fRest;
+        default: {
+            const float envDb = env > 1e-7f ? 20.0f * std::log10(env) : -140.0f;
+            const float amount = std::clamp((envDb + fSensitivityDb + kLaserEnvelopeRangeDb) / kLaserEnvelopeRangeDb,
+                                            0.0f, 1.0f);
+            return laserPedalPosition(fRest, amount, fDown);
+        }
+        }
+    }
+
+    void updateEnvelope() { fEnvelope.prepare(fSampleRate, fAttackMs, fDecayMs); }
+
+    void updateRate()
+    {
+        const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamRate];
+        fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
+    }
+
+    int fMode = 0;
+    float fRest = 0.0f;
+    int fSource = 0;
+    float fSensitivityDb = 20.0f;
+    float fAttackMs = 10.0f;
+    float fDecayMs = 300.0f;
+    bool fDown = false;
+    float fRateHz = 1.0f;
+    bool fSync = false;
+    LfoShape fShape = LfoShape::Sine;
+    double fBpm = 120.0;
+    double fRingPhase = 0.0;
+    EnvelopeFollower fEnvelope;
+    Lfo fLfo;
+    Smoother fPosition, fMix, fLevel;
+    bool fSnap = true;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 constexpr double kPolyRatios[4] = { 0.25, 0.5, 2.0, 4.0 };
 
 class PolyOctaveBlock : public PitchBase<4> {
@@ -1253,6 +1479,22 @@ double whammyIntervalSemitones(int index)
     return kIntervals[std::clamp(index, 0, kIntervalCount - 1)];
 }
 
+int laserModeCount()
+{
+    return kLaserModeCount;
+}
+
+const LaserMode& laserMode(int index)
+{
+    return kLaserModes[std::clamp(index, 0, kLaserModeCount - 1)];
+}
+
+float laserPedalPosition(float rest, float amount, bool down)
+{
+    const float a = std::clamp(down ? 1.0f - amount : amount, 0.0f, 1.0f);
+    return rest + (1.0f - rest) * a;
+}
+
 const BlockDescriptor kPitchShifterBlockDescriptor = {
     "pitch",
     "Pitch Shifter",
@@ -1296,6 +1538,39 @@ const BlockDescriptor kWhammyBlockDescriptor = {
     -1,
     -1,
     false,
+    nullptr,
+    24.0f,
+    MeterStyle::Reduction,
+    false,
+    false,
+    true, // hq
+};
+
+const BlockDescriptor kLaserWhammyBlockDescriptor = {
+    "laserwhammy",
+    "Laser Whammy",
+    Category::Pitch,
+    kLaserWhammyParamCount,
+    {
+        ParamSpec { "Mode", "", 0.0f, static_cast<float>(kLaserModeCount - 1), 0.0f, ParamScale::Choice,
+                    kLaserModeNames },
+        ParamSpec { "Position", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Source", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kLaserSourceNames },
+        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 20.0f, ParamScale::Linear },
+        ParamSpec { "Attack", "ms", 1.0f, 500.0f, 10.0f, ParamScale::Log },
+        ParamSpec { "Decay", "ms", 20.0f, 2000.0f, 300.0f, ParamScale::Log },
+        ParamSpec { "Direction", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kLaserDirectionNames },
+        ParamSpec { "Rate", "Hz", 0.05f, 10.0f, 1.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
+        ParamSpec { "Shape", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kLaserShapeNames },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
+    },
+    [] { return std::unique_ptr<Block>(new LaserWhammyBlock()); },
+    kLaserWhammyParamSync,
+    kLaserWhammyParamRate,
+    true, // syncedIsRate
     nullptr,
     24.0f,
     MeterStyle::Reduction,

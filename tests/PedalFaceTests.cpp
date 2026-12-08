@@ -21,7 +21,8 @@ namespace {
 bool awaitingPhoto(const std::string& typeId)
 {
     static const std::vector<std::string> kAwaiting = { "theremin", "synclead", "pdsynth",         "wavetable",
-                                                        "subbass",  "laser",    "drone",           "harmonicpainter" };
+                                                        "subbass",  "laser",    "drone",           "harmonicpainter",
+                                                        "laserwhammy" };
     for (const std::string& id : kAwaiting)
         if (typeId == id)
             return true;

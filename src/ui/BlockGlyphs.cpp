@@ -588,6 +588,11 @@ const std::map<std::string, Draw>& drawings()
              b.curve(62, 114, 84, 106, 90, 80);
              b.arrowhead(90, 78, 0.2f, -1, 12);
          } },
+        { "laserwhammy", [](Builder& b) { // a zigzag beam bending up, fired from a pedal's wedge
+             b.polyline({ { 26, 120 }, { 52, 120 }, { 52, 112 }, { 26, 120 } });
+             b.polyline({ { 56, 110 }, { 64, 102 }, { 70, 106 }, { 78, 96 }, { 84, 99 }, { 92, 84 } });
+             b.arrowhead(93, 82, 0.5f, -1, 10);
+         } },
         { "harmonizer", [](Builder& b) { // a second voice above the first
              b.plot(28, 96, [](float u) { return 86.0f - 7.0f * sine(u, 3.0f); }, 64);
              b.plot(28, 96, [](float u) { return 110.0f - 7.0f * sine(u, 2.0f); });

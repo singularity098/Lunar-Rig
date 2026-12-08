@@ -30,7 +30,9 @@
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
 #include "engine/dsp/PitchTracker.hpp"
+#include "state/ChainMigration.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <string>
@@ -455,6 +457,78 @@ TEST_CASE("auto wah opens up with louder playing")
     CHECK(sineGainDb(*block, 2000.0, 0.002f) - sineGainDb(*block, 2000.0, 0.2f) > 10.0);
 }
 
+TEST_CASE("auto wah: Pedal follows Position, whatever the playing")
+{
+    auto block = make(kAutoWahBlockDescriptor);
+    block->setParam(kAutoWahParamSource, static_cast<float>(AutoWahSource::Pedal));
+    block->setParam(kAutoWahParamPosition, 0.0f);
+    const double heelQuiet = sineGainDb(*block, 2000.0, 0.002f);
+    const double heelLoud = sineGainDb(*block, 2000.0, 0.2f);
+    block->setParam(kAutoWahParamPosition, 100.0f);
+    const double toe = sineGainDb(*block, 2000.0, 0.002f);
+    CHECK(heelLoud == doctest::Approx(heelQuiet).epsilon(0.05));
+    CHECK(toe - heelQuiet > 10.0);
+}
+
+TEST_CASE("auto wah: the LFO sweeps by itself")
+{
+    auto block = make(kAutoWahBlockDescriptor);
+    block->setParam(kAutoWahParamSource, static_cast<float>(AutoWahSource::Lfo));
+    block->setParam(kAutoWahParamRate, 2.0f);
+    auto x = sine(2000.0, 0.01f, 48000);
+    testing::runBlock(*block, x);
+    const std::vector<double> env = envelope(x[0], 1200); // 25 ms windows, one cycle is 20 of them
+    const auto [lo, hi] = std::minmax_element(env.begin() + 20, env.end());
+    CHECK(20.0 * std::log10(*hi / *lo) > 10.0);
+}
+
+TEST_CASE("auto wah: a wah type sets the range in place of Low and High")
+{
+    auto block = make(kAutoWahBlockDescriptor);
+    block->setParam(kAutoWahParamSource, static_cast<float>(AutoWahSource::Pedal));
+    block->setParam(kAutoWahParamPosition, 100.0f);
+    block->setParam(kAutoWahParamLow, 300.0f);
+    block->setParam(kAutoWahParamHigh, 600.0f); // Custom: the toe is at 600 Hz
+    const double custom = sineGainDb(*block, 2200.0);
+    block->setParam(kAutoWahParamType, static_cast<float>(AutoWahType::Classic)); // the toe at 2200 Hz
+    const double classic = sineGainDb(*block, 2200.0);
+    CHECK(classic - custom > 10.0);
+    // Bass tops out at 1200 Hz
+    block->setParam(kAutoWahParamType, static_cast<float>(AutoWahType::Bass));
+    CHECK(sineGainDb(*block, 1200.0) - sineGainDb(*block, 2200.0) > 6.0);
+}
+
+TEST_CASE("auto wah: blocks from before Type and Source sound as they did")
+{
+    // their later controls hold 0, as the host saved their unused slots
+    auto block = make(kAutoWahBlockDescriptor);
+    const double before = sineGainDb(*block, 2000.0, 0.2f);
+    for (int p = kAutoWahParamType; p <= kAutoWahParamSync; ++p)
+        block->setParam(p, kAutoWahBlockDescriptor.params[p].toValue(0.0f));
+    CHECK(sineGainDb(*block, 2000.0, 0.2f) == doctest::Approx(before).epsilon(0.02));
+}
+
+TEST_CASE("auto wah: old blocks get Type and Source at their defaults, new ones keep theirs")
+{
+    ChainState chain;
+    BlockState old;
+    old.typeId = kAutoWahBlockDescriptor.typeId;
+    old.slot = 0;
+    chain.blocks.push_back(old);
+    BlockState fresh = old;
+    fresh.slot = 1;
+    markMigrated(fresh);
+    fresh.params[kAutoWahParamRate] = 0.9f;
+    chain.blocks.push_back(fresh);
+    const auto migrated = migrateBlocks(chain);
+    REQUIRE(migrated.size() == 1);
+    CHECK(migrated[0].slot == 0);
+    const ParamSpec& rate = kAutoWahBlockDescriptor.params[kAutoWahParamRate];
+    CHECK(chain.blocks[0].params[kAutoWahParamRate] == doctest::Approx(rate.toNormalized(rate.def)));
+    CHECK(chain.blocks[0].config.contains(kAutoWahSourceKey));
+    CHECK(chain.blocks[1].params[kAutoWahParamRate] == 0.9f);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Octave, volume, swell, ring mod, bitcrusher, rotary
 
@@ -638,6 +712,112 @@ TEST_CASE("whammy bends from no shift to its interval")
     auto y = sine(440.0, 0.3f, 48000);
     testing::runBlock(*block, y);
     CHECK(bandAt(y[0], 880.0, 24000, 48000) > 4.0 * bandAt(y[0], 440.0, 24000, 48000));
+}
+
+namespace {
+
+int laserModeIndex(const char* name)
+{
+    for (int m = 0; m < laserModeCount(); ++m)
+        if (std::string(laserMode(m).name) == name)
+            return m;
+    FAIL("no such mode");
+    return 0;
+}
+
+} // namespace
+
+TEST_CASE("laser whammy: the modes match their names, and every choice has one")
+{
+    const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamMode];
+    REQUIRE(static_cast<int>(spec.max) + 1 == laserModeCount());
+    for (int m = 0; m < laserModeCount(); ++m)
+    {
+        CHECK(std::string(spec.choices[m]) == laserMode(m).name);
+        if (laserMode(m).ring > 0.0f)
+            CHECK((laserMode(m).ringHeel > 0.0f && laserMode(m).ringToe > 0.0f));
+    }
+}
+
+TEST_CASE("laser whammy: the pedal position from the source")
+{
+    CHECK(laserPedalPosition(0.0f, 0.0f, false) == 0.0f);
+    CHECK(laserPedalPosition(0.0f, 1.0f, false) == 1.0f);
+    CHECK(laserPedalPosition(0.4f, 0.0f, false) == doctest::Approx(0.4f));
+    CHECK(laserPedalPosition(0.4f, 0.5f, false) == doctest::Approx(0.7f));
+    // Down: resting at the toe, playing brings it back to Position
+    CHECK(laserPedalPosition(0.0f, 0.0f, true) == 1.0f);
+    CHECK(laserPedalPosition(0.0f, 1.0f, true) == 0.0f);
+}
+
+TEST_CASE("laser whammy: Pedal bends from heel to toe")
+{
+    auto block = make(kLaserWhammyBlockDescriptor);
+    block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream"))); // +2 oct at the toe
+    block->setParam(kLaserWhammyParamSource, 2.0f);
+    auto x = sine(440.0, 0.3f, 48000);
+    testing::runBlock(*block, x);
+    CHECK(toneAt(x[0], 440.0, 24000, 48000) > 0.25);
+    block->setParam(kLaserWhammyParamPosition, 100.0f);
+    auto y = sine(440.0, 0.3f, 48000);
+    testing::runBlock(*block, y);
+    CHECK(bandAt(y[0], 1760.0, 24000, 48000) > 4.0 * bandAt(y[0], 440.0, 24000, 48000));
+}
+
+TEST_CASE("laser whammy: Envelope fires on loud playing, Down the other way")
+{
+    for (const bool down : { false, true })
+    {
+        CAPTURE(down);
+        auto block = make(kLaserWhammyBlockDescriptor);
+        block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream")));
+        block->setParam(kLaserWhammyParamDirection, down ? 1.0f : 0.0f);
+        auto quiet = sine(440.0, 0.0005f, 48000);
+        testing::runBlock(*block, quiet);
+        auto loud = sine(440.0, 0.3f, 48000);
+        testing::runBlock(*block, loud);
+        const bool quietShifted = bandAt(quiet[0], 1760.0, 24000, 48000) > 4.0 * bandAt(quiet[0], 440.0, 24000, 48000);
+        const bool loudShifted = bandAt(loud[0], 1760.0, 24000, 48000) > 4.0 * bandAt(loud[0], 440.0, 24000, 48000);
+        const bool loudDry = bandAt(loud[0], 440.0, 24000, 48000) > 4.0 * bandAt(loud[0], 1760.0, 24000, 48000);
+        if (down)
+        {
+            CHECK(quietShifted);
+            CHECK(loudDry);
+        }
+        else
+        {
+            CHECK_FALSE(quietShifted);
+            CHECK(loudShifted);
+        }
+    }
+}
+
+TEST_CASE("laser whammy: the ring modes make sidebands")
+{
+    auto block = make(kLaserWhammyBlockDescriptor);
+    block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Ray Gun"))); // 80 Hz at the heel
+    block->setParam(kLaserWhammyParamSource, 2.0f);
+    auto x = sine(1000.0, 0.3f, 48000);
+    testing::runBlock(*block, x);
+    CHECK(toneAt(x[0], 920.0, 24000, 48000) > 0.15);
+    CHECK(toneAt(x[0], 1080.0, 24000, 48000) > 0.15);
+    CHECK(toneAt(x[0], 1000.0, 24000, 48000) < 0.03);
+    // about as loud as what went in
+    CHECK(testing::rms(x[0], 24000, 48000) == doctest::Approx(0.3 / std::sqrt(2.0)).epsilon(0.15));
+}
+
+TEST_CASE("laser whammy: the LFO moves the pedal by itself")
+{
+    auto block = make(kLaserWhammyBlockDescriptor);
+    block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream")));
+    block->setParam(kLaserWhammyParamSource, 1.0f);
+    block->setParam(kLaserWhammyParamShape, 4.0f); // square: half a cycle at rest, half at the toe
+    block->setParam(kLaserWhammyParamRate, 1.0f);
+    auto x = sine(440.0, 0.3f, 96000);
+    testing::runBlock(*block, x);
+    // the square's first half (from 0 rising) is at the toe, the second at rest
+    CHECK(bandAt(x[0], 1760.0, 52000, 71000) > 4.0 * bandAt(x[0], 440.0, 52000, 71000));
+    CHECK(bandAt(x[0], 440.0, 76000, 95000) > 4.0 * bandAt(x[0], 1760.0, 76000, 95000));
 }
 
 TEST_CASE("poly octave adds an octave down")

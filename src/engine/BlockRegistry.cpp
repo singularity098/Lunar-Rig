@@ -152,6 +152,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kPolyOctaveBlockDescriptor,
         &kPitchShifterBlockDescriptor,
         &kWhammyBlockDescriptor,
+        &kLaserWhammyBlockDescriptor,
         &kHarmonizerBlockDescriptor,
         &kStrumBlockDescriptor,
         &kHardTuneBlockDescriptor,
