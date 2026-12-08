@@ -67,4 +67,24 @@ const std::vector<PedalFace>& ampHeadFaces();
 // The half stack photos' faces (by image id "stack-<n>"): the head's five knobs, power LED and switch, as on the heads
 const std::vector<PedalFace>& halfStackFaces();
 
+// The rendered amp heads (Blender, tools/blender/render_amp.py; owner, 2026-12-08: real gear, no more alien look), by
+// image id ("darksun-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
+// switch, which turns the block on or off. No LEDs: their knobs and lamp are part of the render (AmpSprites).
+// ampHeadFace() finds these too.
+const std::vector<PedalFace>& renderedAmpFaces();
+
+// What moves on a rendered head, rendered with it (resources/amps/parts/): its knobs' pointer, "<id>-pointer", drawn
+// turned over each knob (the head image has the knobs without their pointers), a square `pointerHalf` (a fraction of
+// the image's width) each side of the knob's centre; and "<id>-on", the lamp lit and the switches on, laid over
+// (onX, onY, onW, onH) of the image (fractions of its width and height) while the block is on.
+struct AmpSprites {
+    const char* id;
+    float pointerHalf;
+    float onX, onY, onW, onH;
+};
+
+// A rendered head's sprites, or nullptr for an image without them
+const AmpSprites* ampSprites(const char* id);
+const std::vector<AmpSprites>& allAmpSprites();
+
 } // namespace xythos

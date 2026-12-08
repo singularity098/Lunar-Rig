@@ -203,6 +203,55 @@ TEST_CASE("every amp head photo has five knobs for the NAM tone controls, a powe
     CHECK(count == static_cast<int>(ampHeadFaces().size()));
 }
 
+TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a switch, and its pointer and lamp")
+{
+    const std::filesystem::path images = XYTHOS_AMP_IMAGES;
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(images))
+    {
+        if (entry.path().extension() != ".webp")
+            continue;
+        const std::string id = entry.path().stem().string();
+        if (!id.starts_with("darksun-"))
+            continue;
+        CAPTURE(id);
+        ++count;
+        const PedalFace* face = ampHeadFace(id.c_str());
+        REQUIRE(face != nullptr);
+        REQUIRE(face->knobs.size() == 5);
+        const char* const names[] = { "Input", "Bass", "Middle", "Treble", "Output" };
+        for (size_t i = 0; i < 5; ++i)
+        {
+            CHECK(std::string(face->knobs[i].param) == names[i]);
+            CHECK(face->knobs[i].radius > 0.0f);
+            if (i > 0)
+            {
+                CHECK(face->knobs[i].x - face->knobs[i - 1].x > face->knobs[i].radius * 2.0f);
+                CHECK(face->knobs[i].y == doctest::Approx(face->knobs[0].y));
+            }
+        }
+        CHECK(face->leds.empty()); // the lamp is the render's
+        const FaceSwitch& sw = face->footswitch;
+        CHECK(sw.radius > 0.0f);
+        CHECK(sw.x > face->knobs[4].x + face->knobs[4].radius + sw.radius);
+        CHECK(sw.x + sw.radius <= 1.0f);
+        const AmpSprites* sprites = ampSprites(id.c_str());
+        REQUIRE(sprites != nullptr);
+        CHECK(sprites->pointerHalf > face->knobs[0].radius);
+        CHECK(sprites->onX >= 0.0f);
+        CHECK(sprites->onY >= 0.0f);
+        CHECK(sprites->onX + sprites->onW <= 1.0f);
+        CHECK(sprites->onY + sprites->onH <= 1.0f);
+        CHECK(sprites->onX < sw.x);
+        CHECK(sprites->onX + sprites->onW > sw.x); // the switch is in the patch, so it flips
+        CHECK(std::filesystem::exists(images / "parts" / (id + "-pointer.webp")));
+        CHECK(std::filesystem::exists(images / "parts" / (id + "-on.webp")));
+        CHECK(std::filesystem::exists(images / "thumbs" / (id + ".webp")));
+    }
+    CHECK(count == static_cast<int>(renderedAmpFaces().size()));
+    CHECK(count == static_cast<int>(allAmpSprites().size()));
+}
+
 TEST_CASE("every half stack photo's head has five knobs for the NAM tone controls, a power LED and a switch")
 {
     const std::filesystem::path images = XYTHOS_AMP_IMAGES;

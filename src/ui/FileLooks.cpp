@@ -151,6 +151,13 @@ struct AmpImageStyle {
     unsigned style;
 };
 constexpr AmpImageStyle kAmpImageStyles[] = {
+    // the rendered Darksun heads (tools/blender/render_amp.py, its MODELS' style_tags)
+    { "darksun-1", kAmpClean | kAmpCrunch },
+    { "darksun-2", kAmpClean | kAmpCrunch | kAmpJazz },
+    { "darksun-3", kAmpCrunch | kAmpHighGain },
+    { "darksun-4", kAmpHighGain },
+    { "darksun-5", kAmpHighGain | kAmpExtreme },
+    { "darksun-6", kAmpClean | kAmpCrunch | kAmpJazz },
     { "amp-1", kAmpHighGain },
     { "amp-2", kAmpClean },
     { "amp-3", kAmpHighGain },
@@ -337,8 +344,11 @@ unsigned ampStyleInName(std::string_view name)
 std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids)
 {
     // the heads only (the half stacks are in the same folder), in their numbers' order, so the pick doesn't depend
-    // on the order the ids come in
-    const std::vector<std::string> sorted = cabImagesOfSize(ids, "amp");
+    // on the order the ids come in; the rendered Darksun heads when there are any (owner, 2026-12-08: the old
+    // photos' alien look is to go), else the photos
+    std::vector<std::string> sorted = cabImagesOfSize(ids, "darksun");
+    if (sorted.empty())
+        sorted = cabImagesOfSize(ids, "amp");
     if (sorted.empty())
         return {};
     if (key.empty())
