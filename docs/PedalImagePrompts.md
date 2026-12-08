@@ -71,6 +71,12 @@ clean-black), pastel, bauhaus, raw aluminium, copper, hammertone, a walnut face 
 lines, and the neon look. The glyphs are the pedals' own from `src/ui/BlockGlyphs.cpp`, dumped to JSON by
 `tools/blender/dump_glyphs.cpp` (build line at its top). Same geometry as `render_pedal.py`, so its face placements apply.
 
+Real-gear look (owner, 2026-12-08: the alien theme is to go; pedals, amps and cabs redone after real equipment, on a
+transparent background): `tools/blender/render_amp.py [--view three-quarter|front] [--preview]` renders an amp head
+(the first style, `modern`: black tolex, dark woven grille with silver piping, black corners, a black control panel
+with knurled knobs). Procedural; `--tolex` and `--grille` take seamless texture images instead. A mockup so far: not
+in the app yet.
+
 ## Waiting for renders
 
 New pedals drawn with the placeholder art until their render arrives (`tests/PedalFaceTests.cpp` lists them as
