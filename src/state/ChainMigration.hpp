@@ -37,6 +37,9 @@ void setMigratedDefaults(BlockState& block, const Migration& migration);
 // applies them. Returns the migrations done.
 std::vector<MigratedSlot> migrateBlocks(ChainState& chain);
 
+// A new block has its type's later controls already: sets their config keys, so migrateBlocks() leaves it alone
+void markMigrated(BlockState& block);
+
 // The retired Looper block's settings as the global looper's, in LooperParam order (real values); the footswitches
 // are left out
 using LooperSettings = std::array<float, kLooperParamCount>;

@@ -6,6 +6,7 @@
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
+#include "engine/blocks/WahBlocks.hpp"
 
 namespace xythos {
 
@@ -13,6 +14,7 @@ namespace {
 
 constexpr Migration kMigrations[] = {
     { &kNamBlockDescriptor, kNamToneKey, kNamParamBass, kNamParamTreble }, // NamBlock.hpp
+    { &kAutoWahBlockDescriptor, kAutoWahSourceKey, kAutoWahParamType, kAutoWahParamSync }, // WahBlocks.hpp
 };
 
 } // namespace
@@ -41,6 +43,13 @@ std::vector<MigratedSlot> migrateBlocks(ChainState& chain)
         }
     }
     return changed;
+}
+
+void markMigrated(BlockState& block)
+{
+    for (const Migration& migration : kMigrations)
+        if (block.typeId == migration.type->typeId)
+            block.config[migration.key] = true;
 }
 
 std::optional<LooperSettings> retireLoopers(ChainState& chain)

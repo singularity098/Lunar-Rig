@@ -44,6 +44,48 @@ enum WhammyParam {
 int whammyIntervalCount();
 double whammyIntervalSemitones(int index);
 
+// Laser Whammy (owner, 2026-12-08; after the hybrid ring-mod and pitch-shift "laser" pedals): a whammy that moves by
+// itself. Each Mode is a pair of settings at heel and toe: a pitch shift (with a second voice a few cents off in some,
+// for a chorused beam), a ring modulator's frequency and how much of it, and whether the dry note stays under it. The
+// pedal's position comes from the Source: your playing (Envelope: Attack, Decay, Sensitivity), an LFO (Rate, Sync,
+// Shape) or Position (Pedal: an expression pedal through MIDI learn). With Envelope and LFO, Position is where it
+// rests and the sweep goes from there to the toe; Down turns it over (it rests at the toe and playing brings it back).
+// Config: "hq" (BlockDescriptor::hq), as the Whammy.
+extern const BlockDescriptor kLaserWhammyBlockDescriptor;
+
+enum LaserWhammyParam {
+    kLaserWhammyParamMode,        // choice: laserModeName()
+    kLaserWhammyParamPosition,    // %: the pedal (Pedal), or where it rests (Envelope, LFO)
+    kLaserWhammyParamSource,      // choice: Envelope, LFO, Pedal
+    kLaserWhammyParamSensitivity, // dB of gain into the envelope
+    kLaserWhammyParamAttack,      // ms, the envelope's
+    kLaserWhammyParamDecay,       // ms, the envelope's
+    kLaserWhammyParamDirection,   // choice: Up, Down
+    kLaserWhammyParamRate,        // Hz, LFO
+    kLaserWhammyParamSync,        // toggle: Rate as a note value
+    kLaserWhammyParamShape,       // choice: Sine, Triangle, Ramp Up, Ramp Down, Square
+    kLaserWhammyParamMix,         // %
+    kLaserWhammyParamLevel,       // dB
+    kLaserWhammyParamWindow,      // ms
+    kLaserWhammyParamCount
+};
+
+// A Laser Whammy mode's settings, heel to toe
+struct LaserMode {
+    const char* name;
+    float pitchHeel, pitchToe; // semitones
+    float ringHeel, ringToe;   // Hz, the ring modulator's carrier
+    float ring;                // 0..1: how much of the sound is ring modulated
+    float detune;              // cents: a second voice this far above the first (0: none)
+    bool dry;                  // the dry note stays under the effect (a harmony)
+};
+
+int laserModeCount();
+const LaserMode& laserMode(int index);
+// The pedal position (0 heel .. 1 toe) for a source's amount (0..1: the envelope's or the LFO's), at rest position
+// `rest`, Down or not
+float laserPedalPosition(float rest, float amount, bool down);
+
 // Poly Octave (POG style): octaves down and up, for chords too
 extern const BlockDescriptor kPolyOctaveBlockDescriptor;
 
