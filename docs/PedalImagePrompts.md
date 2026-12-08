@@ -72,10 +72,21 @@ lines, and the neon look. The glyphs are the pedals' own from `src/ui/BlockGlyph
 `tools/blender/dump_glyphs.cpp` (build line at its top). Same geometry as `render_pedal.py`, so its face placements apply.
 
 Real-gear look (owner, 2026-12-08: the alien theme is to go; pedals, amps and cabs redone after real equipment, on a
-transparent background): `tools/blender/render_amp.py [--view three-quarter|front] [--preview]` renders an amp head
-(the first style, `modern`: black tolex, dark woven grille with silver piping, black corners, a black control panel
-with knurled knobs). Procedural; `--tolex` and `--grille` take seamless texture images instead. A mockup so far: not
-in the app yet.
+transparent background): `tools/blender/render_amp.py [ids] [--preview] [--install]` renders the Darksun amp heads
+(six models in its `MODELS`: size, panel finish, knob style, printed names, piping, corners, lamp), straight on, with
+their pointers and lit lamp as separate parts the UI moves (Architecture decisions log 28). It uses the owner's
+Krea-2 textures in `tools/blender/textures/` (tolex, grille cloth, brushed metal; made seamless or cropped by the
+script) and Jost for the lettering (needs Pillow and fontTools besides bpy). `--install` writes the WebPs into
+`resources/amps/` (+ `thumbs/`, `parts/`) and the faces into `src/ui/PedalFaces.cpp`. A full render of all six takes
+about 40 minutes on 4 cores; `--preview` about a minute.
+
+The textures were made with these prompts:
+
+```
+Seamless tileable texture, flat top-down macro photo of black vinyl amplifier tolex covering with a fine pebbled leather grain, evenly lit with soft diffuse light, no shadows, no highlights, no seams, no vignette, uniform across the whole frame, square. Photorealistic material scan.
+Seamless tileable texture, flat top-down macro photo of black guitar amplifier speaker grille cloth, tight basket weave of thick black threads with a faint silver fleck woven in, evenly lit with soft diffuse light, no shadows, no folds, no seams, no vignette, uniform pattern across the whole frame, square. Photorealistic fabric scan.
+Seamless tileable texture, flat top-down macro photo of brushed aluminium sheet with fine straight horizontal brush lines, evenly lit, neutral grey, no reflections of objects, no scratches or logos, no seams, no vignette, uniform across the whole frame, square. Photorealistic material scan.
+```
 
 ## Waiting for renders
 

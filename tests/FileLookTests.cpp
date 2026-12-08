@@ -236,11 +236,38 @@ TEST_CASE("a NAM file's name suggests its amp style")
     CHECK(ampStyleInName("Pleads") == 0u); // not inside a longer word
 }
 
-TEST_CASE("each NAM amp gets an amp head from its hash, matching the style its name suggests")
+TEST_CASE("each NAM amp gets a rendered Darksun head from its hash, matching the style its name suggests")
 {
-    std::vector<std::string> all, ids; // every image in the folder, and the heads among them
+    std::vector<std::string> all, heads;
     for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
         if (entry.path().extension() == ".webp")
+            all.push_back(entry.path().stem().string());
+    for (const std::string& id : all)
+        if (id.starts_with("darksun-"))
+            heads.push_back(id);
+    REQUIRE(heads.size() >= 6);
+    CHECK(defaultAmpImage("", "x", all) == "darksun-1");
+    for (const std::string& id : heads)
+        CHECK(ampImageStyle(id) != 0u);
+    std::map<std::string, int> uses;
+    for (int i = 0; i < 2000; ++i)
+    {
+        const std::string key = "hash " + std::to_string(i);
+        const std::string id = defaultAmpImage(key, "My Amp", all);
+        CHECK(id.starts_with("darksun-")); // never an old photo or a half stack
+        ++uses[id];
+        CHECK((ampImageStyle(defaultAmpImage(key, "Brutal Djent", all)) & kAmpExtreme) != 0u);
+        CHECK((ampImageStyle(defaultAmpImage(key, "Twin Clean", all)) & kAmpClean) != 0u);
+        CHECK((ampImageStyle(defaultAmpImage(key, "Jazz", all)) & kAmpJazz) != 0u);
+    }
+    CHECK(uses.size() == heads.size());
+}
+
+TEST_CASE("without rendered heads, a NAM amp gets an amp head photo from its hash, matching the style its name suggests")
+{
+    std::vector<std::string> all, ids; // every photo in the folder, and the heads among them
+    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
+        if (entry.path().extension() == ".webp" && !entry.path().stem().string().starts_with("darksun-"))
             all.push_back(entry.path().stem().string());
     for (const std::string& id : all)
         if (id.starts_with("amp-"))

@@ -39,4 +39,10 @@ BuiltinImage builtinAmpImage(const char* id);
 BuiltinImage builtinAmpThumb(const char* id);
 const std::vector<std::string>& builtinAmpIds();
 
+// The rendered heads' moving parts (PedalFaces.hpp, AmpSprites), by name: "<id>-pointer", "<id>-on". AmpPartImages.cpp
+// is generated the same way, from resources/amps/parts/ (tools/blender/render_amp.py --install); no thumbnails.
+BuiltinImage builtinAmpPartImage(const char* name);
+BuiltinImage builtinAmpPartThumb(const char* name);
+const std::vector<std::string>& builtinAmpPartIds();
+
 } // namespace xythos

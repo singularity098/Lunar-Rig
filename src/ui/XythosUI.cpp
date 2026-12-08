@@ -4609,6 +4609,32 @@ private:
         return nullptr;
     }
 
+    // A rendered head's moving parts (PedalFaces.hpp, AmpSprites), if the image is one (full or thumbnail)
+    const AmpSprites* spritesOf(const NanoImage& img) const
+    {
+        for (const auto& [key, cached] : fBuiltinImages)
+            if (cached.image.get() == &img && key.starts_with(kAmpKey))
+                return ampSprites(key.c_str() + kAmpKey.size());
+        for (const auto& [key, thumb] : fBuiltinThumbs)
+            if (thumb.get() == &img && key.starts_with(kAmpKey))
+                return ampSprites(key.c_str() + kAmpKey.size());
+        return nullptr;
+    }
+
+    // One of those parts ("<id>-pointer", "<id>-on"), decoded once and kept
+    NanoImage* ampPart(const std::string& name)
+    {
+        auto it = fAmpParts.find(name);
+        if (it == fAmpParts.end())
+        {
+            it = fAmpParts.emplace(name, std::make_unique<NanoImage>()).first;
+            const BuiltinImage data = builtinAmpPartImage(name.c_str());
+            if (data.data != nullptr)
+                loadImage(*it->second, data.data, data.size);
+        }
+        return it->second->isValid() ? it->second.get() : nullptr;
+    }
+
     bool isBuiltinImage(const NanoImage& img, const char* typeId) const
     {
         const auto full = fBuiltinImages.find(typeId);
@@ -4651,6 +4677,21 @@ private:
             const float sx = r.x + face->footswitch.x * r.w, sy = r.y + face->footswitch.y * r.h;
             fHits.push_back({ { sx - sr, sy - sr, 2 * sr, 2 * sr }, Hit::FaceSwitch, block });
         }
+        // a rendered head: its lamp lit and its switches on while the block is on; its knobs' pointers turned
+        const AmpSprites* sprites = spritesOf(img);
+        NanoImage* pointer = sprites != nullptr ? ampPart(std::string(sprites->id) + "-pointer") : nullptr;
+        if (sprites != nullptr && led == Led::On)
+        {
+            if (NanoImage* on = ampPart(std::string(sprites->id) + "-on"))
+            {
+                const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
+                const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
+                beginPath();
+                rect(ox, oy, ow, oh);
+                fillPaint(imagePattern(ox, oy, ow, oh, 0.0f, *on, 1.0f));
+                fill();
+            }
+        }
         if (led != Led::None)
         {
             for (const FaceLed& faceLed : face->leds)
@@ -4671,7 +4712,24 @@ private:
             const uint32_t index = slot >= 0 ? slotParam(slot, param) : 0;
             const float n = slot >= 0 ? normalized(index) : spec.toNormalized(spec.def);
             const float cx = r.x + knob.x * r.w, cy = r.y + knob.y * r.h, kr = knob.radius * r.w;
-            drawFaceKnob(cx, cy, kr, n, face->rim);
+            if (sprites != nullptr)
+            {
+                // the rendered pointer, turned like the face knobs (pointing up at the middle of the range)
+                if (pointer != nullptr)
+                {
+                    const float half = sprites->pointerHalf * r.w;
+                    save();
+                    translate(cx, cy);
+                    rotate((std::clamp(n, 0.0f, 1.0f) - 0.5f) * 1.5f * static_cast<float>(M_PI));
+                    beginPath();
+                    rect(-half, -half, 2 * half, 2 * half);
+                    fillPaint(imagePattern(-half, -half, 2 * half, 2 * half, 0.0f, *pointer, 1.0f));
+                    fill();
+                    restore();
+                }
+            }
+            else
+                drawFaceKnob(cx, cy, kr, n, face->rim);
             if (!interactive || slot < 0)
                 continue;
             if (fLearnParam == static_cast<int>(index))
@@ -4682,8 +4740,25 @@ private:
                 strokeWidth(1.5f);
                 stroke();
             }
+            // a rendered head has its knobs' names printed: only the value, while it's turned, on a dark tab
+            if (sprites != nullptr)
+            {
+                if (fDragParam == static_cast<int>(index))
+                {
+                    const std::string value = valueText(index);
+                    fontSize(11.0f);
+                    Rectangle<float> bounds;
+                    const float tw = textBounds(0, 0, value.c_str(), nullptr, bounds) + 12.0f;
+                    const float ty = cy + kr * 1.6f + 4.0f;
+                    beginPath();
+                    roundedRect(cx - tw / 2, ty, tw, 18.0f, 4.0f);
+                    fillColor(theme::popupFill);
+                    fill();
+                    label(cx, ty + 9.0f, value.c_str(), theme::text, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+                }
+            }
             // the knob's name engraved under it, its value while it's turned
-            if (kr >= 12.0f)
+            else if (kr >= 12.0f)
             {
                 const bool turning = fDragParam == static_cast<int>(index);
                 label(cx, cy + kr + 10.0f, turning ? valueText(index).c_str() : faceKnobLabel(spec.name),
@@ -10299,8 +10374,14 @@ private:
         std::vector<std::vector<std::string>> sizes;
         if (amp)
         {
-            sizes.push_back(cabImagesOfSize(ids, fCabStack ? "stack" : "amp"));
-            sizes.push_back(cabImagesOfSize(ids, fCabStack ? "amp" : "stack"));
+            // the rendered Darksun heads first, then the photographed heads; the half stacks first for an amp with
+            // its cab
+            if (fCabStack)
+                sizes.push_back(cabImagesOfSize(ids, "stack"));
+            sizes.push_back(cabImagesOfSize(ids, "darksun"));
+            sizes.push_back(cabImagesOfSize(ids, "amp"));
+            if (!fCabStack)
+                sizes.push_back(cabImagesOfSize(ids, "stack"));
         }
         else if (pedal)
             sizes.push_back(cabImagesOfSize(ids, "pedal"));
@@ -10463,8 +10544,11 @@ private:
             if (amp)
             {
                 if (visible(ry, groupH))
-                    label(listX + 4.0f, ry + groupH - 10.0f, isStacks(i) ? "Half stacks" : "Heads", theme::accent,
-                          12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                    label(listX + 4.0f, ry + groupH - 10.0f,
+                          isStacks(i) ? "Half stacks"
+                          : !sizes[i].empty() && cabImageSize(sizes[i][0]) == "darksun" ? "Darksun"
+                                                                                          : "Heads",
+                          theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 ry += groupH;
             }
             if (!pedal && (i == 0 || i == kBassCabSizes))
@@ -11795,6 +11879,7 @@ private:
     static constexpr size_t kMaxFullImages = 4;
     std::map<std::string, CachedImage> fBuiltinImages;
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
+    std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)
     uint64_t fFrame = 0;
     NanoImage fKnobImage, fKnobPointer, fKnobSheen; // the pedal faces' knob, its pointer and its lighting (KnobImages.cpp)
     NanoImage fRimKnob, fRimKnobPointer, fRimKnobColour; // the knob with a glowing rim, tinted per pedal (KnobImages.cpp)

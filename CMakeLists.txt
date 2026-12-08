@@ -309,6 +309,16 @@ add_custom_command(
   DEPENDS ${XYTHOS_AMP_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the amp head images"
   VERBATIM)
+# The rendered heads' pointers and lit lamps: resources/amps/parts/ (tools/blender/render_amp.py --install)
+file(GLOB XYTHOS_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp)
+set(XYTHOS_AMP_PART_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpPartImages.cpp)
+add_custom_command(
+  OUTPUT ${XYTHOS_AMP_PART_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/amps/parts
+          -DOUT=${XYTHOS_AMP_PART_IMAGES_CPP} -DKIND=AmpPart -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${XYTHOS_AMP_PART_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  COMMENT "Embedding the rendered amp heads' parts"
+  VERBATIM)
 
 dpf_add_plugin(xythos
   TARGETS ${XYTHOS_FORMATS}
@@ -322,6 +332,7 @@ dpf_add_plugin(xythos
     ${XYTHOS_CAB_IMAGES_CPP}
     ${XYTHOS_PEDAL_IMAGES_CPP}
     ${XYTHOS_AMP_IMAGES_CPP}
+    ${XYTHOS_AMP_PART_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
     src/ui/FontData.cpp

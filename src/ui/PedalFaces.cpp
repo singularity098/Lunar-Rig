@@ -981,8 +981,63 @@ const std::vector<PedalFace>& halfStackFaces()
     return faces;
 }
 
+// Written by tools/blender/render_amp.py --install from each render's geometry (positions as fractions of the image;
+// x and radii of the width)
+const std::vector<PedalFace>& renderedAmpFaces()
+{
+    static const std::vector<PedalFace> faces {
+// RENDERED-FACES-BEGIN
+        { "darksun-1",
+          { { "Input", 0.2064f, 0.7238f, 0.0269f }, { "Bass", 0.3260f, 0.7238f, 0.0269f }, { "Middle", 0.4451f, 0.7238f, 0.0269f }, { "Treble", 0.5642f, 0.7238f, 0.0269f }, { "Output", 0.6838f, 0.7238f, 0.0269f } },
+          {}, { 0.8846f, 0.7238f, 0.0234f }, {} },
+        { "darksun-2",
+          { { "Input", 0.2752f, 0.7333f, 0.0237f }, { "Bass", 0.3936f, 0.7333f, 0.0237f }, { "Middle", 0.5126f, 0.7333f, 0.0237f }, { "Treble", 0.6310f, 0.7333f, 0.0237f }, { "Output", 0.7494f, 0.7333f, 0.0237f } },
+          {}, { 0.9092f, 0.7333f, 0.0182f }, {} },
+        { "darksun-3",
+          { { "Input", 0.2921f, 0.7444f, 0.0215f }, { "Bass", 0.3998f, 0.7444f, 0.0215f }, { "Middle", 0.5080f, 0.7444f, 0.0215f }, { "Treble", 0.6156f, 0.7444f, 0.0215f }, { "Output", 0.7238f, 0.7444f, 0.0215f } },
+          {}, { 0.9204f, 0.7447f, 0.0159f }, {} },
+        { "darksun-4",
+          { { "Input", 0.3138f, 0.7542f, 0.0197f }, { "Bass", 0.4115f, 0.7542f, 0.0197f }, { "Middle", 0.5096f, 0.7542f, 0.0197f }, { "Treble", 0.6078f, 0.7542f, 0.0197f }, { "Output", 0.7060f, 0.7542f, 0.0197f } },
+          {}, { 0.9291f, 0.7543f, 0.0141f }, {} },
+        { "darksun-5",
+          { { "Input", 0.2967f, 0.7531f, 0.0208f }, { "Bass", 0.4009f, 0.7531f, 0.0208f }, { "Middle", 0.5057f, 0.7531f, 0.0208f }, { "Treble", 0.6105f, 0.7531f, 0.0208f }, { "Output", 0.7153f, 0.7531f, 0.0208f } },
+          {}, { 0.9231f, 0.7535f, 0.0154f }, {} },
+        { "darksun-6",
+          { { "Input", 0.3231f, 0.7477f, 0.0170f }, { "Bass", 0.4184f, 0.7477f, 0.0170f }, { "Middle", 0.5131f, 0.7477f, 0.0170f }, { "Treble", 0.6084f, 0.7477f, 0.0170f }, { "Output", 0.7032f, 0.7477f, 0.0170f } },
+          {}, { 0.9152f, 0.7479f, 0.0170f }, {} },
+// RENDERED-FACES-END
+    };
+    return faces;
+}
+
+const std::vector<AmpSprites>& allAmpSprites()
+{
+    static const std::vector<AmpSprites> sprites {
+// RENDERED-SPRITES-BEGIN
+        { "darksun-1", 0.05578f, 0.7104f, 0.6431f, 0.2116f, 0.1854f },
+        { "darksun-2", 0.04891f, 0.7735f, 0.6585f, 0.1648f, 0.1719f },
+        { "darksun-3", 0.04470f, 0.8018f, 0.6749f, 0.1441f, 0.1600f },
+        { "darksun-4", 0.04115f, 0.8241f, 0.6892f, 0.1277f, 0.1495f },
+        { "darksun-5", 0.04300f, 0.8081f, 0.6864f, 0.1395f, 0.1543f },
+        { "darksun-6", 0.03510f, 0.7888f, 0.6791f, 0.1535f, 0.1593f },
+// RENDERED-SPRITES-END
+    };
+    return sprites;
+}
+
+const AmpSprites* ampSprites(const char* id)
+{
+    for (const AmpSprites& sprites : allAmpSprites())
+        if (std::strcmp(sprites.id, id) == 0)
+            return &sprites;
+    return nullptr;
+}
+
 const PedalFace* ampHeadFace(const char* id)
 {
+    for (const PedalFace& face : renderedAmpFaces())
+        if (std::strcmp(face.typeId, id) == 0)
+            return &face;
     for (const PedalFace& face : ampHeadFaces())
         if (std::strcmp(face.typeId, id) == 0)
             return &face;

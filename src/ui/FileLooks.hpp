@@ -95,7 +95,7 @@ unsigned ampStyleInName(std::string_view name);
 
 // The amp head a NAM amp model shows until the user picks another: from `ids`, by `key` (its content hash), among those
 // suiting the style its file name suggests (all of them if it suggests none, or none suit it). An empty key gets the
-// first. "" if `ids` is empty.
+// first. Only the rendered heads ("darksun-<n>") when `ids` has any; else the photos ("amp-<n>"). "" if it has neither.
 std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids);
 
 // The half stack (a head on its cab; owner, 2026-11-01) a NAM model of an amp with its cab shows until the user picks
