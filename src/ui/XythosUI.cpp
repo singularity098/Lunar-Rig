@@ -1753,7 +1753,7 @@ protected:
             // the sample, picked like a missing file is located: the block's path (and hash, so presets embed it)
             fLocateIndex = hit->index;
             const std::string path = fChain.blocks[hit->index].config.value("path", std::string());
-            browse(BrowseTarget::Locate, "Choose a sample (WAV)",
+            browse(BrowseTarget::Locate, "Choose a sample (WAV, AIFF, FLAC or MP3)",
                    path.empty() || path.find("!/") != std::string::npos
                        ? std::string()
                        : pathToUtf8(pathFromUtf8(path).parent_path()));
@@ -3273,14 +3273,14 @@ private:
     std::string samplerText(const std::string& path)
     {
         if (path.empty())
-            return "No sample yet: click Sample… and choose a WAV";
+            return "No sample yet: click Sample… and choose a sound file";
         auto it = fSamplerSamples.find(path);
         if (it == fSamplerSamples.end())
-            it = fSamplerSamples.emplace(path, loadSamplerSample(path)).first; // once per file (a WAV, read here)
+            it = fSamplerSamples.emplace(path, loadSamplerSample(path)).first; // once per file (read here)
         const std::shared_ptr<const SamplerSample>& sample = it->second;
         const std::string file = fileStem(path);
         if (!sample)
-            return "Can't read " + file + " (missing, or not a WAV file)";
+            return "Can't read " + file + " (missing, or not WAV, AIFF, FLAC or MP3)";
         char text[200];
         if (sample->hz > 0.0)
             std::snprintf(text, sizeof(text), "%s  ·  %.1f s  ·  found %s (%.1f Hz)", file.c_str(), sample->seconds,
@@ -6192,7 +6192,7 @@ private:
                      "same chooser." };
         case Hit::SamplerFile:
             return { "Sample",
-                     "Chooses the sound this Sampler plays: a WAV file (16, 24 or 32-bit, or float; up to 30 seconds). "
+                     "Chooses the sound this Sampler plays: a WAV, AIFF, FLAC or MP3 file (the first 30 seconds of it). "
                      "Xythos finds the note it's at, shown under the block's name, and plays it at every note you "
                      "pick from there, at its own speed. If the note it found is wrong, correct it with Tune. "
                      "Exported presets carry the sample with them when Embed files is on." };

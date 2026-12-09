@@ -9,7 +9,7 @@
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
 
-#include "NAM/wav.h"
+#include "state/SampleDecoder.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,7 +27,7 @@ constexpr const char* kOctaveNames[] = { "-2", "-1", "0", "+1" };
 constexpr const char* kHoldNames[] = { "One Shot", "Held" };
 constexpr const char* kOverlapNames[] = { "Stack", "Single" };
 
-// A float WAV can hold anything; past +60 dB the file is taken as damaged (as the IR block does)
+// A float file can hold anything; past +60 dB the file is taken as damaged (as the IR block does)
 constexpr float kMaxPeak = 1000.0f;
 // up to this many notes sounding at once (a new one fades out the oldest), and slots for those fading out
 constexpr int kSounding = 4;
@@ -341,27 +341,16 @@ std::shared_ptr<const SamplerSample> loadSamplerSample(const std::string& path)
     }
 
     auto sample = std::make_shared<SamplerSample>();
-    try
+    const std::optional<std::string> bytes = readAudioFile(*file);
+    std::optional<MonoAudio> audio = bytes ? decodeAudio(*bytes, kSamplerMaxSeconds) : std::nullopt;
+    if (!audio || audio->pcm.size() < 4)
     {
-        int channels = 0;
-        double rate = 0.0;
-        const std::vector<float> data = nam::detail::load_wav_ir(fsPath, rate, channels);
-        if (channels < 1 || data.empty() || !(rate >= 8000.0 && rate <= 384000.0))
-            return nullptr;
-        // NAM's loader stores each channel contiguously: their mean
-        const size_t frames = data.size() / static_cast<size_t>(channels);
-        const size_t used = std::min(frames, static_cast<size_t>(kSamplerMaxSeconds * rate));
-        sample->pcm.assign(used, 0.0f);
-        for (int ch = 0; ch < channels; ++ch)
-            for (size_t i = 0; i < used; ++i)
-                sample->pcm[i] += data[static_cast<size_t>(ch) * frames + i] / static_cast<float>(channels);
-        sample->sampleRate = rate;
-    }
-    catch (const std::exception& e)
-    {
-        std::fprintf(stderr, "Xythos: can't load sample %s: %s\n", path.c_str(), e.what());
+        std::fprintf(stderr, "Xythos: can't load sample %s: %s\n", path.c_str(),
+                     bytes ? "not a WAV, AIFF, FLAC or MP3 file with audio" : "can't read it");
         return nullptr;
     }
+    sample->pcm = std::move(audio->pcm);
+    sample->sampleRate = audio->sampleRate;
     float peak = 0.0f;
     for (float v : sample->pcm)
     {

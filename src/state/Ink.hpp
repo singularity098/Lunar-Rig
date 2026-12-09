@@ -37,7 +37,7 @@ struct Theme
     // The logo's own colours, when the theme gives it some (Glacier; owner, 2026-12-09: "a lot more blue"): the
     // XYTHOS wordmark and the crop circle; otherwise the wordmark is white and the circle takes the paint
     bool logoTint = false;
-    Rgb logoText, logoMark;
+    Rgb logoText {}, logoMark {};
 };
 
 // The themes Settings offers, in the order they're shown; the first is the default. Their names are stored in

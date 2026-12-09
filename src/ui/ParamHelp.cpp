@@ -2607,8 +2607,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "squeaks, each pitched to your note like a sampler, picked at random from the ones nearest your note or chosen "
       "by name. Because why not. Play single notes (or chords with Tracking on Poly); an octave down sounds best." },
     { "sampler",
-      "Plays a sound of your own at the pitch of every note you pick. Click Sample… and choose a WAV file: Xythos "
-      "finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
+      "Plays a sound of your own at the pitch of every note you pick. Click Sample… and choose a sound file (WAV, AIFF, FLAC "
+      "or MP3): Xythos finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
       "slowing it down, so every note lasts as long as the sample. Use it for a vocal, a horn stab, a synth hit or "
       "anything you've recorded. Play single notes, or chords with Tracking on Poly; put it near the start of the "
       "chain, with Mix to blend in your guitar." },

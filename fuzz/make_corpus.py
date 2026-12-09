@@ -163,6 +163,12 @@ def main():
     put("ir_wav", "huge-samples.wav", wav([v * 1e38 for v in decaying(128)], bits=32, fmt=3))
     put("ir_wav", "nan-samples.wav", wav([float("nan")] + decaying(127), bits=32, fmt=3))
 
+    # the Sampler's decoders: WAVs here; the FLAC, Ogg FLAC, MP3, AIFF and mu-law seeds are tiny files made with ffmpeg,
+    # kept in git (e.g. ffmpeg -f lavfi -i "sine=220:d=0.06" -ar 22050 -c:a libmp3lame -b:a 32k tone.mp3)
+    put("sample_audio", "pcm16-mono.wav", wav(decaying(256)))
+    put("sample_audio", "float-stereo-96k.wav", wav(decaying(256), channels=2, bits=32, fmt=3, rate=96000))
+    put("sample_audio", "extensible.wav", wav(decaying(64), channels=2, bits=24, extensible=True))
+
     for name in ("lstm.nam", "wavenet.nam", "slimmable_wavenet.nam"):
         with open(os.path.join(NAM_MODELS, name), "rb") as f:
             put("nam_model", name, f.read())

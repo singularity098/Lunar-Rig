@@ -8,6 +8,7 @@
 
 #include "engine/blocks/SamplerBlock.hpp"
 #include "state/AudioFile.hpp"
+#include "state/SampleDecoder.hpp"
 
 #include <doctest/doctest.h>
 
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <string>
 #include <vector>
 
 using namespace xythos;
@@ -176,7 +178,7 @@ TEST_CASE("sampler: Tune corrects the found pitch, and without a sample it's sil
     const size_t from = static_cast<size_t>((start + 0.3) * kRate);
     CHECK(std::abs(cents(analyzeSample(x[0].data() + from, static_cast<size_t>(0.4 * kRate), kRate), 110.0)) < 10.0);
 
-    for (const std::string path : { std::string(), (wav.dir / "missing.wav").string() })
+    for (const std::string& path : { std::string(), (wav.dir / "missing.wav").string() })
     {
         auto none = sampler(path);
         auto y = picked(57.0, 0.3, 1.0);
@@ -201,4 +203,133 @@ TEST_CASE("sampler in Poly: each note of a chord plays the sample")
     auto x = std::vector<std::vector<float>> { guitar::perform({ low, high }, 2.0, { 0.0f, 0.0f }).signal };
     testing::runBlock(*block, x);
     CHECK(testing::rms(x[0], static_cast<size_t>(0.4 * kRate), static_cast<size_t>(0.8 * kRate)) > 0.01);
+}
+
+namespace {
+
+// An AIFF (16-bit, big-endian), written by hand: COMM with its 80-bit rate, then SSND
+std::string aiff(const std::vector<float>& left, const std::vector<float>& right, uint32_t rate)
+{
+    auto be = [](std::string& out, uint64_t v, int bytes) {
+        for (int i = bytes - 1; i >= 0; --i)
+            out.push_back(static_cast<char>((v >> (8 * i)) & 0xff));
+    };
+    const auto frames = static_cast<uint32_t>(left.size());
+    std::string comm = "COMM";
+    be(comm, 18, 4);
+    be(comm, 2, 2);
+    be(comm, frames, 4);
+    be(comm, 16, 2);
+    int exponent = 0;
+    while ((uint64_t { 1 } << (exponent + 1)) <= rate)
+        ++exponent;
+    be(comm, static_cast<uint64_t>(16383 + exponent), 2);
+    be(comm, static_cast<uint64_t>(rate) << (63 - exponent), 8);
+    std::string ssnd = "SSND";
+    be(ssnd, 8 + frames * 4u, 4);
+    be(ssnd, 0, 4);
+    be(ssnd, 0, 4);
+    for (uint32_t i = 0; i < frames; ++i)
+        for (const float v : { left[i], right[i] })
+            be(ssnd, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f))), 2);
+    std::string file = "FORM";
+    be(file, 4 + comm.size() + ssnd.size(), 4);
+    return file + "AIFF" + comm + ssnd;
+}
+
+std::string fileBytes(const std::string& name)
+{
+    const std::optional<std::string> bytes = readAudioFile(std::string(XYTHOS_TEST_SAMPLES) + "/" + name);
+    REQUIRE(bytes);
+    return *bytes;
+}
+
+} // namespace
+
+TEST_CASE("sampler reads WAV, AIFF, FLAC (native or in Ogg) and MP3")
+{
+    const std::vector<float> a3 = tone(220.0, 1.0, 48000.0), silent(a3.size(), 0.0f);
+    struct Case {
+        std::string name, bytes, format;
+        double rate;
+    };
+    const std::vector<Case> cases = {
+        { "WAV 24-bit", encodeWav(a3.data(), a3.data(), a3.size(), 48000, false), "WAV", 48000.0 },
+        { "WAV float", encodeWav(a3.data(), a3.data(), a3.size(), 48000, true), "WAV", 48000.0 },
+        { "FLAC", encodeFlac(a3.data(), a3.data(), a3.size(), 48000), "FLAC", 48000.0 },
+        { "AIFF", aiff(a3, a3, 48000), "AIFF", 48000.0 },
+        { "MP3", fileBytes("a3-tone.mp3"), "MP3", 44100.0 },
+        { "Ogg FLAC", fileBytes("a3-tone.oga"), "FLAC", 48000.0 },
+    };
+    for (const Case& c : cases)
+    {
+        CAPTURE(c.name);
+        const std::optional<MonoAudio> audio = decodeAudio(c.bytes, 30.0);
+        REQUIRE(audio);
+        CHECK(std::string(audio->format) == c.format);
+        CHECK(audio->sampleRate == c.rate);
+        // a second (an MP3 carries its encoder's padding)
+        CHECK(static_cast<double>(audio->pcm.size()) / audio->sampleRate == doctest::Approx(1.0).epsilon(0.06));
+        CHECK(std::abs(cents(analyzeSample(audio->pcm.data(), audio->pcm.size(), audio->sampleRate), 220.0)) < 5.0);
+    }
+
+    // stereo mixed down to the channels' mean, and at most maxSeconds of it
+    const std::string half = encodeWav(a3.data(), silent.data(), a3.size(), 48000, true);
+    const std::optional<MonoAudio> mixed = decodeAudio(half, 0.25);
+    REQUIRE(mixed);
+    CHECK(mixed->channels == 2);
+    CHECK(mixed->pcm.size() == 12000);
+    CHECK(mixed->pcm[100] == doctest::Approx(0.5f * a3[100]).epsilon(1e-4));
+}
+
+TEST_CASE("sampler's decoders take junk and cut files without harm")
+{
+    CHECK_FALSE(decodeAudio("", 30.0));
+    CHECK_FALSE(decodeAudio("RIFF", 30.0));
+    CHECK_FALSE(decodeAudio("fLaC\0\0\0\0", 30.0));
+    CHECK_FALSE(decodeAudio("OggS this is not a stream", 30.0));
+    CHECK_FALSE(decodeAudio(fileBytes("a3-tone.ogg"), 30.0)); // Ogg Vorbis isn't read (stb_vorbis failed fuzzing)
+    CHECK_FALSE(decodeAudio("FORM\0\0\0\4AIFF", 30.0));
+    std::mt19937 rng(3);
+    std::string noise(20000, '\0');
+    for (char& c : noise)
+        c = static_cast<char>(rng());
+    (void)decodeAudio(noise, 30.0); // may find "frames" in noise, as an MP3 decoder will; must not crash
+    for (const char* magic : { "RIFF", "fLaC", "OggS", "ID3\3" })
+        (void)decodeAudio(magic + noise, 30.0);
+
+    // a file cut short decodes as far as it goes (not the Ogg FLAC: its second of audio is one Ogg page, whose
+    // checksum a cut breaks)
+    const std::vector<float> a3 = tone(220.0, 1.0, 48000.0);
+    for (const std::string& whole : { encodeFlac(a3.data(), a3.data(), a3.size(), 48000), fileBytes("a3-tone.mp3"),
+                                      encodeWav(a3.data(), a3.data(), a3.size(), 48000, false) })
+    {
+        CAPTURE(whole.substr(0, 4));
+        const std::optional<MonoAudio> cut = decodeAudio(std::string_view(whole).substr(0, whole.size() * 3 / 4), 30.0);
+        REQUIRE(cut);
+        const double seconds = static_cast<double>(cut->pcm.size()) / cut->sampleRate;
+        CHECK(seconds > 0.3);
+        CHECK(seconds < 0.95);
+        for (const float v : cut->pcm)
+            REQUIRE(std::isfinite(v));
+    }
+}
+
+TEST_CASE("sampler plays an MP3 sample")
+{
+    const std::optional<std::string> mp3 = readAudioFile(std::string(XYTHOS_TEST_SAMPLES) + "/a3-tone.mp3");
+    REQUIRE(mp3);
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "xythos-sampler-mp3";
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path file = dir / "a3 tone.mp3";
+    std::ofstream(file, std::ios::binary).write(mp3->data(), static_cast<std::streamsize>(mp3->size()));
+    const auto sample = loadSamplerSample(file.string());
+    REQUIRE(sample);
+    CHECK(std::abs(cents(sample->hz, 220.0)) < 5.0);
+    auto block = sampler(file.string());
+    auto x = picked(64.0, 0.3, 1.5);
+    testing::runBlock(*block, x);
+    CHECK(testing::rms(x[0], static_cast<size_t>(0.3 * kRate), static_cast<size_t>(0.8 * kRate)) > 0.01);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
