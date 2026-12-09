@@ -32,7 +32,7 @@ struct Settings {
     // The look (ink::themes(); owner, 2026-11-08): a theme's name, Iris to start. It replaced the accent colour and the
     // highlight style and colours ("accent", "accentColor", "highlightStyle", "highlightColors", "savedColors"),
     // which are ignored now.
-    std::string theme = "Iris";
+    std::string theme = "Glacier";
     // The gear's look (owner, 2026-12-09: "Gear type: Normal or Alien"): false shows the gear rendered after real makers'
     // (tools/blender/render_lineup.py), true the alien Krea-2 photos from before, for every block
     bool alienGear = false;

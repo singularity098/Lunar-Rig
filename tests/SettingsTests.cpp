@@ -55,7 +55,7 @@ TEST_CASE("settings fall back to defaults for missing or broken values")
     const Settings partial = Settings::fromJson(R"({"namDir": "/nam", "theme": 7, "a2Lite": true})");
     CHECK(partial.namDir == "/nam");
     CHECK(partial.a2Lite);
-    CHECK(partial.theme == "Iris"); // wrong type: default
+    CHECK(partial.theme == "Glacier"); // wrong type: default
     CHECK(partial.normalize);
 
     // levels are clamped to their ranges; a wrong type keeps the default
