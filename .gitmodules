@@ -27,3 +27,6 @@
 [submodule "deps/signalsmith-linear"]
 	path = deps/signalsmith-linear
 	url = https://github.com/Signalsmith-Audio/linear
+[submodule "deps/dr_libs"]
+	path = deps/dr_libs
+	url = https://github.com/mackron/dr_libs

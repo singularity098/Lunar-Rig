@@ -11,7 +11,7 @@
 
 namespace xythos {
 
-// Sampler (owner, 2026-12-09): plays the user's own sample (a WAV, the block config's "path") at every note you play.
+// Sampler (owner, 2026-12-09): plays the user's own sample (WAV, AIFF, FLAC or MP3; the block config's "path") at every note you play.
 // When the sample is loaded its pitch is found (the tuner's detector over its steady part, analyzeSample()), and each
 // note plays it shifted from that pitch to the note's, its length unchanged: overlapping grains read at the note's
 // speed while the sample moves on at its own, as the Fart's Duration Fixed. Tune corrects the found pitch (an octave
@@ -50,7 +50,7 @@ constexpr double kSamplerDefaultHz = 130.8128;
 // first few seconds that are loud and periodic. Not real-time safe.
 double analyzeSample(const float* pcm, size_t frames, double sampleRate);
 
-// Loads a WAV (PCM 16/24/32 or float; a file inside a zip too) and finds its pitch; nullptr if it can't be read or
+// Loads a sample (WAV, AIFF, FLAC or MP3, src/state/SampleDecoder.*; a file inside a zip too) and finds its pitch; nullptr if it can't be read or
 // holds nonsense (NaN, or far past full scale). The same file is loaded once while any block holds it. Not real-time
 // safe. The UI calls it too, for the panel's line about the sample.
 std::shared_ptr<const SamplerSample> loadSamplerSample(const std::string& path);

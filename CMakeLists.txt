@@ -147,6 +147,14 @@ add_library(webpdecoder STATIC ${WEBP_SOURCES})
 target_include_directories(webpdecoder PRIVATE ${WEBP_DIR})
 target_include_directories(webpdecoder SYSTEM PUBLIC ${WEBP_DIR}/src)
 
+# The Sampler's audio decoders: dr_wav, dr_flac, dr_mp3 (deps/dr_libs, public domain or MIT-0), decoding from memory
+# only (src/state/AudioCodecs.c has their implementations; SampleDecoder.cpp uses them)
+add_library(audiocodecs STATIC src/state/AudioCodecs.c)
+target_include_directories(audiocodecs SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/deps/dr_libs)
+# dr_flac's prediction overflows int on damaged files (fuzzing, 2026-12-09): wrapping is what it expects, so make it
+# defined rather than undefined behaviour
+target_compile_options(audiocodecs PRIVATE $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fwrapv>)
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Engine (DSP and state, independent of DPF so it can be unit tested)
 
@@ -213,6 +221,7 @@ add_library(xythos-engine STATIC
   src/state/Library.cpp
   src/state/LibraryScanner.cpp
   src/state/AudioFile.cpp
+  src/state/SampleDecoder.cpp
   src/state/Paths.cpp
   src/state/Preset.cpp
   src/state/Settings.cpp
@@ -241,7 +250,8 @@ target_compile_definitions(xythos-engine PUBLIC XYTHOS_VERSION="${PROJECT_VERSIO
 # Whole archive: NAM Core registers its model architectures from static initializers, which the linker would
 # otherwise drop ("No config parser registered for architecture")
 find_package(Threads REQUIRED)
-target_link_libraries(xythos-engine PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam>" fftconvolver miniz xxhash signalsmith Threads::Threads)
+target_link_libraries(xythos-engine PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam>" fftconvolver miniz xxhash signalsmith audiocodecs
+  Threads::Threads)
 
 # The Fart pedal's samples: the WAVs in resources/farts/ (made by tools/prepare_fart_samples.py), embedded as byte
 # arrays at build time
@@ -454,7 +464,7 @@ if(XYTHOS_BUILD_TESTS)
   target_link_libraries(xythos-tests PRIVATE xythos-engine webpdecoder)
   target_compile_options(xythos-tests PRIVATE ${XYTHOS_WARNINGS})
   target_compile_definitions(xythos-tests PRIVATE XYTHOS_EXAMPLE_MODELS="${NAM_DIR}/example_models"
-    XYTHOS_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" XYTHOS_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
+    XYTHOS_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" XYTHOS_TEST_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/samples" XYTHOS_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
     XYTHOS_BLOCK_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/blocks"
     XYTHOS_CAB_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs"
     XYTHOS_PEDAL_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals"

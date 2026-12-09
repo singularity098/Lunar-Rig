@@ -2,11 +2,13 @@
 // Copyright (c) 2026 singularity098
 
 // WAV reading (src/state/AudioFile.*) on any bytes, and both encoders on whatever it decodes: any float the file
-// held, NaN and infinities included.
+// held, NaN and infinities included. And the Sampler's decoders (sample_audio).
 
 #include "FuzzTarget.hpp"
 
+#include "engine/blocks/SamplerBlock.hpp"
 #include "state/AudioFile.hpp"
+#include "state/SampleDecoder.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -49,5 +51,24 @@ XYTHOS_FUZZ_TARGET(wav)
     }
     const std::string flac = encodeFlac(audio->left.data(), audio->right.data(), frames, audio->sampleRate);
     FUZZ_CHECK(flac.size() >= 4 && flac.compare(0, 4, "fLaC") == 0);
+    return 0;
+}
+
+// The Sampler's decoders (src/state/SampleDecoder.*: dr_wav, dr_flac, dr_mp3) on any bytes, and the pitch
+// found in what they give
+XYTHOS_FUZZ_TARGET(sample_audio)
+{
+    const std::string_view bytes(reinterpret_cast<const char*>(data), size);
+    constexpr double kSeconds = 2.0;
+    const std::optional<MonoAudio> audio = decodeAudio(bytes, kSeconds);
+    if (!audio)
+        return 0;
+    FUZZ_CHECK(audio->channels >= 1 && audio->channels <= 32);
+    FUZZ_CHECK(audio->sampleRate >= 8000.0 && audio->sampleRate <= 384000.0);
+    FUZZ_CHECK(!audio->pcm.empty() && audio->pcm.size() <= static_cast<size_t>(kSeconds * audio->sampleRate));
+    for (const float v : audio->pcm)
+        FUZZ_CHECK(std::isfinite(v));
+    const double hz = analyzeSample(audio->pcm.data(), audio->pcm.size(), audio->sampleRate);
+    FUZZ_CHECK(hz == 0.0 || (hz >= 20.0 && hz <= 3000.0));
     return 0;
 }
