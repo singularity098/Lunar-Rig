@@ -67,7 +67,8 @@ std::string_view cabSizeInName(std::string_view name);
 // are some, else among the 4x12s. An empty key (no file) gets the first 4x12. "" if `ids` is empty.
 std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids);
 
-// The built-in generic pedal images (resources/pedals/, BlockImages.hpp), "pedal-<n>": NAM pedal captures show one
+// The built-in generic pedal images (resources/pedals/, BlockImages.hpp), the rendered "dspedal-<n>" when `ids` has any
+// (their knobs turn; owner, 2026-12-09), else the photos "pedal-<n>": NAM pedal captures show one
 // until the user picks another, and so do pedals without a photo of their own yet (owner, 2026-10-30). Picked from
 // `ids` by `key` (a NAM file's content hash, or the block's typeId), so the same file or pedal always gets the same
 // one; an empty key gets the first. "" if `ids` is empty.
@@ -98,9 +99,13 @@ unsigned ampStyleInName(std::string_view name);
 // first. Only the rendered heads ("darksun-<n>") when `ids` has any; else the photos ("amp-<n>"). "" if it has neither.
 std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids);
 
-// The half stack (a head on its cab; owner, 2026-11-01) a NAM model of an amp with its cab shows until the user picks
-// another: from the "stack-<n>" ids among `ids`, by `key` (its content hash) alone. An empty key gets the first. "" if
-// there are none.
-std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids);
+// The half stack or combo (an amp with its speakers; owner, 2026-11-01) a NAM model of an amp with its cab shows until
+// the user picks another: by `key` (its content hash) alone. An empty key gets the first. "" if there are none.
+// The rendered ones ("dsstack-<n>", and "dscombo-<n>" for a `fileName` saying it's a combo, comboInName()) when `ids`
+// has any (owner, 2026-12-09), else the photos ("stack-<n>").
+std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName = {});
+
+// Whether a NAM file's name says it's a combo amp ("combo", "1x12", "2x12", "Twin", "Deluxe", "AC30"...)
+bool comboInName(std::string_view name);
 
 } // namespace xythos

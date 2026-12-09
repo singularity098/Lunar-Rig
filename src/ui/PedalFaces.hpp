@@ -54,8 +54,12 @@ const std::vector<PedalFace>& pedalFaces();
 
 // The generic pedal photos' faces (resources/pedals/, by image id "pedal-<n>"): a working footswitch and a power LED,
 // and no knobs (owner, 2026-10-30): their painted knobs aren't any particular controls. nullptr for an unknown id.
+// Also the rendered pedals' (resources/pedals/, "dspedal-<n>"; tools/blender/render_gear.py; owner, 2026-12-09): their
+// knobs have no names, so they turn whatever the block's face knobs are, and have AmpSprites (their pointer, the LED lit,
+// where the block's name is printed).
 const PedalFace* genericPedalFace(const char* id);
 const std::vector<PedalFace>& genericPedalFaces();
+const std::vector<PedalFace>& renderedPedalFaces();
 
 // The amp head photos' faces (resources/amps/, by image id "amp-<n>"; owner, 2026-10-31): five knobs on the head's blank
 // panel turning the NAM block's Input, Bass, Middle, Treble and Output, a power LED beside the power switch, and the
@@ -70,20 +74,26 @@ const std::vector<PedalFace>& halfStackFaces();
 // The rendered amp heads (Blender, tools/blender/render_amp.py; owner, 2026-12-08: real gear, no more alien look), by
 // image id ("darksun-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
 // switch, which turns the block on or off. No LEDs: their knobs and lamp are part of the render (AmpSprites).
-// ampHeadFace() finds these too.
+// ampHeadFace() finds these too. Also the rendered combos and half stacks ("dscombo-<n>", "dsstack-<n>";
+// tools/blender/render_gear.py; owner, 2026-12-09), alike.
 const std::vector<PedalFace>& renderedAmpFaces();
 
 // What moves on a rendered head, rendered with it (resources/amps/parts/): its knobs' pointer, "<id>-pointer", drawn
 // turned over each knob (the head image has the knobs without their pointers), a square `pointerHalf` (a fraction of
 // the image's width) each side of the knob's centre; and "<id>-on", the lamp lit and the switches on, laid over
-// (onX, onY, onW, onH) of the image (fractions of its width and height) while the block is on.
+// (onX, onY, onW, onH) of the image (fractions of its width and height) while the block is on. The rendered combos and
+// half stacks ("dscombo-<n>", "dsstack-<n>") have the same. A rendered pedal ("dspedal-<n>") also has where the UI
+// prints the block's name (nameX, nameY, nameW, nameH, fractions of the image; nameH is the text's height) and the
+// colour it, and its knobs' names, are printed in (0xRRGGBB); nameH is 0 on the rest, which have their names printed.
 struct AmpSprites {
     const char* id;
     float pointerHalf;
     float onX, onY, onW, onH;
+    float nameX = 0.0f, nameY = 0.0f, nameW = 0.0f, nameH = 0.0f;
+    unsigned ink = 0;
 };
 
-// A rendered head's sprites, or nullptr for an image without them
+// A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them
 const AmpSprites* ampSprites(const char* id);
 const std::vector<AmpSprites>& allAmpSprites();
 
