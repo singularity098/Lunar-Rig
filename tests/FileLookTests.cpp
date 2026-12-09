@@ -5,6 +5,7 @@
 
 #include "ui/FileLooks.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -197,7 +198,7 @@ TEST_CASE("each NAM pedal gets a generic pedal image from its hash, spread over 
 {
     std::vector<std::string> ids;
     for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_PEDAL_IMAGES))
-        if (entry.path().extension() == ".webp")
+        if (entry.path().extension() == ".webp" && entry.path().stem().string().starts_with("pedal-"))
             ids.push_back(entry.path().stem().string());
     REQUIRE(ids.size() >= 49);
     CHECK(defaultPedalImage("", {}).empty());
@@ -216,6 +217,36 @@ TEST_CASE("each NAM pedal gets a generic pedal image from its hash, spread over 
     CHECK(uses.size() == ids.size());
     for (const auto& [id, n] : uses)
         CHECK(n > 10000 / static_cast<int>(ids.size()) / 3);
+}
+
+TEST_CASE("with rendered pedals, NAM pedals and pedals without a photo get one of them")
+{
+    std::vector<std::string> all, rendered;
+    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_PEDAL_IMAGES))
+        if (entry.path().extension() == ".webp")
+            all.push_back(entry.path().stem().string());
+    for (const std::string& id : all)
+        if (id.starts_with("dspedal-"))
+            rendered.push_back(id);
+    REQUIRE(rendered.size() >= 6);
+    CHECK(defaultPedalImage("", all) == "dspedal-1");
+    std::map<std::string, int> uses;
+    for (int i = 0; i < 2000; ++i)
+        ++uses[defaultPedalImage("hash " + std::to_string(i), all)];
+    CHECK(uses.size() == rendered.size()); // every rendered one comes up, and only those
+    for (const auto& [id, n] : uses)
+        CHECK(id.starts_with("dspedal-"));
+}
+
+TEST_CASE("a NAM file's name says whether it's a combo")
+{
+    CHECK(comboInName("Fender Twin Reverb Clean"));
+    CHECK(comboInName("AC30 Top Boost"));
+    CHECK(comboInName("My Combo"));
+    CHECK(comboInName("Blues Junior 1x12 SM57"));
+    CHECK_FALSE(comboInName("JCM800 4x12"));
+    CHECK_FALSE(comboInName("Plexi full rig"));
+    CHECK_FALSE(comboInName("Twinkle")); // not inside a longer word
 }
 
 TEST_CASE("a NAM file's name suggests its amp style")
@@ -311,6 +342,8 @@ TEST_CASE("each NAM amp with its cab gets a half stack from its hash")
     REQUIRE(stacks.size() >= 34);
     CHECK(defaultStackImage("", {}).empty());
     CHECK(defaultStackImage("", { "amp-1", "amp-2" }).empty());
+    // the photographed half stacks (with the rendered ones there, those win: below)
+    std::erase_if(all, [](const std::string& id) { return id.starts_with("ds"); });
     CHECK(defaultStackImage("", all) == "stack-1");
     const std::string hash = "00112233445566778899aabbccddeeff";
     std::vector<std::string> reversed(all.rbegin(), all.rend());
@@ -321,4 +354,30 @@ TEST_CASE("each NAM amp with its cab gets a half stack from its hash")
     CHECK(uses.size() == stacks.size()); // every one comes up, and only half stacks
     for (const auto& [id, n] : uses)
         CHECK(id.starts_with("stack-"));
+}
+
+TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, or a combo when its name says so")
+{
+    std::vector<std::string> all;
+    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
+        if (entry.path().extension() == ".webp")
+            all.push_back(entry.path().stem().string());
+    REQUIRE(std::count_if(all.begin(), all.end(), [](const std::string& id) { return id.starts_with("dsstack-"); })
+            >= 6);
+    REQUIRE(std::count_if(all.begin(), all.end(), [](const std::string& id) { return id.starts_with("dscombo-"); })
+            >= 6);
+    CHECK(defaultStackImage("", all) == "dsstack-1");
+    CHECK(defaultStackImage("", all, "Deluxe Reverb") == "dscombo-1");
+    std::map<std::string, int> stacks, combos;
+    for (int i = 0; i < 2000; ++i)
+    {
+        ++stacks[defaultStackImage("hash " + std::to_string(i), all, "JCM800 Lead")];
+        ++combos[defaultStackImage("hash " + std::to_string(i), all, "AC30 Top Boost")];
+    }
+    for (const auto& [id, n] : stacks)
+        CHECK(id.starts_with("dsstack-"));
+    for (const auto& [id, n] : combos)
+        CHECK(id.starts_with("dscombo-"));
+    CHECK(stacks.size() >= 6);
+    CHECK(combos.size() >= 6);
 }

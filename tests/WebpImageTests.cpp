@@ -83,14 +83,19 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
+        // the rendered pedals (render_gear.py) at their rendered size, about 1000 px high; the photos at 1280
+        const bool rendered = entry.path().stem().string().starts_with("dspedal-");
         for (const auto& [path, height] : { std::pair { entry.path(), 1280u },
                                             std::pair { images / "thumbs" / entry.path().filename(), 384u } })
         {
             const std::vector<unsigned char> data = readFile(path);
             RgbaImage img;
             REQUIRE(decodeWebp(data.data(), data.size(), img));
-            CHECK(img.height == height);
-            CHECK(img.width > height / 3);
+            if (rendered && height == 1280u)
+                CHECK(img.height >= 960u);
+            else
+                CHECK(img.height == height);
+            CHECK(img.width > std::min(img.height, height) / 3);
             CHECK(img.width < height);
         }
     }

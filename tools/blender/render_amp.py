@@ -811,8 +811,10 @@ def render(scene, path):
     bpy.ops.render.render(write_still=True)
 
 
-def render_model(mid, spec, args, tex, cache):
-    scene, head = build(spec, tex, cache)
+def render_model(mid, spec, args, tex, cache, builder=None):
+    """Renders the three passes of one model; `builder(spec, tex, cache)` makes its scene and Head (build(), a head, by
+    default; render_gear.py's combos, half stacks and pedals pass theirs)"""
+    scene, head = (builder or build)(spec, tex, cache)
     lo, hi = scene_extent()
     centre = ((lo.x + hi.x) / 2, 0, (lo.z + hi.z) / 2)
     cam = studio(scene, head, hi.x - lo.x, hi.z - lo.z, centre)
@@ -861,7 +863,7 @@ def render_model(mid, spec, args, tex, cache):
             ob.is_holdout = ob not in turning
     for ob in head.pointers[0]:
         ob.hide_render = False
-    kz = head.switch[0][2]  # the knobs share the switch's centre line
+    kz = head.knob_centres[0][2]
     reach = head.knob_radius * 2.3
     set_border(scene, cam, kx - reach, kz - reach, kx + reach, kz + reach, 0)
     render(scene, ptr_png)
@@ -870,8 +872,8 @@ def render_model(mid, spec, args, tex, cache):
     # where things are, in the base image's pixels
     face = {"knobs": [], "pixels": [scene.render.resolution_x, scene.render.resolution_y]}
     sc = scene.render.resolution_percentage / 100
-    for x, _, _ in head.knob_centres:
-        px, py = to_px(scene, cam, (x, 0, kz))
+    for x, _, z in head.knob_centres:
+        px, py = to_px(scene, cam, (x, 0, z))
         face["knobs"].append((px * sc, py * sc))
     sx, sy = to_px(scene, cam, head.switch[0])
     face["switch"] = (sx * sc, sy * sc, head.switch[1] / cam.data.ortho_scale * scene.render.resolution_x * sc)
@@ -881,14 +883,21 @@ def render_model(mid, spec, args, tex, cache):
     a = to_px(scene, cam, (x0, 0, z1))
     b = to_px(scene, cam, (x1, 0, z0))
     face["on_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
+    if getattr(head, "name_box", None):  # a pedal: where the UI prints the block's name (x0, z0, x1, z1)
+        nx0, nz0, nx1, nz1 = head.name_box
+        a = to_px(scene, cam, (nx0, 0, nz1))
+        b = to_px(scene, cam, (nx1, 0, nz0))
+        face["name_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
     return base_png, on_png, ptr_png, face
 
 
 # ---- turning the passes into the app's images --------------------------------------------------------------------
 
 
-def finish(mid, spec, base_png, on_png, ptr_png, face, out, install):
-    """Crops the head to its pixels, cuts the pointer and the "on" patch, writes WebPs and the face"""
+def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp"):
+    """Crops the head to its pixels, cuts the pointer and the "on" patch, writes WebPs and the face. kind "pedal" (
+    render_gear.py): installed into resources/pedals/ (the thumbnail 384 px high), its knobs turning whatever the
+    block's face knobs are (an empty name), and where the UI prints the block's name and in what ink"""
     from PIL import Image, ImageFilter
 
     def load(path):
@@ -952,15 +961,20 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install):
     save(patch, os.path.join(out, f"{mid}-on.webp"), lossless=True)
     if install:
         amps = os.path.join(ROOT, "resources", "amps")
-        head_im.save(os.path.join(amps, f"{mid}.webp"), "WEBP", quality=96, method=6, exact=True)
-        thumb = head_im.resize((384, max(1, round(384 * hh / hw))), Image.LANCZOS)
-        thumb.save(os.path.join(amps, "thumbs", f"{mid}.webp"), "WEBP", quality=92, method=6, exact=True)
-        os.makedirs(os.path.join(amps, "parts"), exist_ok=True)
+        home = os.path.join(ROOT, "resources", "pedals") if kind == "pedal" else amps
+        head_im.save(os.path.join(home, f"{mid}.webp"), "WEBP", quality=96, method=6, exact=True)
+        if kind == "pedal":
+            thumb = head_im.resize((max(1, round(384 * hw / hh)), 384), Image.LANCZOS)
+        else:
+            thumb = head_im.resize((384, max(1, round(384 * hh / hw))), Image.LANCZOS)
+        thumb.save(os.path.join(home, "thumbs", f"{mid}.webp"), "WEBP", quality=92, method=6, exact=True)
+        os.makedirs(os.path.join(amps, "parts"), exist_ok=True)  # every render's parts, pedals' too
         save(pointer, os.path.join(amps, "parts", f"{mid}-pointer.webp"), lossless=True)
         save(patch, os.path.join(amps, "parts", f"{mid}-on.webp"), lossless=True)
 
     knobs = []
-    for (px, py), name in zip(face["knobs"], NAM_KNOBS):
+    names = ("",) * len(face["knobs"]) if kind == "pedal" else NAM_KNOBS
+    for (px, py), name in zip(face["knobs"], names):
         fx_, fy_ = frac(round(px), round(py))  # the pointer turns about the pixel centre it was cut around
         knobs.append((name, fx_, fy_, face["knob_radius_px"] / hw))
     sx, sy, sr = face["switch"]
@@ -968,6 +982,7 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install):
     px0, py0 = frac(ox0, oy0)
     px1, py1 = frac(ox1, oy1)
     info = {
+        "kind": kind,
         "id": mid, "name": spec["name"], "code": spec["code"], "size": [hw, hh],
         "knobs": knobs, "switch": [sfx, sfy, sr / hw],
         "pointer": {"half": (half + 0.5) / hw},
@@ -976,21 +991,26 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install):
     }
     knob_cpp = ", ".join(f'{{ "{n}", {x:.4f}f, {y:.4f}f, {r:.4f}f }}' for n, x, y, r in knobs)
     info["cpp_face"] = (f'{{ "{mid}",\n  {{ {knob_cpp} }},\n  {{}}, {{ {sfx:.4f}f, {sfy:.4f}f, {sr / hw:.4f}f }}, {{}} }},')
+    extra = ""
+    if "name_box" in face:
+        nx0, ny0 = frac(face["name_box"][0], face["name_box"][1])
+        nx1, ny1 = frac(face["name_box"][2], face["name_box"][3])
+        extra = (f', {nx0:.4f}f, {ny0:.4f}f, {nx1 - nx0:.4f}f, {ny1 - ny0:.4f}f, 0x{spec["ink"]}u')
     info["cpp_sprites"] = (f'{{ "{mid}", {(half + 0.5) / hw:.5f}f, {px0:.4f}f, {py0:.4f}f, {px1 - px0:.4f}f, '
-                           f'{py1 - py0:.4f}f }},')
+                           f'{py1 - py0:.4f}f{extra} }},')
     with open(os.path.join(out, f"{mid}.json"), "w") as f:
         json.dump(info, f, indent=1)
     return info
 
 
 def write_faces(infos):
-    """Puts the faces and sprites between the markers in src/ui/PedalFaces.cpp (renderedAmpFaces(), allAmpSprites()),
-    keeping the entries of heads not rendered this time"""
+    """Puts the faces and sprites between the markers in src/ui/PedalFaces.cpp (renderedAmpFaces(), allAmpSprites();
+    the pedals' in renderedPedalFaces()), keeping the entries of models not rendered this time"""
     path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")
     with open(path) as f:
         src = f.read()
 
-    def replace(src, tag, key):
+    def replace(src, tag, key, infos):
         begin, end = f"// RENDERED-{tag}-BEGIN\n", f"// RENDERED-{tag}-END"
         i, j = src.index(begin) + len(begin), src.index(end)
         entries, current = {}, None
@@ -1005,8 +1025,14 @@ def write_faces(infos):
         order = sorted(entries, key=lambda k: (k.rsplit("-", 1)[0], int(k.rsplit("-", 1)[1])))
         return src[:i] + "".join(entries[k] for k in order) + src[j:]
 
-    src = replace(src, "FACES", "cpp_face")
-    src = replace(src, "SPRITES", "cpp_sprites")
+    amps = [i for i in infos if i.get("kind", "amp") != "pedal"]
+    pedals = [i for i in infos if i.get("kind") == "pedal"]
+    if amps:
+        src = replace(src, "FACES", "cpp_face", amps)
+        src = replace(src, "SPRITES", "cpp_sprites", amps)
+    if pedals:
+        src = replace(src, "PEDAL-FACES", "cpp_face", pedals)
+        src = replace(src, "PEDAL-SPRITES", "cpp_sprites", pedals)
     with open(path, "w") as f:
         f.write(src)
 

@@ -130,13 +130,13 @@ std::string defaultCabImage(std::string_view key, std::string_view fileName, con
 
 std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids)
 {
-    if (ids.empty())
+    // the rendered pedals when there are any (owner, 2026-12-09: their knobs turn), else the photos; in their numbers'
+    // order, so a new image (a higher number) only changes some files' picks, never the order
+    std::vector<std::string> sorted = cabImagesOfSize(ids, "dspedal");
+    if (sorted.empty())
+        sorted = cabImagesOfSize(ids, "pedal");
+    if (sorted.empty())
         return {};
-    // in their numbers' order, so a new image (a higher number) only changes some files' picks, never the order
-    std::vector<std::string> sorted = ids;
-    const auto number = [](const std::string& id) { return std::atoi(id.c_str() + id.rfind('-') + 1); };
-    std::stable_sort(sorted.begin(), sorted.end(),
-                     [&number](const std::string& a, const std::string& b) { return number(a) < number(b); });
     if (key.empty())
         return sorted.front();
     Dice dice(key);
@@ -364,9 +364,25 @@ std::string defaultAmpImage(std::string_view key, std::string_view fileName, con
     return pool[static_cast<size_t>(dice.below(static_cast<int>(pool.size())))];
 }
 
-std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids)
+bool comboInName(std::string_view name)
 {
-    const std::vector<std::string> sorted = cabImagesOfSize(ids, "stack");
+    const std::string text = lowerAscii(name);
+    for (const std::string_view word : { "combo", "1x10", "1x12", "2x10", "2x12", "1x15", "twin", "deluxe", "princeton",
+                                         "vibrolux", "super reverb", "ac15", "ac30", "ac 30", "ac 15", "vox", "jc120",
+                                         "jc 120", "jc-120", "blues junior", "hot rod", "mark v 25" })
+        if (hasWord(text, word, false))
+            return true;
+    return false;
+}
+
+std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName)
+{
+    // the rendered ones when there are any (owner, 2026-12-09): a combo for a name saying it's one, else a half stack
+    std::vector<std::string> sorted = cabImagesOfSize(ids, comboInName(fileName) ? "dscombo" : "dsstack");
+    if (sorted.empty())
+        sorted = cabImagesOfSize(ids, "dsstack");
+    if (sorted.empty())
+        sorted = cabImagesOfSize(ids, "stack");
     if (sorted.empty())
         return {};
     if (key.empty())

@@ -614,8 +614,41 @@ const std::vector<PedalFace>& genericPedalFaces()
     return faces;
 }
 
+// Written by tools/blender/render_gear.py --install from each render's geometry (positions as fractions of the image;
+// x and radii of the width). The knobs' names are empty: they turn whatever the block's face knobs are
+// (genericFaceParams() in the UI).
+const std::vector<PedalFace>& renderedPedalFaces()
+{
+    static const std::vector<PedalFace> faces {
+// RENDERED-PEDAL-FACES-BEGIN
+        { "dspedal-1",
+          { { "", 0.2340f, 0.2420f, 0.0946f }, { "", 0.5000f, 0.2420f, 0.0946f }, { "", 0.7660f, 0.2420f, 0.0946f } },
+          {}, { 0.5000f, 0.7951f, 0.1123f }, {} },
+        { "dspedal-2",
+          { { "", 0.2340f, 0.2420f, 0.0946f }, { "", 0.5000f, 0.2420f, 0.0946f }, { "", 0.7660f, 0.2420f, 0.0946f } },
+          {}, { 0.5000f, 0.7951f, 0.1123f }, {} },
+        { "dspedal-3",
+          { { "", 0.3045f, 0.2420f, 0.1360f }, { "", 0.6955f, 0.2420f, 0.1360f } },
+          {}, { 0.5000f, 0.7951f, 0.1123f }, {} },
+        { "dspedal-4",
+          { { "", 0.3045f, 0.2420f, 0.1301f }, { "", 0.6955f, 0.2420f, 0.1301f } },
+          {}, { 0.5000f, 0.7951f, 0.1123f }, {} },
+        { "dspedal-5",
+          { { "", 0.2340f, 0.2420f, 0.0946f }, { "", 0.5000f, 0.2420f, 0.0946f }, { "", 0.7660f, 0.2420f, 0.0946f } },
+          {}, { 0.5000f, 0.7951f, 0.1123f }, {} },
+        { "dspedal-6",
+          { { "", 0.2340f, 0.2420f, 0.0946f }, { "", 0.5000f, 0.2420f, 0.0946f }, { "", 0.7660f, 0.2420f, 0.0946f } },
+          {}, { 0.5000f, 0.7951f, 0.1123f }, {} },
+// RENDERED-PEDAL-FACES-END
+    };
+    return faces;
+}
+
 const PedalFace* genericPedalFace(const char* id)
 {
+    for (const PedalFace& face : renderedPedalFaces())
+        if (std::strcmp(face.typeId, id) == 0)
+            return &face;
     for (const PedalFace& face : genericPedalFaces())
         if (std::strcmp(face.typeId, id) == 0)
             return &face;
@@ -1005,6 +1038,42 @@ const std::vector<PedalFace>& renderedAmpFaces()
         { "darksun-6",
           { { "Input", 0.3231f, 0.7477f, 0.0170f }, { "Bass", 0.4184f, 0.7477f, 0.0170f }, { "Middle", 0.5131f, 0.7477f, 0.0170f }, { "Treble", 0.6084f, 0.7477f, 0.0170f }, { "Output", 0.7032f, 0.7477f, 0.0170f } },
           {}, { 0.9152f, 0.7479f, 0.0170f }, {} },
+        { "dscombo-1",
+          { { "Input", 0.2867f, 0.1791f, 0.0212f }, { "Bass", 0.3959f, 0.1791f, 0.0212f }, { "Middle", 0.5059f, 0.1791f, 0.0212f }, { "Treble", 0.6151f, 0.1791f, 0.0212f }, { "Output", 0.7243f, 0.1791f, 0.0212f } },
+          {}, { 0.9148f, 0.1788f, 0.0170f }, {} },
+        { "dscombo-2",
+          { { "Input", 0.2003f, 0.2151f, 0.0236f }, { "Bass", 0.3227f, 0.2151f, 0.0236f }, { "Middle", 0.4444f, 0.2151f, 0.0236f }, { "Treble", 0.5668f, 0.2151f, 0.0236f }, { "Output", 0.6892f, 0.2151f, 0.0236f } },
+          {}, { 0.8883f, 0.2152f, 0.0236f }, {} },
+        { "dscombo-3",
+          { { "Input", 0.3261f, 0.1659f, 0.0185f }, { "Bass", 0.4192f, 0.1659f, 0.0185f }, { "Middle", 0.5116f, 0.1659f, 0.0185f }, { "Treble", 0.6048f, 0.1659f, 0.0185f }, { "Output", 0.6980f, 0.1659f, 0.0185f } },
+          {}, { 0.9301f, 0.1663f, 0.0137f }, {} },
+        { "dscombo-4",
+          { { "Input", 0.3275f, 0.1759f, 0.0160f }, { "Bass", 0.4174f, 0.1759f, 0.0160f }, { "Middle", 0.5066f, 0.1759f, 0.0160f }, { "Treble", 0.5965f, 0.1759f, 0.0160f }, { "Output", 0.6857f, 0.1759f, 0.0160f } },
+          {}, { 0.9229f, 0.1760f, 0.0160f }, {} },
+        { "dscombo-5",
+          { { "Input", 0.2855f, 0.1421f, 0.0221f }, { "Bass", 0.3968f, 0.1421f, 0.0221f }, { "Middle", 0.5081f, 0.1421f, 0.0221f }, { "Treble", 0.6193f, 0.1421f, 0.0221f }, { "Output", 0.7306f, 0.1421f, 0.0221f } },
+          {}, { 0.9173f, 0.1418f, 0.0164f }, {} },
+        { "dscombo-6",
+          { { "Input", 0.2859f, 0.1826f, 0.0211f }, { "Bass", 0.3966f, 0.1826f, 0.0211f }, { "Middle", 0.5066f, 0.1826f, 0.0211f }, { "Treble", 0.6166f, 0.1826f, 0.0211f }, { "Output", 0.7273f, 0.1826f, 0.0211f } },
+          {}, { 0.9114f, 0.1830f, 0.0175f }, {} },
+        { "dsstack-1",
+          { { "Input", 0.3262f, 0.2050f, 0.0179f }, { "Bass", 0.4168f, 0.2050f, 0.0179f }, { "Middle", 0.5065f, 0.2050f, 0.0179f }, { "Treble", 0.5970f, 0.2050f, 0.0179f }, { "Output", 0.6867f, 0.2050f, 0.0179f } },
+          {}, { 0.8776f, 0.2053f, 0.0133f }, {} },
+        { "dsstack-2",
+          { { "Input", 0.3290f, 0.2150f, 0.0181f }, { "Bass", 0.4187f, 0.2150f, 0.0181f }, { "Middle", 0.5092f, 0.2150f, 0.0181f }, { "Treble", 0.5989f, 0.2150f, 0.0181f }, { "Output", 0.6885f, 0.2150f, 0.0181f } },
+          {}, { 0.9197f, 0.2147f, 0.0129f }, {} },
+        { "dsstack-3",
+          { { "Input", 0.3290f, 0.2086f, 0.0175f }, { "Bass", 0.4168f, 0.2086f, 0.0175f }, { "Middle", 0.5046f, 0.2086f, 0.0175f }, { "Treble", 0.5924f, 0.2086f, 0.0175f }, { "Output", 0.6802f, 0.2086f, 0.0175f } },
+          {}, { 0.8938f, 0.2088f, 0.0129f }, {} },
+        { "dsstack-4",
+          { { "Input", 0.3117f, 0.2167f, 0.0195f }, { "Bass", 0.4109f, 0.2167f, 0.0195f }, { "Middle", 0.5102f, 0.2167f, 0.0195f }, { "Treble", 0.6095f, 0.2167f, 0.0195f }, { "Output", 0.7087f, 0.2167f, 0.0195f } },
+          {}, { 0.8969f, 0.2167f, 0.0150f }, {} },
+        { "dsstack-5",
+          { { "Input", 0.3528f, 0.2139f, 0.0141f }, { "Bass", 0.4315f, 0.2139f, 0.0141f }, { "Middle", 0.5111f, 0.2139f, 0.0141f }, { "Treble", 0.5898f, 0.2139f, 0.0141f }, { "Output", 0.6694f, 0.2139f, 0.0141f } },
+          {}, { 0.8883f, 0.2142f, 0.0141f }, {} },
+        { "dsstack-6",
+          { { "Input", 0.3157f, 0.1763f, 0.0190f }, { "Bass", 0.4120f, 0.1763f, 0.0190f }, { "Middle", 0.5074f, 0.1763f, 0.0190f }, { "Treble", 0.6028f, 0.1763f, 0.0190f }, { "Output", 0.6981f, 0.1763f, 0.0190f } },
+          {}, { 0.9278f, 0.1762f, 0.0140f }, {} },
 // RENDERED-FACES-END
     };
     return faces;
@@ -1020,7 +1089,27 @@ const std::vector<AmpSprites>& allAmpSprites()
         { "darksun-4", 0.04115f, 0.8241f, 0.6892f, 0.1277f, 0.1495f },
         { "darksun-5", 0.04300f, 0.8081f, 0.6860f, 0.1395f, 0.1545f },
         { "darksun-6", 0.03510f, 0.7888f, 0.6791f, 0.1535f, 0.1593f },
+        { "dscombo-1", 0.04435f, 0.7881f, 0.1384f, 0.1540f, 0.0926f },
+        { "dscombo-2", 0.04933f, 0.7122f, 0.1647f, 0.2136f, 0.1158f },
+        { "dscombo-3", 0.03894f, 0.8282f, 0.1308f, 0.1237f, 0.0815f },
+        { "dscombo-4", 0.03326f, 0.8041f, 0.1372f, 0.1447f, 0.0888f },
+        { "dscombo-5", 0.04575f, 0.7950f, 0.1116f, 0.1486f, 0.0697f },
+        { "dscombo-6", 0.04362f, 0.7808f, 0.1425f, 0.1584f, 0.0939f },
+        { "dsstack-1", 0.03743f, 0.7791f, 0.1866f, 0.1201f, 0.0435f },
+        { "dsstack-2", 0.03835f, 0.8235f, 0.1967f, 0.1174f, 0.0417f },
+        { "dsstack-3", 0.03651f, 0.7976f, 0.1901f, 0.1174f, 0.0428f },
+        { "dsstack-4", 0.04128f, 0.7848f, 0.1951f, 0.1364f, 0.0500f },
+        { "dsstack-5", 0.03009f, 0.7833f, 0.1946f, 0.1278f, 0.0451f },
+        { "dsstack-6", 0.03935f, 0.8231f, 0.1609f, 0.1269f, 0.0354f },
 // RENDERED-SPRITES-END
+// RENDERED-PEDAL-SPRITES-BEGIN
+        { "dspedal-1", 0.19631f, 0.3462f, 0.3230f, 0.3077f, 0.1920f, 0.1453f, 0.4834f, 0.7095f, 0.0701f, 0xf4f4f0u },
+        { "dspedal-2", 0.19631f, 0.3462f, 0.3230f, 0.3077f, 0.1920f, 0.1453f, 0.4834f, 0.7095f, 0.0701f, 0x101010u },
+        { "dspedal-3", 0.27965f, 0.3462f, 0.3490f, 0.3077f, 0.1920f, 0.1453f, 0.5092f, 0.7095f, 0.0701f, 0xf4f4f0u },
+        { "dspedal-4", 0.26843f, 0.3462f, 0.3450f, 0.3077f, 0.1920f, 0.1453f, 0.5055f, 0.7095f, 0.0701f, 0x0d1a26u },
+        { "dspedal-5", 0.19631f, 0.3462f, 0.3230f, 0.3077f, 0.1920f, 0.1453f, 0.4834f, 0.7095f, 0.0701f, 0x101010u },
+        { "dspedal-6", 0.19631f, 0.3462f, 0.3230f, 0.3077f, 0.1920f, 0.1453f, 0.4834f, 0.7095f, 0.0701f, 0xe8e8e8u },
+// RENDERED-PEDAL-SPRITES-END
     };
     return sprites;
 }

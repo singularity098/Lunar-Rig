@@ -137,6 +137,8 @@ TEST_CASE("every generic pedal photo has a footswitch and an LED, and no knobs")
         if (entry.path().extension() != ".webp")
             continue;
         const std::string id = entry.path().stem().string();
+        if (id.starts_with("dspedal-"))
+            continue; // the rendered ones: below
         CAPTURE(id);
         ++count;
         const PedalFace* face = genericPedalFace(id.c_str());
@@ -212,7 +214,7 @@ TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a s
         if (entry.path().extension() != ".webp")
             continue;
         const std::string id = entry.path().stem().string();
-        if (!id.starts_with("darksun-"))
+        if (!id.starts_with("darksun-") && !id.starts_with("dscombo-") && !id.starts_with("dsstack-"))
             continue;
         CAPTURE(id);
         ++count;
@@ -249,7 +251,53 @@ TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a s
         CHECK(std::filesystem::exists(images / "thumbs" / (id + ".webp")));
     }
     CHECK(count == static_cast<int>(renderedAmpFaces().size()));
-    CHECK(count == static_cast<int>(allAmpSprites().size()));
+    CHECK(count + static_cast<int>(renderedPedalFaces().size()) == static_cast<int>(allAmpSprites().size()));
+}
+
+TEST_CASE("every rendered pedal has knobs that turn any block's controls, a footswitch, its pointer, LED and name")
+{
+    const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
+    const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(images))
+    {
+        if (entry.path().extension() != ".webp")
+            continue;
+        const std::string id = entry.path().stem().string();
+        if (!id.starts_with("dspedal-"))
+            continue;
+        CAPTURE(id);
+        ++count;
+        const PedalFace* face = genericPedalFace(id.c_str());
+        REQUIRE(face != nullptr);
+        REQUIRE(face->knobs.size() >= 2);
+        REQUIRE(face->knobs.size() <= 3);
+        for (size_t i = 0; i < face->knobs.size(); ++i)
+        {
+            CHECK(std::string(face->knobs[i].param).empty()); // whatever the block's face knobs are
+            CHECK(face->knobs[i].radius > 0.0f);
+            if (i > 0)
+                CHECK(face->knobs[i].x - face->knobs[i - 1].x > face->knobs[i].radius * 2.0f);
+        }
+        CHECK(face->leds.empty()); // the LED is the render's
+        const FaceSwitch& sw = face->footswitch;
+        CHECK(sw.radius > 0.0f);
+        CHECK(sw.y > face->knobs[0].y);
+        const AmpSprites* sprites = ampSprites(id.c_str());
+        REQUIRE(sprites != nullptr);
+        CHECK(sprites->pointerHalf > face->knobs[0].radius);
+        CHECK(sprites->onY > face->knobs[0].y);       // the LED below the knobs
+        CHECK(sprites->onY + sprites->onH < sw.y);    // and above the footswitch
+        CHECK(sprites->nameH > 0.0f);                 // the block's name printed between them
+        CHECK(sprites->nameY > sprites->onY);
+        CHECK(sprites->nameY + sprites->nameH < sw.y - sw.radius);
+        CHECK(sprites->nameX >= 0.0f);
+        CHECK(sprites->nameX + sprites->nameW <= 1.0f);
+        CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
+        CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
+        CHECK(std::filesystem::exists(images / "thumbs" / (id + ".webp")));
+    }
+    CHECK(count == static_cast<int>(renderedPedalFaces().size()));
 }
 
 TEST_CASE("every half stack photo's head has five knobs for the NAM tone controls, a power LED and a switch")
