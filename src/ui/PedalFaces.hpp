@@ -97,4 +97,10 @@ struct AmpSprites {
 const AmpSprites* ampSprites(const char* id);
 const std::vector<AmpSprites>& allAmpSprites();
 
+// The rendered pedal (resources/pedals/, "rpedal-<n>"; tools/blender/render_lineup.py; owner, 2026-12-09: every pedal
+// its own) a block type shows in the Real look, or nullptr for a type without one; and whether an image is one of
+// those (the rest are spares, which NAM pedal captures pick among)
+const char* renderedTypePedal(const char* typeId);
+bool isTypePedalImage(const char* id);
+
 } // namespace xythos

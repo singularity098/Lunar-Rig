@@ -35,6 +35,7 @@ std::string Settings::toJson() const
         { "irLevel", irLevel },
         { "parallel", parallel },
         { "theme", theme },
+        { "alienGear", alienGear },
         { "favorites", favorites },
         { "embedFiles", embedFiles },
         { "defaultPreset", defaultPreset },
@@ -89,6 +90,7 @@ Settings Settings::fromJson(std::string_view text)
         getLevel("irLevel", settings.irLevel, kIrLevelMin, kIrLevelMax);
         get("parallel", settings.parallel);
         get("theme", settings.theme);
+        get("alienGear", settings.alienGear);
         get("favorites", settings.favorites);
         get("embedFiles", settings.embedFiles);
         get("defaultPreset", settings.defaultPreset);

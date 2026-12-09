@@ -263,6 +263,7 @@ enum class Hit {
     SettingsTheme,  // index = position in ink::themes()
     SettingsUpdates, // the update check on/off
     SettingsTouch,  // touch mode on/off
+    SettingsGear,   // gear type: index 0 Normal (rendered real gear), 1 Alien (the photos from before)
     UpdateOpen,     // the update banner: open the release page
     UpdateDismiss,  // the update banner's ×: hide it for this version
     PresetMenu,
@@ -308,7 +309,7 @@ enum class Hit {
     T3kSignOut,     // Settings: sign out
     SettingsTone3000, // Settings: TONE3000 on or off
     CabImage,       // an IR block's cab image (block panel): index = position in the chain; opens the Cab Image dialog
-    CabSection,     // Cab Image dialog: index = size in kCabSizes: show or hide its images
+    CabSection,     // Cab Image dialog: index = section (a size in cabSizes()): show or hide its images
     CabChoose,      // Cab Image dialog: index = image in builtinCabIds(), -1 for the default
 };
 
@@ -1510,6 +1511,13 @@ protected:
         case Hit::SettingsUpdates:
             updateSettings([](Settings& settings) { settings.checkUpdates = !settings.checkUpdates; });
             return true;
+
+        case Hit::SettingsGear: {
+            const bool alien = hit->index == 1;
+            updateSettings([alien](Settings& settings) { settings.alienGear = alien; });
+            repaint();
+            return true;
+        }
 
         case Hit::SettingsTouch:
             updateSettings([](Settings& settings) { settings.touchMode = !settings.touchMode; });
@@ -2728,7 +2736,8 @@ private:
         if (block < 0 || block >= static_cast<int>(fChain.blocks.size()))
             return;
         const BlockState& state = fChain.blocks[block];
-        if (state.typeId == kIrBlockDescriptor.typeId || isNamPedal(state) || isNamAmp(state))
+        if (state.typeId == kIrBlockDescriptor.typeId || isNamPedal(state) || isNamAmp(state)
+            || showsTypePedal(state))
         {
             // the built-in photos to pick from and the user's own, in one dialog (owner, 2026-10-31)
             openCabDialog(block);
@@ -2747,9 +2756,13 @@ private:
         if (block < 0 || block >= static_cast<int>(fChain.blocks.size()))
             return;
         const BlockState& state = fChain.blocks[block];
-        openCabDialog(state.config.value("hash", std::string()), state.config.value("path", std::string()),
-                      isNamPedal(state) ? PhotoKind::Pedal : isNamAmp(state) ? PhotoKind::Amp : PhotoKind::Cab,
-                      isNamAmp(state) && showsHalfStack(state));
+        if (showsTypePedal(state))
+            // a pedal type's rendered pedal, picked for the type (owner, 2026-12-09: alternates to choose from)
+            openCabDialog(typePickKey(state.typeId), std::string(), PhotoKind::Pedal);
+        else
+            openCabDialog(state.config.value("hash", std::string()), state.config.value("path", std::string()),
+                          isNamPedal(state) ? PhotoKind::Pedal : isNamAmp(state) ? PhotoKind::Amp : PhotoKind::Cab,
+                          isNamAmp(state) && showsHalfStack(state));
         // for a block, the user's own images too (its kind's library)
         fImagesBlock = block;
         fImageKind = imageKindFor(state.typeId);
@@ -2772,11 +2785,33 @@ private:
         fCabReturnScroll = fListScroll;
         // the current image's size starts open
         const std::string_view size = pedal ? std::string_view() : cabImageSize(cabImageFor(hash, path));
+        const std::vector<std::string> sizes = cabSizes();
         for (size_t i = 0; i < fCabOpen.size(); ++i)
-            fCabOpen[i] = size == kCabSizes[i];
+            fCabOpen[i] = i < sizes.size() && size == sizes[i];
         blurField(true);
         openDialog(Dialog::CabImages);
     }
+
+    // A pedal block (not NAM or IR) showing a rendered pedal, in the Real look: its image is picked among them
+    bool showsTypePedal(const BlockState& block) const
+    {
+        return block.typeId != kNamBlockDescriptor.typeId && block.typeId != kIrBlockDescriptor.typeId
+            && gearLook() == GearLook::Real && !typePedalImageFor(block.typeId).empty();
+    }
+
+    // The cab sizes the Cab Image dialog has sections for, in the gear's look, and how many of them are bass cabs
+    std::vector<std::string> cabSizes() const
+    {
+        std::vector<std::string> sizes;
+        if (gearLook() == GearLook::Real && !cabImagesOfSize(builtinCabIds(), "r4x12").empty())
+            for (const char* size : kRenderedCabSizes)
+                sizes.push_back(std::string("r") + size);
+        else
+            for (const char* size : kCabSizes)
+                sizes.emplace_back(size);
+        return sizes;
+    }
+    size_t bassCabSizes() const { return cabSizes().size() == kRenderedCabSizes.size() ? kRenderedBassCabSizes : kBassCabSizes; }
 
     const BlockState* imagesBlock() const
     {
@@ -4301,15 +4336,55 @@ private:
 
     // A block type's built-in image; a pedal without a photo of its own yet shows a generic pedal picked by its
     // typeId (owner, 2026-10-30), until the owner sends its render. NAM and IR blocks have none of their own.
+    // In the Real look (owner, 2026-12-09) a pedal type shows its own rendered pedal (renderedTypePedal()), or the
+    // one the user picked for the type (Settings::pedalImages["type:<typeId>"]); in the Alien look its photo.
     NanoImage* typeImage(const BlockDescriptor* type, bool thumb)
     {
         if (type == nullptr)
             return nullptr;
+        const bool gear = type != &kNamBlockDescriptor && type != &kIrBlockDescriptor;
+        if (gear && gearLook() == GearLook::Real)
+            if (NanoImage* img = pedalImage(typePedalImageFor(type->typeId), thumb))
+                return img;
         if (NanoImage* img = thumb ? builtinThumb(type->typeId) : builtinImage(type->typeId))
             return img;
-        if (type == &kNamBlockDescriptor || type == &kIrBlockDescriptor)
+        if (!gear)
             return nullptr;
-        return pedalImage(defaultPedalImage(type->typeId, builtinPedalIds()), thumb);
+        return pedalImage(defaultPedalImage(type->typeId, sparePedalIds(), gearLook()), thumb);
+    }
+
+    // The look the gear has (Settings::alienGear)
+    GearLook gearLook() const { return fSettings.alienGear ? GearLook::Alien : GearLook::Real; }
+
+    // What a pedal type's picked image is kept under in Settings::pedalImages
+    static constexpr std::string_view kTypePickPrefix = "type:";
+    static std::string typePickKey(const std::string& typeId) { return std::string(kTypePickPrefix) + typeId; }
+    static bool isTypePickKey(const std::string& key) { return key.rfind(kTypePickPrefix, 0) == 0; }
+
+    // The rendered pedal a pedal type shows in the Real look: the user's pick, else its own; "" if there's none
+    std::string typePedalImageFor(const std::string& typeId) const
+    {
+        const std::vector<std::string>& ids = builtinPedalIds();
+        const auto has = [&](const std::string& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+        const auto picked = fSettings.pedalImages.find(typePickKey(typeId));
+        if (picked != fSettings.pedalImages.end() && imageInLook(picked->second, GearLook::Real) && has(picked->second))
+            return picked->second;
+        const char* own = renderedTypePedal(typeId.c_str());
+        return own != nullptr && has(own) ? std::string(own) : std::string();
+    }
+
+    // The generic pedals: the built-in pedal images but the block types' own rendered ones (the spares among those
+    // rendered, and every photo), which NAM pedal captures and pedals with no image pick from
+    static const std::vector<std::string>& sparePedalIds()
+    {
+        static const std::vector<std::string> ids = [] {
+            std::vector<std::string> out;
+            for (const std::string& id : builtinPedalIds())
+                if (!isTypePedalImage(id.c_str()))
+                    out.push_back(id);
+            return out;
+        }();
+        return ids;
     }
 
     // A built-in generic pedal image (resources/pedals/), or its thumbnail; cached with the block types' images
@@ -4350,7 +4425,8 @@ private:
     {
         const std::vector<std::string>& ids = builtinAmpIds();
         const auto picked = fSettings.ampImages.find(cabKey(hash, path));
-        if (picked != fSettings.ampImages.end() && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
+        if (picked != fSettings.ampImages.end() && imageInLook(picked->second, gearLook())
+            && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
         return defaultAmpImageFor(hash, path, stack);
     }
@@ -4359,10 +4435,11 @@ private:
     {
         const std::vector<std::string>& ids = builtinAmpIds();
         if (stack)
-            if (std::string id = defaultStackImage(cabKey(hash, path), ids, path.empty() ? std::string() : fileStem(path));
+            if (std::string id = defaultStackImage(cabKey(hash, path), ids,
+                                                   path.empty() ? std::string() : fileStem(path), gearLook());
                 !id.empty())
                 return id;
-        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids);
+        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook());
     }
 
     std::string ampImageFor(const BlockState& block) const
@@ -4399,13 +4476,27 @@ private:
 
     // The pedal image a NAM pedal shows: the one the user picked for it (Settings::pedalImages), else one picked by
     // its hash
+    // (or, for a key of a pedal type, typePickKey(), the image that type shows)
     std::string pedalImageFor(const std::string& hash, const std::string& path) const
     {
+        if (isTypePickKey(hash))
+            return typePedalImageFor(hash.substr(kTypePickPrefix.size()));
         const std::vector<std::string>& ids = builtinPedalIds();
         const auto picked = fSettings.pedalImages.find(cabKey(hash, path));
-        if (picked != fSettings.pedalImages.end() && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
+        if (picked != fSettings.pedalImages.end() && imageInLook(picked->second, gearLook())
+            && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
-        return defaultPedalImage(cabKey(hash, path), ids);
+        return defaultPedalImageFor(hash, path);
+    }
+
+    std::string defaultPedalImageFor(const std::string& hash, const std::string& path) const
+    {
+        if (isTypePickKey(hash))
+        {
+            const char* own = renderedTypePedal(hash.c_str() + kTypePickPrefix.size());
+            return own != nullptr ? std::string(own) : std::string();
+        }
+        return defaultPedalImage(cabKey(hash, path), sparePedalIds(), gearLook());
     }
 
     std::string pedalImageFor(const BlockState& block) const
@@ -4431,9 +4522,10 @@ private:
     {
         const std::vector<std::string>& ids = builtinCabIds();
         const auto picked = fSettings.cabImages.find(cabKey(hash, path));
-        if (picked != fSettings.cabImages.end() && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
+        if (picked != fSettings.cabImages.end() && imageInLook(picked->second, gearLook())
+            && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
-        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids);
+        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook());
     }
 
     std::string cabImageFor(const BlockState& block) const
@@ -6249,6 +6341,11 @@ private:
             return { "Hide",
                      "Hides this notice until there's an even newer version. To stop checking altogether, turn off "
                      "Check for updates in the settings." };
+        case Hit::SettingsGear:
+            return { "Gear Type",
+                     "How the gear looks. Normal shows pedals, amps and cabinets after real gear, rendered in 3D, "
+                     "with knobs that turn. Alien shows the strange, otherworldly photos Xythos had before. A built-in "
+                     "image you picked shows only in its look; images of your own show in both." };
         case Hit::SettingsTouch:
             return { "Touch Mode",
                      "For a touchscreen, such as one on a pedalboard. Hold a finger on something to do what a "
@@ -10467,7 +10564,12 @@ private:
         label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         fHits.push_back({ close, Hit::DialogClose, 0 });
         fontSize(11.0f);
-        const std::string file = fitText(fCabPath.empty() ? std::string(pedal ? "NAM" : "IR") : fileStem(fCabPath),
+        const BlockDescriptor* typeOfPick = isTypePickKey(fCabHash)
+                                              ? BlockRegistry::builtin().find(fCabHash.substr(kTypePickPrefix.size()))
+                                              : nullptr;
+        const std::string file = fitText(typeOfPick != nullptr ? std::string(typeOfPick->displayName)
+                                         : fCabPath.empty()    ? std::string(pedal ? "NAM" : "IR")
+                                                               : fileStem(fCabPath),
                                          w - 80.0f);
         label(x + 20.0f, y + 48.0f, file.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
 
@@ -10476,8 +10578,10 @@ private:
         const std::string current = amp ? ampImageFor(fCabHash, fCabPath, fCabStack)
                                   : pedal ? pedalImageFor(fCabHash, fCabPath) : cabImageFor(fCabHash, fCabPath);
         const std::string fallback = amp ? defaultAmpImageFor(fCabHash, fCabPath, fCabStack)
-                                   : pedal ? defaultPedalImage(cabKey(fCabHash, fCabPath), ids)
-                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids);
+                                   : pedal ? defaultPedalImageFor(fCabHash, fCabPath)
+                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids, gearLook());
+        const bool real = gearLook() == GearLook::Real;
+        const bool typePedal = isTypePickKey(fCabHash); // a pedal block type's rendered pedal
         // the sections: a cab size each; for pedals one without a heading; for amps the heads and the half stacks,
         // the kind the model shows by default first, each with a heading
         std::vector<std::vector<std::string>> sizes;
@@ -10485,15 +10589,27 @@ private:
         {
             // the rendered Darksun heads first, then the photographed heads; the amps with their speakers (the
             // rendered half stacks and combos, then the photographed half stacks) first for an amp with its cab
+            // (in the Real look the rendered ones, the lineup's then the Darksun ones; in the Alien look the photos)
             const auto withCabs = [&] {
-                sizes.push_back(cabImagesOfSize(ids, "dsstack"));
-                sizes.push_back(cabImagesOfSize(ids, "dscombo"));
-                sizes.push_back(cabImagesOfSize(ids, "stack"));
+                if (real)
+                {
+                    sizes.push_back(cabImagesOfSize(ids, "hstack"));
+                    sizes.push_back(cabImagesOfSize(ids, "combo"));
+                    sizes.push_back(cabImagesOfSize(ids, "dsstack"));
+                    sizes.push_back(cabImagesOfSize(ids, "dscombo"));
+                }
+                else
+                    sizes.push_back(cabImagesOfSize(ids, "stack"));
             };
             if (fCabStack)
                 withCabs();
-            sizes.push_back(cabImagesOfSize(ids, "darksun"));
-            sizes.push_back(cabImagesOfSize(ids, "amp"));
+            if (real)
+            {
+                sizes.push_back(cabImagesOfSize(ids, "head"));
+                sizes.push_back(cabImagesOfSize(ids, "darksun"));
+            }
+            else
+                sizes.push_back(cabImagesOfSize(ids, "amp"));
             if (!fCabStack)
                 withCabs();
             sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
@@ -10501,13 +10617,21 @@ private:
         }
         else if (pedal)
         {
-            // the rendered pedals, whose knobs turn, then the photos
-            sizes.push_back(cabImagesOfSize(ids, "dspedal"));
-            sizes.push_back(cabImagesOfSize(ids, "pedal"));
+            // the rendered pedals, whose knobs turn (Real), or the photos (Alien)
+            if (real)
+            {
+                sizes.push_back(cabImagesOfSize(ids, "rpedal"));
+                sizes.push_back(cabImagesOfSize(ids, "dspedal"));
+            }
+            else
+                sizes.push_back(cabImagesOfSize(ids, "pedal"));
+            sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
+                        sizes.end());
         }
-        else
-            for (const char* size : kCabSizes)
-                sizes.push_back(cabImagesOfSize(ids, size));
+        const std::vector<std::string> cabSizeNames = pedal ? std::vector<std::string>() : cabSizes();
+        const size_t bassSizes = bassCabSizes();
+        for (const std::string& size : cabSizeNames)
+            sizes.push_back(cabImagesOfSize(ids, size));
         const auto open = [&](size_t i) { return pedal || fCabOpen[i]; };
         // opened for a block: the user's own images first, then an Add Image… tile (owner, 2026-10-31: one chooser)
         const BlockState* block = imagesBlock();
@@ -10528,9 +10652,9 @@ private:
         // a section's built-in tiles: the half stacks are tall
         const auto sectionKind = [&](size_t i) { return sizes[i].empty() ? std::string_view() : cabImageSize(sizes[i][0]); };
         const auto isStacks = [&](size_t i) {
-            return amp && (sectionKind(i) == "stack" || sectionKind(i) == "dsstack");
+            return amp && (sectionKind(i) == "stack" || sectionKind(i) == "dsstack" || sectionKind(i) == "hstack");
         };
-        const auto isCombos = [&](size_t i) { return amp && sectionKind(i) == "dscombo"; };
+        const auto isCombos = [&](size_t i) { return amp && (sectionKind(i) == "dscombo" || sectionKind(i) == "combo"); };
         const auto tileWOf = [&](size_t i) { return isStacks(i) ? 104.0f : tile; };
         const auto tileHOf = [&](size_t i) {
             return isStacks(i) ? 104.0f * 1.555f : isCombos(i) ? tile * 0.82f : amp ? tile * 0.62f : tile;
@@ -10658,8 +10782,8 @@ private:
             {
                 // the built-in ones' heading (the cabs have theirs: Bass and Guitar; the amps one per section)
                 if (visible(ry, groupH))
-                    label(listX + 4.0f, ry + groupH - 10.0f, "Built-in pedals", theme::accent, 12.0f,
-                          ALIGN_LEFT | ALIGN_MIDDLE);
+                    label(listX + 4.0f, ry + groupH - 10.0f, typePedal ? "Rendered pedals" : "Built-in pedals",
+                          theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 ry += groupH;
             }
         }
@@ -10673,13 +10797,14 @@ private:
                     label(listX + 4.0f, ry + groupH - 10.0f,
                           sectionKind(i) == "dsstack"   ? "Darksun half stacks"
                           : sectionKind(i) == "dscombo" ? "Darksun combos"
-                          : sectionKind(i) == "stack"   ? "Half stacks"
+                          : sectionKind(i) == "combo"   ? "Combos"
+                          : sectionKind(i) == "stack" || sectionKind(i) == "hstack" ? "Half stacks"
                           : sectionKind(i) == "darksun" ? "Darksun heads"
                                                         : "Heads",
                           theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 ry += groupH;
             }
-            if (!pedal && (i == 0 || i == kBassCabSizes))
+            if (!pedal && (i == 0 || i == bassSizes))
             {
                 if (visible(ry, groupH))
                     label(listX + 4.0f, ry + groupH - 10.0f, i == 0 ? "Bass" : "Guitar", theme::accent, 12.0f,
@@ -10710,8 +10835,9 @@ private:
                 closePath();
                 fillColor(hover ? theme::accent : theme::textDim);
                 fill();
-                const std::string name = std::string(kCabSizes[i]) + "\"";
-                const bool holdsCurrent = !own && !showsSidecar && cabImageSize(current) == kCabSizes[i];
+                const std::string& size = cabSizeNames[i];
+                const std::string name = (size[0] == 'r' ? size.substr(1) : size) + "\"";
+                const bool holdsCurrent = !own && !showsSidecar && cabImageSize(current) == size;
                 label(heading.x + 34.0f, ay, name.c_str(), holdsCurrent ? theme::accent : theme::text, 14.0f,
                       ALIGN_LEFT | ALIGN_MIDDLE);
                 char count[32];
@@ -10735,7 +10861,11 @@ private:
                 surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
                 // the amps and pedals with their knobs at the NAM block's defaults (a rendered one's pointers)
                 if (NanoImage* img = amp ? ampImage(id, true) : pedal ? pedalImage(id, true) : cabImage(id, true))
-                    drawBlockImage(*img, pedal ? &kNamBlockDescriptor : &kIrBlockDescriptor, -1, r.x + 6.0f,
+                    drawBlockImage(*img,
+                                   typePedal && block != nullptr ? BlockRegistry::builtin().find(block->typeId)
+                                   : pedal                       ? &kNamBlockDescriptor
+                                                                 : &kIrBlockDescriptor,
+                                   -1, r.x + 6.0f,
                                    r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false);
                 if (id == current && !own && !showsSidecar)
                 {
@@ -10774,6 +10904,8 @@ private:
               : amp ? (picked ? "You picked this model's amp. It follows the file into every chain and preset."
                        : fCabStack ? "This model includes its cab, so it shows a half stack or combo, picked from the file's content."
                                    : "This model shows its default head, picked from the file's content and name.")
+              : typePedal ? (picked ? "You picked this pedal's look. Every block of its kind shows it."
+                                  : "This pedal shows its own look. Pick another for every block of its kind.")
               : pedal ? (picked ? "You picked this capture's pedal. It follows the file into every chain and preset."
                               : "This capture shows its default pedal, picked from the file's content.")
                     : (picked ? "You picked this IR's cab. It follows the file into every chain and preset."
@@ -10781,6 +10913,7 @@ private:
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         label(x + 20.0f, y + h - 24.0f,
               amp ? "Click an amp to show it for this model from now on."
+              : typePedal ? "Click a pedal to show it for this kind of pedal from now on."
               : pedal ? "Click a pedal to show it for this capture from now on."
                     : "Click a cab to show it for this IR from now on.",
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -11624,7 +11757,7 @@ private:
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
         const float w = std::min(800.0f, fWidth - 64.0f);
-        const float h = std::min(t3k::available() ? 576.0f : 536.0f, fHeight - 48.0f);
+        const float h = std::min(t3k::available() ? 616.0f : 576.0f, fHeight - 48.0f);
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -11712,6 +11845,14 @@ private:
         label(controlX + 88.0f, row + 14.0f,
               "once a day, from GitHub; a notice in the top bar when there's a new version", theme::textDim, 11.0f,
               ALIGN_LEFT | ALIGN_MIDDLE);
+        row += rowH;
+
+        rowLabel("Gear type");
+        drawButton({ controlX, row, 88.0f, 28.0f }, "Normal", !fSettings.alienGear, theme::accent, Hit::SettingsGear, 0);
+        drawButton({ controlX + 96.0f, row, 88.0f, 28.0f }, "Alien", fSettings.alienGear, theme::accent,
+                   Hit::SettingsGear, 1);
+        label(controlX + 200.0f, row + 14.0f, "real-looking gear, or the alien gear from before", theme::textDim,
+              11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
         rowLabel("Touch mode");
@@ -12115,7 +12256,7 @@ private:
     std::string fCabPath;
     Dialog fCabReturn = Dialog::None;
     float fCabReturnScroll = 0.0f;
-    std::array<bool, kCabSizes.size()> fCabOpen {};
+    std::array<bool, kRenderedCabSizes.size()> fCabOpen {};
     // Add Block's live preview (previewBlock())
     bool fPreviewing = false;      // a picked block is in the chain, to be kept or taken out
     ChainState fPreviewBase;       // the chain before it

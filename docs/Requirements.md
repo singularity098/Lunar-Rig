@@ -21,6 +21,7 @@
     - Add per-block NAM A2 size, if desired (overrides the global default)
     - Turn on per-block volume normalization, using the loudness metadata in NAM files; IRs can also be normalized
     - Multi-core processing: the two parallel branches of a split run on separate cores
+    - Gear type: Normal or Alien (owner, 2026-12-09): Normal shows the gear rendered in Blender after real makers (no real names; heavy metal well represented): every pedal its own pedal, with many spares to pick as alternates, and amp heads, combos, cabinets and half stacks, all with knobs that turn; Alien the Krea-2 photos from before. Status: built (Architecture decisions log 29; `docs/RealGearTextures.md`)
 - Settings and favorites are stored in one global config file per user, shared by all plugin instances
 - The scanner for NAM and IR files is able to see inside of zip files and load those files as if they were already extracted
 - NAM models show what they capture, from the file's gear type (Amp + Cab, Amp Head, Cabinet, Pedal, Outboard, Spaces, Experimental), and their architecture (A1 with its size, A2, LSTM, ...), in Add Block, on the block's tile and in its panel (owner, 2026-10-30). A warning shows when an Amp + Cab model has an IR (or a cabinet model) after it, or an Amp Head model has none after it

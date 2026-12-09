@@ -53,26 +53,46 @@ CabLook cabLook(std::string_view key);
 constexpr std::array<const char*, 6> kCabSizes { "1x10", "2x10", "4x10", "1x12", "2x12", "4x12" };
 constexpr int kBassCabSizes = 3; // the first three are bass cabs
 
+// The look of the gear (Settings::alienGear; owner, 2026-12-09: "Gear type: Normal or Alien"): Real is the gear
+// rendered in Blender after real makers' (tools/blender/render_lineup.py: "rpedal-<n>", "head-<n>", "combo-<n>",
+// "hstack-<n>", "r<size>-<n>", and the first Darksun ones, "darksun-<n>", "dscombo-<n>", "dsstack-<n>", "dspedal-<n>");
+// Alien the Krea-2 photos from before ("pedal-<n>", "amp-<n>", "stack-<n>", "<size>-<n>", and the block types' own).
+enum class GearLook { Real, Alien };
+
+// Whether a built-in image belongs to a look (by its id's prefix)
+bool imageInLook(std::string_view id, GearLook look);
+
+// The rendered cabinets' sizes (ids "r<size>-<n>"), in the picker's order: bass cabs, then guitar cabs
+constexpr std::array<const char*, 9> kRenderedCabSizes { "1x10", "2x10", "4x10", "8x10", "1x15", "2x15",
+                                                         "1x12", "2x12", "4x12" };
+constexpr int kRenderedBassCabSizes = 6;
+
 // The size part of a cab image id ("4x12-3" -> "4x12"); "" if it has none
 std::string_view cabImageSize(std::string_view id);
 
 // The ids of one size from `ids`, in their numbers' order ("4x12-2" before "4x12-10")
 std::vector<std::string> cabImagesOfSize(const std::vector<std::string>& ids, std::string_view size);
 
-// The cab size a file's name gives, if it's one of kCabSizes ("Mesa 4X12 V30" -> "4x12"); else ""
+// The cab size a file's name gives, if it's one of kRenderedCabSizes ("Mesa 4X12 V30" -> "4x12"); else ""
 std::string_view cabSizeInName(std::string_view name);
 
 // The cab image an IR shows until the user picks another: picked from `ids` by `key` (the IR's content hash), so
 // the same file always gets the same cab; among the cabs of the size its file name gives, if it gives one and there
 // are some, else among the 4x12s. An empty key (no file) gets the first 4x12. "" if `ids` is empty.
-std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids);
+// In the Real look the rendered cabinets ("r4x12-<n>"...), which have more sizes (kRenderedCabSizes). In either look,
+// when it has none, the photos.
+std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
+                            GearLook look = GearLook::Real);
 
 // The built-in generic pedal images (resources/pedals/, BlockImages.hpp), the rendered "dspedal-<n>" when `ids` has any
 // (their knobs turn; owner, 2026-12-09), else the photos "pedal-<n>": NAM pedal captures show one
 // until the user picks another, and so do pedals without a photo of their own yet (owner, 2026-10-30). Picked from
 // `ids` by `key` (a NAM file's content hash, or the block's typeId), so the same file or pedal always gets the same
 // one; an empty key gets the first. "" if `ids` is empty.
-std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids);
+// In the Real look the rendered ones, "dspedal-<n>" then "rpedal-<n>" (pass only the spares: the block types' own are
+// theirs, renderedTypePedal()); in the Alien look the photos.
+std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids,
+                              GearLook look = GearLook::Real);
 
 // The built-in amp head images (resources/amps/, BlockImages.hpp), "amp-<n>", that NAM amp models show (owner,
 // 2026-10-31). Each photo has styles it suits (picked by eye from how tame or how strange it looks), and a file's name
@@ -97,13 +117,17 @@ unsigned ampStyleInName(std::string_view name);
 // The amp head a NAM amp model shows until the user picks another: from `ids`, by `key` (its content hash), among those
 // suiting the style its file name suggests (all of them if it suggests none, or none suit it). An empty key gets the
 // first. Only the rendered heads ("darksun-<n>") when `ids` has any; else the photos ("amp-<n>"). "" if it has neither.
-std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids);
+// In the Real look the rendered heads ("darksun-<n>", "head-<n>"), in the Alien look the photos.
+std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
+                            GearLook look = GearLook::Real);
 
 // The half stack or combo (an amp with its speakers; owner, 2026-11-01) a NAM model of an amp with its cab shows until
 // the user picks another: by `key` (its content hash) alone. An empty key gets the first. "" if there are none.
 // The rendered ones ("dsstack-<n>", and "dscombo-<n>" for a `fileName` saying it's a combo, comboInName()) when `ids`
 // has any (owner, 2026-12-09), else the photos ("stack-<n>").
-std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName = {});
+// In the Real look also the lineup's ("hstack-<n>", "combo-<n>"); in the Alien look the photos.
+std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName = {},
+                              GearLook look = GearLook::Real);
 
 // Whether a NAM file's name says it's a combo amp ("combo", "1x12", "2x12", "Twin", "Deluxe", "AC30"...)
 bool comboInName(std::string_view name);
