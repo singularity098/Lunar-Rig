@@ -169,6 +169,27 @@ def circle_pts(cx, cz, r, n=64, a0=0.0, a1=2 * math.pi):
     return [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cz + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n)]
 
 
+def clip_x(poly, x0, x1):
+    """A polygon [(x, z)...] cut to x0 <= x <= x1 (Sutherland-Hodgman, one edge at a time)"""
+    def cut(pts, inside, cross):
+        out = []
+        for i, p in enumerate(pts):
+            q = pts[i - 1]
+            if inside(p):
+                if not inside(q):
+                    out.append(cross(q, p))
+                out.append(p)
+            elif inside(q):
+                out.append(cross(q, p))
+        return out
+
+    def at(xc):
+        return lambda q, p: (xc, q[1] + (p[1] - q[1]) * (xc - q[0]) / (p[0] - q[0]))
+
+    poly = cut(poly, lambda p: p[0] >= x0, at(x0))
+    return cut(poly, lambda p: p[0] <= x1, at(x1)) if poly else poly
+
+
 def draw_art(art, box, y, mat, W, L, fs):
     """Graphics in `box` (x0, z0, x1, z1) on the face plane y: the pedal's look besides its colour. fs: where the
     footswitch is ((x, z), r), which some graphics frame"""
@@ -198,7 +219,9 @@ def draw_art(art, box, y, mat, W, L, fs):
     elif art == "barber":
         for k in range(-3, 6):
             a = x0 + k * 1.6
-            fill.append([(a, z0), (a + 0.7, z0), (a + 0.7 + h * 0.6, z1), (a + h * 0.6, z1)])
+            band = clip_x([(a, z0), (a + 0.7, z0), (a + 0.7 + h * 0.6, z1), (a + h * 0.6, z1)], x0, x1)
+            if len(band) >= 3:   # kept inside the box (they ran off the pedal's sides)
+                fill.append(band)
     elif art == "chevron":
         for k in range(3):
             zz = z0 + h * (0.25 + 0.25 * k)
