@@ -31,6 +31,7 @@
 #include "engine/blocks/CompressorBlock.hpp"
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
+#include "engine/blocks/SamplerBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "state/ChainExchange.hpp"
@@ -282,6 +283,7 @@ enum class Hit {
     PresetProgram,  // index = row in fPresetRows: learn the Program Change that loads it (again: none)
     BlockImage,     // the block panel's Image button: index = position in the chain
     SetDefaults,    // the block panel's Set as Default: index = position in the chain
+    SamplerFile,    // the Sampler's Sample… button: index = position in the chain
     ClearDefaults,  // ... and Clear Default: index = position in the chain
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
     ImageDelete,    // index = image in fImageList: the first click asks, the second deletes
@@ -1746,6 +1748,17 @@ protected:
 
         case Hit::MenuFolder:
             return true; // its submenu opens on hover, so a click (or a tap) has nothing left to do
+
+        case Hit::SamplerFile: {
+            // the sample, picked like a missing file is located: the block's path (and hash, so presets embed it)
+            fLocateIndex = hit->index;
+            const std::string path = fChain.blocks[hit->index].config.value("path", std::string());
+            browse(BrowseTarget::Locate, "Choose a sample (WAV)",
+                   path.empty() || path.find("!/") != std::string::npos
+                       ? std::string()
+                       : pathToUtf8(pathFromUtf8(path).parent_path()));
+            return true;
+        }
 
         case Hit::Locate:
             fLocateIndex = hit->index;
@@ -3256,6 +3269,28 @@ private:
 
     // The rate a NAM model was trained at, and whether the block converts to it ("48 kHz (converted from 96 kHz)"):
     // the DSP runs a model at its own rate (NamBlock.cpp, updateRates()), except linear models, which adapt
+    // The Sampler's line under its name: the sample, how long it is, and the note it's at (or that it has none)
+    std::string samplerText(const std::string& path)
+    {
+        if (path.empty())
+            return "No sample yet: click Sample… and choose a WAV";
+        auto it = fSamplerSamples.find(path);
+        if (it == fSamplerSamples.end())
+            it = fSamplerSamples.emplace(path, loadSamplerSample(path)).first; // once per file (a WAV, read here)
+        const std::shared_ptr<const SamplerSample>& sample = it->second;
+        const std::string file = fileStem(path);
+        if (!sample)
+            return "Can't read " + file + " (missing, or not a WAV file)";
+        char text[200];
+        if (sample->hz > 0.0)
+            std::snprintf(text, sizeof(text), "%s  ·  %.1f s  ·  found %s (%.1f Hz)", file.c_str(), sample->seconds,
+                          noteName(sample->hz).c_str(), sample->hz);
+        else
+            std::snprintf(text, sizeof(text), "%s  ·  %.1f s  ·  no clear pitch: played as C3", file.c_str(),
+                          sample->seconds);
+        return text;
+    }
+
     std::string namRateText(const NamFileInfo& nam) const
     {
         if (nam.sampleRate <= 0)
@@ -3396,6 +3431,9 @@ private:
         config["path"] = path;
         if (const std::optional<std::string> hash = hashLibraryFile(path))
             config["hash"] = *hash;
+        else
+            config.erase("hash");
+        fSamplerSamples.erase(path); // picked again: read it again (it may have changed)
         sendChain();
     }
 
@@ -6152,6 +6190,12 @@ private:
                      "are, with no knobs, power light or footswitch on them. Deleting an image from the library puts "
                      "the stock image back on the blocks that used it. Right-clicking the block's image opens the "
                      "same chooser." };
+        case Hit::SamplerFile:
+            return { "Sample",
+                     "Chooses the sound this Sampler plays: a WAV file (16, 24 or 32-bit, or float; up to 30 seconds). "
+                     "Xythos finds the note it's at, shown under the block's name, and plays it at every note you "
+                     "pick from there, at its own speed. If the note it found is wrong, correct it with Tune. "
+                     "Exported presets carry the sample with them when Embed files is on." };
         case Hit::SetDefaults:
             return { "Set as Default",
                      "Makes this block's current settings the ones new blocks of its type start with, in every "
@@ -9348,9 +9392,17 @@ private:
         const Rect setDefault { buttonsX - 8.0f - 112.0f, imageButton.y, 112.0f, imageButton.h };
         drawButton(setDefault, "Set as Default", false, theme::accent, Hit::SetDefaults, fSelected);
         buttonsX = setDefault.x;
+        const bool sampler = type == &kSamplerBlockDescriptor;
+        if (sampler)
+        {
+            // the Sampler's sample (owner, 2026-12-09), lit until there's one
+            const Rect choose { buttonsX - 8.0f - 92.0f, imageButton.y, 92.0f, imageButton.h };
+            drawButton(choose, "Sample…", path.empty(), theme::accent, Hit::SamplerFile, fSelected);
+            buttonsX = choose.x;
+        }
         fontSize(16.0f);
         const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
-        const std::string name = fitText(path.empty() ? type->displayName : blockFileName(block),
+        const std::string name = fitText(path.empty() || sampler ? type->displayName : blockFileName(block),
                                          std::max(0.0f, buttonsX - 12.0f - textX));
         label(textX, top + 28.0f, name.c_str(), theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         // the slot names the block's parameters in the DAW ("Slot 05 P2")
@@ -9358,6 +9410,8 @@ private:
         std::snprintf(slotText, sizeof(slotText), "Slot %02d", block.slot + 1);
         std::string detail = path.empty() ? categoryName(type->category) + std::string("  ·  ") + slotText
                                           : slotText + std::string("  ·  ") + shortenHomePath(path);
+        if (sampler)
+            detail = samplerText(path) + "  ·  " + slotText;
         if (type == &kNamBlockDescriptor)
         {
             const NamFileInfo& nam = namFileInfo(block);
@@ -12096,6 +12150,8 @@ private:
     UndoStack fUndo;
     ChainState fSavedChain; // the chain as last saved or opened, for the modified mark
     int fLocateIndex = -1;
+    // the Sampler blocks' samples, as the panel describes them (samplerText()), by path
+    std::map<std::string, std::shared_ptr<const SamplerSample>> fSamplerSamples;
     int fLearnParam = -1;
     float fLearnCcCount = 0.0f;
     std::string fLearnPreset;          // Manage Presets is learning the Program Change for this preset

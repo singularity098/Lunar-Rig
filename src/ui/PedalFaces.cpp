@@ -1071,6 +1071,9 @@ const std::vector<PedalFace>& renderedPedalFaces()
         { "rpedal-144",
           { { "", 0.2686f, 0.1935f, 0.0843f }, { "", 0.5000f, 0.1935f, 0.0843f }, { "", 0.7314f, 0.1935f, 0.0843f } },
           {}, { 0.5000f, 0.7970f, 0.1180f }, {} },
+        { "rpedal-145",
+          { { "", 0.2686f, 0.1935f, 0.0843f }, { "", 0.5000f, 0.1935f, 0.0843f }, { "", 0.7314f, 0.1935f, 0.0843f } },
+          {}, { 0.5000f, 0.7970f, 0.1180f }, {} },
 // RENDERED-PEDAL-FACES-END
     };
     return faces;
@@ -1945,6 +1948,7 @@ const std::vector<AmpSprites>& allAmpSprites()
         { "rpedal-142", 0.17395f, 0.3382f, 0.2500f, 0.3236f, 0.1984f, 0.1522f, 0.4063f, 0.6956f, 0.0673f, 0x101010u },
         { "rpedal-143", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0xe8e8e8u },
         { "rpedal-144", 0.17395f, 0.3382f, 0.2500f, 0.3236f, 0.1984f, 0.1522f, 0.4063f, 0.6956f, 0.0673f, 0xe8e8e8u },
+        { "rpedal-145", 0.17395f, 0.3382f, 0.2500f, 0.3236f, 0.1984f, 0.1522f, 0.4063f, 0.6956f, 0.0673f, 0xf4f4f4u },
 // RENDERED-PEDAL-SPRITES-END
     };
     return sprites;
@@ -2075,6 +2079,7 @@ const std::vector<TypePedal>& typePedals()
         { "wah", "rpedal-102" },
         { "autowah", "rpedal-103" },
         { "talkbox", "rpedal-104" },
+        { "sampler", "rpedal-145" },
 // RENDERED-TYPE-PEDALS-END
     };
     return table;

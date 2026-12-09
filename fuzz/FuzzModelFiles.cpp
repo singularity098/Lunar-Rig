@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// NAM models (.nam) and impulse responses (.wav) from the user's library or a shared preset: loaded the way the NAM
+// NAM models (.nam), impulse responses and the Sampler's samples (.wav) from the user's library or a shared preset: loaded the way the NAM
 // and IR blocks load them (NAM Core's parsers, then our resampling and normalization), then a few buffers through
 // the block. Loading may fail; it must not crash, and a block that loaded must stay finite.
 
@@ -57,5 +57,7 @@ XYTHOS_FUZZ_TARGET(ir_wav)
 {
     const std::string_view bytes(reinterpret_cast<const char*>(data), size);
     loadAndRun("ir", fuzz::writeScratchFile("ir.wav", bytes), 48000.0, true);
+    // the Sampler's sample: the same reader, then mixed down, normalized and its pitch found (analyzeSample())
+    loadAndRun("sampler", fuzz::writeScratchFile("sample.wav", bytes), 48000.0, true);
     return 0;
 }

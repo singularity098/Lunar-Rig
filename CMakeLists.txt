@@ -173,6 +173,7 @@ add_library(xythos-engine STATIC
   src/engine/blocks/GateBlock.cpp
   src/engine/blocks/HumEliminatorBlock.cpp
   src/engine/blocks/InstrumentBlocks.cpp
+  src/engine/blocks/SamplerBlock.cpp
   src/engine/blocks/IrBlock.cpp
   src/engine/blocks/LooperBlock.cpp
   src/engine/blocks/MidiOutBlock.cpp
@@ -417,6 +418,7 @@ if(XYTHOS_BUILD_TESTS)
     tests/Tone3000PlatformTests.cpp
     tests/Tone3000Tests.cpp
     tests/ThirdSetTests.cpp
+    tests/SamplerTests.cpp
     tests/TrackingTests.cpp
     tests/TunerTests.cpp
     tests/UndoStackTests.cpp
