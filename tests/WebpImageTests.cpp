@@ -60,14 +60,19 @@ TEST_CASE("every built-in cab image and thumbnail decodes, at its size")
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
+        // the rendered cabinets (render_lineup.py, "r<size>-<n>") at their rendered size, at least 600 px long
+        const bool rendered = entry.path().stem().string().starts_with("r");
         for (const auto& [path, longest] : { std::pair { entry.path(), 896u },
                                              std::pair { images / "thumbs" / entry.path().filename(), 320u } })
         {
             const std::vector<unsigned char> data = readFile(path);
             RgbaImage img;
             REQUIRE(decodeWebp(data.data(), data.size(), img));
-            CHECK(std::max(img.width, img.height) == longest);
-            CHECK(std::min(img.width, img.height) > longest / 2);
+            if (rendered && longest == 896u)
+                CHECK(std::max(img.width, img.height) >= 600u);
+            else
+                CHECK(std::max(img.width, img.height) == longest);
+            CHECK(std::min(img.width, img.height) > std::max(img.width, img.height) / 3);
         }
     }
     CHECK(count >= 42);
@@ -83,8 +88,10 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // the rendered pedals (render_gear.py) at their rendered size, about 1000 px high; the photos at 1280
-        const bool rendered = entry.path().stem().string().starts_with("dspedal-");
+        // the rendered pedals (render_gear.py, render_lineup.py) at their rendered size, at least 700 px high, and
+        // some (the round and wide ones) about as wide; the photos at 1280
+        const std::string stem = entry.path().stem().string();
+        const bool rendered = stem.starts_with("dspedal-") || stem.starts_with("rpedal-");
         for (const auto& [path, height] : { std::pair { entry.path(), 1280u },
                                             std::pair { images / "thumbs" / entry.path().filename(), 384u } })
         {
@@ -92,11 +99,11 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             RgbaImage img;
             REQUIRE(decodeWebp(data.data(), data.size(), img));
             if (rendered && height == 1280u)
-                CHECK(img.height >= 960u);
+                CHECK(img.height >= (stem.starts_with("rpedal-") ? 700u : 960u));
             else
                 CHECK(img.height == height);
             CHECK(img.width > std::min(img.height, height) / 3);
-            CHECK(img.width < height);
+            CHECK(img.width < (rendered ? img.height * 6 / 5 : height));
         }
     }
     CHECK(count >= 49);

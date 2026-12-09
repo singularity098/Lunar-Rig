@@ -982,6 +982,11 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
     cx1, cy1 = min(w, xs.max() + 5), min(h, ys.max() + 5)
     head = base[cy0:cy1, cx0:cx1]
     hw, hh = head.shape[1], head.shape[0]
+    # the patch inside the crop too (a lamp near the edge had it a few pixels past it)
+    if ox0 < cx0 or oy0 < cy0 or ox1 > cx1 or oy1 > cy1:
+        nx0, ny0, nx1, ny1 = max(ox0, cx0), max(oy0, cy0), min(ox1, cx1), min(oy1, cy1)
+        patch = patch[ny0 - oy0:ny1 - oy0, nx0 - ox0:nx1 - ox0]
+        ox0, oy0, ox1, oy1 = nx0, ny0, nx1, ny1
 
     def frac(px, py):
         return (px - cx0) / hw, (py - cy0) / hh

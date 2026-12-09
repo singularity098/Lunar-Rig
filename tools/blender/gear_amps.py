@@ -11,6 +11,7 @@ the cabinets r<size>-<n> (r4x12-1...), numbered per size.
 import math
 
 import bpy
+from mathutils import Vector
 
 import render_amp as ra
 import gear_common as gc
@@ -397,24 +398,41 @@ def add_cab(spec, tex, cache, z0=0.0):
     tolex = ra.tolex_material(tex[spec.get("tolex_tex", "tolex")], spec.get("tolex_tint"), spec.get("tolex_tile", 11.0))
     black = ra.principled("cab_black", hex_rgb("030303"), roughness=0.3, coat=0.25)
     hole = ra.principled("cab_hole", (0.002, 0.002, 0.002), roughness=0.9)
-    cabinet = ra.box("cab", (W, D, H), (0, 0, z0 + H / 2), 1.4, tolex, segments=8)
     rw, rh = W - 2 * FRAME, H - FRAME - FRAME_B
     rz = z0 + FRAME_B + rh / 2
-    cutter = ra.box("cab_cutter", (rw, RECESS * 2, rh), (0, FRONT, rz), 0.0)
-    boo = cabinet.modifiers.new("recess", "BOOLEAN")
-    boo.object = cutter
-    boo.operation = "DIFFERENCE"
-    boo.solver = "EXACT"
-    ra.apply_mods(cabinet)
-    bpy.data.objects.remove(cutter)
+    # the recess: a boolean, which the exact solver sometimes leaves undone without a word (some sizes kept their
+    # front face over the cloth), so checked, and tried again with the other solvers and a nudged cutter
+    for attempt, solver in enumerate(("EXACT", "MANIFOLD", "FLOAT", "EXACT")):
+        cabinet = ra.box("cab", (W, D, H), (0, 0, z0 + H / 2), 1.4, tolex, segments=8)
+        cutter = ra.box("cab_cutter", (rw, RECESS * 2 + 0.013 * attempt, rh), (0, FRONT - 0.007 * attempt, rz), 0.0)
+        boo = cabinet.modifiers.new("recess", "BOOLEAN")
+        boo.object = cutter
+        boo.operation = "DIFFERENCE"
+        boo.solver = solver
+        ra.apply_mods(cabinet)
+        bpy.data.objects.remove(cutter)
+        bpy.context.view_layer.update()
+        deps = bpy.context.evaluated_depsgraph_get()
+        hit, loc, *_ = bpy.context.scene.ray_cast(deps, Vector((rw * 0.13, FRONT - 100, rz + rh * 0.11)),
+                                                  Vector((0, 1, 0)))
+        if hit and loc.y > FRONT + RECESS * 0.5:
+            break
+        print("cab recess not cut with", solver, "- trying again", flush=True)
+        bpy.data.objects.remove(cabinet)
     lip = cabinet.modifiers.new("lip", "BEVEL")
-    lip.width = 0.35
+    lip.width = min(0.35, RECESS * 0.4)   # wider than that on a baffle's shallow recess, it closed some over
     lip.segments = 4
     lip.limit_method = "ANGLE"
     lip.angle_limit = math.radians(50)
     lip.harden_normals = True
     cabinet.data.polygons.foreach_set("use_smooth", [True] * len(cabinet.data.polygons))
     cabinet.modifiers.new("wn", "WEIGHTED_NORMAL")
+    bpy.context.view_layer.update()
+    hit, loc, *_ = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(),
+                                              Vector((rw * 0.13, FRONT - 100, rz + rh * 0.11)), Vector((0, 1, 0)))
+    if hit and loc.y < FRONT + RECESS * 0.5:   # the bevel closed the recess anyway: without it
+        print("cab lip closed the recess - left out", flush=True)
+        cabinet.modifiers.remove(lip)
     back = FRONT + RECESS
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, back - 0.01, rz), rotation=(math.pi / 2, 0, 0))
     grille = ra.named("cab_grille", ra.grille_material(tex[spec.get("grille_tex", "grille")], rw, rh,
