@@ -100,40 +100,77 @@ std::string_view cabSizeInName(std::string_view name)
         // "<count>x<inches>", not part of a longer number
         if ((i > 0 && digit(i - 1)) || digit(i + 4) || (name[i + 1] != 'x' && name[i + 1] != 'X'))
             continue;
-        for (const char* size : kCabSizes)
+        for (const char* size : kRenderedCabSizes)
             if (name[i] == size[0] && name[i + 2] == size[2] && name[i + 3] == size[3])
                 return size;
     }
     return {};
 }
 
-std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids)
+bool imageInLook(std::string_view id, GearLook look)
 {
-    if (ids.empty())
+    const std::string_view prefix = cabImageSize(id);
+    bool real = false;
+    for (const std::string_view rendered : { "darksun", "head", "dscombo", "combo", "dsstack", "hstack", "dspedal",
+                                             "rpedal" })
+        real = real || prefix == rendered;
+    for (const char* size : kRenderedCabSizes)
+        real = real || prefix == std::string("r") + size;
+    return real == (look == GearLook::Real);
+}
+
+namespace {
+
+// The ids of the given prefixes, each prefix's in their numbers' order, one prefix after another
+std::vector<std::string> imagesOf(const std::vector<std::string>& ids, std::initializer_list<std::string_view> prefixes)
+{
+    std::vector<std::string> result;
+    for (const std::string_view prefix : prefixes)
+    {
+        std::vector<std::string> some = cabImagesOfSize(ids, prefix);
+        result.insert(result.end(), some.begin(), some.end());
+    }
+    return result;
+}
+
+} // namespace
+
+std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
+                            GearLook look)
+{
+    std::vector<std::string> inLook;
+    for (const std::string& id : ids)
+        if (imageInLook(id, look))
+            inLook.push_back(id);
+    if (inLook.empty() && look == GearLook::Real)   // none rendered: the photos
+        return defaultCabImage(key, fileName, ids, GearLook::Alien);
+    if (inLook.empty())
         return {};
+    const std::string r = look == GearLook::Real ? "r" : "";
     if (key.empty())
     {
-        const std::vector<std::string> fours = cabImagesOfSize(ids, "4x12");
-        return fours.empty() ? ids.front() : fours.front();
+        const std::vector<std::string> fours = cabImagesOfSize(inLook, r + "4x12");
+        return fours.empty() ? inLook.front() : fours.front();
     }
     // most IRs are of a 4x12, so the rest only when the name says so (owner, 2026-10-29; was any size)
     std::vector<std::string> pool;
     if (const std::string_view size = cabSizeInName(fileName); !size.empty())
-        pool = cabImagesOfSize(ids, size);
+        pool = cabImagesOfSize(inLook, r + std::string(size));
     if (pool.empty())
-        pool = cabImagesOfSize(ids, "4x12");
+        pool = cabImagesOfSize(inLook, r + "4x12");
     if (pool.empty())
-        pool = ids;
+        pool = inLook;
     Dice dice(key);
     return pool[static_cast<size_t>(dice.below(static_cast<int>(pool.size())))];
 }
 
-std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids)
+std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids, GearLook look)
 {
-    // the rendered pedals when there are any (owner, 2026-12-09: their knobs turn), else the photos; in their numbers'
-    // order, so a new image (a higher number) only changes some files' picks, never the order
-    std::vector<std::string> sorted = cabImagesOfSize(ids, "dspedal");
-    if (sorted.empty())
+    // the rendered pedals in the Real look (owner, 2026-12-09: their knobs turn), the photos in the Alien one; in their
+    // numbers' order, so a new image (a higher number) only changes some files' picks, never the order
+    std::vector<std::string> sorted = look == GearLook::Real ? imagesOf(ids, { "dspedal", "rpedal" })
+                                                             : cabImagesOfSize(ids, "pedal");
+    if (sorted.empty() && look == GearLook::Real)   // none rendered: the photos
         sorted = cabImagesOfSize(ids, "pedal");
     if (sorted.empty())
         return {};
@@ -158,6 +195,30 @@ constexpr AmpImageStyle kAmpImageStyles[] = {
     { "darksun-4", kAmpHighGain },
     { "darksun-5", kAmpHighGain | kAmpExtreme },
     { "darksun-6", kAmpClean | kAmpCrunch | kAmpJazz },
+    // the lineup's heads (tools/blender/gear_amps.py, its HEADS' style tags)
+    { "head-1", kAmpCrunch | kAmpHighGain },
+    { "head-2", kAmpCrunch | kAmpHighGain },
+    { "head-3", kAmpHighGain | kAmpExtreme },
+    { "head-4", kAmpCrunch | kAmpHighGain },
+    { "head-5", kAmpCrunch | kAmpHighGain },
+    { "head-6", kAmpHighGain | kAmpExtreme },
+    { "head-7", kAmpHighGain | kAmpExtreme },
+    { "head-8", kAmpHighGain | kAmpExtreme },
+    { "head-9", kAmpHighGain | kAmpExtreme },
+    { "head-10", kAmpClean | kAmpCrunch | kAmpHighGain },
+    { "head-11", kAmpHighGain | kAmpExtreme },
+    { "head-12", kAmpHighGain | kAmpExtreme },
+    { "head-13", kAmpHighGain },
+    { "head-14", kAmpHighGain | kAmpExtreme },
+    { "head-15", kAmpCrunch | kAmpHighGain },
+    { "head-16", kAmpHighGain | kAmpExtreme },
+    { "head-17", kAmpClean | kAmpCrunch },
+    { "head-18", kAmpClean | kAmpJazz | kAmpCrunch },
+    { "head-19", kAmpClean | kAmpJazz },
+    { "head-20", kAmpClean | kAmpCrunch },
+    { "head-21", kAmpHighGain | kAmpExtreme },
+    { "head-22", kAmpClean | kAmpCrunch },
+    { "head-23", kAmpClean },
     { "amp-1", kAmpHighGain },
     { "amp-2", kAmpClean },
     { "amp-3", kAmpHighGain },
@@ -341,13 +402,15 @@ unsigned ampStyleInName(std::string_view name)
     return 0;
 }
 
-std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids)
+std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
+                            GearLook look)
 {
     // the heads only (the half stacks are in the same folder), in their numbers' order, so the pick doesn't depend
-    // on the order the ids come in; the rendered Darksun heads when there are any (owner, 2026-12-08: the old
-    // photos' alien look is to go), else the photos
-    std::vector<std::string> sorted = cabImagesOfSize(ids, "darksun");
-    if (sorted.empty())
+    // on the order the ids come in; the rendered heads in the Real look (owner, 2026-12-08: real gear), the photos in
+    // the Alien one (owner, 2026-12-09: kept as a setting)
+    std::vector<std::string> sorted = look == GearLook::Real ? imagesOf(ids, { "darksun", "head" })
+                                                             : cabImagesOfSize(ids, "amp");
+    if (sorted.empty() && look == GearLook::Real)
         sorted = cabImagesOfSize(ids, "amp");
     if (sorted.empty())
         return {};
@@ -375,12 +438,18 @@ bool comboInName(std::string_view name)
     return false;
 }
 
-std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName)
+std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName,
+                              GearLook look)
 {
-    // the rendered ones when there are any (owner, 2026-12-09): a combo for a name saying it's one, else a half stack
-    std::vector<std::string> sorted = cabImagesOfSize(ids, comboInName(fileName) ? "dscombo" : "dsstack");
-    if (sorted.empty())
-        sorted = cabImagesOfSize(ids, "dsstack");
+    // the rendered ones in the Real look (owner, 2026-12-09): a combo for a name saying it's one, else a half stack;
+    // the photographed half stacks in the Alien one
+    std::vector<std::string> sorted;
+    if (look == GearLook::Real)
+    {
+        sorted = comboInName(fileName) ? imagesOf(ids, { "dscombo", "combo" }) : imagesOf(ids, { "dsstack", "hstack" });
+        if (sorted.empty())
+            sorted = imagesOf(ids, { "dsstack", "hstack" });
+    }
     if (sorted.empty())
         sorted = cabImagesOfSize(ids, "stack");
     if (sorted.empty())

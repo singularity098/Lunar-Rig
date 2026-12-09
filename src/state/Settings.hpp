@@ -33,6 +33,9 @@ struct Settings {
     // highlight style and colours ("accent", "accentColor", "highlightStyle", "highlightColors", "savedColors"),
     // which are ignored now.
     std::string theme = "Iris";
+    // The gear's look (owner, 2026-12-09: "Gear type: Normal or Alien"): false shows the gear rendered after real makers'
+    // (tools/blender/render_lineup.py), true the alien Krea-2 photos from before, for every block
+    bool alienGear = false;
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)
     bool embedFiles = true;      // exported presets carry the files they use (saved ones never do)
     std::string defaultPreset;   // loaded into new plugin instances; empty for none
@@ -45,7 +48,9 @@ struct Settings {
     bool tone3000 = true;
     std::string dismissedUpdate; // the release whose banner was closed: it and older ones stay hidden
     std::map<std::string, std::string> cabImages; // IR content hash -> the built-in cab image the user picked for it
-    std::map<std::string, std::string> pedalImages; // NAM pedal content hash -> the generic pedal image picked for it
+    // NAM pedal content hash -> the generic pedal image picked for it; also "type:<typeId>" -> the rendered pedal a
+    // block type shows in the Real look (owner, 2026-12-09: alternates to pick from)
+    std::map<std::string, std::string> pedalImages;
     std::map<std::string, std::string> ampImages;   // NAM amp content hash -> the amp head image picked for it
     // The user's own defaults for new blocks (the block panel's Set as Default; owner, 2026-10-31): block typeId ->
     // control name -> value, in the control's units. Controls not listed keep the type's default.

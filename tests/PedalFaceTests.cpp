@@ -5,10 +5,14 @@
 
 #include "engine/BlockRegistry.hpp"
 #include "ui/PedalFaces.hpp"
+#include "ui/WebpImage.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -128,6 +132,19 @@ TEST_CASE("every pedal has an image with its knobs, power LED and footswitch")
     }
 }
 
+namespace {
+
+// The lineup's pedals (render_lineup.py) in resources/pedals/
+int lineupPedals()
+{
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_PEDAL_IMAGES))
+        count += entry.path().extension() == ".webp" && entry.path().stem().string().starts_with("rpedal-");
+    return count;
+}
+
+} // namespace
+
 TEST_CASE("every generic pedal photo has a footswitch and an LED, and no knobs")
 {
     const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
@@ -137,7 +154,7 @@ TEST_CASE("every generic pedal photo has a footswitch and an LED, and no knobs")
         if (entry.path().extension() != ".webp")
             continue;
         const std::string id = entry.path().stem().string();
-        if (id.starts_with("dspedal-"))
+        if (id.starts_with("dspedal-") || id.starts_with("rpedal-"))
             continue; // the rendered ones: below
         CAPTURE(id);
         ++count;
@@ -214,7 +231,8 @@ TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a s
         if (entry.path().extension() != ".webp")
             continue;
         const std::string id = entry.path().stem().string();
-        if (!id.starts_with("darksun-") && !id.starts_with("dscombo-") && !id.starts_with("dsstack-"))
+        if (!id.starts_with("darksun-") && !id.starts_with("dscombo-") && !id.starts_with("dsstack-")
+            && !id.starts_with("head-") && !id.starts_with("combo-") && !id.starts_with("hstack-"))
             continue;
         CAPTURE(id);
         ++count;
@@ -265,7 +283,7 @@ TEST_CASE("every rendered pedal has knobs that turn any block's controls, a foot
             continue;
         const std::string id = entry.path().stem().string();
         if (!id.starts_with("dspedal-"))
-            continue;
+            continue; // the lineup's: below
         CAPTURE(id);
         ++count;
         const PedalFace* face = genericPedalFace(id.c_str());
@@ -297,7 +315,87 @@ TEST_CASE("every rendered pedal has knobs that turn any block's controls, a foot
         CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
         CHECK(std::filesystem::exists(images / "thumbs" / (id + ".webp")));
     }
-    CHECK(count == static_cast<int>(renderedPedalFaces().size()));
+    CHECK(count + lineupPedals() == static_cast<int>(renderedPedalFaces().size()));
+}
+
+TEST_CASE("every pedal of the lineup has knobs, a footswitch, its LED and name, inside it and apart")
+{
+    const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
+    const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
+    for (const auto& entry : std::filesystem::directory_iterator(images))
+    {
+        const std::string id = entry.path().stem().string();
+        if (entry.path().extension() != ".webp" || !id.starts_with("rpedal-"))
+            continue;
+        CAPTURE(id);
+        // its shape, from the thumbnail: the faces' y are fractions of the height, the radii of the width
+        std::ifstream file(images / "thumbs" / (id + ".webp"), std::ios::binary);
+        const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        RgbaImage thumb;
+        REQUIRE(decodeWebp(bytes.data(), bytes.size(), thumb));
+        const float aspect = static_cast<float>(thumb.height) / static_cast<float>(thumb.width);
+        const PedalFace* face = genericPedalFace(id.c_str());
+        REQUIRE(face != nullptr);
+        REQUIRE(face->knobs.size() >= 1);
+        REQUIRE(face->knobs.size() <= 6);
+        const FaceSwitch& sw = face->footswitch;
+        // circles in units of the width: the knobs and the footswitch never overlap
+        struct Circle { float x, y, r; };
+        std::vector<Circle> circles;
+        for (const FaceKnob& knob : face->knobs)
+        {
+            CHECK(std::string(knob.param).empty());
+            CHECK(knob.radius > 0.0f);
+            circles.push_back({ knob.x, knob.y * aspect, knob.radius });
+        }
+        circles.push_back({ sw.x, sw.y * aspect, sw.radius });
+        for (const Circle& c : circles)
+        {
+            CHECK(c.x - c.r >= 0.0f);
+            CHECK(c.x + c.r <= 1.0f);
+            CHECK(c.y - c.r >= 0.0f);
+            CHECK(c.y + c.r <= aspect);
+        }
+        for (size_t i = 0; i < circles.size(); ++i)
+            for (size_t j = i + 1; j < circles.size(); ++j)
+                CHECK(std::hypot(circles[i].x - circles[j].x, circles[i].y - circles[j].y)
+                      > circles[i].r + circles[j].r);
+        const AmpSprites* sprites = ampSprites(id.c_str());
+        REQUIRE(sprites != nullptr);
+        CHECK(sprites->pointerHalf > face->knobs[0].radius);
+        CHECK(sprites->onX >= 0.0f);
+        CHECK(sprites->onY >= 0.0f);
+        CHECK(sprites->onX + sprites->onW <= 1.0f);
+        CHECK(sprites->onY + sprites->onH <= 1.0f);
+        // the block's name, printed by the plugin, on none of them
+        REQUIRE(sprites->nameH > 0.0f);
+        CHECK(sprites->nameX >= 0.0f);
+        CHECK(sprites->nameX + sprites->nameW <= 1.0f);
+        for (const Circle& c : circles)
+        {
+            const float nx = std::clamp(c.x, sprites->nameX, sprites->nameX + sprites->nameW);
+            const float ny = std::clamp(c.y, sprites->nameY * aspect, (sprites->nameY + sprites->nameH) * aspect);
+            CHECK(std::hypot(c.x - nx, c.y - ny) >= c.r * 0.9f);
+        }
+        CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
+        CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
+    }
+}
+
+TEST_CASE("each pedal block type has a rendered pedal of its own, or none yet")
+{
+    std::vector<std::string> seen;
+    for (const BlockDescriptor* type : BlockRegistry::builtin().types())
+    {
+        const char* id = renderedTypePedal(type->typeId);
+        if (id == nullptr)
+            continue;
+        CAPTURE(type->typeId);
+        CHECK(isTypePedalImage(id));
+        CHECK(genericPedalFace(id) != nullptr);
+        CHECK(std::find(seen.begin(), seen.end(), id) == seen.end()); // its own
+        seen.emplace_back(id);
+    }
 }
 
 TEST_CASE("every half stack photo's head has five knobs for the NAM tone controls, a power LED and a switch")

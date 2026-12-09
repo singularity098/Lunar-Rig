@@ -1,0 +1,106 @@
+nam	NAM
+ir	IR
+studiodi	Studio DI
+valvedi	Valve DI
+optodi	Opto DI
+hifipreamp	Hi-Fi Preamp
+tubepreamp	Tube Preamp
+britishpreamp	British Preamp
+driverdi	Driver DI
+dualdrive	Dual Drive
+moderndrive	Modern Drive
+crossoverdrive	Crossover Drive
+boost	Boost
+overdrive	Overdrive
+distortion	Distortion
+fuzz	Fuzz
+gatedfuzz	Gated Fuzz
+envdrive	Envelope Drive
+bitcrusher	Bitcrusher
+jawari	Jawari
+compressor	Compressor
+diodebridge	Diode Bridge
+consolecomp	Console Comp
+optoleveler	Opto Leveler
+optostomp	Opto Stomp
+fetlimiter	FET Limiter
+squashcomp	Squash Comp
+gate	Noise Gate
+humeliminator	Hum Eliminator
+volume	Volume
+swell	Auto Swell
+killswitch	Kill Switch
+eq.graphic	Graphic EQ
+eq.parametric	Parametric EQ
+acoustic	Acoustic Sim
+chorus	Chorus
+flanger	Flanger
+phaser	Phaser
+barberpole	Barber Pole
+modsweeper	Modulation Sweeper
+tremolo	Tremolo
+rotary	Rotary
+doubler	Doubler
+ringmod	Ring Mod
+warble	Warble
+slicer	Slicer
+swarm	Swarm
+chaosmod	Chaos Mod
+reverb	Reverb
+reverb.spring	Spring Reverb
+shimmer	Shimmer
+freeze	Freeze
+bloomreverb	Bloom Reverb
+gatedreverb	Gated Reverb
+sympathetic	Sympathetic Strings
+delay	Delay
+doppelganger	Doppelganger Delay
+tapeecho	Tape Echo
+duckdelay	Ducking Delay
+reversedelay	Reverse Delay
+pitchdelay	Pitch Delay
+beatrepeat	Beat Repeat
+graincloud	Grain Cloud
+tapestop	Tape Stop
+bouncedelay	Bouncing Ball
+patterndelay	Pattern Delay
+looper	Looper
+octave	Octave
+polyoctave	Poly Octave
+pitch	Pitch Shifter
+whammy	Whammy
+laserwhammy	Laser Whammy
+harmonizer	Harmonizer
+strum	Strum Machine
+hardtune	Hard Tune
+detune	Detune
+capo	Capo
+sustainer	Sustainer
+arpeggiator	Arpeggiator
+organ	Organ
+synth	Synth
+supersaw	Super Saw
+fmsynth	FM Synth
+foldsynth	Fold Synth
+acidsynth	Acid Synth
+stringsynth	String Machine
+chipsynth	Chip Synth
+theremin	Theremin
+synclead	Sync Lead
+pdsynth	Phase Distortion
+wavetable	Wavetable
+subbass	Sub Bass
+laser	Laser
+drone	Drone Keeper
+harmonicpainter	Harmonic Painter
+trumpet	Trumpet
+violin	Violin
+piano	Piano
+drumtrigger	Drum Trigger
+fart	Fart
+midiout	MIDI Out
+filter	Filter
+robotfilter	Robot Filter
+wah	Wah
+autowah	Auto Wah
+talkbox	Talk Box

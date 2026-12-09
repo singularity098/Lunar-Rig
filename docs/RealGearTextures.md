@@ -300,7 +300,48 @@ Nice to have; tints of the others can stand in.
   > even soft diffuse lighting, no shadows, no vignette, no perspective, no edges, no text, no logos, photographic
   > macro detail, high resolution
 
-## The lineup these cover
+## Received (owner, 2026-12-09)
+
+The owner made them in this doc's order: Krea-2's file NN is item NN, except 20 (perforated grille), 21 (diamond
+plate) and 27 (treadle rubber), which were left out, and 29 extras (34-62) made beside them, which fill those gaps
+and add metals. `tools/blender/import_textures.py DIR` names them (its `NAMES` table), divides out each photo's
+lighting and saves them to `tools/blender/textures/` as WebP; `gear_common.prepare_textures()` makes each seamless
+for the renders. The extras: brushed steel, aluminium, black, red, dark vertical and iridescent, engine turning,
+swirl steel, satin gray, anodized red and gold, diamond plate (38, standing in for 21), black, gray and wire mesh
+grilles (43 for 20), matte black, black stone, black croc vinyl, treadle rubber (48 for 27), relic rust and bronze,
+black metal flake and gray hammertone.
+
+## The lineup built from them
+
+`tools/blender/render_lineup.py` (owner, 2026-12-09: "every pedal or gear must have its own unique image, and many
+left over to choose alternates"; heavy metal well represented). Invented makers, each after a real one's look,
+with lettering in open fonts (`tools/blender/fonts/`); no real names or logos. Real names appear only in the
+comments saying what inspired each.
+
+- **Pedals** (`gear_pedals.py`, the table in `gear_pedal_table.py`): 144, `rpedal-<n>`. The first 104 are one per
+  block type (each type's own, `renderedTypePedal()`); the other 40 are spares, many of them for metal (HM-2-style
+  chainsaws, boutique high-gain boxes, noise gates, black-on-black and blackletter lettering), which NAM pedal
+  captures pick among. Makers: KAZE (the Japanese big-plate compacts), BRANDT (the budget plastic copies), ARATA
+  (the green overdrive), NARWHAL (the illustrated boutique), NUMERA (the digital boxes and the whammy), BARROW (the
+  small American boxes and the wah), Ventura (the American amp maker's pedals), HUDSON (the New York raw boxes),
+  STRATA (the big digital boxes), TREMOR (the hand-made, painted ones), VERMIN (the distortion box), Zyvex (the
+  hand-painted fuzz), MINIMO (the micro pedals), OBSIDIAN and Hellion (metal), TERRA, Monarch, IRONCLAD, SORA,
+  ROTUNDA (the round fuzz), ABYSSAL (the bass boutique), TALON, RIFT, STAHL, FALKE, LYRA and DARKSUN. Families:
+  compact, wedge, mini, small American box, plate, plastic, screamer, big, wide, round, treadle and volume.
+- **Heads** (`gear_amps.py`): 23, `head-<n>`, with style tags for the defaults. **Combos**: 21, `combo-<n>`.
+  **Cabinets**: 41, `r<size>-<n>`, in nine sizes (1x10, 2x10, 4x10, 8x10, 1x15, 2x15, 1x12, 2x12, 4x12; 16 of them
+  4x12s). **Half stacks**: 21, `hstack-<n>`, a head on a cab. Makers after British plexi and 800-series stacks,
+  the British orange amps, the American high-gain heads, the guitar hero's amp maker, the Californian high-gain and
+  boutique makers, the German high-gain makers, the British high-power heads, the overdrive specials, the big
+  American maker's tweed, brown, blonde and black amps, the British chime combos, the Japanese clean combo, practice
+  amps and the bass makers.
+
+`render_lineup.py [pedals heads combos cabs stacks] --out DIR --skip-done` renders them (about a minute each; the
+whole lineup is an overnight run, resumable); `--sheets` lays them on contact sheets; `--install` (or
+`--faces-only --install` from renders already made) puts the images in `resources/` and the faces in
+`src/ui/PedalFaces.cpp`. Not done yet: slant cabs, the treadles' rocking (their knobs turn, the treadle doesn't).
+
+## The lineup these cover (the plan, before the textures came)
 
 A sketch of the full suite, by the real gear each is inspired by, with an invented maker each. The shapes come from
 Blender; the textures above are named in brackets. Real names are only used here, to say what each family is

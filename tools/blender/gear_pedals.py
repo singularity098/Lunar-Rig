@@ -1,0 +1,553 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 singularity098
+"""The pedals of the real-gear lineup (owner, 2026-12-09): one of its own for every built-in pedal type, and spares
+for NAM pedal captures and to pick from, by invented makers inspired by the real ones (none of their names, logos or
+signature details are used; Darksun was the first, after a British amp maker).
+
+Every pedal stands up facing the camera (-y), 1 unit = 1 cm, built from a family's enclosure (FAMILIES), a finish
+(gear_common.FINISHES), a knob style (pedal_knob()), graphics (draw_art()) and its maker's lettering. Its knobs turn
+whatever the block's face controls are, and the plugin prints the knobs' names and the block's name where name_box
+says, in the pedal's ink: so nothing on a pedal says what it does but its maker.
+"""
+import math
+
+import bpy
+
+import render_amp as ra
+import gear_common as gc
+
+hex_rgb = ra.hex_rgb
+
+# ---- the makers -----------------------------------------------------------------------------------------------------
+#
+# name: what's printed; font: tools/blender/fonts/ (or jost-<weight>); size: of the lettering, relative; and what
+# each is inspired by (for us only: never printed).
+MAKERS = {
+    "KAZE": dict(font="RussoOne-Regular.ttf", size=0.85, spacing=1.05),            # the big Japanese compact maker
+    "BRANDT": dict(font="Oswald-VF.ttf", size=0.9, spacing=1.1),                   # the plastic budget boxes
+    "ARATA": dict(font="Cinzel-VF.ttf", size=0.85, spacing=1.15),                  # the green overdrive's maker
+    "NARWHAL": dict(font="Teko-VF.ttf", size=1.0, spacing=1.25),                   # the etched-art boutique
+    "NUMERA": dict(font="Orbitron-VF.ttf", size=0.75, spacing=1.1),                # the digital whammy maker
+    "BARROW": dict(font="BlackOpsOne-Regular.ttf", size=0.85, spacing=1.05),       # the small-box and wah maker
+    "Ventura": dict(font="Yellowtail-Regular.ttf", size=1.3, spacing=1.0),         # the American guitar and amp maker
+    "HUDSON": dict(font="AlfaSlabOne-Regular.ttf", size=0.85, spacing=1.05),       # the New York big-box maker
+    "STRATA": dict(font="Audiowide-Regular.ttf", size=0.75, spacing=1.15),         # the big-box digital boutique
+    "TREMOR": dict(font="Righteous-Regular.ttf", size=0.9, spacing=1.05),          # the colourful Ohio boutique
+    "VERMIN": dict(font="BlackOpsOne-Regular.ttf", size=1.0, spacing=1.05),        # the rodent distortion
+    "Zyvex": dict(font="KaushanScript-Regular.ttf", size=1.1, spacing=1.0),        # the hand-painted fuzz boutique
+    "MINIMO": dict(font="BebasNeue-Regular.ttf", size=0.9, spacing=1.2),           # the micro pedals
+    "OBSIDIAN": dict(font="PirataOne-Regular.ttf", size=1.15, spacing=1.05),       # the modern metal boutiques
+    "Hellion": dict(font="UnifrakturMaguntia-Book.ttf", size=1.2, spacing=1.0),    # the Swedish chainsaw, metal zones
+    "TERRA": dict(font="Righteous-Regular.ttf", size=0.8, spacing=1.15),           # the Danish compact maker
+    "Monarch": dict(font="Satisfy-Regular.ttf", size=1.25, spacing=1.0),           # the British amp maker's pedals
+    "IRONCLAD": dict(font="BlackOpsOne-Regular.ttf", size=0.8, spacing=1.1),       # the Californian high-gain maker
+    "SORA": dict(font="Orbitron-VF.ttf", size=0.7, spacing=1.25),                  # the Japanese synth maker
+    "ROTUNDA": dict(font="Lobster-Regular.ttf", size=1.15, spacing=1.0),           # the round British fuzz
+    "ABYSSAL": dict(font="Oswald-VF.ttf", size=0.85, spacing=1.35),                # the Nordic bass boutique
+    "TALON": dict(font="MetalMania-Regular.ttf", size=1.1, spacing=1.0),           # the American metal amp maker
+    "RIFT": dict(font="BebasNeue-Regular.ttf", size=1.0, spacing=1.3),             # the guitar hero's amp maker
+    "STAHL": dict(font="Oswald-VF.ttf", size=0.9, spacing=1.4),                    # the German high-gain maker
+    "FALKE": dict(font="Cinzel-VF.ttf", size=0.8, spacing=1.3),                    # the other German high-gain maker
+    "LYRA": dict(font="jost-700", size=0.85, spacing=1.3),                         # the British chime maker's wah
+    "DARKSUN": dict(font="jost-600", size=0.7, spacing=1.6),
+}
+
+# ---- the enclosures -------------------------------------------------------------------------------------------------
+#
+# W wide (x), L long (z, up the image), T thick (towards the camera); bevel: the edges' radius; px: the render's
+# width in pixels
+FAMILIES = {
+    "compact": dict(W=6.8, L=12.2, T=3.6, bevel=0.55, px=760),
+    "wedge": dict(W=6.8, L=12.2, T=3.6, bevel=0.12, px=760),
+    "mini": dict(W=4.4, L=9.6, T=3.2, bevel=0.45, px=560),
+    "barrow": dict(W=6.1, L=11.2, T=3.2, bevel=0.6, px=700),
+    "plate": dict(W=7.3, L=12.9, T=5.0, bevel=0.5, px=780),
+    "plastic": dict(W=7.8, L=13.4, T=5.2, bevel=1.1, px=800),
+    "screamer": dict(W=7.4, L=12.4, T=4.4, bevel=0.9, px=780),
+    "big": dict(W=12.0, L=15.0, T=4.8, bevel=0.5, px=1000),
+    "wide": dict(W=9.6, L=12.2, T=3.9, bevel=0.5, px=900),
+    "round": dict(W=15.0, L=15.0, T=5.5, bevel=0.0, px=1000),
+    "treadle": dict(W=10.4, L=25.0, T=6.0, bevel=0.8, px=640),
+    "volume": dict(W=9.0, L=25.0, T=6.0, bevel=0.8, px=600),
+}
+
+KNOB_ROWS = {  # knobs per row, by family and count
+    "compact": {1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3]},
+    "wide": {1: [1], 2: [2], 3: [3], 4: [4], 5: [3, 2], 6: [3, 3]},
+    "big": {1: [1], 2: [2], 3: [3], 4: [4], 5: [3, 2], 6: [3, 3]},
+    "plate": {1: [1], 2: [2], 3: [3], 4: [4]},
+    "barrow": {1: [1], 2: [2], 3: [3], 4: [2, 2]},
+    "mini": {1: [1], 2: [2]},
+    "screamer": {1: [1], 2: [2], 3: [3]},
+    "treadle": {1: [1], 2: [2], 3: [3]},
+    "round": {1: [1], 2: [2], 3: [3]},
+}
+MAX_KNOBS = {f: max(r) for f, r in KNOB_ROWS.items()}
+MAX_KNOBS.update(wedge=6, plastic=4, volume=1)
+
+
+def knob_radius(family, rows, W):
+    n = max(rows)
+    base = {"compact": 1.0, "wedge": 1.0, "wide": 1.0, "big": 1.35, "plate": 0.68, "plastic": 0.72, "barrow": 1.15,
+            "mini": 0.62, "screamer": 0.8, "treadle": 0.7, "volume": 0.75, "round": 1.15}[family]
+    fit = (W - 1.2) / (n * 2.75)       # room for the knob and its name beside the next
+    return min(base, fit)
+
+
+# ---- knobs ----------------------------------------------------------------------------------------------------------
+
+
+def pedal_knob(spec, i, kx, face, kz, r, mats):
+    """A knob whose body is round (drawn unturned) and whose pointer turns; returns the objects that turn"""
+    style = spec.get("knob", "line")
+    if style in ("line", "capped", "chrome", "chicken"):
+        return ra.make_knob({"knob": style, "line": spec.get("line", "f0f0f0")}, i, kx, face, kz, r, mats["chrome"],
+                            mats["knob_black"])
+    turning = []
+
+    def pointer(color, length, width, front, offset=0.45):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(kx, front - 0.012, kz + r * offset))
+        p = ra.named(f"pointer{i}", ra.principled("pointer", hex_rgb(color), roughness=0.4))
+        p.scale = (width, 0.03, r * length)
+        turning.append(p)
+
+    if style == "davies":   # a black knurled knob on a skirt, a white line across the top
+        ra.cyl(f"skirt{i}", r * 1.18, 0.5, kx, face, kz, mats["knob_black"], bevel=0.1)
+        ra.knurled(f"knob{i}", r * 0.86, 1.7, kx, face, kz, mats["knob_black"], ridges=24)
+        ra.cyl(f"top{i}", r * 0.8, 1.85, kx, face, kz, mats["knob_black"], bevel=0.15)
+        pointer(spec.get("line", "f4f4f4"), 0.72, 0.1, face - 1.85, 0.42)
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(kx, face - 0.51, kz + r * 1.0))
+        p = ra.named(f"skirtline{i}", ra.principled("pointer", hex_rgb(spec.get("line", "f4f4f4")), roughness=0.4))
+        p.scale = (0.08, 0.03, r * 0.3)
+        turning.append(p)
+    elif style == "cream":  # cream plastic, a black line
+        cream = gc.plain("cream", spec.get("knob_color", "eee4cc"), 0.35, coat=0.4)
+        ra.knurled(f"knob{i}", r, 1.6, kx, face, kz, cream, ridges=30)
+        ra.cyl(f"top{i}", r * 0.92, 1.8, kx, face, kz, cream, bevel=0.22)
+        pointer("161210", 0.7, 0.1, face - 1.8)
+    elif style == "witch":  # a witch hat in a colour, a chrome cap, a white line down its side
+        col = gc.plain("witch", spec.get("knob_color", "b3161b"), 0.25, coat=0.6)
+        bpy.ops.mesh.primitive_cone_add(radius1=r, radius2=r * 0.5, depth=1.7, vertices=64,
+                                        location=(kx, face - 0.85, kz), rotation=(math.pi / 2, 0, 0))
+        ob = ra.named(f"knob{i}", col)
+        bpy.ops.object.shade_auto_smooth(angle=math.radians(40))
+        ra.cyl(f"skirt{i}", r * 1.1, 0.35, kx, face, kz, col, bevel=0.1)
+        ra.cyl(f"cap{i}", r * 0.42, 1.78, kx, face, kz, mats["chrome"], bevel=0.08)
+        pointer("f4f4f4", 0.5, 0.09, face - 1.4, 0.72)
+    elif style == "colorcap":  # black knurled, a coloured cap, a white line on the cap
+        ra.knurled(f"knob{i}", r, 1.5, kx, face, kz, mats["knob_black"])
+        cap = gc.plain("cap", spec.get("knob_color", "c8a560"), 0.3, metallic=0.6, coat=0.4)
+        ra.cyl(f"cap{i}", r * 0.78, 1.75, kx, face, kz, cap, bevel=0.12)
+        pointer("f8f8f8", 0.6, 0.09, face - 1.75, 0.38)
+    elif style == "speed":  # knurled metal, a flat top, a dot
+        metal = gc.plain("speed", spec.get("knob_color", "c8c8cc"), 0.22, metallic=1.0)
+        ra.knurled(f"knob{i}", r, 1.4, kx, face, kz, metal, ridges=36)
+        ra.cyl(f"top{i}", r * 0.9, 1.55, kx, face, kz, metal, bevel=0.1)
+        bpy.ops.mesh.primitive_cylinder_add(radius=r * 0.13, depth=0.05, vertices=24,
+                                            location=(kx, face - 1.57, kz + r * 0.62), rotation=(math.pi / 2, 0, 0))
+        turning.append(ra.named(f"pointer{i}", gc.plain("dot", "060606", 0.5)))
+    elif style == "soft":  # a rubbery domed knob, a white dot
+        rub = gc.plain("soft", spec.get("knob_color", "151517"), 0.75)
+        ra.cyl(f"knob{i}", r, 1.3, kx, face, kz, rub, bevel=r * 0.35)
+        bpy.ops.mesh.primitive_cylinder_add(radius=r * 0.12, depth=0.05, vertices=24,
+                                            location=(kx, face - 1.31, kz + r * 0.5), rotation=(math.pi / 2, 0, 0))
+        turning.append(ra.named(f"pointer{i}", gc.plain("dot", spec.get("line", "f4f4f4"), 0.5)))
+    elif style == "boss":  # black knurled, a satin ring and a black top with a white line
+        ra.knurled(f"knob{i}", r, 1.55, kx, face, kz, mats["knob_black"], ridges=28)
+        ra.cyl(f"ring{i}", r * 0.92, 1.62, kx, face, kz, mats["satin"], bevel=0.05)
+        ra.cyl(f"top{i}", r * 0.8, 1.68, kx, face, kz, mats["knob_black"], bevel=0.08)
+        pointer("f4f4f4", 0.66, 0.09, face - 1.68, 0.4)
+    else:
+        raise ValueError(style)
+    return turning
+
+
+# ---- graphics -------------------------------------------------------------------------------------------------------
+
+
+def circle_pts(cx, cz, r, n=64, a0=0.0, a1=2 * math.pi):
+    return [(cx + r * math.cos(a0 + (a1 - a0) * k / n), cz + r * math.sin(a0 + (a1 - a0) * k / n)) for k in range(n)]
+
+
+def draw_art(art, box, y, mat, W, L, fs):
+    """Graphics in `box` (x0, z0, x1, z1) on the face plane y: the pedal's look besides its colour. fs: where the
+    footswitch is ((x, z), r), which some graphics frame"""
+    if not art or art == "none":
+        return
+    x0, z0, x1, z1 = box
+    w, h = x1 - x0, z1 - z0
+    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+    fill = []
+    lines = []
+    if art == "border":
+        lines.append(([(-W / 2 + 0.45, 0.45), (W / 2 - 0.45, 0.45), (W / 2 - 0.45, L - 0.45), (-W / 2 + 0.45, L - 0.45)],
+                      0.06, True))
+    elif art == "pinstripe":
+        for d in (0.4, 0.62):
+            lines.append(([(-W / 2 + d, d), (W / 2 - d, d), (W / 2 - d, L - d), (-W / 2 + d, L - d)], 0.025, True))
+    elif art == "stripes":
+        for k in range(3):
+            zz = z0 + h * (0.2 + 0.25 * k)
+            fill.append([(-W / 2 + 0.05, zz), (W / 2 - 0.05, zz), (W / 2 - 0.05, zz + h * 0.1), (-W / 2 + 0.05, zz + h * 0.1)])
+    elif art == "band":
+        fill.append([(-W / 2 + 0.05, z0 + h * 0.3), (W / 2 - 0.05, z0 + h * 0.3), (W / 2 - 0.05, z0 + h * 0.7),
+                     (-W / 2 + 0.05, z0 + h * 0.7)])
+    elif art == "diagonal":   # one bold stripe corner to corner
+        t = 0.9
+        fill.append([(x0, z0 + h * 0.15), (x0, z0 + h * 0.15 + t), (x1, z1 - h * 0.15 + t), (x1, z1 - h * 0.15)])
+    elif art == "barber":
+        for k in range(-3, 6):
+            a = x0 + k * 1.6
+            fill.append([(a, z0), (a + 0.7, z0), (a + 0.7 + h * 0.6, z1), (a + h * 0.6, z1)])
+    elif art == "chevron":
+        for k in range(3):
+            zz = z0 + h * (0.25 + 0.25 * k)
+            fill.append([(x0 + 0.3, zz), (cx, zz + h * 0.14), (x1 - 0.3, zz), (x1 - 0.3, zz + 0.35), (cx, zz + h * 0.14 + 0.35),
+                         (x0 + 0.3, zz + 0.35)])
+    elif art == "bolt":
+        s = min(w, h) * 0.5
+        fill.append([(cx + 0.15 * s, cz + s), (cx - 0.45 * s, cz - 0.05 * s), (cx - 0.02 * s, cz - 0.05 * s),
+                     (cx - 0.25 * s, cz - s), (cx + 0.45 * s, cz + 0.12 * s), (cx + 0.04 * s, cz + 0.12 * s)])
+    elif art == "claws":   # three slashes: metal
+        for k in range(3):
+            a = cx - w * 0.3 + k * w * 0.28
+            fill.append([(a, z1 - 0.1), (a + 0.38, z1 - 0.1), (a - w * 0.18 + 0.12, z0 + 0.1), (a - w * 0.18, z0 + 0.25)])
+    elif art == "spikes":
+        n = 7
+        for k in range(n):
+            a = x0 + w * k / n
+            fill.append([(a, z0), (a + w / n, z0), (a + w / (2 * n), z0 + h * 0.75)])
+    elif art == "flames":
+        pts = [(x0, z0)]
+        n = 6
+        for k in range(n):
+            a = x0 + w * k / n
+            pts += [(a + w / (2 * n), z0 + h * (0.55 + 0.4 * ((k * 37) % 5) / 5)), (a + w / n, z0 + h * 0.2)]
+        pts.append((x1, z0))
+        fill.append(pts)
+    elif art == "waves":
+        for k in range(3):
+            zz = z0 + h * (0.25 + 0.25 * k)
+            pts = [(x0 + w * t / 40, zz + 0.3 * math.sin(t / 40 * 4 * math.pi)) for t in range(41)]
+            lines.append((pts, 0.05, False))
+    elif art == "rings":
+        (fx, fz), fr = fs
+        for k in range(1, 4):
+            lines.append((circle_pts(fx, fz, fr + 0.55 * k), 0.035, True))
+    elif art == "sunburst":
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            rr = min(w, h) * 0.48
+            fill.append([(cx + 0.35 * math.cos(a - 0.06), cz + 0.35 * math.sin(a - 0.06)),
+                         (cx + rr * math.cos(a), cz + rr * math.sin(a)),
+                         (cx + 0.35 * math.cos(a + 0.06), cz + 0.35 * math.sin(a + 0.06))])
+    elif art == "halftone":
+        for i in range(9):
+            for j in range(5):
+                rr = 0.06 + 0.16 * (j / 4)
+                fill.append(circle_pts(x0 + w * (i + 0.5) / 9, z0 + h * (j + 0.5) / 5, rr, 16))
+    elif art == "grid":
+        for i in range(1, 8):
+            lines.append(([(x0 + w * i / 8, z0), (x0 + w * i / 8, z1)], 0.015, False))
+        for j in range(1, 5):
+            lines.append(([(x0, z0 + h * j / 5), (x1, z0 + h * j / 5)], 0.015, False))
+    elif art == "mountains":
+        fill.append([(x0, z0), (x0 + w * 0.2, z0 + h * 0.55), (x0 + w * 0.35, z0 + h * 0.3), (x0 + w * 0.55, z0 + h * 0.85),
+                     (x0 + w * 0.75, z0 + h * 0.4), (x0 + w * 0.85, z0 + h * 0.6), (x1, z0 + h * 0.2), (x1, z0)])
+    elif art == "keys":
+        n = 7
+        for k in range(n):
+            a = x0 + w * k / n
+            lines.append(([(a, z0), (a, z1)], 0.02, False))
+            if k % 7 not in (0, 3):
+                fill.append([(a - 0.18, z1), (a + 0.18, z1), (a + 0.18, z0 + h * 0.4), (a - 0.18, z0 + h * 0.4)])
+        lines.append(([(x0, z0), (x1, z0), (x1, z1), (x0, z1)], 0.03, True))
+    elif art == "diamond":
+        lines.append(([(cx, z1), (x1, cz), (cx, z0), (x0, cz)], 0.06, True))
+    elif art == "arrows":
+        for k in range(3):
+            a = x0 + w * (0.2 + 0.3 * k)
+            fill.append([(a + 0.6, cz + 0.6), (a, cz), (a + 0.6, cz - 0.6), (a + 0.6, cz - 0.25), (a + 0.3, cz),
+                         (a + 0.6, cz + 0.25)])
+    else:
+        raise ValueError(art)
+    if fill:
+        ra.poly_curve("art", fill, y, mat, fill=True, extrude=0.004)
+    for pts, width, cyclic in lines:
+        ob = ra.poly_curve("art_line", [pts], y, mat, bevel=width, cyclic=cyclic)
+        ob.data.bevel_resolution = 1
+
+
+# ---- the pedal ------------------------------------------------------------------------------------------------------
+
+
+def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h):
+    """Shrinks the knobs so their rows, their names, the LED and the block's name fit above the footswitch (two rows
+    of knobs on a short enclosure pushed the name onto it)"""
+    led = 0.35 + 0.6 + 0.45          # the gap above the LED, the LED, the gap below it
+    if fam in ("treadle", "volume", "plate", "plastic"):
+        return kr                    # knobs at the heel / the plate's switch fits itself to what's left
+    if fam == "screamer":
+        below = 5.0 + 0.3 + 0.35 + name_h
+    elif fam == "round":
+        below = 3.4 + 0.95 + 1.0 + 0.3 + name_h
+    else:
+        fz = {"big": 2.9, "mini": 2.1, "barrow": 2.4}.get(fam, 2.6)
+        below = fz + 0.95 + 0.5 + name_h + (0.0 if fam == "big" else led)
+    room = L - top_margin - below
+    return min(kr, room / (3.05 + 3.5 * (nrows - 1)))
+
+
+def build_pedal(spec, tex, cache):
+    """A pedal and its render_amp.Head (what the passes change: the pointers, the LED; the footswitch and name box)"""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    fam = spec["family"]
+    F = FAMILIES[fam]
+    W, L, T = F["W"], F["L"], F["T"]
+    face = -T / 2
+    maker = MAKERS[spec["maker"]]
+    mats = dict(
+        chrome=ra.principled("chrome", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.07),
+        satin=ra.principled("satin", (0.75, 0.75, 0.78), metallic=1.0, roughness=0.22),
+        knob_black=ra.principled("knob_black", hex_rgb("040404"), roughness=0.3, coat=0.3),
+    )
+    paint = gc.finish_material("paint", spec["paint"], spec.get("finish", "gloss"), tex, spec.get("bright", 1.0))
+    ink = gc.plain("ink", spec["ink"], 0.45)
+    art_mat = gc.plain("artink", spec.get("art_color", spec["ink"]), 0.4, metallic=0.5 if spec.get("art_metal") else 0)
+    rubber = gc.finish_material("rubber", "1a1a1a", "matte", tex)
+    hole = ra.principled("hole", (0.002, 0.002, 0.002), roughness=0.9)
+    plastic = gc.plain("plastic", "080808", 0.5)
+    head = ra.Head()
+    printed = face - 0.003
+
+    # ---- the enclosure
+    if fam == "round":
+        R = W / 2
+        bpy.ops.mesh.primitive_cylinder_add(radius=R, depth=T, vertices=128, location=(0, 0, R),
+                                            rotation=(math.pi / 2, 0, 0))
+        body = ra.named("enclosure", paint)
+        mod = body.modifiers.new("bevel", "BEVEL")
+        mod.width = 0.8
+        mod.segments = 6
+        bpy.ops.object.shade_auto_smooth(angle=math.radians(30))
+        ra.cyl("rim", R + 0.05, 0.3, 0, T / 2 - 0.6, R, mats["chrome"], verts=128, bevel=0.1)
+    else:
+        ra.box("enclosure", (W, T, L), (0, 0, L / 2), F["bevel"], paint, segments=6)
+
+    rows = KNOB_ROWS.get(fam, KNOB_ROWS["compact"])[spec["n"]] if fam not in ("wedge", "plastic", "volume") else \
+        KNOB_ROWS[{"wedge": "compact", "plastic": "plate", "volume": "treadle"}[fam]][spec["n"]]
+    kfam = fam
+    kr = spec.get("knob_r") or knob_radius(kfam, rows, W if fam != "round" else W * 0.62)
+    top_margin = {"plate": 0.95, "plastic": 1.1, "big": 1.3, "round": 3.6, "treadle": 0, "volume": 0}.get(fam, 1.0)
+    kr = fit_knob_radius(fam, kr, len(rows), L, top_margin, spec.get("name_h") or min(0.95, W * 0.13))
+
+    # ---- the layout, top down: knobs, their names (the UI's), the LED, the name (the UI's), graphics, footswitch
+    knob_rows_z = []
+    if fam in ("treadle", "volume"):
+        z = 4.3
+        knob_rows_z = [z]
+    else:
+        z = L - top_margin - kr
+        for k in range(len(rows)):
+            knob_rows_z.append(z)
+            z -= kr * 3.5
+    labels_bottom = knob_rows_z[-1] - kr * 2.05
+    name_h = spec.get("name_h") or min(0.95, W * 0.13)
+    led_r = 0.3
+    fs_r = 0.95
+    led_at = None
+    if fam in ("plate", "plastic"):
+        name_z = labels_bottom - 0.25 - name_h / 2
+        led_at = (-W / 2 + 0.85, name_z)
+        name_box = (-W / 2 + 1.5, W / 2 - 0.7)
+        plate_top = name_z - name_h / 2 - 0.35
+        fs_at = ((0, plate_top / 2 + 0.2), min(W / 2 - 0.6, plate_top / 2 - 0.3))
+        art_box = (-W / 2 + 0.75, 3.8, W / 2 - 0.75, plate_top - 0.4)
+    elif fam == "screamer":
+        led_at = (-W / 2 + 1.05, L - 0.85)
+        name_z = labels_bottom - 0.35 - name_h / 2
+        name_box = (-W / 2 + 0.7, W / 2 - 0.7)
+        fs_at = ((0, 2.6), 2.0)
+        art_box = (-W / 2 + 0.6, 5.0, W / 2 - 0.6, name_z - name_h / 2 - 0.3)
+    elif fam in ("treadle", "volume"):
+        led_at = (-W / 2 + 1.0, knob_rows_z[0]) if spec["n"] < 3 else (W / 2 - 0.8, 1.35)
+        name_z = 1.4
+        name_h = 0.62
+        name_box = (-W / 2 + 1.0, W / 2 - 1.6)
+        fs_at = ((0, L - 5.5), 3.2)
+        art_box = None
+    elif fam == "round":
+        R = W / 2
+        name_z = labels_bottom - 0.3 - name_h / 2
+        name_box = (-R * 0.55, R * 0.55)
+        fs_at = ((0, 3.4), fs_r)
+        led_at = (0, (name_z - name_h / 2 + fs_at[0][1] + fs_r) / 2 + 0.1)
+        art_box = None
+    else:
+        led_at = (0, labels_bottom - 0.35 - led_r)
+        name_z = led_at[1] - led_r - 0.45 - name_h / 2
+        name_box = (-W / 2 + 0.6, W / 2 - 0.6)
+        fz = {"big": 2.9, "mini": 2.1, "barrow": 2.4}.get(fam, 2.6)
+        fs_at = ((0, fz), fs_r)
+        art_box = (-W / 2 + 0.5, fz + fs_r + 0.55, W / 2 - 0.5, name_z - name_h / 2 - 0.35)
+        if fam == "big":
+            led_at = (W / 2 - 1.6, fz)
+    if spec.get("led_pos") == "top" and fam not in ("plate", "plastic", "treadle", "volume", "round"):
+        led_at = (0, L - 0.75)
+    if spec.get("knob_offset"):
+        knob_rows_z = [zz - spec["knob_offset"] for zz in knob_rows_z]
+
+    # knobs
+    i = 0
+    for zk, n in zip(knob_rows_z, rows):
+        span = W - 1.2 if fam != "round" else W * 0.62
+        pitch = min(span / n, kr * 3.1)
+        for k in range(n):
+            kx = (k - (n - 1) / 2) * pitch
+            kz = zk
+            if fam == "round" and n == 3 and k == 1:
+                kz += 0.8
+            kface = face - 0.18 if fam in ("treadle", "volume") else face   # on the heel plate
+            head.pointers.append(pedal_knob(spec, i, kx, kface, kz, kr, mats))
+            head.knob_centres.append((kx, kface, kz))
+            i += 1
+    head.knob_radius = kr
+
+    # the panel under the plate pedals' knobs is the body; the plate itself
+    if fam in ("plate", "plastic"):
+        pw = W - 0.55
+        ph = plate_top - 0.3
+        plate_mat = paint if fam == "plate" else gc.finish_material("plate", spec.get("plate", spec["paint"]),
+                                                                    spec.get("plate_finish", "satin"), tex)
+        ra.box("plate", (pw, 0.6, ph), (0, face - 0.25, 0.3 + ph / 2), 0.35 if fam == "plate" else 0.7, plate_mat, 4)
+        ra.box("plate_gap", (pw + 0.12, 0.2, 0.12), (0, face - 0.02, plate_top), 0.04, hole, 2)
+        ra.box("pad", (pw - 1.2, 0.3, 1.5), (0, face - 0.6, 1.5), 0.25, rubber, 3)
+        ribs = []
+        for k in range(5):
+            zz = 0.95 + k * 0.28
+            ribs.append([(-pw / 2 + 0.85, zz), (pw / 2 - 0.85, zz), (pw / 2 - 0.85, zz + 0.1), (-pw / 2 + 0.85, zz + 0.1)])
+        ra.poly_curve("ribs", ribs, face - 0.76, plastic, fill=True, extrude=0.02)
+        plate_face = face - 0.55
+    elif fam == "screamer":
+        (sx, sz), _ = fs_at
+        ra.box("switch_frame", (5.6, 0.4, 3.9), (sx, face - 0.1, sz), 0.4, hole, 3)
+        ra.box("switch", (5.2, 0.7, 3.5), (sx, face - 0.3, sz), 0.45,
+               gc.finish_material("switch", spec.get("switch_color", spec["paint"]), "satin", tex, 0.8), 4)
+        for k in range(6):
+            ra.box("switch_rib", (4.2, 0.06, 0.08), (sx, face - 0.66, sz - 1.2 + k * 0.48), 0.02, hole, 1)
+    elif fam in ("treadle", "volume"):
+        tw, tz0, tz1 = W - 0.9, 6.0, L - 0.7
+        tmat = paint if not spec.get("treadle_chrome") else mats["chrome"]
+        ra.box("treadle", (tw, 1.0, tz1 - tz0), (0, face - 0.55, (tz0 + tz1) / 2), 0.5, tmat, 4)
+        rw = tw - (2.0 if fam == "treadle" else 1.2)
+        rub = ra.tolex_material(tex["rubber-treadle"], (0.9, 0.9, 0.9), 6.0)
+        ra.box("rubber", (rw, 0.3, tz1 - tz0 - 4.4), (0, face - 1.1, (tz0 + tz1) / 2 - 0.6), 0.3, rub, 3)
+        for sx in (-1, 1):   # the rails the treadle rocks on, showing along its sides
+            ra.box("rail", (0.35, 0.5, tz1 - tz0 - 1.0), (sx * (tw / 2 + 0.05), face - 0.3, (tz0 + tz1) / 2), 0.15,
+                   mats["chrome"], 3)
+        ra.box("axle", (W + 0.3, 0.9, 0.9), (0, face - 0.2, tz0 + 1.6), 0.4, mats["chrome"], 4)
+        ra.box("heel", (W - 0.8, 0.2, 5.4), (0, face - 0.08, 3.0), 0.2,
+               gc.finish_material("heel", spec.get("heel", "1a1a1c"), "satin", tex), 2)
+
+    # graphics
+    if art_box and spec.get("art"):
+        y_art = (plate_face - 0.003) if fam in ("plate", "plastic") else printed
+        draw_art(spec["art"], art_box, y_art, art_mat, W, L if fam not in ("plate", "plastic") else plate_top, fs_at)
+    elif spec.get("art") in ("border", "pinstripe") and fam not in ("round",):
+        draw_art(spec["art"], (0, 0, 0, 0), printed, art_mat, W, L, fs_at)
+
+    # the LED
+    led = hex_rgb(spec.get("led", "ff2a1a"))
+    lx, lz = led_at
+    ly = face - (0.18 if fam in ("treadle", "volume") else 0)
+    lr = led_r * (1.5 if spec.get("led_style") == "jewel" else 1.0)
+    if spec.get("led_style") == "jewel":
+        ra.cyl("led_bezel", lr, 0.35, lx, ly, lz, mats["chrome"], bevel=0.08)
+        bpy.ops.mesh.primitive_ico_sphere_add(radius=lr * 0.78, subdivisions=2, location=(lx, ly - 0.35, lz))
+    else:
+        ra.cyl("led_bezel", lr, 0.25, lx, ly, lz, mats["chrome"], bevel=0.05)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=lr * 0.7, location=(lx, ly - 0.22, lz))
+    lens = ra.named("led", ra.lamp_material(led, False))
+    lens.scale = (1, 0.8, 1)
+    ld = bpy.data.lights.new("led_light", "POINT")
+    ld.energy = 0.0
+    ld.color = led
+    ld.shadow_soft_size = 0.2
+    lo = bpy.data.objects.new("led_light", ld)
+    lo.location = (lx, ly - 0.8, lz)
+    bpy.context.collection.objects.link(lo)
+    head.lamp = lens
+    head.lamp_light = lo
+    head.lamp_centre = ((lx, ly, lz), lr)
+    head.on_box = (lx - 1.3, lz - 1.3, lx + 1.3, lz + 1.3)
+
+    # the footswitch
+    (fx, fz), fr = fs_at
+    if fam not in ("plate", "plastic", "screamer", "treadle", "volume"):
+        style = spec.get("switch", "stomp")
+        spots = [fx]
+        if spec.get("second_switch") and fam in ("wide", "big"):   # a second one, for looks; the right one works
+            fx = W / 2 - 2.0
+            spots = [-fx, fx]
+            fs_at = ((fx, fz), fr)
+        for k, sx in enumerate(spots):
+            if style == "soft":   # a big rubber cap over the switch
+                ra.cyl(f"fs_washer{k}", 1.0, 0.06, sx, face, fz, mats["satin"], bevel=0.02)
+                ra.cyl(f"fs_cap{k}", 0.9, 1.0, sx, face - 0.06, fz, gc.plain("fs_rubber", "121212", 0.8), bevel=0.35)
+            else:
+                ra.cyl(f"fs_washer{k}", 0.95, 0.06, sx, face, fz, mats["satin"], bevel=0.02)
+                ra.cyl(f"fs_nut{k}", 0.82, 0.32, sx, face - 0.06, fz, mats["chrome"], verts=6, bevel=0.06,
+                       smooth_angle=20)
+                ra.cyl(f"fs_bush{k}", 0.6, 0.62, sx, face - 0.06, fz, mats["satin"], verts=48)
+                ra.cyl(f"fs_button{k}", 0.5, 1.15, sx, face - 0.06, fz, mats["chrome"], bevel=0.2)
+    head.switch = ((fx, face, fz), fr)
+
+    # the maker's lettering
+    mfont = gc.font(cache, maker["font"])
+    msize = 0.6 * maker["size"] * (W / 6.8) ** 0.5
+    if fam in ("plate", "plastic"):
+        mz, my = 3.1, plate_face - 0.003
+        mx = -W / 2 + 0.95
+        word = ra.text(spec["maker"], mfont, msize, mx, my, mz, ink, align="LEFT", spacing=maker["spacing"],
+                       name="maker")
+    elif fam == "screamer":
+        word = ra.text(spec["maker"], mfont, msize, 0, printed, name_z - name_h / 2 - 0.55, ink,
+                       spacing=maker["spacing"], name="maker")
+    elif fam in ("treadle", "volume"):
+        word = ra.text(spec["maker"], mfont, msize * 1.5, 0, face - 1.26, L - 2.6, ink, extrude=0.04,
+                       spacing=maker["spacing"], name="maker")
+    elif fam == "round":
+        word = ra.text(spec["maker"], mfont, msize * 1.6, 0, printed, W - 1.6, ink, spacing=maker["spacing"],
+                       name="maker")
+    else:
+        mz = (fs_at[0][1] - fs_r) / 2 + 0.05 if fam != "big" else 1.1
+        word = ra.text(spec["maker"], mfont, msize, 0, printed, max(mz, 0.75), ink, spacing=maker["spacing"],
+                       name="maker")
+    if ra.text_width(word) > W * 0.6:
+        word.data.size *= W * 0.6 / ra.text_width(word)
+
+    # jacks on the sides and the DC socket on top (pedals that have them showing)
+    if fam not in ("round", "treadle", "volume"):
+        jz = L - 4.2
+        for sx in (-1, 1):
+            _cyl_x("jack_nut", 0.62, sx * 0.3, sx * W / 2, 0, jz, mats["chrome"], verts=6, bevel=0.04)
+            _cyl_x("jack_ring", 0.45, sx * 0.55, sx * W / 2, 0, jz, mats["chrome"], bevel=0.04)
+        ra.box("dc", (1.3, 1.3, 0.9), (0, 0, L + 0.35), 0.15, plastic, 2)
+
+    nx0, nx1 = name_box
+    head.name_box = (nx0, name_z - name_h / 2, nx1, name_z + name_h / 2)
+    return scene, head
+
+
+def _cyl_x(name, r, length, x, y, z, mat, verts=48, bevel=0.0):
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=abs(length), vertices=verts,
+                                        location=(x + length / 2, y, z), rotation=(0, math.pi / 2, 0))
+    ob = ra.named(name, mat)
+    if bevel:
+        mod = ob.modifiers.new("bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = 2
+        mod.limit_method = "ANGLE"
+    bpy.ops.object.shade_auto_smooth(angle=math.radians(35))
+    return ob

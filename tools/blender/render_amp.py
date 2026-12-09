@@ -202,14 +202,16 @@ def image_node(m, path, colorspace="sRGB"):
     return tex
 
 
-def tolex_material(tex_path, tint=None):
-    """The owner's pebbled black vinyl, box-projected (one tile per 11 cm), its brightness into a bump"""
+def tolex_material(tex_path, tint=None, tile=11.0):
+    """The owner's pebbled black vinyl, box-projected (one tile per `tile` cm), its brightness into a bump. Any
+    covering photo works (gear_lineup.py: tweed, coloured vinyl, carpet, wood): `tint` multiplies it, DEEP by default
+    (for the black vinyl), about 1 for a covering in its real colour"""
     m = principled("tolex", (0, 0, 0), roughness=0.55, coat=0.03)
     bsdf(m).inputs["Specular IOR Level"].default_value = 0.3   # vinyl's sheen, low: it grayed the black
     nt = m.node_tree
     coord = nt.nodes.new("ShaderNodeTexCoord")
     mapping = nt.nodes.new("ShaderNodeMapping")
-    mapping.inputs["Scale"].default_value = (1 / 11, 1 / 11, 1 / 11)
+    mapping.inputs["Scale"].default_value = (1 / tile, 1 / tile, 1 / tile)
     tex = image_node(m, tex_path)
     tex.projection = "BOX"
     tex.projection_blend = 0.25
@@ -235,8 +237,8 @@ def tolex_material(tex_path, tint=None):
     return m
 
 
-def grille_material(tex_path, width, height, tint=(0.42, 0.42, 0.42)):
-    """The owner's black and silver basket weave, ~12 cm a tile, on a plane's UVs"""
+def grille_material(tex_path, width, height, tint=(0.42, 0.42, 0.42), tile=12.0):
+    """The owner's black and silver basket weave, `tile` cm a tile, on a plane's UVs (or any grille cloth photo)"""
     m = principled("grille", (0, 0, 0), roughness=0.75)
     nt = m.node_tree
     b = bsdf(m)
@@ -244,7 +246,6 @@ def grille_material(tex_path, width, height, tint=(0.42, 0.42, 0.42)):
     b.inputs["Sheen Roughness"].default_value = 0.35
     uv = nt.nodes.new("ShaderNodeTexCoord")
     mapping = nt.nodes.new("ShaderNodeMapping")
-    tile = 12.0
     mapping.inputs["Scale"].default_value = (width / tile, height / tile, 1)
     tex = image_node(m, tex_path)
     nt.links.new(uv.outputs["UV"], mapping.inputs["Vector"])
@@ -316,6 +317,15 @@ def spun_material(name, color, roughness=0.18):
     nt.links.new(mul.outputs[0], sine.inputs[0])
     bump_from(m, sine.outputs[0], 0.04, 0.002)
     return m
+
+
+def badge_material(kind):
+    """A maker's badge: chrome (satin, so it catches the lights whatever it faces), gold, or painted (#rrggbb)"""
+    if kind == "gold":
+        return principled("badge", hex_rgb("e8c26a"), metallic=1.0, roughness=0.22)
+    if kind.startswith("#"):
+        return principled("badge", hex_rgb(kind[1:]), roughness=0.4, coat=0.3)
+    return principled("badge", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.2)
 
 
 def lamp_material(color, lit):
@@ -474,12 +484,13 @@ def build(spec, tex, cache):
     font_bold = jost(cache, 700)
     font_logo = jost(cache, 600)
 
-    tolex = tolex_material(tex["tolex"], spec.get("tolex_tint"))
+    tolex = tolex_material(tex[spec.get("tolex_tex", "tolex")], spec.get("tolex_tint"), spec.get("tolex_tile", 11.0))
     corner_black = principled("corner_black", hex_rgb("030303"), roughness=0.3, coat=0.25)
     chrome = principled("chrome", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.06)
     # the badge satin rather than mirror, so it catches the lights whatever it faces (a mirror showed the dark room)
-    badge = principled("badge", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.2)
-    piping = principled("piping", hex_rgb(spec["piping"]), metallic=0.85, roughness=0.28)
+    badge = badge_material(spec.get("badge", "chrome"))
+    piping = principled("piping", hex_rgb(spec["piping"] or "000000"), metallic=spec.get("piping_metal", 0.85),
+                        roughness=0.28)
     ink = principled("ink", hex_rgb(spec["ink"]), roughness=0.45)
     accent = principled("accent", hex_rgb(spec.get("accent", spec["ink"])), roughness=0.45)
     hole = principled("hole", (0.002, 0.002, 0.002), roughness=0.9)
@@ -489,6 +500,12 @@ def build(spec, tex, cache):
         panel_mat = metal_panel_material("panel", tex["metal"], (0.9, 0.9, 0.92))
     elif spec["panel"] == "gold":
         panel_mat = metal_panel_material("panel", tex["metal"], hex_rgb("e2b867"), roughness=0.3)
+    elif spec["panel"] == "chrome":
+        panel_mat = metal_panel_material("panel", tex["metal"], (0.98, 0.98, 1.0), roughness=0.12)
+    elif spec["panel"] == "brushed-black":
+        panel_mat = metal_panel_material("panel", tex["metal"], (0.05, 0.05, 0.055), roughness=0.3)
+    elif spec["panel"].startswith("#"):   # a painted panel: white, cream, silver...
+        panel_mat = principled("panel", hex_rgb(spec["panel"][1:]), roughness=0.45, coat=0.2)
     else:
         panel_mat = principled("panel", hex_rgb("040405"), metallic=0.0, roughness=0.55)
         bsdf(panel_mat).inputs["Specular IOR Level"].default_value = 0.25
@@ -518,12 +535,23 @@ def build(spec, tex, cache):
     gz0, gz1 = (FRAME, H - FRAME - PANEL_H) if combo else (FRAME + PANEL_H, H - FRAME)
     gw, gh = rw, gz1 - gz0
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, back - 0.01, (gz0 + gz1) / 2), rotation=(math.pi / 2, 0, 0))
-    grille = named("grille", grille_material(tex["grille"], gw, gh, spec.get("grille_tint", (0.42, 0.42, 0.42))))
+    if spec.get("front") == "plate":   # a diamond plate in place of the cloth (the American high-gain heads)
+        k = 0.75 / max(tex.get("mean:diamond-plate", 0.29), 1e-3)   # bright, polished
+        front_mat = tolex_material(tex["diamond-plate"], spec.get("plate_tint", (k, k, k * 1.02)), 18.0)
+        bsdf(front_mat).inputs["Roughness"].default_value = 0.22
+        bsdf(front_mat).inputs["Metallic"].default_value = 1.0
+    else:
+        front_mat = grille_material(tex[spec.get("grille_tex", "grille")], gw, gh,
+                                    spec.get("grille_tint", (0.42, 0.42, 0.42)), spec.get("grille_tile", 12.0))
+    grille = named("grille", front_mat)
     grille.scale = (gw, gh, 1)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)  # UVs stay; the plate's projection
+                                                                                # needs real sizes
     inset = 0.24
-    poly_curve("piping", [[(-gw / 2 + inset, gz0 + inset), (gw / 2 - inset, gz0 + inset),
-                           (gw / 2 - inset, gz1 - inset), (-gw / 2 + inset, gz1 - inset)]], back - 0.2, piping,
-               bevel=0.2)
+    if spec["piping"]:
+        poly_curve("piping", [[(-gw / 2 + inset, gz0 + inset), (gw / 2 - inset, gz0 + inset),
+                               (gw / 2 - inset, gz1 - inset), (-gw / 2 + inset, gz1 - inset)]], back - 0.2, piping,
+                   bevel=spec.get("piping_r", 0.2))
 
     # the badge on the grille's upper left: an eclipsed sun in chrome and DARKSUN in chrome letters
     bh = min(2.2, gh * 0.2)                      # cap height of the letters
@@ -551,9 +579,19 @@ def build(spec, tex, cache):
             a = 2 * math.pi * i / 48
             disk.append((cx + r_out * 0.66 * math.cos(a), bz + r_out * 0.66 * math.sin(a)))
         poly_curve("sun_disk", [disk], by + 0.05, knob_black, fill=True, extrude=0.06)
-    word = text(spec.get("brand", "DARKSUN"), font_logo, bh * 1.38, cx + r_out * 1.6 if sun else bx, by + 0.05, bz,
+    if spec.get("brand_font", "").startswith("jost-"):
+        font_logo = jost(cache, int(spec["brand_font"][5:]))
+    elif spec.get("brand_font"):
+        font_logo = bpy.data.fonts.load(os.path.join(HERE, "fonts", spec["brand_font"]), check_existing=True)
+    bsize = bh * 1.38 * spec.get("badge_scale", 1.0)
+    word = text(spec.get("brand", "DARKSUN"), font_logo, bsize, cx + r_out * 1.6 if sun else bx, by + 0.05, bz,
                 badge, align="LEFT",
-                extrude=0.12, bevel=0.025, spacing=1.12, name="badge")
+                extrude=0.12, bevel=0.025, spacing=spec.get("brand_spacing", 1.12), name="badge")
+    if not sun and spec.get("badge_pos", "left") != "left":
+        ww = text_width(word)
+        word.location.x = (-ww / 2 if spec["badge_pos"] == "center" else gw / 2 - 2.2 - ww)
+        if spec["badge_pos"] == "center":
+            word.location.z = (gz0 + gz1) / 2 if spec.get("badge_mid") else bz
 
     # the control panel along the bottom of the recess
     pz0, pz1 = (H - FRAME - PANEL_H, H - FRAME) if combo else (FRAME, FRAME + PANEL_H)
@@ -654,6 +692,10 @@ def build(spec, tex, cache):
                 box("corner", (cs, cs, cs), (sx * (W / 2 - cs / 2 + 0.25), sy * (D / 2 - cs / 2 + 0.25),
                                               H - cs / 2 + 0.25 if top else cs / 2 - 0.25), 1.6, cmat, 6)
     # the handle on top, and feet
+    if spec.get("handle") == "none":
+        for sx in (-1, 1):
+            cyl("foot", 1.4, 0.9, sx * (W / 2 - 5.5), -D / 2 + 4, 0.45, corner_black)
+        return scene, head
     bpy.ops.mesh.primitive_cube_add(size=1)
     hd = named("handle", strap)
     hl = min(20.0, W * 0.34)
@@ -989,6 +1031,11 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         "on": [px0, py0, px1 - px0, py1 - py0],
         "style_tags": spec["style_tags"],
     }
+    if "name_box" in face:
+        nx0, ny0 = frac(face["name_box"][0], face["name_box"][1])
+        nx1, ny1 = frac(face["name_box"][2], face["name_box"][3])
+        info["name_box"] = [nx0, ny0, nx1 - nx0, ny1 - ny0]
+        info["ink"] = spec["ink"]
     knob_cpp = ", ".join(f'{{ "{n}", {x:.4f}f, {y:.4f}f, {r:.4f}f }}' for n, x, y, r in knobs)
     info["cpp_face"] = (f'{{ "{mid}",\n  {{ {knob_cpp} }},\n  {{}}, {{ {sfx:.4f}f, {sfy:.4f}f, {sr / hw:.4f}f }}, {{}} }},')
     extra = ""

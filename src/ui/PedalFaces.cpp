@@ -1122,6 +1122,42 @@ const AmpSprites* ampSprites(const char* id)
     return nullptr;
 }
 
+namespace {
+
+struct TypePedal {
+    const char* typeId;
+    const char* image;
+};
+
+// Which rendered pedal each block type shows in the Real look (tools/blender/gear_pedal_table.py; written by
+// render_lineup.py --install)
+const std::vector<TypePedal>& typePedals()
+{
+    static const std::vector<TypePedal> table = {
+// RENDERED-TYPE-PEDALS-BEGIN
+// RENDERED-TYPE-PEDALS-END
+    };
+    return table;
+}
+
+} // namespace
+
+const char* renderedTypePedal(const char* typeId)
+{
+    for (const TypePedal& entry : typePedals())
+        if (std::strcmp(entry.typeId, typeId) == 0)
+            return entry.image;
+    return nullptr;
+}
+
+bool isTypePedalImage(const char* id)
+{
+    for (const TypePedal& entry : typePedals())
+        if (std::strcmp(entry.image, id) == 0)
+            return true;
+    return false;
+}
+
 const PedalFace* ampHeadFace(const char* id)
 {
     for (const PedalFace& face : renderedAmpFaces())
