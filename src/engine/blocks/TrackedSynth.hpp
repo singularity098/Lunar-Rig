@@ -119,6 +119,9 @@ protected:
     virtual double targetHz(double tracked) { return tracked; }
     // Poly: another instance of the synth, for a voice (Voiced<> makes them)
     virtual std::unique_ptr<TrackedSynth> makeVoice() const { return nullptr; }
+    // Poly: gives a voice (an instance made by makeVoice(), never configured itself) what this synth's configure()
+    // read, such as the Sampler's sample; called for every voice on each configure()
+    virtual void shareWith(TrackedSynth& /*voice*/) const {}
     // Poly: true when the synth plays one sound at a time across all its voices (the Fart's Overlap Single): of the
     // notes starting together, only the lowest starts, none within kSingleWindow of the last start (a strum gives
     // one), and a start silences the other voices (stopSounds())
@@ -188,6 +191,7 @@ public:
                     if (fParamSet[static_cast<size_t>(p)])
                         synth->setParam(p, fParamValues[static_cast<size_t>(p)]);
             }
+            shareWith(*synth);
         }
         reset();
         return true;

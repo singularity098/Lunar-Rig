@@ -23,6 +23,7 @@
 #include "engine/blocks/GateBlock.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/InstrumentBlocks.hpp"
+#include "engine/blocks/SamplerBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/MidiOutBlock.hpp"
@@ -181,6 +182,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kPianoBlockDescriptor,
         &kDrumTriggerBlockDescriptor,
         &kFartBlockDescriptor,
+        &kSamplerBlockDescriptor,
         &kMidiOutBlockDescriptor,
         &kFilterBlockDescriptor,
         &kRobotFilterBlockDescriptor,

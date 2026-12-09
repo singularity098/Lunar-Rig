@@ -501,7 +501,7 @@ TEST_CASE("pitch-following blocks: lookahead delays the dry signal by the latenc
             CHECK(block->latency() == 0);
         }
     }
-    CHECK(count == 24); // (25 with the Poly Chip, removed on 2026-11-10)
+    CHECK(count == 25); // (with the Sampler, 2026-12-09; the Poly Chip was removed on 2026-11-10)
 }
 
 TEST_CASE("with lookahead, a synth's notes start with the pick")

@@ -2090,6 +2090,27 @@ constexpr BlockHelp kBlockHelp[] = {
       "and low ones drag on. Fixed keeps every fart its recorded length at any note (it changes the pitch only), so a "
       "run of high notes doesn't turn into a blur of chirps or low ones into long rumbles. No effect with Pitch on "
       "Natural." },
+    { "sampler", "Length",
+      "How much of your sample plays. 100% lets it run to its end; lower cuts it short with a quick fade, for tight, "
+      "rhythmic hits." },
+    { "sampler", "Tone",
+      "Darkens the sample (turn it down: a low-pass) or thins it out (turn it up: a high-pass). 50% leaves it as "
+      "recorded." },
+    { "sampler", "Tune",
+      "Corrects the pitch Xythos found in your sample, in semitones. If notes come out an octave off, set it to +12 "
+      "or -12; if the sample has no clear pitch (a drum, a noise), it's played as C3 and Tune moves it from there. "
+      "The panel shows the note it found." },
+    { "sampler", "Hold",
+      "One Shot lets the sample play to its end, however short your note. Held fades it out when you stop the note, "
+      "so short notes give short samples." },
+    { "sampler", "Octave", SYNTH_OCTAVE_HELP },
+    { "sampler", "Mix", SYNTH_MIX_HELP },
+    { "sampler", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "sampler", "Track", TRACK_HELP },
+    { "sampler", "Overlap",
+      "Stack lets notes pile up: a new note starts the sample again while the last plays on (up to four). Single "
+      "plays one at a time: a new note cuts the last one short, and with Tracking on Poly a chord plays its lowest "
+      "note only." },
     { "trumpet", "Bright", "How much brighter the trumpet gets as you play harder. Low settings stay mellow, like a flugelhorn." },
     { "trumpet", "Growl",
       "Adds a brassy growl to hard attacks, like a player pushing air through the horn. 0% keeps it smooth." },
@@ -2585,6 +2606,12 @@ constexpr TypeHelp kTypeHelp[] = {
       "Plays a real fart recording at the pitch of every note you pick: 25 of them, from deep rumbles to tiny "
       "squeaks, each pitched to your note like a sampler, picked at random from the ones nearest your note or chosen "
       "by name. Because why not. Play single notes (or chords with Tracking on Poly); an octave down sounds best." },
+    { "sampler",
+      "Plays a sound of your own at the pitch of every note you pick. Click Sample… and choose a WAV file: Xythos "
+      "finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
+      "slowing it down, so every note lasts as long as the sample. Use it for a vocal, a horn stab, a synth hit or "
+      "anything you've recorded. Play single notes, or chords with Tracking on Poly; put it near the start of the "
+      "chain, with Mix to blend in your guitar." },
 };
 
 struct GlobalHelp {

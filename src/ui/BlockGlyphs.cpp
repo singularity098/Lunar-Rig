@@ -918,6 +918,12 @@ const std::map<std::string, Draw>& drawings()
              b.polyline({ { 28, 96 }, { 38, 97 } });
              b.polyline({ { 30, 112 }, { 40, 109 } });
          } },
+        { "sampler", [](Builder& b) { // a recorded waveform, and the note it's played at
+             b.polyline({ { 26, 104 }, { 32, 104 }, { 35, 90 }, { 39, 118 }, { 43, 84 }, { 47, 122 }, { 51, 92 },
+                          { 55, 112 }, { 59, 98 }, { 63, 108 }, { 67, 102 }, { 72, 104 } });
+             b.polyline({ { 90, 112 }, { 90, 80 }, { 99, 85 } });
+             b.dot(85, 112, 5);
+         } },
     };
     return map;
 }

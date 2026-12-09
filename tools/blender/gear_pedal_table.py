@@ -226,4 +226,8 @@ PEDALS = [
     P(None, "IRONCLAD", "wide", "0c0c0c", "matte", "chrome", 5, "e8e8e8", "ff2a1a", "border"),
     P(None, "DARKSUN", "wedge", "0a0a0a", "gloss", "line", 3, "e8e8e8", "ff2a1a", "chevron", art_color="c41a1a",
       line="e8251c"),
+
+    # ---- added later, at the end (owner, 2026-12-09: the Sampler)
+    P("sampler", "NUMERA", "compact", "1c4f8c", "metallic", "soft", 3, "f4f4f4", "2aff4a", "waves",
+      art_color="6cb4ff"),
 ]
