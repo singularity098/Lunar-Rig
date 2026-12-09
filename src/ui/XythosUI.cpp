@@ -7261,14 +7261,21 @@ private:
         const float w = h * aspect, top = y - h / 2;
         // the crop circle's centre is 76 of the image's 152 units across (resources/logo/xythos.svg's viewBox)
         Paint mark = imagePattern(x, top, w, h, 0.0f, fLogoMark, 1.0f);
-        mark.innerColor = mark.outerColor = highlightAt(x + h * 76.0f / 152.0f, y);
+        // (a theme with the logo's own colours tints the circle and the white wordmark with them: Glacier)
+        const ink::Theme& look = ink::themeNamed(fSettings.theme);
+        const auto rgb = [](ink::Rgb c) { return Color(c.r, c.g, c.b); };
+        mark.innerColor = mark.outerColor = look.logoTint ? rgb(look.logoMark)
+                                                          : highlightAt(x + h * 76.0f / 152.0f, y);
         beginPath();
         rect(x, top, w, h);
         fillPaint(mark);
         fill();
+        Paint word = imagePattern(x, top, w, h, 0.0f, fLogoWordmark, 1.0f);
+        if (look.logoTint)
+            word.innerColor = word.outerColor = rgb(look.logoText);
         beginPath();
         rect(x, top, w, h);
-        fillPaint(imagePattern(x, top, w, h, 0.0f, fLogoWordmark, 1.0f));
+        fillPaint(word);
         fill();
         return x + w - h * 0.06f; // less the glow's margin on the right
     }

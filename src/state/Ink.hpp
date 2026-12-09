@@ -22,8 +22,8 @@ struct Rgb
     bool operator==(const Rgb&) const = default;
 };
 
-// A theme (owner, 2026-11-08): a fixed look picked by name in Settings. Iris is Xythos' own and the default; the
-// others came from Kaia (the owner's drum sampler), all but its Default.
+// A theme (owner, 2026-11-08): a fixed look picked by name in Settings. Glacier is the default (owner, 2026-12-09;
+// was Iris, Xythos' own); the others but Iris came from Kaia (the owner's drum sampler), all but its Default.
 struct Theme
 {
     std::string_view name;
@@ -34,12 +34,16 @@ struct Theme
     uint32_t glowA = 0;       // faint glows over the background, top right and bottom left (0xAARRGGBB; 0 for none)
     uint32_t glowB = 0;
     bool scanlines = false;   // faint CRT lines over the whole window (Phosphor)
+    // The logo's own colours, when the theme gives it some (Glacier; owner, 2026-12-09: "a lot more blue"): the
+    // XYTHOS wordmark and the crop circle; otherwise the wordmark is white and the circle takes the paint
+    bool logoTint = false;
+    Rgb logoText, logoMark;
 };
 
 // The themes Settings offers, in the order they're shown; the first is the default. Their names are stored in
 // the settings: never rename one.
 const std::vector<Theme>& themes();
-// The theme called `name`, or the default (Iris) for an unknown name
+// The theme called `name`, or the default (Glacier) for an unknown name
 const Theme& themeNamed(std::string_view name);
 
 // The smallest relative luminance a colour may have (WCAG-style, 0..1): about 3:1 against the window's darkest
