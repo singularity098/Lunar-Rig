@@ -38,6 +38,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 TEXTURES = os.path.join(HERE, "textures")
 WIDTH_PX = 1800           # the head image's width
 KNOB_TRAVEL = 270.0       # degrees, as the UI turns face knobs: 0 at -135°, 1 at +135°
+DEEP = 0.2                # how much of the tolex photo's brightness stays (owner, 2026-12-09: was 0.55, too gray)
 
 
 def hex_rgb(h):
@@ -201,9 +202,10 @@ def image_node(m, path, colorspace="sRGB"):
     return tex
 
 
-def tolex_material(tex_path):
+def tolex_material(tex_path, tint=None):
     """The owner's pebbled black vinyl, box-projected (one tile per 11 cm), its brightness into a bump"""
-    m = principled("tolex", (0, 0, 0), roughness=0.5, coat=0.06)
+    m = principled("tolex", (0, 0, 0), roughness=0.55, coat=0.03)
+    bsdf(m).inputs["Specular IOR Level"].default_value = 0.3   # vinyl's sheen, low: it grayed the black
     nt = m.node_tree
     coord = nt.nodes.new("ShaderNodeTexCoord")
     mapping = nt.nodes.new("ShaderNodeMapping")
@@ -217,7 +219,7 @@ def tolex_material(tex_path):
     dark.data_type = "RGBA"
     dark.blend_type = "MULTIPLY"
     dark.inputs["Factor"].default_value = 1.0
-    dark.inputs["B"].default_value = (0.55, 0.55, 0.55, 1)
+    dark.inputs["B"].default_value = (*(tint or (DEEP, DEEP, DEEP)), 1)  # owner, 2026-12-09: very deep blacks
     nt.links.new(tex.outputs["Color"], dark.inputs["A"])
     nt.links.new(dark.outputs["Result"], bsdf(m).inputs["Base Color"])
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -226,14 +228,14 @@ def tolex_material(tex_path):
     rng = nt.nodes.new("ShaderNodeMapRange")  # the pebbles' tops a little glossier
     rng.inputs["From Min"].default_value = 0.0
     rng.inputs["From Max"].default_value = 0.3
-    rng.inputs["To Min"].default_value = 0.62
-    rng.inputs["To Max"].default_value = 0.42
+    rng.inputs["To Min"].default_value = 0.68
+    rng.inputs["To Max"].default_value = 0.48
     nt.links.new(bw.outputs["Val"], rng.inputs["Value"])
     nt.links.new(rng.outputs["Result"], bsdf(m).inputs["Roughness"])
     return m
 
 
-def grille_material(tex_path, width, height):
+def grille_material(tex_path, width, height, tint=(0.42, 0.42, 0.42)):
     """The owner's black and silver basket weave, ~12 cm a tile, on a plane's UVs"""
     m = principled("grille", (0, 0, 0), roughness=0.75)
     nt = m.node_tree
@@ -251,7 +253,7 @@ def grille_material(tex_path, width, height):
     dark.data_type = "RGBA"
     dark.blend_type = "MULTIPLY"
     dark.inputs["Factor"].default_value = 1.0
-    dark.inputs["B"].default_value = (0.7, 0.7, 0.7, 1)
+    dark.inputs["B"].default_value = (*tint, 1)
     nt.links.new(tex.outputs["Color"], dark.inputs["A"])
     nt.links.new(dark.outputs["Result"], b.inputs["Base Color"])
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -472,21 +474,24 @@ def build(spec, tex, cache):
     font_bold = jost(cache, 700)
     font_logo = jost(cache, 600)
 
-    tolex = tolex_material(tex["tolex"])
-    corner_black = principled("corner_black", hex_rgb("0b0b0b"), roughness=0.3, coat=0.25)
+    tolex = tolex_material(tex["tolex"], spec.get("tolex_tint"))
+    corner_black = principled("corner_black", hex_rgb("030303"), roughness=0.3, coat=0.25)
     chrome = principled("chrome", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.06)
+    # the badge satin rather than mirror, so it catches the lights whatever it faces (a mirror showed the dark room)
+    badge = principled("badge", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.2)
     piping = principled("piping", hex_rgb(spec["piping"]), metallic=0.85, roughness=0.28)
     ink = principled("ink", hex_rgb(spec["ink"]), roughness=0.45)
     accent = principled("accent", hex_rgb(spec.get("accent", spec["ink"])), roughness=0.45)
     hole = principled("hole", (0.002, 0.002, 0.002), roughness=0.9)
-    knob_black = principled("knob_black", hex_rgb("0a0a0a"), roughness=0.3, coat=0.3)
-    strap = principled("strap", hex_rgb("0e0e0e"), roughness=0.5, coat=0.15)
+    knob_black = principled("knob_black", hex_rgb("040404"), roughness=0.3, coat=0.3)
+    strap = principled("strap", hex_rgb("050505"), roughness=0.5, coat=0.15)
     if spec["panel"] == "aluminium":
         panel_mat = metal_panel_material("panel", tex["metal"], (0.9, 0.9, 0.92))
     elif spec["panel"] == "gold":
         panel_mat = metal_panel_material("panel", tex["metal"], hex_rgb("e2b867"), roughness=0.3)
     else:
-        panel_mat = principled("panel", hex_rgb("0f0f11"), metallic=0.4, roughness=0.42)
+        panel_mat = principled("panel", hex_rgb("040405"), metallic=0.0, roughness=0.55)
+        bsdf(panel_mat).inputs["Specular IOR Level"].default_value = 0.25
 
     # the cabinet, a recess cut into its front
     cab = box("cabinet", (W, D, H), (0, 0, H / 2), EDGE, tolex, segments=8)
@@ -509,10 +514,11 @@ def build(spec, tex, cache):
 
     back = FRONT + RECESS
     # the grille cloth over the upper part of the recess, edged with piping
-    gz0, gz1 = FRAME + PANEL_H, H - FRAME
+    combo = spec.get("layout") == "combo"   # a combo: the panel along the top, the grille (speakers) below
+    gz0, gz1 = (FRAME, H - FRAME - PANEL_H) if combo else (FRAME + PANEL_H, H - FRAME)
     gw, gh = rw, gz1 - gz0
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, back - 0.01, (gz0 + gz1) / 2), rotation=(math.pi / 2, 0, 0))
-    grille = named("grille", grille_material(tex["grille"], gw, gh))
+    grille = named("grille", grille_material(tex["grille"], gw, gh, spec.get("grille_tint", (0.42, 0.42, 0.42))))
     grille.scale = (gw, gh, 1)
     inset = 0.24
     poly_curve("piping", [[(-gw / 2 + inset, gz0 + inset), (gw / 2 - inset, gz0 + inset),
@@ -525,29 +531,32 @@ def build(spec, tex, cache):
     by = back - 0.35
     r_out = bh * 0.62
     cx = bx + r_out
-    ring = []
-    for i in range(48):
-        a = 2 * math.pi * i / 48
-        ring.append((cx + r_out * 0.78 * math.cos(a), bz + r_out * 0.78 * math.sin(a)))
-    poly_curve("sun_ring", [ring], by, chrome, bevel=r_out * 0.1)
-    rays = []
-    for i in range(12):
-        a = 2 * math.pi * i / 12 + math.pi / 12
-        a0, a1 = a - 0.11, a + 0.11
-        rays.append([(cx + r_out * 0.95 * math.cos(a0), bz + r_out * 0.95 * math.sin(a0)),
-                     (cx + r_out * 1.32 * math.cos(a), bz + r_out * 1.32 * math.sin(a)),
-                     (cx + r_out * 0.95 * math.cos(a1), bz + r_out * 0.95 * math.sin(a1))])
-    poly_curve("sun_rays", rays, by + 0.1, chrome, fill=True, extrude=0.08)
-    disk = []
-    for i in range(48):
-        a = 2 * math.pi * i / 48
-        disk.append((cx + r_out * 0.66 * math.cos(a), bz + r_out * 0.66 * math.sin(a)))
-    poly_curve("sun_disk", [disk], by + 0.05, knob_black, fill=True, extrude=0.06)
-    word = text("DARKSUN", font_logo, bh * 1.38, cx + r_out * 1.6, by + 0.05, bz, chrome, align="LEFT",
+    sun = spec.get("logo", "sun") == "sun"
+    if sun:
+        ring = []
+        for i in range(48):
+            a = 2 * math.pi * i / 48
+            ring.append((cx + r_out * 0.78 * math.cos(a), bz + r_out * 0.78 * math.sin(a)))
+        poly_curve("sun_ring", [ring], by, badge, bevel=r_out * 0.1)
+        rays = []
+        for i in range(12):
+            a = 2 * math.pi * i / 12 + math.pi / 12
+            a0, a1 = a - 0.11, a + 0.11
+            rays.append([(cx + r_out * 0.95 * math.cos(a0), bz + r_out * 0.95 * math.sin(a0)),
+                         (cx + r_out * 1.32 * math.cos(a), bz + r_out * 1.32 * math.sin(a)),
+                         (cx + r_out * 0.95 * math.cos(a1), bz + r_out * 0.95 * math.sin(a1))])
+        poly_curve("sun_rays", rays, by + 0.1, badge, fill=True, extrude=0.08)
+        disk = []
+        for i in range(48):
+            a = 2 * math.pi * i / 48
+            disk.append((cx + r_out * 0.66 * math.cos(a), bz + r_out * 0.66 * math.sin(a)))
+        poly_curve("sun_disk", [disk], by + 0.05, knob_black, fill=True, extrude=0.06)
+    word = text(spec.get("brand", "DARKSUN"), font_logo, bh * 1.38, cx + r_out * 1.6 if sun else bx, by + 0.05, bz,
+                badge, align="LEFT",
                 extrude=0.12, bevel=0.025, spacing=1.12, name="badge")
 
     # the control panel along the bottom of the recess
-    pz0, pz1 = FRAME, FRAME + PANEL_H
+    pz0, pz1 = (H - FRAME - PANEL_H, H - FRAME) if combo else (FRAME, FRAME + PANEL_H)
     plate_t = 0.3
     bpy.ops.mesh.primitive_cube_add(size=1, location=(0, back - plate_t / 2, (pz0 + pz1) / 2))
     panel = named("panel", panel_mat)
@@ -564,7 +573,7 @@ def build(spec, tex, cache):
     bev.width = 0.06
     bev.segments = 2
     face = back - plate_t - 0.002       # the panel's front surface (printing sits on it)
-    box("divider", (rw, 0.45, 0.3), (0, back - 0.22, pz1 + 0.02), 0.1, piping, 2)
+    box("divider", (rw, 0.45, 0.3), (0, back - 0.22, (pz0 - 0.02) if combo else (pz1 + 0.02)), 0.1, piping, 2)
 
     zc = (pz0 + pz1) / 2 - 0.15 * PANEL_H / 8      # the knobs' centre line
     kr = spec["knob_r"]
@@ -577,7 +586,7 @@ def build(spec, tex, cache):
     if spec["name_on_panel"]:
         nm = text(spec["name"], font_bold, 0.95, x, face, zc + 0.75, accent, align="LEFT", spacing=1.05,
                   name="model")
-        cd = text(f"{spec['code']}  ·  DARKSUN", font_label, 0.45, x, face, zc - 0.45, ink, align="LEFT",
+        cd = text(f"{spec['code']}  ·  {spec.get('brand', 'DARKSUN')}", font_label, 0.45, x, face, zc - 0.45, ink, align="LEFT",
                   spacing=1.15, name="code")
         x += max(text_width(nm), text_width(cd)) + 1.8
     jx = x + 0.9
@@ -639,7 +648,7 @@ def build(spec, tex, cache):
     cmat = (principled("corner_chrome", (0.85, 0.85, 0.87), metallic=1.0, roughness=0.16)
             if spec["corners"] == "chrome" else corner_black)
     cs = 4.6
-    for sx in (-1, 1):
+    for sx in ((-1, 1) if spec["corners"] != "none" else ()):
         for sy in (-1, 1):
             for top in (False, True):
                 box("corner", (cs, cs, cs), (sx * (W / 2 - cs / 2 + 0.25), sy * (D / 2 - cs / 2 + 0.25),
@@ -744,14 +753,14 @@ def studio(scene, head, width_cm, height_cm, centre):
     # a big soft key above front left, a fill from the right, a top light for the handle and a strip on each side
     area("key", 420000, (-80, -110, 120), 100, 70)
     area("fill", 120000, (120, -90, 30), 80)
-    area("front", 60000, (0, -160, 10), 120, 30)
+    area("front", 25000, (0, -160, 10), 120, 30)
     area("top", 120000, (0, 10, 140), 110, 40)
     area("rim_l", 60000, (-100, 60, 40), 20, 80)
     area("rim_r", 60000, (100, 60, 40), 20, 80)
     world = bpy.data.worlds.new("studio")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.15, 0.15, 0.16, 1)
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.02, 0.02, 0.022, 1)
 
     cam = bpy.data.cameras.new("cam")
     cam.type = "ORTHO"
@@ -813,7 +822,7 @@ def render_model(mid, spec, args, tex, cache):
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
     scene.view_settings.view_transform = "AgX"
-    scene.view_settings.look = "AgX - Medium High Contrast"
+    scene.view_settings.look = "AgX - Punchy"
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.render.image_settings.color_depth = "16"
