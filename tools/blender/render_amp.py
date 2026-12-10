@@ -472,6 +472,8 @@ class Head:
         self.on_box = None      # world (x0, z0, x1, z1) of what the "on" pass changes
         self.treadle_axle = None  # a pedal's treadle: the world (x, y, z) its board turns about
         self.treadle_lift = 0.0   # and how far its board stands above the body
+        self.camera_tilt = 0.0    # degrees the camera is lowered from straight above, toward the bottom (a treadle's)
+        self.face_y = 0.0         # the face's plane, where the UI's knobs, names and LED box are projected from
 
 
 def build(spec, tex, cache):
@@ -784,7 +786,10 @@ def make_knob(spec, i, kx, face, zc, r, chrome, knob_black):
     return turning
 
 
-def studio(scene, head, width_cm, height_cm, centre):
+def studio(scene, head, width_cm, height_cm, centre, box=None):
+    """Lights the scene and frames it with an orthographic camera, straight on; or, for a head with a camera_tilt (a
+    treadle pedal: owner, 2026-12-10, so its rocking shows), lowered that many degrees toward the bottom (the player's
+    side), framing `box` (world lo, hi; the scene's own extent if none) as seen from there"""
     def area(name, energy, loc, size, size_y=None, color=(1, 1, 1)):
         data = bpy.data.lights.new(name, "AREA")
         data.energy = energy
@@ -818,6 +823,16 @@ def studio(scene, head, width_cm, height_cm, centre):
     bpy.context.collection.objects.link(ob)
     ob.location = (centre[0], -400, centre[2])
     ob.rotation_euler = (math.pi / 2, 0, 0)
+    tilt = math.radians(getattr(head, "camera_tilt", 0.0) or 0.0)
+    if tilt:
+        lo, hi = box if box is not None else scene_extent()
+        look = Vector((0, math.cos(tilt), math.sin(tilt)))      # where it looks
+        up = Vector((0, -math.sin(tilt), math.cos(tilt)))       # the image's up
+        us = [up.dot(Vector((x, y, z))) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
+        hspan = max(us) - min(us) + 2.0
+        c = Vector((centre[0], 0, 0)) + up * ((max(us) + min(us)) / 2)
+        ob.location = c - look * 400
+        ob.rotation_euler = (math.pi / 2 + tilt, 0, 0)
     scene.camera = ob
     scene.render.resolution_x = WIDTH_PX
     scene.render.resolution_y = int(round(WIDTH_PX * hspan / wspan))
@@ -899,7 +914,7 @@ def render_model(mid, spec, args, tex, cache, builder=None):
         for rk, _, on in head.rockers:
             rk.rotation_euler = on
         x0, z0, x1, z1 = head.on_box
-        set_border(scene, cam, x0, z0, x1, z1, 0)
+        set_border(scene, cam, x0, z0, x1, z1, head.face_y)
         render(scene, on_png)
         head.lamp.data.materials[0] = lamp_material(hex_rgb(spec["lamp"]), False)
         head.lamp_light.data.energy = 0.0
@@ -916,7 +931,7 @@ def render_model(mid, spec, args, tex, cache, builder=None):
 
 
 def render_pointer(scene, cam, head, ptr_png):
-    kx = head.knob_centres[0][0]
+    kx, ky = head.knob_centres[0][0], head.knob_centres[0][1]
     turning = set(head.pointers[0])
     for ob in scene.objects:
         if ob.type in ("MESH", "CURVE", "FONT"):
@@ -925,7 +940,7 @@ def render_pointer(scene, cam, head, ptr_png):
         ob.hide_render = False
     kz = head.knob_centres[0][2]
     reach = head.knob_radius * 2.3
-    set_border(scene, cam, kx - reach, kz - reach, kx + reach, kz + reach, 0)
+    set_border(scene, cam, kx - reach, kz - reach, kx + reach, kz + reach, ky)
     render(scene, ptr_png)
     for ob in scene.objects:
         if ob.type in ("MESH", "CURVE", "FONT"):
@@ -936,8 +951,8 @@ def finish_face(scene, cam, head, base_png, on_png, ptr_png, x0, z0, x1, z1):
     # where things are, in the base image's pixels
     face = {"knobs": [], "pixels": [scene.render.resolution_x, scene.render.resolution_y]}
     sc = scene.render.resolution_percentage / 100
-    for x, _, z in head.knob_centres:
-        px, py = to_px(scene, cam, (x, 0, z))
+    for x, y, z in head.knob_centres:
+        px, py = to_px(scene, cam, (x, y, z))
         face["knobs"].append((px * sc, py * sc))
     sx, sy = to_px(scene, cam, head.switch[0])
     face["switch"] = (sx * sc, sy * sc, head.switch[1] / cam.data.ortho_scale * scene.render.resolution_x * sc)
@@ -948,15 +963,15 @@ def finish_face(scene, cam, head, base_png, on_png, ptr_png, x0, z0, x1, z1):
         face["lamp"] = (0.0, 0.0, 0.0)
     face["knob_radius_px"] = head.knob_radius / cam.data.ortho_scale * scene.render.resolution_x * sc
     if head.lamp is not None:
-        a = to_px(scene, cam, (x0, 0, z1))
-        b = to_px(scene, cam, (x1, 0, z0))
+        a = to_px(scene, cam, (x0, head.face_y, z1))
+        b = to_px(scene, cam, (x1, head.face_y, z0))
         face["on_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
     else:
         face["on_box"] = (0.0, 0.0, 0.0, 0.0)
     if getattr(head, "name_box", None):  # a pedal: where the UI prints the block's name (x0, z0, x1, z1)
         nx0, nz0, nx1, nz1 = head.name_box
-        a = to_px(scene, cam, (nx0, 0, nz1))
-        b = to_px(scene, cam, (nx1, 0, nz0))
+        a = to_px(scene, cam, (nx0, head.face_y, nz1))
+        b = to_px(scene, cam, (nx1, head.face_y, nz0))
         face["name_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
     return base_png, on_png, ptr_png, face
 

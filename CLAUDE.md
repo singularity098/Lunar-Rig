@@ -316,7 +316,10 @@ The file browser opens in the host's working directory. Final checks happen in R
 - Treadles rocking (owner, 2026-12-10): `render_lineup.py` renders each treadle pedal (families `treadle`, `volume`,
   `sidetreadle`) at `gear_pedals.ROCK_FRAMES` (9) angles, heel down to toe down (`ROCK_HEEL`, `ROCK_TOE`; `spec["rock"]`
   turns the board, its rubber and lettering about `Head.treadle_axle`), each the whole pedal with its layers, cut to the
-  pedal image's crop: `resources/pedals/rock/<id>-<k>.webp` and `rock/layers/` (`-DKIND=PedalRock`, `PedalRockLayer`;
+  pedal image's crop. Treadle pedals are the one exception to straight-on renders (owner, 2026-12-10: "very obvious that
+  the treadle is rocking"): seen from `TREADLE_TILT` (20) degrees lower, from the heel (`Head.camera_tilt`, `studio()`'s
+  tilted framing; the UI's points are projected from the face plane, `Head.face_y`), and their own image is heel down,
+  the toe at its highest, so its crop holds every frame: `resources/pedals/rock/<id>-<k>.webp` and `rock/layers/` (`-DKIND=PedalRock`, `PedalRockLayer`;
   `kRockFrames` in `BlockImages.hpp` must match). `--rock-only` renders only those, `--no-rock` skips them. In the
   block panel (`drawRockingTreadle()`, `rockFrame()`, the frames of one pedal kept) the two frames nearest the
   position are crossfaded; the position is `treadleParam()`'s control, or for the Auto Wah and Laser Whammy their

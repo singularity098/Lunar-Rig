@@ -78,6 +78,8 @@ SIDE_TREADLE_W = 10.4   # the treadle part of a sidetreadle
 TREADLE_LIFT = 1.9       # how far a treadle's board stands above the body, cm: room to rock (heel down, toe down)
 TREADLE_AXLE = 0.36      # where the axle is, as a share of the board's length from the heel
 ROCK_HEEL, ROCK_TOE = 12.0, -7.0  # the board's angle heel down and toe down, degrees (positive: toe up)
+TREADLE_TILT = 20.0      # treadle pedals are seen from this many degrees lower than straight above, from the heel
+                         # (owner, 2026-12-10: so the rocking is plain, not only a change of shading)
 ROCK_FRAMES = 9          # the frames of the rocking treadle, heel down to toe down (render_lineup.py, the UI)
 SIDE_SWITCH_SCALE = 1.4  # a sidetreadle's stomp switch, bigger than a stompbox's: the foot finds it beside the treadle
 
@@ -661,8 +663,13 @@ def build_pedal(spec, tex, cache):
         ra.box("dc", (1.3, 1.3, 0.9), (0, 0, L + 0.35), 0.15, plastic, 2)
 
     # a treadle rocked (spec["rock"], degrees, positive toe up: render_lineup.py's frames): the board, its rubber and
-    # its lettering turn about the axle
-    if spec.get("rock") and head.treadle_axle:
+    # its lettering turn about the axle; heel down unless told (the pedal's own image: the toe at its highest, so the
+    # image's crop holds every frame)
+    head.face_y = face
+    if fam in TREADLES:
+        head.camera_tilt = TREADLE_TILT
+    rock = spec.get("rock", ROCK_HEEL if head.treadle_lift else 0.0)
+    if rock and head.treadle_axle:
         piv = bpy.data.objects.new("treadle_pivot", None)
         bpy.context.collection.objects.link(piv)
         piv.location = head.treadle_axle
@@ -672,7 +679,7 @@ def build_pedal(spec, tex, cache):
                 mw = ob.matrix_world.copy()
                 ob.parent = piv
                 ob.matrix_world = mw
-        piv.rotation_euler = (math.radians(spec["rock"]), 0, 0)
+        piv.rotation_euler = (math.radians(rock), 0, 0)
         bpy.context.view_layer.update()
 
     nx0, nx1 = name_box
