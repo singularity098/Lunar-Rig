@@ -473,7 +473,7 @@ std::string defaultStackImage(std::string_view key, const std::vector<std::strin
                               GearLook look, std::string_view maker, MakerOf makerOf)
 {
     // the rendered ones in the Real look (owner, 2026-12-09): a combo for a name saying it's one, else a half stack;
-    // the photographed half stacks in the Alien one
+    // the alien half stacks and combos in the Alien one
     std::vector<std::string> sorted;
     if (look == GearLook::Real)
     {
@@ -489,7 +489,13 @@ std::string defaultStackImage(std::string_view key, const std::vector<std::strin
             sorted = combo && !combos.empty() ? combos : stacks;
     }
     if (sorted.empty())
-        sorted = cabImagesOfSize(ids, "stack");
+    {
+        // the alien ones (owner, 2026-12-10): a combo for a name saying it's one, if there are some
+        if (comboInName(fileName))
+            sorted = cabImagesOfSize(ids, "acombo");
+        if (sorted.empty())
+            sorted = cabImagesOfSize(ids, "stack");
+    }
     if (sorted.empty())
         return {};
     if (key.empty())

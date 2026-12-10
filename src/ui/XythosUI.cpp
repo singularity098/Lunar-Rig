@@ -19,6 +19,7 @@
 #include "LedImages.hpp"
 #include "OpenUrl.hpp"
 #include "ParamHelp.hpp"
+#include "LedFlare.hpp"
 #include "PedalFaces.hpp"
 #include "PedalTint.hpp"
 #include "TextEdit.hpp"
@@ -64,6 +65,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <tuple>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -2854,11 +2856,11 @@ private:
         openDialog(Dialog::CabImages);
     }
 
-    // A pedal block (not NAM or IR) showing a rendered pedal, in the Real look: its image is picked among them
+    // A pedal block (not NAM or IR) showing a rendered pedal: its image is picked among them
     bool showsTypePedal(const BlockState& block) const
     {
         return block.typeId != kNamBlockDescriptor.typeId && block.typeId != kIrBlockDescriptor.typeId
-            && gearLook() == GearLook::Real && !typePedalImageFor(block.typeId).empty();
+            && !typePedalImageFor(block.typeId).empty();
     }
 
     // The cab sizes the Cab Image dialog has sections for, in the gear's look, and how many of them are bass cabs
@@ -4422,22 +4424,16 @@ private:
         return typeImage(BlockRegistry::builtin().find(block.typeId), thumb);
     }
 
-    // A block type's built-in image; a pedal without a photo of its own yet shows a generic pedal picked by its
-    // typeId (owner, 2026-10-30), until the owner sends its render. NAM and IR blocks have none of their own.
-    // In the Real look (owner, 2026-12-09) a pedal type shows its own rendered pedal (renderedTypePedal()), or the
-    // one the user picked for the type (Settings::pedalImages["type:<typeId>"]); in the Alien look its photo.
+    // A block type's built-in image: in the Real look (owner, 2026-12-09) its own rendered pedal (renderedTypePedal()),
+    // in the Alien look its alien one (alienTypePedal(); owner, 2026-12-10: the photos redone in Blender), or the one
+    // the user picked for the type (Settings::pedalImages["type:<typeId>"]); a pedal without one shows a generic pedal
+    // picked by its typeId. NAM and IR blocks have none of their own.
     NanoImage* typeImage(const BlockDescriptor* type, bool thumb)
     {
-        if (type == nullptr)
+        if (type == nullptr || type == &kNamBlockDescriptor || type == &kIrBlockDescriptor)
             return nullptr;
-        const bool gear = type != &kNamBlockDescriptor && type != &kIrBlockDescriptor;
-        if (gear && gearLook() == GearLook::Real)
-            if (NanoImage* img = pedalImage(typePedalImageFor(type->typeId), thumb))
-                return img;
-        if (NanoImage* img = thumb ? builtinThumb(type->typeId) : builtinImage(type->typeId))
+        if (NanoImage* img = pedalImage(typePedalImageFor(type->typeId), thumb))
             return img;
-        if (!gear)
-            return nullptr;
         return pedalImage(defaultPedalImage(type->typeId, sparePedalIds(), gearLook()), thumb);
     }
 
@@ -4449,16 +4445,22 @@ private:
     static std::string typePickKey(const std::string& typeId) { return std::string(kTypePickPrefix) + typeId; }
     static bool isTypePickKey(const std::string& key) { return key.rfind(kTypePickPrefix, 0) == 0; }
 
-    // The rendered pedal a pedal type shows in the Real look: the user's pick, else its own; "" if there's none
+    // The pedal a pedal type shows in the gear's look: the user's pick, else its own; "" if there's none
     std::string typePedalImageFor(const std::string& typeId) const
     {
         const std::vector<std::string>& ids = builtinPedalIds();
         const auto has = [&](const std::string& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
         const auto picked = fSettings.pedalImages.find(typePickKey(typeId));
-        if (picked != fSettings.pedalImages.end() && imageInLook(picked->second, GearLook::Real) && has(picked->second))
+        if (picked != fSettings.pedalImages.end() && imageInLook(picked->second, gearLook()) && has(picked->second))
             return picked->second;
-        const char* own = renderedTypePedal(typeId.c_str());
+        const char* own = ownTypePedal(typeId.c_str());
         return own != nullptr && has(own) ? std::string(own) : std::string();
+    }
+
+    // A pedal type's own pedal in the gear's look
+    const char* ownTypePedal(const char* typeId) const
+    {
+        return gearLook() == GearLook::Alien ? alienTypePedal(typeId) : renderedTypePedal(typeId);
     }
 
     // The generic pedals: the built-in pedal images but the block types' own rendered ones (the spares among those
@@ -4583,7 +4585,7 @@ private:
     {
         if (isTypePickKey(hash))
         {
-            const char* own = renderedTypePedal(hash.c_str() + kTypePickPrefix.size());
+            const char* own = ownTypePedal(hash.c_str() + kTypePickPrefix.size());
             return own != nullptr ? std::string(own) : std::string();
         }
         return defaultPedalImage(cabKey(hash, path), sparePedalIds(), gearLook(), makerOfPath(path), gearMaker);
@@ -4728,10 +4730,10 @@ private:
             const char* const id = key.c_str() + kAmpKey.size();
             return thumb ? builtinAmpThumb(id) : builtinAmpImage(id);
         }
-        return thumb ? builtinBlockThumb(key.c_str()) : builtinBlockImage(key.c_str());
+        return { nullptr, 0 };
     }
 
-    // A block type's built-in image (resources/blocks/), if it has one, or a cab image (kCabKey). Decoded when first
+    // A built-in image by its cache key (kCabKey, kPedalKey or kAmpKey and its id). Decoded when first
     // drawn; the least recently drawn ones beyond kMaxFullImages are freed (never one drawn this frame: NanoVG renders
     // at the frame's end).
     NanoImage* builtinImage(const std::string& typeId)
@@ -4772,7 +4774,7 @@ private:
         }
     }
 
-    // A block type's built-in thumbnail (resources/blocks/thumbs/), for the tiles and lists, if it has one
+    // A built-in image's thumbnail, for the tiles and lists
     NanoImage* builtinThumb(const std::string& typeId)
     {
         auto it = fBuiltinThumbs.find(typeId);
@@ -4786,13 +4788,9 @@ private:
         return it->second->isValid() ? it->second.get() : nullptr;
     }
 
-    // Whether an image is a block type's built-in one (full or thumbnail), so its face's knobs and LEDs fit it
-    // The face drawn over an image: its type's, on the type's own built-in image; a generic pedal photo's (its
-    // footswitch and LED, no knobs) on one of those; none on a user's image
+    // The face drawn over an image: a built-in pedal's or amp's, found by its id; none on a user's image
     const PedalFace* faceOf(const NanoImage& img, const BlockDescriptor* type) const
     {
-        if (type != nullptr && isBuiltinImage(img, type->typeId))
-            return pedalFace(type->typeId);
         for (const auto& [key, cached] : fBuiltinImages)
         {
             if (cached.image.get() == &img && key.starts_with(kPedalKey))
@@ -4850,10 +4848,9 @@ private:
             else
                 add("Input"), add("Output");
         }
-        else if (const PedalFace* own = pedalFace(type->typeId))
-            for (const FaceKnob& knob : own->knobs)
-                if (knob.param != nullptr && knob.param[0] != '\0')
-                    add(knob.param);
+        else if (const FaceParams* own = faceParams(type->typeId))
+            for (const char* name : own->params)
+                add(name);
         for (int p = 0; p < type->numParams && result.size() < count; ++p)
         {
             const ParamScale scale = type->params[p].scale;
@@ -4983,13 +4980,58 @@ private:
         return it->second->isValid() ? it->second.get() : nullptr;
     }
 
-    bool isBuiltinImage(const NanoImage& img, const char* typeId) const
+    // Where a rendered part's lit LED or lamp is (LedFlare.hpp), found once from its pixels
+    const FlareSpot& flareSpot(const std::string& name)
     {
-        const auto full = fBuiltinImages.find(typeId);
-        if (full != fBuiltinImages.end() && full->second.image.get() == &img)
-            return true;
-        const auto thumb = fBuiltinThumbs.find(typeId);
-        return thumb != fBuiltinThumbs.end() && thumb->second.get() == &img;
+        auto it = fFlareSpots.find(name);
+        if (it == fFlareSpots.end())
+        {
+            FlareSpot spot;
+            const BuiltinImage data = builtinAmpPartImage(name.c_str());
+            RgbaImage image;
+            if (data.data != nullptr && decodeWebp(data.data, data.size, image))
+                spot = findFlareSpot(image);
+            it = fFlareSpots.emplace(name, spot).first;
+        }
+        return it->second;
+    }
+
+    // A lit LED's flare (owner, 2026-12-10: "some kind of flare effect so that it looks brighter and more like it's
+    // turned on"; all gear): a halo of its light, a hot core and a faint cross of streaks, added over the image.
+    // `cx`, `cy` its centre and `r` its radius on screen.
+    void drawLedFlare(float cx, float cy, float r, const Color& colour)
+    {
+        r = std::max(r, 1.2f);
+        const auto scaled = [](const Color& c, float k) {
+            return Color(std::min(c.red * k, 1.0f), std::min(c.green * k, 1.0f), std::min(c.blue * k, 1.0f), 1.0f);
+        };
+        const Color none(0.0f, 0.0f, 0.0f, 1.0f);
+        const Color hot(0.55f + 0.45f * colour.red, 0.55f + 0.45f * colour.green, 0.55f + 0.45f * colour.blue, 1.0f);
+        const auto glow = [&](float inner, float outer, const Color& c) {
+            beginPath();
+            circle(cx, cy, outer);
+            fillPaint(radialGradient(cx, cy, inner, outer, c, none));
+            fill();
+        };
+        save();
+        beginAdditive();
+        glow(0.0f, r * 18.0f, scaled(colour, 0.10f)); // the light it throws
+        glow(r * 0.6f, r * 7.0f, scaled(colour, 0.35f));
+        // the streaks: a long one across, a shorter one up and down
+        for (const auto [sx, sy, len] : { std::tuple { 1.0f, 0.045f, 16.0f }, std::tuple { 0.045f, 1.0f, 8.0f } })
+        {
+            save();
+            translate(cx, cy);
+            scale(sx, sy);
+            beginPath();
+            circle(0.0f, 0.0f, r * len);
+            fillPaint(radialGradient(0.0f, 0.0f, 0.0f, r * len, scaled(hot, 0.45f), none));
+            fill();
+            restore();
+        }
+        glow(0.0f, r * 1.8f, scaled(hot, 0.85f)); // the hot core
+        endAdditive();
+        restore();
     }
 
     // ---- the treadles' rocking frames (owner, 2026-12-10; BlockImages.hpp)
@@ -5147,6 +5189,8 @@ private:
             fillPaint(paint);
             fill();
             endAdditive();
+            if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
+                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, spot.r * ow, rgbColor(pedalLed(*sprites)));
         }
         else if (sprites != nullptr && led == Led::On)
         {
@@ -5158,6 +5202,9 @@ private:
                 rect(ox, oy, ow, oh);
                 fillPaint(imagePattern(ox, oy, ow, oh, 0.0f, *on, 1.0f));
                 fill();
+                if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-on"); spot.found)
+                    drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, spot.r * ow,
+                                 Color(spot.red, spot.green, spot.blue));
             }
         }
         if (led != Led::None)
@@ -5392,6 +5439,7 @@ private:
             layer(4, bloomHalf, scaled(Color(1.0f, 1.0f, 1.0f), kBloom), true);
             layer(5, bloomHalf, scaled(tint, kBloom), true);
             layer(6, lensR, scaled(Color(1.0f, 1.0f, 1.0f), kGlass), true);
+            drawLedFlare(cx, cy, lensR * 0.45f, color);
         }
         restore();
     }
@@ -10951,9 +10999,8 @@ private:
         std::vector<std::vector<std::string>> sizes;
         if (amp)
         {
-            // the rendered Darksun heads first, then the photographed heads; the amps with their speakers (the
-            // rendered half stacks and combos, then the photographed half stacks) first for an amp with its cab
-            // (in the Real look the rendered ones, the lineup's then the Darksun ones; in the Alien look the photos)
+            // the heads, and the amps with their speakers (half stacks and combos) first for an amp with its cab; in
+            // the Real look the lineup's then the Darksun ones, in the Alien look the alien ones
             const auto withCabs = [&] {
                 if (real)
                 {
@@ -10963,7 +11010,10 @@ private:
                     sizes.push_back(cabImagesOfSize(ids, "dscombo"));
                 }
                 else
+                {
                     sizes.push_back(cabImagesOfSize(ids, "stack"));
+                    sizes.push_back(cabImagesOfSize(ids, "acombo"));
+                }
             };
             if (fCabStack)
                 withCabs();
@@ -10981,14 +11031,18 @@ private:
         }
         else if (pedal)
         {
-            // the rendered pedals, whose knobs turn (Real), or the photos (Alien)
+            // the rendered pedals: the lineup and the Darksun ones (Real), or the alien ones, the block types' then
+            // the generic ones (Alien)
             if (real)
             {
                 sizes.push_back(cabImagesOfSize(ids, "rpedal"));
                 sizes.push_back(cabImagesOfSize(ids, "dspedal"));
             }
             else
+            {
+                sizes.push_back(cabImagesOfSize(ids, "apedal"));
                 sizes.push_back(cabImagesOfSize(ids, "pedal"));
+            }
             sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
                         sizes.end());
         }
@@ -12642,6 +12696,7 @@ private:
     std::map<std::string, CachedImage> fBuiltinImages;
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
     std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)
+    std::map<std::string, FlareSpot> fFlareSpots; // where their lit LEDs and lamps are
     std::string fPedalSchemeShown; // the pedal colour scheme the cached rendered pedals are painted in
     std::map<std::string, std::unique_ptr<NanoImage>> fRockFrames; // the selected treadle's rocking frames
     std::string fRockId, fRockScheme;                                // whose they are, in what scheme

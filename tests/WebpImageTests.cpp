@@ -26,30 +26,6 @@ std::vector<unsigned char> readFile(const std::filesystem::path& path)
 
 } // namespace
 
-TEST_CASE("every built-in block image and thumbnail decodes, 1:2 at its size")
-{
-    const std::filesystem::path images = XYTHOS_BLOCK_IMAGES;
-    int count = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(images))
-    {
-        if (entry.path().extension() != ".webp")
-            continue;
-        CAPTURE(entry.path().filename().string());
-        ++count;
-        for (const auto& [path, height] : { std::pair { entry.path(), 1280u },
-                                            std::pair { images / "thumbs" / entry.path().filename(), 384u } })
-        {
-            const std::vector<unsigned char> data = readFile(path);
-            RgbaImage img;
-            REQUIRE(decodeWebp(data.data(), data.size(), img));
-            CHECK(img.height == height);
-            CHECK(img.width == height / 2);
-            CHECK(img.pixels.size() == static_cast<size_t>(img.width) * img.height * 4);
-        }
-    }
-    CHECK(count > 80);
-}
-
 TEST_CASE("every built-in cab image and thumbnail decodes, at its size")
 {
     const std::filesystem::path images = XYTHOS_CAB_IMAGES;
@@ -60,8 +36,9 @@ TEST_CASE("every built-in cab image and thumbnail decodes, at its size")
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // the rendered cabinets (render_lineup.py, "r<size>-<n>") at their rendered size, at least 600 px long
-        const bool rendered = entry.path().stem().string().starts_with("r");
+        // all rendered (render_lineup.py, "r<size>-<n>", and render_alien.py), at their rendered size, at least 600
+        // px long; their thumbnails 320 px on the long side
+        const bool rendered = true;
         for (const auto& [path, longest] : { std::pair { entry.path(), 896u },
                                              std::pair { images / "thumbs" / entry.path().filename(), 320u } })
         {
@@ -88,22 +65,21 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // the rendered pedals (render_gear.py, render_lineup.py) at their rendered size, at least 700 px high, and
-        // some (the round and wide ones) about as wide; the photos at 1280
+        // all rendered (render_gear.py, render_lineup.py, render_alien.py), at their rendered size, at least 700 px
+        // high, and some (the round and wide ones) about as wide; their thumbnails 384 px high
         const std::string stem = entry.path().stem().string();
-        const bool rendered = stem.starts_with("dspedal-") || stem.starts_with("rpedal-");
         for (const auto& [path, height] : { std::pair { entry.path(), 1280u },
                                             std::pair { images / "thumbs" / entry.path().filename(), 384u } })
         {
             const std::vector<unsigned char> data = readFile(path);
             RgbaImage img;
             REQUIRE(decodeWebp(data.data(), data.size(), img));
-            if (rendered && height == 1280u)
-                CHECK(img.height >= (stem.starts_with("rpedal-") ? 700u : 960u));
+            if (height == 1280u)
+                CHECK(img.height >= (stem.starts_with("dspedal-") ? 960u : 700u));
             else
                 CHECK(img.height == height);
             CHECK(img.width > std::min(img.height, height) / 3);
-            CHECK(img.width < (rendered ? img.height * 6 / 5 : height));
+            CHECK(img.width < img.height * 6 / 5);
         }
     }
     CHECK(count >= 49);

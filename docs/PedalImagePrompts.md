@@ -1,5 +1,10 @@
 # Pedal image prompts (Krea-2)
 
+> **Retired (2026-12-10).** The pedal photos made from these prompts were replaced by Blender renders in both looks
+> (Architecture decisions log 34): a new pedal gets an entry in `tools/blender/gear_pedal_table.py` and is rendered by
+> `render_lineup.py` and `render_alien.py`. `tools/prepare_block_image.py` and `resources/blocks/` are gone. What
+> follows is kept as the record of the photos.
+
 Every pedal has a photo made with Krea-2 (owner, 2026-10-28). Whenever the owner asks for a new pedal, write its image
 prompts too, in the reply: four prompts, so the owner can render all four, keep the favourite and send it back. Then
 add it with `tools/prepare_block_image.py` and place its face in `src/ui/PedalFaces.cpp` (see "After the render" below).

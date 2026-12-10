@@ -5,6 +5,7 @@
 
 #include "state/Ink.hpp"
 #include "state/PedalSchemes.hpp"
+#include "ui/FileLooks.hpp"
 #include "ui/PedalFaces.hpp"
 #include "ui/PedalTint.hpp"
 
@@ -121,7 +122,8 @@ TEST_CASE("pedal tint: every recolourable rendered pedal has its layers and its 
     const fs::path parts = fs::path(XYTHOS_PEDAL_IMAGES).parent_path() / "amps" / "parts";
     for (const AmpSprites& sprites : allAmpSprites())
     {
-        if (sprites.led == 0)
+        // the alien gear is always drawn in its own colours (no scheme), so it has no layers
+        if (sprites.led == 0 || !imageInLook(sprites.id, GearLook::Real))
             continue;
         const std::string id = sprites.id;
         CAPTURE(id);

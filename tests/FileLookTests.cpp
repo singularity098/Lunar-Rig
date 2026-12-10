@@ -164,7 +164,7 @@ TEST_CASE("each image belongs to one look")
         CHECK(imageInLook(id, GearLook::Real));
         CHECK_FALSE(imageInLook(id, GearLook::Alien));
     }
-    for (const char* id : { "amp-1", "stack-3", "pedal-14", "4x12-1", "1x10-2", "fuzz", "overdrive" })
+    for (const char* id : { "amp-1", "stack-3", "pedal-14", "apedal-7", "acombo-2", "4x12-1", "1x10-2", "fuzz", "overdrive" })
     {
         CAPTURE(id);
         CHECK(imageInLook(id, GearLook::Alien));
@@ -427,6 +427,8 @@ TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, o
     for (const auto& [id, n] : combos)
         CHECK((id.starts_with("dscombo-") || id.starts_with("combo-")));
     CHECK(defaultStackImage("", all, "JCM800", GearLook::Alien) == "stack-1");
+    // a combo's name gets an alien combo (owner, 2026-12-10)
+    CHECK(defaultStackImage("", all, "Twin Reverb combo", GearLook::Alien).starts_with("acombo-"));
     CHECK(stacks.size() >= 6);
     CHECK(combos.size() >= 6);
 }

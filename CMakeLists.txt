@@ -279,18 +279,9 @@ if(APPLE)
   list(APPEND XYTHOS_FORMATS au)
 endif()
 
-# The built-in block images: the WebPs in resources/blocks/ (made by tools/prepare_block_image.py), embedded as byte
-# arrays at build time, so only the WebPs are committed
-file(GLOB XYTHOS_BLOCK_IMAGES CONFIGURE_DEPENDS resources/blocks/*.webp resources/blocks/thumbs/*.webp)
-set(XYTHOS_BLOCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/BlockImages.cpp)
-add_custom_command(
-  OUTPUT ${XYTHOS_BLOCK_IMAGES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/blocks -DOUT=${XYTHOS_BLOCK_IMAGES_CPP}
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_BLOCK_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  COMMENT "Embedding the block images"
-  VERBATIM)
-# The built-in speaker cabinet images for IR blocks: resources/cabs/ (made by tools/prepare_cab_images.py), the same way
+# The built-in speaker cabinet images for IR blocks: resources/cabs/ (made by tools/prepare_cab_images.py and
+# tools/blender/render_alien.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
+# are committed
 file(GLOB XYTHOS_CAB_IMAGES CONFIGURE_DEPENDS resources/cabs/*.webp resources/cabs/thumbs/*.webp)
 set(XYTHOS_CAB_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/CabImages.cpp)
 add_custom_command(
@@ -370,7 +361,6 @@ dpf_add_plugin(xythos
   FILES_UI
     src/ui/BackgroundImage.cpp
     src/ui/BlockGlyphs.cpp
-    ${XYTHOS_BLOCK_IMAGES_CPP}
     ${XYTHOS_CAB_IMAGES_CPP}
     ${XYTHOS_PEDAL_IMAGES_CPP}
     ${XYTHOS_AMP_IMAGES_CPP}
@@ -388,6 +378,7 @@ dpf_add_plugin(xythos
     src/ui/OpenUrl.cpp
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
+    src/ui/LedFlare.cpp
     src/ui/PedalTint.cpp
     src/ui/TextEdit.cpp
     src/ui/Tone3000Logos.cpp
@@ -449,6 +440,7 @@ if(XYTHOS_BUILD_TESTS)
     tests/NamBlockTests.cpp
     tests/ParamHelpTests.cpp
     tests/PedalFaceTests.cpp
+    tests/LedFlareTests.cpp
     tests/PedalSchemeTests.cpp
     tests/PhaseCheckTests.cpp
     tests/PedalTests.cpp
@@ -483,6 +475,7 @@ if(XYTHOS_BUILD_TESTS)
     src/ui/Tone3000Platform.cpp
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
+    src/ui/LedFlare.cpp
     src/ui/PedalTint.cpp
     src/ui/RasterImage.cpp
     src/ui/TextEdit.cpp
@@ -502,7 +495,6 @@ if(XYTHOS_BUILD_TESTS)
   target_compile_options(xythos-tests PRIVATE ${XYTHOS_WARNINGS})
   target_compile_definitions(xythos-tests PRIVATE XYTHOS_EXAMPLE_MODELS="${NAM_DIR}/example_models"
     XYTHOS_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" XYTHOS_TEST_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/samples" XYTHOS_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
-    XYTHOS_BLOCK_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/blocks"
     XYTHOS_CAB_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs"
     XYTHOS_PEDAL_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals"
     XYTHOS_AMP_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/amps")
