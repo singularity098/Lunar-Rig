@@ -7,10 +7,10 @@
 
 namespace xythos {
 
-// Knobs drawn on a block's built-in image (resources/blocks/), each turning one of the block's parameters: the same
-// host parameter as its knob among the panel's controls, so turning either turns both. Positions are fractions of the
-// image (x and the radius of its width, y of its height). Three knobs sit in a shallow triangle, the middle one higher,
-// so its name gets a row of its own. Plain data, no DPF, so the tests can check it.
+// Knobs drawn on a block's built-in image, each turning one of the block's parameters: the same host parameter as its
+// knob among the panel's controls, so turning either turns both (on a rendered pedal `param` is empty: it turns what
+// faceParams() gives). Positions are fractions of the image (x and the radius of its width, y of its height). Plain
+// data, no DPF, so the tests can check it.
 struct FaceKnob {
     const char* param; // the ParamSpec name
     float x, y, radius;
@@ -47,35 +47,31 @@ struct PedalFace {
 // into each other ("Damping" is "Damp"); the panel's knobs keep the full names
 const char* faceKnobLabel(const char* param);
 
-// A block type's face knobs and LEDs, or nullptr if its image has none
-const PedalFace* pedalFace(const char* typeId);
+// The controls a pedal type's face knobs turn, the most important first (2-3; they were placed on its photo until the
+// photos were redone in Blender, owner 2026-12-10): a rendered pedal's knobs, which have no names, turn these, then
+// the type's first other knobs. nullptr for a type without its own.
+struct FaceParams {
+    const char* typeId;
+    std::vector<const char*> params;
+};
+const FaceParams* faceParams(const char* typeId);
+const std::vector<FaceParams>& allFaceParams();
 
-const std::vector<PedalFace>& pedalFaces();
-
-// The generic pedal photos' faces (resources/pedals/, by image id "pedal-<n>"): a working footswitch and a power LED,
-// and no knobs (owner, 2026-10-30): their painted knobs aren't any particular controls. nullptr for an unknown id.
-// Also the rendered pedals' (resources/pedals/, "dspedal-<n>"; tools/blender/render_gear.py; owner, 2026-12-09): their
-// knobs have no names, so they turn whatever the block's face knobs are, and have AmpSprites (their pointer, the LED lit,
-// where the block's name is printed).
+// The rendered pedals' faces (resources/pedals/; owner, 2026-12-09 and 2026-12-10), by image id: the Darksun ones
+// ("dspedal-<n>"; tools/blender/render_gear.py), the lineup's ("rpedal-<n>"; render_lineup.py) and the alien ones
+// ("apedal-<n>" for the block types, "pedal-<n>" the generic ones; render_alien.py). Their knobs have no names, so they
+// turn whatever the block's face knobs are (faceParams()), and they have AmpSprites (their pointer, the LED lit, where
+// the block's name is printed). nullptr for an unknown id.
 const PedalFace* genericPedalFace(const char* id);
-const std::vector<PedalFace>& genericPedalFaces();
 const std::vector<PedalFace>& renderedPedalFaces();
 
-// The amp head photos' faces (resources/amps/, by image id "amp-<n>"; owner, 2026-10-31): five knobs on the head's blank
-// panel turning the NAM block's Input, Bass, Middle, Treble and Output, a power LED beside the power switch, and the
-// switch, which turns the block on or off. Coloured knobs only on heads that have that colour. nullptr for an unknown id.
-// Also the half stacks' (resources/amps/, "stack-<n>"; owner, 2026-11-01), whose heads have the same.
+// The rendered amps' faces (resources/amps/), by image id: five knobs turning the NAM block's Input, Bass, Middle,
+// Treble and Output, and the power switch, which turns the block on or off. No LEDs: their knobs and lamp are part of
+// the render (AmpSprites). The Darksun heads, combos and half stacks ("darksun-<n>", "dscombo-<n>", "dsstack-<n>";
+// tools/blender/render_amp.py, render_gear.py; owner, 2026-12-08), the lineup's ("head-<n>", "combo-<n>", "hstack-<n>";
+// render_lineup.py) and the alien ones ("amp-<n>", "acombo-<n>", "stack-<n>"; render_alien.py; owner, 2026-12-10).
+// nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
-const std::vector<PedalFace>& ampHeadFaces();
-
-// The half stack photos' faces (by image id "stack-<n>"): the head's five knobs, power LED and switch, as on the heads
-const std::vector<PedalFace>& halfStackFaces();
-
-// The rendered amp heads (Blender, tools/blender/render_amp.py; owner, 2026-12-08: real gear, no more alien look), by
-// image id ("darksun-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
-// switch, which turns the block on or off. No LEDs: their knobs and lamp are part of the render (AmpSprites).
-// ampHeadFace() finds these too. Also the rendered combos and half stacks ("dscombo-<n>", "dsstack-<n>";
-// tools/blender/render_gear.py; owner, 2026-12-09), alike.
 const std::vector<PedalFace>& renderedAmpFaces();
 
 // What moves on a rendered head, rendered with it (resources/amps/parts/): its knobs' pointer, "<id>-pointer", drawn
@@ -106,6 +102,10 @@ const std::vector<AmpSprites>& allAmpSprites();
 // those (the rest are spares, which NAM pedal captures pick among)
 const char* renderedTypePedal(const char* typeId);
 bool isTypePedalImage(const char* id);
+
+// The alien pedal (resources/pedals/, "apedal-<n>"; tools/blender/render_alien.py; owner, 2026-12-10) a block type
+// shows in the Alien look, or nullptr for a type without one; isTypePedalImage() counts these too
+const char* alienTypePedal(const char* typeId);
 
 // The maker of a rendered head, combo, cabinet or half stack ("Monarch", "Darksun"), or nullptr for an image without
 // one (the photos, the pedals); the Amp and Cab Image dialogs group by it

@@ -1,0 +1,644 @@
+{
+ "1x10-1": {
+  "lum": 0.129
+ },
+ "1x10-2": {
+  "lum": 0.502
+ },
+ "1x10-3": {
+  "lum": 0.089
+ },
+ "1x10-4": {
+  "glow": "bd754e",
+  "lum": 0.099
+ },
+ "1x10-5": {
+  "lum": 0.078
+ },
+ "1x10-6": {
+  "lum": 0.075
+ },
+ "1x12-1": {
+  "lum": 0.108
+ },
+ "1x12-2": {
+  "lum": 0.127
+ },
+ "1x12-3": {
+  "glow": "a22b91",
+  "lum": 0.089
+ },
+ "1x12-4": {
+  "lum": 0.078
+ },
+ "1x12-5": {
+  "lum": 0.12
+ },
+ "1x12-6": {
+  "lum": 0.082
+ },
+ "1x12-7": {
+  "lum": 0.089
+ },
+ "1x12-8": {
+  "lum": 0.11
+ },
+ "2x10-1": {
+  "lum": 0.129
+ },
+ "2x10-2": {
+  "lum": 0.396
+ },
+ "2x10-3": {
+  "lum": 0.264
+ },
+ "2x10-4": {
+  "lum": 0.448
+ },
+ "2x10-5": {
+  "lum": 0.123
+ },
+ "2x10-6": {
+  "lum": 0.15
+ },
+ "2x12-1": {
+  "lum": 0.158
+ },
+ "2x12-2": {
+  "lum": 0.133
+ },
+ "2x12-3": {
+  "glow": "554379",
+  "lum": 0.122
+ },
+ "2x12-4": {
+  "lum": 0.107
+ },
+ "2x12-5": {
+  "glow": "946647",
+  "lum": 0.142
+ },
+ "2x12-6": {
+  "glow": "1857a1",
+  "lum": 0.131
+ },
+ "2x12-7": {
+  "lum": 0.127
+ },
+ "2x12-8": {
+  "glow": "ab3d18",
+  "lum": 0.084
+ },
+ "4x10-1": {
+  "lum": 0.179
+ },
+ "4x10-2": {
+  "lum": 0.089
+ },
+ "4x10-3": {
+  "lum": 0.111
+ },
+ "4x12-1": {
+  "lum": 0.122
+ },
+ "4x12-10": {
+  "lum": 0.111
+ },
+ "4x12-11": {
+  "lum": 0.094
+ },
+ "4x12-2": {
+  "lum": 0.142
+ },
+ "4x12-3": {
+  "lum": 0.148
+ },
+ "4x12-4": {
+  "lum": 0.135
+ },
+ "4x12-5": {
+  "lum": 0.159
+ },
+ "4x12-6": {
+  "lum": 0.19
+ },
+ "4x12-7": {
+  "lum": 0.114
+ },
+ "4x12-8": {
+  "glow": "645f85",
+  "lum": 0.158
+ },
+ "4x12-9": {
+  "lum": 0.08
+ },
+ "acidsynth": "e998b2",
+ "acoustic": "fdce7d",
+ "amp-1": {
+  "lum": 0.094
+ },
+ "amp-10": {
+  "lum": 0.097
+ },
+ "amp-11": {
+  "lum": 0.525
+ },
+ "amp-12": {
+  "glow": "f48f53",
+  "lum": 0.06
+ },
+ "amp-13": {
+  "glow": "28a2b5",
+  "lum": 0.145
+ },
+ "amp-14": {
+  "lum": 0.224
+ },
+ "amp-15": {
+  "lum": 0.076
+ },
+ "amp-16": {
+  "lum": 0.178
+ },
+ "amp-17": {
+  "lum": 0.124
+ },
+ "amp-18": {
+  "lum": 0.197
+ },
+ "amp-19": {
+  "lum": 0.167
+ },
+ "amp-2": {
+  "glow": "546892",
+  "lum": 0.243
+ },
+ "amp-20": {
+  "lum": 0.112
+ },
+ "amp-21": {
+  "glow": "4b5777",
+  "lum": 0.136
+ },
+ "amp-22": {
+  "lum": 0.188
+ },
+ "amp-23": {
+  "lum": 0.108
+ },
+ "amp-24": {
+  "glow": "ac3e63",
+  "lum": 0.165
+ },
+ "amp-25": {
+  "glow": "9b6149",
+  "lum": 0.157
+ },
+ "amp-26": {
+  "lum": 0.082
+ },
+ "amp-27": {
+  "lum": 0.157
+ },
+ "amp-28": {
+  "glow": "c55c2b",
+  "lum": 0.093
+ },
+ "amp-29": {
+  "glow": "a04440",
+  "lum": 0.148
+ },
+ "amp-3": {
+  "lum": 0.027
+ },
+ "amp-30": {
+  "lum": 0.265
+ },
+ "amp-31": {
+  "lum": 0.094
+ },
+ "amp-32": {
+  "lum": 0.069
+ },
+ "amp-33": {
+  "lum": 0.118
+ },
+ "amp-34": {
+  "lum": 0.122
+ },
+ "amp-35": {
+  "lum": 0.085
+ },
+ "amp-36": {
+  "glow": "4684c3",
+  "lum": 0.064
+ },
+ "amp-37": {
+  "lum": 0.225
+ },
+ "amp-38": {
+  "lum": 0.176
+ },
+ "amp-39": {
+  "lum": 0.094
+ },
+ "amp-4": {
+  "lum": 0.231
+ },
+ "amp-40": {
+  "lum": 0.097
+ },
+ "amp-41": {
+  "lum": 0.129
+ },
+ "amp-42": {
+  "glow": "b25b3a",
+  "lum": 0.137
+ },
+ "amp-43": {
+  "lum": 0.086
+ },
+ "amp-44": {
+  "lum": 0.154
+ },
+ "amp-45": {
+  "glow": "29929a",
+  "lum": 0.337
+ },
+ "amp-46": {
+  "lum": 0.167
+ },
+ "amp-47": {
+  "glow": "b64336",
+  "lum": 0.142
+ },
+ "amp-48": {
+  "lum": 0.345
+ },
+ "amp-49": {
+  "lum": 0.137
+ },
+ "amp-5": {
+  "glow": "bf7b51",
+  "lum": 0.284
+ },
+ "amp-50": {
+  "glow": "9e6546",
+  "lum": 0.08
+ },
+ "amp-51": {
+  "glow": "d99955",
+  "lum": 0.145
+ },
+ "amp-52": {
+  "lum": 0.231
+ },
+ "amp-53": {
+  "lum": 0.067
+ },
+ "amp-54": {
+  "glow": "b46547",
+  "lum": 0.184
+ },
+ "amp-55": {
+  "lum": 0.122
+ },
+ "amp-56": {
+  "glow": "a7686e",
+  "lum": 0.644
+ },
+ "amp-57": {
+  "lum": 0.184
+ },
+ "amp-58": {
+  "glow": "d73e5f",
+  "lum": 0.133
+ },
+ "amp-59": {
+  "lum": 0.26
+ },
+ "amp-6": {
+  "glow": "29858e",
+  "lum": 0.145
+ },
+ "amp-60": {
+  "glow": "e5443e",
+  "lum": 0.114
+ },
+ "amp-61": {
+  "lum": 0.136
+ },
+ "amp-62": {
+  "lum": 0.088
+ },
+ "amp-63": {
+  "lum": 0.131
+ },
+ "amp-64": {
+  "lum": 0.086
+ },
+ "amp-65": {
+  "lum": 0.128
+ },
+ "amp-66": {
+  "lum": 0.133
+ },
+ "amp-67": {
+  "glow": "f18c4f",
+  "lum": 0.075
+ },
+ "amp-68": {
+  "lum": 0.108
+ },
+ "amp-69": {
+  "glow": "daa05a",
+  "lum": 0.433
+ },
+ "amp-7": {
+  "lum": 0.078
+ },
+ "amp-70": {
+  "lum": 0.086
+ },
+ "amp-71": {
+  "lum": 0.12
+ },
+ "amp-72": {
+  "glow": "a76542",
+  "lum": 0.203
+ },
+ "amp-73": {
+  "glow": "674ea8",
+  "lum": 0.048
+ },
+ "amp-74": {
+  "lum": 0.128
+ },
+ "amp-75": {
+  "glow": "4d7dbe",
+  "lum": 0.264
+ },
+ "amp-76": {
+  "lum": 0.086
+ },
+ "amp-77": {
+  "lum": 0.171
+ },
+ "amp-78": {
+  "lum": 0.078
+ },
+ "amp-8": {
+  "lum": 0.115
+ },
+ "amp-9": {
+  "lum": 0.086
+ },
+ "arpeggiator": "bddf80",
+ "autowah": "e777db",
+ "barberpole": "b659b8",
+ "beatrepeat": "b5de77",
+ "bitcrusher": "d8ea8f",
+ "bloomreverb": "7bb6b6",
+ "boost": "af679e",
+ "bouncedelay": "7eb1c9",
+ "britishpreamp": "97329b",
+ "capo": "a68ede",
+ "chaosmod": "8cac63",
+ "chipsynth": "e32a33",
+ "chorus": "a489df",
+ "compressor": "c34b7b",
+ "consolecomp": "eb8977",
+ "crossoverdrive": "fde0a8",
+ "delay": "899661",
+ "detune": "eea6e7",
+ "diodebridge": "c433d9",
+ "distortion": "be9ee0",
+ "doppelganger": "8fd6d4",
+ "doubler": "7372c2",
+ "driverdi": "acd9db",
+ "drumtrigger": "b84476",
+ "dualdrive": "77d2ca",
+ "duckdelay": "f4c580",
+ "envdrive": "ef9bdd",
+ "eq.graphic": "ea9adb",
+ "eq.parametric": "8f64ba",
+ "fart": "a387d1",
+ "fetlimiter": "efa4e0",
+ "filter": "c19ee6",
+ "flanger": "83a8db",
+ "fmsynth": "dff1a5",
+ "foldsynth": "88dbc6",
+ "freeze": "7edbda",
+ "fuzz": "88208a",
+ "gate": "eccc9e",
+ "gatedfuzz": "a6e4e4",
+ "gatedreverb": "a5d16b",
+ "graincloud": "82218d",
+ "hardtune": "92d9e5",
+ "harmonizer": "879b6d",
+ "hifipreamp": "a0b6f8",
+ "humeliminator": "89c3e5",
+ "jawari": "f9d08f",
+ "killswitch": "ed6157",
+ "looper": "eaa6e4",
+ "midiout": "d61ed8",
+ "moderndrive": "6c4bb4",
+ "modsweeper": "e9806f",
+ "octave": "b1dfa1",
+ "optodi": "9f86e1",
+ "optoleveler": "9476cb",
+ "optostomp": "b0dcc3",
+ "organ": "843384",
+ "overdrive": "da4fdc",
+ "patterndelay": "a170c1",
+ "pedal-1": "a0dedf",
+ "pedal-10": "dc262f",
+ "pedal-11": "bd2bca",
+ "pedal-12": "c5a898",
+ "pedal-13": "f2a34f",
+ "pedal-14": "5aadbd",
+ "pedal-15": "e4b275",
+ "pedal-16": "82c9cf",
+ "pedal-17": "c8d46a",
+ "pedal-18": "7d679f",
+ "pedal-19": "9e4e5e",
+ "pedal-2": "c1dbab",
+ "pedal-20": "5c82c1",
+ "pedal-21": "f24a73",
+ "pedal-22": "ca2a2b",
+ "pedal-23": "c985d9",
+ "pedal-24": "f4b356",
+ "pedal-25": "b5dda0",
+ "pedal-26": "61c3d3",
+ "pedal-27": "927abf",
+ "pedal-28": "e4817f",
+ "pedal-29": "94d3ca",
+ "pedal-3": "9c028e",
+ "pedal-30": "efb370",
+ "pedal-31": "b48c69",
+ "pedal-32": "94cac0",
+ "pedal-33": "c67a3a",
+ "pedal-34": "e5a658",
+ "pedal-35": "dea7c9",
+ "pedal-36": "cdd96e",
+ "pedal-37": "d36253",
+ "pedal-38": "c26a83",
+ "pedal-39": "f5af6f",
+ "pedal-4": "fae4b4",
+ "pedal-40": "d6a88b",
+ "pedal-41": "7cb0b2",
+ "pedal-42": "e88b42",
+ "pedal-43": "f6d49d",
+ "pedal-44": "6fa8c3",
+ "pedal-45": "a1a959",
+ "pedal-46": "d59f86",
+ "pedal-47": "8067c7",
+ "pedal-48": "dd2030",
+ "pedal-49": "f3aa5d",
+ "pedal-5": "73adcd",
+ "pedal-6": "ea9eb8",
+ "pedal-7": "aaaf5f",
+ "pedal-8": "a14b6a",
+ "pedal-9": "d09d84",
+ "phaser": "4c8698",
+ "piano": "f67863",
+ "pitch": "a6cf75",
+ "pitchdelay": "e9cea8",
+ "polyoctave": "70a7ad",
+ "reverb": "88c7d6",
+ "reverb.spring": "ccde89",
+ "reversedelay": "a6ebeb",
+ "ringmod": "97da91",
+ "robotfilter": "f1ce9d",
+ "rotary": "c6dc96",
+ "shimmer": "a2dcd6",
+ "slicer": "5ea3b2",
+ "squashcomp": "efb274",
+ "stack-1": {
+  "lum": 0.384
+ },
+ "stack-10": {
+  "lum": 0.311
+ },
+ "stack-11": {
+  "lum": 0.064
+ },
+ "stack-12": {
+  "lum": 0.095
+ },
+ "stack-13": {
+  "lum": 0.386
+ },
+ "stack-14": {
+  "lum": 0.114
+ },
+ "stack-15": {
+  "lum": 0.247
+ },
+ "stack-16": {
+  "lum": 0.106
+ },
+ "stack-17": {
+  "lum": 0.275
+ },
+ "stack-18": {
+  "lum": 0.204
+ },
+ "stack-19": {
+  "lum": 0.088
+ },
+ "stack-2": {
+  "lum": 0.097
+ },
+ "stack-20": {
+  "lum": 0.093
+ },
+ "stack-21": {
+  "lum": 0.078
+ },
+ "stack-22": {
+  "lum": 0.089
+ },
+ "stack-23": {
+  "lum": 0.273
+ },
+ "stack-24": {
+  "lum": 0.092
+ },
+ "stack-25": {
+  "lum": 0.067
+ },
+ "stack-26": {
+  "lum": 0.093
+ },
+ "stack-27": {
+  "glow": "b85d35",
+  "lum": 0.065
+ },
+ "stack-28": {
+  "lum": 0.086
+ },
+ "stack-29": {
+  "lum": 0.081
+ },
+ "stack-3": {
+  "lum": 0.133
+ },
+ "stack-30": {
+  "lum": 0.08
+ },
+ "stack-31": {
+  "glow": "ae7242",
+  "lum": 0.082
+ },
+ "stack-32": {
+  "lum": 0.112
+ },
+ "stack-33": {
+  "glow": "c15f32",
+  "lum": 0.073
+ },
+ "stack-34": {
+  "lum": 0.094
+ },
+ "stack-4": {
+  "lum": 0.094
+ },
+ "stack-5": {
+  "lum": 0.08
+ },
+ "stack-6": {
+  "glow": "933647",
+  "lum": 0.086
+ },
+ "stack-7": {
+  "lum": 0.076
+ },
+ "stack-8": {
+  "lum": 0.114
+ },
+ "stack-9": {
+  "lum": 0.076
+ },
+ "stringsynth": "90b9db",
+ "strum": "74dacf",
+ "studiodi": "7c5da6",
+ "supersaw": "c0e9e7",
+ "sustainer": "df74df",
+ "swarm": "c86fd2",
+ "swell": "99d0be",
+ "sympathetic": "99609a",
+ "synth": "92cace",
+ "talkbox": "8459aa",
+ "tapeecho": "89d1d9",
+ "tapestop": "88cad0",
+ "tremolo": "9ac5e0",
+ "trumpet": "de9284",
+ "tubepreamp": "497896",
+ "valvedi": "e0a4de",
+ "violin": "ee90e3",
+ "volume": "2b348a",
+ "wah": "293da7",
+ "warble": "e7c598",
+ "whammy": "5e56a4"
+}

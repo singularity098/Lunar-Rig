@@ -1,15 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
 #
-# Writes BlockImages.cpp: every WebP in resources/blocks/ (and thumbs/) as a byte array, by typeId (the file name).
-# Run at build time (cmake -DSOURCE=<resources/blocks> -DOUT=<file> -P EmbedBlockImages.cmake), so the images are
-# committed only as WebPs; tools/prepare_block_image.py makes them.
-# With -DKIND=Cab it writes CabImages.cpp from resources/cabs/ instead (tools/prepare_cab_images.py), by image id; the
-# functions are then builtinCabImage(), builtinCabThumb() and builtinCabIds(); likewise -DKIND=Pedal (resources/pedals/)
-# and -DKIND=Amp (resources/amps/).
+# Writes <KIND>Images.cpp: every WebP in a folder (and its thumbs/) as a byte array, by image id (the file name).
+# Run at build time (cmake -DSOURCE=<folder> -DOUT=<file> -DKIND=<kind> -P EmbedBlockImages.cmake), so the images are
+# committed only as WebPs. -DKIND=Cab (resources/cabs/) makes builtinCabImage(), builtinCabThumb() and builtinCabIds();
+# likewise Pedal (resources/pedals/), Amp (resources/amps/) and the parts and layers (BlockImages.hpp).
 
 if(NOT KIND)
-  set(KIND Block)
+  message(FATAL_ERROR "EmbedBlockImages.cmake needs -DKIND")
 endif()
 
 file(GLOB images RELATIVE "${SOURCE}" "${SOURCE}/*.webp")
