@@ -314,6 +314,8 @@ enum class Hit {
     T3kSignOut,     // Settings: sign out
     SettingsTone3000, // Settings: TONE3000 on or off
     CabImage,       // an IR block's cab image (block panel): index = position in the chain; opens the Cab Image dialog
+    Treadle,        // a treadle's board (block panel): index = position in the chain, value = the host parameter it
+                    // moves; drag up or down to rock it, click a rocker's toe to turn it on or off
     CabSection,     // Cab Image dialog: index = section (a size in cabSizes()): show or hide its images
     CabChoose,      // Cab Image dialog: index = image in builtinCabIds(), -1 for the default
 };
@@ -1141,6 +1143,27 @@ protected:
         case Hit::FaceSwitch:
             toggleBlockBypass(hit->index);
             return true;
+
+        case Hit::Treadle: {
+            // rocked by dragging up (toe down) or down (heel down); double-click: back to its default
+            const uint32_t param = static_cast<uint32_t>(hit->value);
+            if (isSlot(static_cast<int>(param)))
+                beginEdit();
+            if (doubleClick)
+            {
+                setNormalized(param, defaultNormalized(param), true);
+                return true;
+            }
+            fTreadleParam = static_cast<int>(param);
+            fTreadleBlock = hit->index;
+            fTreadleLastY = y;
+            fTreadleTravel = 0.0f;
+            fTreadleRange = std::max(40.0f, hit->rect.h * 0.75f);
+            fTreadlePressX = x;
+            fTreadlePressY = y;
+            editParameter(param, true);
+            return true;
+        }
 
         case Hit::TileRemove:
             removeBlock(hit->index);
@@ -1974,6 +1997,7 @@ protected:
                 // a knob turns from here, not by the slop the finger already moved
                 fDragStartX = x;
                 fDragStartY = y;
+                fTreadleLastY = y;
             }
         }
         if (fTouchListScroll)
@@ -2009,6 +2033,16 @@ protected:
             return true;
         }
 
+        if (fTreadleParam >= 0)
+        {
+            const float dy = fTreadleLastY - y;
+            fTreadleLastY = y;
+            fTreadleTravel += std::fabs(dy);
+            const float range = fTreadleRange * ((ev.mod & kModifierShift) ? 10.0f : 1.0f);
+            const uint32_t param = static_cast<uint32_t>(fTreadleParam);
+            setNormalized(param, std::clamp(normalized(param) + dy / range, 0.0f, 1.0f), false);
+            return true;
+        }
         if (fDragParam >= 0 && fSliderRect.w > 0.0f)
         {
             setNormalized(static_cast<uint32_t>(fDragParam), std::clamp((x - fSliderRect.x) / fSliderRect.w, 0.0f, 1.0f),
@@ -3666,6 +3700,7 @@ private:
     {
         static constexpr std::pair<const char*, const char*> kTreadles[] = {
             { "wah", "Position" }, { "whammy", "Position" }, { "volume", "Volume" },
+            { "autowah", "Position" }, { "laserwhammy", "Position" }, // (owner, 2026-12-10: treadles too)
         };
         if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
             return std::nullopt;
@@ -3738,7 +3773,7 @@ private:
         }
         if (fDialog != Dialog::None)
             return false;
-        if (hit->kind == Hit::CabImage)
+        if (hit->kind == Hit::CabImage || hit->kind == Hit::Treadle)
         {
             // a treadle's photo is the pedal itself, so it offers MIDI learn for what the pedal moves (owner,
             // 2026-11-07: an expression pedal had nowhere obvious to go)
@@ -4947,6 +4982,89 @@ private:
         return thumb != fBuiltinThumbs.end() && thumb->second.get() == &img;
     }
 
+    // ---- the treadles' rocking frames (owner, 2026-12-10; BlockImages.hpp)
+
+    // Whether a rendered pedal has them
+    static bool hasRockFrames(const char* id)
+    {
+        return builtinPedalRockImage((std::string(id) + "-0").c_str()).data != nullptr;
+    }
+
+    // Where a treadle block's treadle is, 0 heel down .. 1 toe down: what moves it (the auto pedals: where they've
+    // moved it, which the DSP reports as their meter)
+    float rockPosition(int block, uint32_t param) const
+    {
+        const BlockState& state = fChain.blocks[block];
+        if (state.typeId == "autowah" || state.typeId == "laserwhammy")
+            return std::clamp(fParams[slotMeterParam(state.slot)], 0.0f, 1.0f);
+        return std::clamp(normalized(param), 0.0f, 1.0f);
+    }
+
+    // One rocking frame of a rendered treadle, painted in the scheme's colours, decoded once (the frames of one pedal
+    // at a time are kept: only the selected block's treadle rocks)
+    NanoImage* rockFrame(const std::string& id, int k)
+    {
+        const std::string scheme = pedalScheme();
+        if (id != fRockId || scheme != fRockScheme)
+        {
+            fRockFrames.clear();
+            fRockId = id;
+            fRockScheme = scheme;
+        }
+        const std::string name = id + "-" + std::to_string(k);
+        auto it = fRockFrames.find(name);
+        if (it != fRockFrames.end())
+            return it->second->isValid() ? it->second.get() : nullptr;
+        auto img = std::make_unique<NanoImage>();
+        const BuiltinImage base = builtinPedalRockLayerImage(name.c_str());
+        const BuiltinImage layers = builtinPedalRockLayerImage((name + "-tint").c_str());
+        RgbaImage baseImage, layerImage, out;
+        if (scheme != pedals::kOriginal && base.data != nullptr && layers.data != nullptr
+            && decodeWebp(base.data, base.size, baseImage) && decodeWebp(layers.data, layers.size, layerImage))
+        {
+            const pedals::Colours colours = pedalColours(id);
+            if (tintPedal(baseImage, layerImage, colours.paint, colours.ink, colours.art, out))
+                *img = createImageFromRGBA(out.width, out.height, out.pixels.data(), IMAGE_GENERATE_MIPMAPS);
+        }
+        if (!img->isValid())
+        {
+            const BuiltinImage data = builtinPedalRockImage(name.c_str());
+            if (data.data != nullptr)
+                loadImage(*img, data.data, data.size);
+        }
+        it = fRockFrames.emplace(name, std::move(img)).first;
+        return it->second->isValid() ? it->second.get() : nullptr;
+    }
+
+    // Draws a treadle at `position` (0 heel down .. 1 toe down) in the rect: the nearest frames, the second faded in
+    // by how far between them it is; returns where it went (where `img`, the pedal's own image, would go)
+    Rect drawRockingTreadle(NanoImage& img, const char* id, float position, float x, float y, float w, float h)
+    {
+        const Size<uint> size = img.getSize();
+        if (size.getWidth() == 0 || size.getHeight() == 0)
+            return {};
+        const float scale = std::min(w / size.getWidth(), h / size.getHeight());
+        const Rect r { x + (w - size.getWidth() * scale) / 2, y + (h - size.getHeight() * scale) / 2,
+                       size.getWidth() * scale, size.getHeight() * scale };
+        const float f = std::clamp(position, 0.0f, 1.0f) * (kRockFrames - 1);
+        const int k0 = std::min(static_cast<int>(f), kRockFrames - 2);
+        const float t = f - k0;
+        const auto draw = [&](NanoImage* frame, float alpha) {
+            beginPath();
+            rect(r.x, r.y, r.w, r.h);
+            fillPaint(imagePattern(r.x, r.y, r.w, r.h, 0.0f, *frame, alpha));
+            fill();
+        };
+        NanoImage* a = rockFrame(id, k0);
+        if (a == nullptr)
+            return drawImageFit(img, x, y, w, h, 0.0f);
+        draw(a, 1.0f);
+        if (t > 0.002f)
+            if (NanoImage* b = rockFrame(id, k0 + 1))
+                draw(b, t);
+        return r;
+    }
+
     // Draws an image scaled to fit the rect, centred, keeping its aspect ratio; returns where it went
     Rect drawImageFit(NanoImage& img, float x, float y, float w, float h, float radius)
     {
@@ -4974,7 +5092,17 @@ private:
                         float radius, bool interactive, Led led = Led::None, int block = -1,
                         const std::string& title = {})
     {
-        const Rect r = drawImageFit(img, x, y, w, h, radius);
+        // a treadle in the block panel, with its rocking frames (owner, 2026-12-10): drawn where the block has it,
+        // or for the auto pedals where they've moved it
+        const AmpSprites* sprites = spritesOf(img);
+        std::optional<uint32_t> treadle;
+        if (interactive && block >= 0 && sprites != nullptr && hasRockFrames(sprites->id))
+            treadle = treadleParam(block);
+        Rect r;
+        if (treadle)
+            r = drawRockingTreadle(img, sprites->id, rockPosition(block, *treadle), x, y, w, h);
+        else
+            r = drawImageFit(img, x, y, w, h, radius);
         const PedalFace* face = faceOf(img, type);
         if (face == nullptr || r.w <= 0.0f || type == nullptr)
             return;
@@ -4984,8 +5112,16 @@ private:
             const float sx = r.x + face->footswitch.x * r.w, sy = r.y + face->footswitch.y * r.h;
             fHits.push_back({ { sx - sr, sy - sr, 2 * sr, 2 * sr }, Hit::FaceSwitch, block });
         }
+        // the board, over a rocker's toe switch: a press that doesn't move is the switch's (onMouse())
+        if (treadle)
+        {
+            // a rocker is all board; a treadle with a column of knobs has its board on the left (gear_pedals.py's
+            // SIDE_TREADLE_W of its 15.4 cm)
+            const float right = face->knobs.empty() ? 0.96f : 0.66f;
+            fHits.push_back({ { r.x + r.w * 0.03f, r.y + r.h * 0.01f, r.w * (right - 0.03f), r.h * 0.98f }, Hit::Treadle,
+                              block, static_cast<float>(*treadle) });
+        }
         // a rendered head: its lamp lit and its switches on while the block is on; its knobs' pointers turned
-        const AmpSprites* sprites = spritesOf(img);
         NanoImage* pointer = sprites != nullptr ? ampPart(std::string(sprites->id) + "-pointer") : nullptr;
         NanoImage* glow = sprites != nullptr && sprites->led != 0 ? ampPart(std::string(sprites->id) + "-glow") : nullptr;
         if (glow != nullptr && led == Led::On)
@@ -5696,6 +5832,22 @@ private:
             releaseMomentary();
             return true;
         }
+        if (fTreadleParam >= 0)
+        {
+            editParameter(static_cast<uint32_t>(fTreadleParam), false);
+            // a click that didn't rock it, on a rocker's toe: its switch
+            if (fTreadleTravel < 4.0f)
+                for (const HitArea& area : fHits)
+                    if (area.kind == Hit::FaceSwitch && area.index == fTreadleBlock
+                        && area.rect.contains(fTreadlePressX, fTreadlePressY))
+                    {
+                        toggleBlockBypass(fTreadleBlock);
+                        break;
+                    }
+            fTreadleParam = -1;
+            fTreadleBlock = -1;
+            return true;
+        }
         if (fDragParam >= 0)
         {
             editParameter(static_cast<uint32_t>(fDragParam), false);
@@ -6272,6 +6424,12 @@ private:
             return { "Quality", kQualityHelp };
         case Hit::Tracking:
             return { "Tracking", kTrackingHelp };
+        case Hit::Treadle:
+            return { "Treadle",
+                     "Drag up or down to rock the pedal, toe down or heel down, as your foot would (Shift: finely; "
+                     "double-click: back to its default). It shows where the pedal is: on the Auto Wah and Laser "
+                     "Whammy, where the envelope or LFO is rocking it as you play. Click the toe of a wah or volume "
+                     "pedal without dragging to turn it on or off. Right-click to map an expression pedal to it." };
         case Hit::CabImage:
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size()) && isNamAmp(fChain.blocks[hit.index]))
                 return { "Amp Image",
@@ -12474,6 +12632,14 @@ private:
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
     std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)
     std::string fPedalSchemeShown; // the pedal colour scheme the cached rendered pedals are painted in
+    std::map<std::string, std::unique_ptr<NanoImage>> fRockFrames; // the selected treadle's rocking frames
+    std::string fRockId, fRockScheme;                                // whose they are, in what scheme
+    int fTreadleParam = -1;      // a treadle being rocked (Hit::Treadle): the host parameter it moves
+    int fTreadleBlock = -1;      // and its position in the chain
+    float fTreadleLastY = 0.0f;  // the pointer's last height
+    float fTreadleTravel = 0.0f; // how far it has moved since the press (under a few pixels: a click)
+    float fTreadleRange = 1.0f;  // the pixels for the full rock (the board's height)
+    float fTreadlePressX = 0.0f, fTreadlePressY = 0.0f;
     uint64_t fFrame = 0;
     NanoImage fKnobImage, fKnobPointer, fKnobSheen; // the pedal faces' knob, its pointer and its lighting (KnobImages.cpp)
     NanoImage fRimKnob, fRimKnobPointer, fRimKnobColour; // the knob with a glowing rim, tinted per pedal (KnobImages.cpp)

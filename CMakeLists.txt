@@ -343,6 +343,24 @@ add_custom_command(
   DEPENDS ${XYTHOS_PEDAL_LAYER_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the rendered pedals' layers"
   VERBATIM)
+# The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/ (as rendered) and
+# rock/layers/ (recolourable), "<id>-<k>" (tools/blender/render_lineup.py --install); no thumbnails
+foreach(rock IN ITEMS PedalRock PedalRockLayer)
+  if(rock STREQUAL "PedalRock")
+    set(rock_dir resources/pedals/rock)
+  else()
+    set(rock_dir resources/pedals/rock/layers)
+  endif()
+  file(GLOB XYTHOS_${rock}_IMAGES CONFIGURE_DEPENDS ${rock_dir}/*.webp)
+  set(XYTHOS_${rock}_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/${rock}Images.cpp)
+  add_custom_command(
+    OUTPUT ${XYTHOS_${rock}_IMAGES_CPP}
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/${rock_dir} -DOUT=${XYTHOS_${rock}_IMAGES_CPP}
+            -DKIND=${rock} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+    DEPENDS ${XYTHOS_${rock}_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+    COMMENT "Embedding the treadles' rocking frames (${rock})"
+    VERBATIM)
+endforeach()
 
 dpf_add_plugin(xythos
   TARGETS ${XYTHOS_FORMATS}
@@ -358,6 +376,8 @@ dpf_add_plugin(xythos
     ${XYTHOS_AMP_IMAGES_CPP}
     ${XYTHOS_AMP_PART_IMAGES_CPP}
     ${XYTHOS_PEDAL_LAYER_IMAGES_CPP}
+    ${XYTHOS_PedalRock_IMAGES_CPP}
+    ${XYTHOS_PedalRockLayer_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
     src/ui/FontData.cpp

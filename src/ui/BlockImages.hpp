@@ -52,4 +52,16 @@ BuiltinImage builtinPedalLayerImage(const char* name);
 BuiltinImage builtinPedalLayerThumb(const char* name);
 const std::vector<std::string>& builtinPedalLayerIds();
 
+// The treadles' rocking frames (owner, 2026-12-10), "<id>-<k>", k from 0 (heel down) to kRockFrames - 1 (toe down),
+// each the whole pedal cut like its own image: PedalRockImages.cpp as rendered (resources/pedals/rock/), and
+// PedalRockLayerImages.cpp its layers, "<id>-<k>" and "<id>-<k>-tint" (resources/pedals/rock/layers/); generated the
+// same way (tools/blender/render_lineup.py --install); no thumbnails.
+inline constexpr int kRockFrames = 9; // gear_pedals.ROCK_FRAMES
+BuiltinImage builtinPedalRockImage(const char* name);
+BuiltinImage builtinPedalRockThumb(const char* name);
+const std::vector<std::string>& builtinPedalRockIds();
+BuiltinImage builtinPedalRockLayerImage(const char* name);
+BuiltinImage builtinPedalRockLayerThumb(const char* name);
+const std::vector<std::string>& builtinPedalRockLayerIds();
+
 } // namespace xythos

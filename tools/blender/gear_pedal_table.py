@@ -126,8 +126,9 @@ PEDALS = [
     P("polyoctave", "HUDSON", "big", "1a6a7a", "gloss", "cream", 4, "f4f4f4", "ff2a1a", "border"),
     P("pitch", "NUMERA", "compact", "c41a1a", "satin", "soft", 3, "f4f4f4", "ff2a1a", "grid", art_color="8a1010"),
     P("whammy", "NUMERA", "sidetreadle", "c8141a", "gloss", "soft", 2, "f4f4f4", "ff2a1a", None),
-    P("laserwhammy", "NUMERA", "compact", "ff2a6a", "gloss", "soft", 3, "101010", "2a8cff", "bolt",
-      art_color="1a1a1a"),
+    # a treadle like the Whammy's, its knobs, LED and stomp switch in a column (owner, 2026-12-10: the auto pedals
+    # rock their treadle on screen, so they're treadles too)
+    P("laserwhammy", "NUMERA", "sidetreadle", "ff2a6a", "gloss", "soft", 3, "101010", "2a8cff", None),
     P("harmonizer", "KAZE", "plate", "2a2a6a", "metallic", "boss", 3, "f4f4f4", "ff2a1a", None),
     P("strum", "Ventura", "compact", "f0e6cc", "gloss", "chicken", 3, "4a2a10", "ffa21a", "keys",
       art_color="a08a60", knob_r=0.9),
@@ -176,7 +177,7 @@ PEDALS = [
     P("robotfilter", "TREMOR", "compact", "b8bcc4", "metallic", "witch", 3, "101010", "ff2a1a", "grid",
       knob_color="c41a1a", art_color="7a7e86"),
     P("wah", "BARROW", "treadle", "101010", "satin", "soft", 0, "e8e8e8", "ff2a1a", None),
-    P("autowah", "KAZE", "plate", "8ac81a", "metallic", "boss", 3, "101010", "ff2a1a", None),
+    P("autowah", "KAZE", "sidetreadle", "8ac81a", "metallic", "boss", 3, "101010", "ff2a1a", None),   # (as above)
     P("talkbox", "TERRA", "compact", "c42a1a", "satin", "soft", 3, "f4f4f4", "ff2a1a", None),
 
     # ---- spares: NAM pedal captures pick among these (and anything can be picked); many of them drives, mostly metal

@@ -470,6 +470,8 @@ class Head:
         self.rockers = []       # (object, off rotation, on rotation)
         self.switch = None      # world centre and half height of the power rocker
         self.on_box = None      # world (x0, z0, x1, z1) of what the "on" pass changes
+        self.treadle_axle = None  # a pedal's treadle: the world (x, y, z) its board turns about
+        self.treadle_lift = 0.0   # and how far its board stands above the body
 
 
 def build(spec, tex, cache):

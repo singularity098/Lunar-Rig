@@ -524,6 +524,7 @@ public:
                 const float in = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
                 fPosition.setTarget(target(in));
                 const float position = fPosition.next();
+                fShown = position;
                 const float mix = fMix.next();
                 const float level = fLevel.next();
                 const float window = track(in);
@@ -570,6 +571,9 @@ public:
         fSnap = true;
     }
 
+    // Where the treadle is (0 heel .. 1 toe), whatever moves it: the UI rocks the pedal's treadle with it
+    float meter() const override { return fShown; }
+
 private:
     // The pedal position the source asks for now; the envelope follows the input whatever the source, so switching
     // to it doesn't start from silence
@@ -615,6 +619,7 @@ private:
     EnvelopeFollower fEnvelope;
     Lfo fLfo;
     Smoother fPosition, fMix, fLevel;
+    float fShown = 0.0f;
     bool fSnap = true;
 };
 

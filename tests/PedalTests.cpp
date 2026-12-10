@@ -470,6 +470,30 @@ TEST_CASE("auto wah: Pedal follows Position, whatever the playing")
     CHECK(toe - heelQuiet > 10.0);
 }
 
+TEST_CASE("auto wah and laser whammy report where their treadle is, for the UI to rock it")
+{
+    // the auto wah: heel down in silence, toward the toe with loud playing; at Position with Pedal
+    auto wah = make(kAutoWahBlockDescriptor);
+    wah->setParam(kAutoWahParamSensitivity, 20.0f);
+    auto quiet = sine(2000.0, 0.0f, 48000);
+    testing::runBlock(*wah, quiet);
+    CHECK(wah->meter() < 0.05f);
+    auto loud = sine(2000.0, 0.3f, 48000);
+    testing::runBlock(*wah, loud);
+    CHECK(wah->meter() > 0.5f);
+    wah->setParam(kAutoWahParamSource, static_cast<float>(AutoWahSource::Pedal));
+    wah->setParam(kAutoWahParamPosition, 30.0f);
+    testing::runBlock(*wah, loud);
+    CHECK(wah->meter() == doctest::Approx(0.3f).epsilon(0.01));
+
+    // the laser whammy with Pedal: at Position
+    auto laser = make(kLaserWhammyBlockDescriptor);
+    laser->setParam(kLaserWhammyParamSource, 2.0f);
+    laser->setParam(kLaserWhammyParamPosition, 70.0f);
+    testing::runBlock(*laser, loud);
+    CHECK(laser->meter() == doctest::Approx(0.7f).epsilon(0.01));
+}
+
 TEST_CASE("auto wah: the LFO sweeps by itself")
 {
     auto block = make(kAutoWahBlockDescriptor);

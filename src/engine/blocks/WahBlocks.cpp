@@ -249,6 +249,7 @@ public:
             float position = fPosition.next();
             if (fDown && fSource != AutoWahSource::Pedal)
                 position = 1.0f - position;
+            fShown = position;
             const double freq = low * std::pow(ratio, static_cast<double>(position));
             const float mix = fMix.next();
 
@@ -280,6 +281,9 @@ public:
         fSnap = true;
     }
 
+    // Where the treadle is (0 heel .. 1 toe), whatever moves it: the UI rocks the pedal's treadle with it
+    float meter() const override { return fShown; }
+
 private:
     void updateEnvelope() { fEnvelope.prepare(fSampleRate, kAutoWahAttackMs, fDecayMs); }
 
@@ -307,6 +311,7 @@ private:
     EnvelopeFollower fEnvelope;
     Lfo fLfo;
     Smoother fPosition, fMix;
+    float fShown = 0.0f;
     bool fSnap = true;
 };
 
