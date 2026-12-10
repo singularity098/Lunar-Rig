@@ -142,7 +142,8 @@ tools/blender/        Blender renders (pip install bpy): render_pedal.py (the Hu
                       textures, fonts), import_textures.py (the owner's Krea-2 files into textures/, by number), fonts/ (open
                       fonts for the makers' lettering, with their licences), block_names.tsv (the block names for the contact sheets)
 docs/                 Requirements, architecture, the pedal image prompts (PedalImagePrompts.md), the real-gear textures and their
-                      Krea-2 prompts (RealGearTextures.md), and the recordings asked of the owner
+                      Krea-2 prompts (RealGearTextures.md), the Krea-2 prompts for redoing the alien gear in Blender (AlienGearTexturePrompts.txt,
+                      one per line; AlienGearTextureNames.txt names line N's texture; 2026-12-10), and the recordings asked of the owner
                       for note tracking, drop-A 7-string guitar and 5-string bass (RecordingList.md)
 cmake/                EmbedBlockImages.cmake: turns resources/blocks/*.webp into BlockImages.cpp at build time; EmbedFartSamples.cmake the Fart's WAVs
 resources/logo/       The logo: xythos.svg (the master; dark UI) and xythos-light.svg (for light backgrounds, the README), xythos-icon.svg
