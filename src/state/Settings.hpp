@@ -33,12 +33,8 @@ struct Settings {
     // highlight style and colours ("accent", "accentColor", "highlightStyle", "highlightColors", "savedColors"),
     // which are ignored now.
     std::string theme = "Glacier";
-    // The gear's look (owner, 2026-12-09: "Gear type: Normal or Alien"): false shows the gear rendered after real makers'
-    // (tools/blender/render_lineup.py), true the alien Krea-2 photos from before, for every block
-    bool alienGear = false;
-    // The rendered pedals' colours (owner, 2026-12-10; pedals::schemeNames()): "Match theme" (the theme's scheme),
-    // "Original", "Blackout", "Neon Noir", "Monochrome + Red", or a theme's scheme by its name
-    std::string pedalScheme = "Match theme";
+    // (The gear type, "alienGear", and the pedal colour schemes, "pedalScheme", are gone, owner 2026-12-10: alien
+    // pedals with real amps and cabinets only; their keys are ignored.)
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)
     bool embedFiles = true;      // exported presets carry the files they use (saved ones never do)
     std::string defaultPreset;   // loaded into new plugin instances; empty for none

@@ -218,7 +218,6 @@ add_library(xythos-engine STATIC
   src/state/ChainMigration.cpp
   src/state/ChainState.cpp
   src/state/Ink.cpp
-  src/state/PedalSchemes.cpp
   src/state/Library.cpp
   src/state/LibraryScanner.cpp
   src/state/AudioFile.cpp
@@ -323,35 +322,17 @@ add_custom_command(
   COMMENT "Embedding the rendered amp heads' parts"
   VERBATIM)
 
-# The rendered pedals' recolourable layers (the pedal colour schemes): resources/pedals/layers/
-# (tools/blender/render_lineup.py --install)
-file(GLOB XYTHOS_PEDAL_LAYER_IMAGES CONFIGURE_DEPENDS resources/pedals/layers/*.webp resources/pedals/layers/thumbs/*.webp)
-set(XYTHOS_PEDAL_LAYER_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalLayerImages.cpp)
+# The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"
+# (tools/blender/render_alien.py --install); no thumbnails
+file(GLOB XYTHOS_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp)
+set(XYTHOS_PEDAL_ROCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalRockImages.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_PEDAL_LAYER_IMAGES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals/layers
-          -DOUT=${XYTHOS_PEDAL_LAYER_IMAGES_CPP} -DKIND=PedalLayer -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_PEDAL_LAYER_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  COMMENT "Embedding the rendered pedals' layers"
+  OUTPUT ${XYTHOS_PEDAL_ROCK_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals/rock -DOUT=${XYTHOS_PEDAL_ROCK_IMAGES_CPP}
+          -DKIND=PedalRock -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${XYTHOS_PEDAL_ROCK_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  COMMENT "Embedding the treadles' rocking frames"
   VERBATIM)
-# The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/ (as rendered) and
-# rock/layers/ (recolourable), "<id>-<k>" (tools/blender/render_lineup.py --install); no thumbnails
-foreach(rock IN ITEMS PedalRock PedalRockLayer)
-  if(rock STREQUAL "PedalRock")
-    set(rock_dir resources/pedals/rock)
-  else()
-    set(rock_dir resources/pedals/rock/layers)
-  endif()
-  file(GLOB XYTHOS_${rock}_IMAGES CONFIGURE_DEPENDS ${rock_dir}/*.webp)
-  set(XYTHOS_${rock}_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/${rock}Images.cpp)
-  add_custom_command(
-    OUTPUT ${XYTHOS_${rock}_IMAGES_CPP}
-    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/${rock_dir} -DOUT=${XYTHOS_${rock}_IMAGES_CPP}
-            -DKIND=${rock} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-    DEPENDS ${XYTHOS_${rock}_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-    COMMENT "Embedding the treadles' rocking frames (${rock})"
-    VERBATIM)
-endforeach()
 
 dpf_add_plugin(xythos
   TARGETS ${XYTHOS_FORMATS}
@@ -365,9 +346,7 @@ dpf_add_plugin(xythos
     ${XYTHOS_PEDAL_IMAGES_CPP}
     ${XYTHOS_AMP_IMAGES_CPP}
     ${XYTHOS_AMP_PART_IMAGES_CPP}
-    ${XYTHOS_PEDAL_LAYER_IMAGES_CPP}
-    ${XYTHOS_PedalRock_IMAGES_CPP}
-    ${XYTHOS_PedalRockLayer_IMAGES_CPP}
+    ${XYTHOS_PEDAL_ROCK_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
     src/ui/FontData.cpp
@@ -379,7 +358,6 @@ dpf_add_plugin(xythos
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
     src/ui/LedFlare.cpp
-    src/ui/PedalTint.cpp
     src/ui/TextEdit.cpp
     src/ui/Tone3000Logos.cpp
     src/ui/Tone3000Platform.cpp
@@ -441,7 +419,6 @@ if(XYTHOS_BUILD_TESTS)
     tests/ParamHelpTests.cpp
     tests/PedalFaceTests.cpp
     tests/LedFlareTests.cpp
-    tests/PedalSchemeTests.cpp
     tests/PhaseCheckTests.cpp
     tests/PedalTests.cpp
     tests/PolyTrackingTests.cpp
@@ -476,7 +453,6 @@ if(XYTHOS_BUILD_TESTS)
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
     src/ui/LedFlare.cpp
-    src/ui/PedalTint.cpp
     src/ui/RasterImage.cpp
     src/ui/TextEdit.cpp
     src/ui/WebpImage.cpp)

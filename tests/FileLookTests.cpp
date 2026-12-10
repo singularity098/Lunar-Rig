@@ -139,43 +139,11 @@ TEST_CASE("cab image ids: sizes, and in their numbers' order")
     CHECK(cabImagesOfSize(ids, "4x12") == std::vector<std::string> { "4x12-1", "4x12-2", "4x12-10" });
     CHECK(cabImagesOfSize(ids, "1x10").empty());
 
-    // every size has images, and every image a size (the photos; the rendered cabinets, "r<size>-<n>", below)
-    std::vector<std::string> all = cabIds();
-    std::erase_if(all, [](const std::string& id) { return imageInLook(id, GearLook::Real); });
-    size_t count = 0;
-    for (const char* size : kCabSizes)
-    {
-        CAPTURE(size);
-        const std::vector<std::string> sized = cabImagesOfSize(all, size);
-        CHECK_FALSE(sized.empty());
-        for (size_t i = 0; i < sized.size(); ++i)
-            CHECK(sized[i] == std::string(size) + "-" + std::to_string(i + 1)); // numbered 1, 2, 3...
-        count += sized.size();
-    }
-    CHECK(count == all.size());
-}
-
-TEST_CASE("each image belongs to one look")
-{
-    for (const char* id : { "darksun-1", "head-3", "combo-2", "dscombo-1", "hstack-9", "dsstack-1", "rpedal-104",
-                            "dspedal-2", "r4x12-1", "r8x10-2", "r1x15-1" })
-    {
-        CAPTURE(id);
-        CHECK(imageInLook(id, GearLook::Real));
-        CHECK_FALSE(imageInLook(id, GearLook::Alien));
-    }
-    for (const char* id : { "amp-1", "stack-3", "pedal-14", "apedal-7", "acombo-2", "4x12-1", "1x10-2", "fuzz", "overdrive" })
-    {
-        CAPTURE(id);
-        CHECK(imageInLook(id, GearLook::Alien));
-        CHECK_FALSE(imageInLook(id, GearLook::Real));
-    }
 }
 
 TEST_CASE("the rendered cabinets: every image a size, numbered 1, 2, 3...")
 {
     std::vector<std::string> all = cabIds();
-    std::erase_if(all, [](const std::string& id) { return !imageInLook(id, GearLook::Real); });
     size_t count = 0;
     for (const char* size : kRenderedCabSizes)
     {
@@ -185,15 +153,12 @@ TEST_CASE("the rendered cabinets: every image a size, numbered 1, 2, 3...")
         count += sized.size();
     }
     CHECK(count == all.size());
-    if (all.empty())
-        return; // not rendered yet
-    CHECK_FALSE(cabImagesOfSize(all, "r4x12").empty());
-    // a 4x12 for most IRs, the size its name gives for the rest; the photos in the Alien look
+    REQUIRE_FALSE(cabImagesOfSize(all, "r4x12").empty());
+    // a 4x12 for most IRs, the size its name gives for the rest
     for (int i = 0; i < 500; ++i)
     {
         const std::string key = "hash " + std::to_string(i);
         CHECK(cabImageSize(defaultCabImage(key, "Some IR", cabIds())) == "r4x12");
-        CHECK(cabImageSize(defaultCabImage(key, "Some IR", cabIds(), GearLook::Alien)) == "4x12");
         if (!cabImagesOfSize(all, "r8x10").empty())
             CHECK(cabImageSize(defaultCabImage(key, "SVT 8x10", cabIds())) == "r8x10");
     }
@@ -216,27 +181,27 @@ TEST_CASE("each IR gets a 4x12 cab image from its hash, or one of the size its n
 {
     const std::vector<std::string> ids = cabIds();
     REQUIRE_FALSE(ids.empty());
-    CHECK(defaultCabImage("", "", {}, GearLook::Alien).empty());
-    CHECK(defaultCabImage("", "", ids, GearLook::Alien) == "4x12-1"); // no file
+    CHECK(defaultCabImage("", "", {}).empty());
+    CHECK(defaultCabImage("", "", ids) == "r4x12-1"); // no file
 
     // the same file always gets the same cab
     const std::string hash = "00112233445566778899aabbccddeeff";
-    CHECK(defaultCabImage(hash, "Room", ids, GearLook::Alien) == defaultCabImage(hash, "Room", ids, GearLook::Alien));
+    CHECK(defaultCabImage(hash, "Room", ids) == defaultCabImage(hash, "Room", ids));
 
     // spread over every 4x12; a size in the name keeps it to that size
-    const std::vector<std::string> fours = cabImagesOfSize(ids, "4x12"); // the photos
+    const std::vector<std::string> fours = cabImagesOfSize(ids, "r4x12");
     REQUIRE_FALSE(fours.empty());
     std::map<std::string, int> uses;
     for (int i = 0; i < 4000; ++i)
     {
         const std::string key = "hash " + std::to_string(i);
-        ++uses[defaultCabImage(key, "Some IR", ids, GearLook::Alien)];
-        CHECK(cabImageSize(defaultCabImage(key, "Some 2x10 IR", ids, GearLook::Alien)) == "2x10");
+        ++uses[defaultCabImage(key, "Some IR", ids)];
+        CHECK(cabImageSize(defaultCabImage(key, "Some 2x10 IR", ids)) == "r2x10");
     }
     CHECK(uses.size() == fours.size());
     for (const auto& [id, n] : uses)
     {
-        CHECK(cabImageSize(id) == "4x12");
+        CHECK(cabImageSize(id) == "r4x12");
         CHECK(n > 4000 / static_cast<int>(fours.size()) / 3);
     }
 }
@@ -264,26 +229,6 @@ TEST_CASE("each NAM pedal gets a generic pedal image from its hash, spread over 
     CHECK(uses.size() == ids.size());
     for (const auto& [id, n] : uses)
         CHECK(n > 10000 / static_cast<int>(ids.size()) / 3);
-}
-
-TEST_CASE("with rendered pedals, NAM pedals and pedals without a photo get one of them")
-{
-    std::vector<std::string> all, rendered;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_PEDAL_IMAGES))
-        if (entry.path().extension() == ".webp")
-            all.push_back(entry.path().stem().string());
-    for (const std::string& id : all)
-        if (id.starts_with("dspedal-") || id.starts_with("rpedal-"))
-            rendered.push_back(id);
-    REQUIRE(rendered.size() >= 6);
-    CHECK(defaultPedalImage("", all) == "dspedal-1");
-    std::map<std::string, int> uses;
-    for (int i = 0; i < 2000; ++i)
-        ++uses[defaultPedalImage("hash " + std::to_string(i), all)];
-    CHECK(uses.size() == rendered.size()); // every rendered one comes up, and only those
-    for (const auto& [id, n] : uses)
-        CHECK(imageInLook(id, GearLook::Real));
-    CHECK(defaultPedalImage("", all, GearLook::Alien) == "pedal-1");
 }
 
 TEST_CASE("a NAM file's name says whether it's a combo")
@@ -342,68 +287,6 @@ TEST_CASE("each NAM amp gets a rendered Darksun head from its hash, matching the
     CHECK(uses.size() == heads.size());
 }
 
-TEST_CASE("without rendered heads, a NAM amp gets an amp head photo from its hash, matching the style its name suggests")
-{
-    std::vector<std::string> all, ids; // every photo in the folder, and the heads among them
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
-        if (entry.path().extension() == ".webp" && !entry.path().stem().string().starts_with("darksun-"))
-            all.push_back(entry.path().stem().string());
-    for (const std::string& id : all)
-        if (id.starts_with("amp-"))
-            ids.push_back(id);
-    REQUIRE(ids.size() >= 78);
-    CHECK(defaultAmpImage("", "x", {}, GearLook::Alien).empty());
-    CHECK(defaultAmpImage("", "x", all, GearLook::Alien) == "amp-1");
-    for (const std::string& id : ids)
-        CHECK(ampImageStyle(id) != 0u);
-    // the half stacks in the same folder never come up as a head, and don't change the heads' picks
-    for (int i = 0; i < 200; ++i)
-        CHECK(defaultAmpImage("hash " + std::to_string(i), "My Amp", all, GearLook::Alien)
-              == defaultAmpImage("hash " + std::to_string(i), "My Amp", ids, GearLook::Alien));
-
-    const std::string hash = "00112233445566778899aabbccddeeff";
-    std::vector<std::string> reversed(ids.rbegin(), ids.rend());
-    CHECK(defaultAmpImage(hash, "Amp", ids, GearLook::Alien) == defaultAmpImage(hash, "Amp", reversed, GearLook::Alien));
-    for (int i = 0; i < 200; ++i)
-    {
-        const std::string key = "hash " + std::to_string(i);
-        CHECK((ampImageStyle(defaultAmpImage(key, "Brutal Djent", ids, GearLook::Alien)) & kAmpExtreme) != 0u);
-        CHECK((ampImageStyle(defaultAmpImage(key, "Twin Clean", ids, GearLook::Alien)) & kAmpClean) != 0u);
-        CHECK((ampImageStyle(defaultAmpImage(key, "Jazz", ids, GearLook::Alien)) & kAmpJazz) != 0u);
-    }
-    // a name that says nothing: any head
-    std::map<std::string, int> uses;
-    for (int i = 0; i < 10000; ++i)
-        ++uses[defaultAmpImage("hash " + std::to_string(i), "My Amp", ids, GearLook::Alien)];
-    CHECK(uses.size() == ids.size());
-}
-
-TEST_CASE("each NAM amp with its cab gets a half stack from its hash")
-{
-    std::vector<std::string> all, stacks;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
-        if (entry.path().extension() == ".webp")
-            all.push_back(entry.path().stem().string());
-    for (const std::string& id : all)
-        if (id.starts_with("stack-"))
-            stacks.push_back(id);
-    REQUIRE(stacks.size() >= 34);
-    CHECK(defaultStackImage("", {}).empty());
-    CHECK(defaultStackImage("", { "amp-1", "amp-2" }).empty());
-    // the photographed half stacks (with the rendered ones there, those win: below)
-    std::erase_if(all, [](const std::string& id) { return imageInLook(id, GearLook::Real); });
-    CHECK(defaultStackImage("", all) == "stack-1");
-    const std::string hash = "00112233445566778899aabbccddeeff";
-    std::vector<std::string> reversed(all.rbegin(), all.rend());
-    CHECK(defaultStackImage(hash, all) == defaultStackImage(hash, reversed));
-    std::map<std::string, int> uses;
-    for (int i = 0; i < 10000; ++i)
-        ++uses[defaultStackImage("hash " + std::to_string(i), all)];
-    CHECK(uses.size() == stacks.size()); // every one comes up, and only half stacks
-    for (const auto& [id, n] : uses)
-        CHECK(id.starts_with("stack-"));
-}
-
 TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, or a combo when its name says so")
 {
     std::vector<std::string> all;
@@ -426,9 +309,7 @@ TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, o
         CHECK((id.starts_with("dsstack-") || id.starts_with("hstack-")));
     for (const auto& [id, n] : combos)
         CHECK((id.starts_with("dscombo-") || id.starts_with("combo-")));
-    CHECK(defaultStackImage("", all, "JCM800", GearLook::Alien) == "stack-1");
-    // a combo's name gets an alien combo (owner, 2026-12-10)
-    CHECK(defaultStackImage("", all, "Twin Reverb combo", GearLook::Alien).starts_with("acombo-"));
+    CHECK(defaultStackImage("", { "head-1", "darksun-2" }).empty());
     CHECK(stacks.size() >= 6);
     CHECK(combos.size() >= 6);
 }
@@ -456,11 +337,12 @@ TEST_CASE("the maker a NAM model's or IR's path names, by a real brand or model"
     CHECK(makerInPath("~/NAM/EVH 5150 III Red.nam") == "Rift");                 // the model before "5150"
     CHECK(makerInPath("~/NAM/5150 Lead.nam") == "Talon");
     CHECK(makerInPath("~/NAM/6505+ Rhythm.nam") == "Talon");
-    CHECK(makerInPath("~/NAM/Boss HM-2 Full.nam") == "Hellion");                // the model before the maker
-    CHECK(makerInPath("~/NAM/Boss DS-1.nam") == "Kaze");
-    CHECK(makerInPath("~/NAM/Pedals/TS9 Tight.nam") == "Arata");
-    CHECK(makerInPath("~/NAM/Pedals/Pro Co RAT 2.nam") == "Vermin");
-    CHECK(makerInPath("~/NAM/Big_Muff_Pi.nam") == "Hudson");
+    CHECK(makerInPath("~/NAM/Marshall Guv'nor.nam") == "Monarch");              // a pedal by a maker with amps
+    // pedal makers have no gear of ours (owner, 2026-12-10: alien pedals only), so they name none, and don't hide
+    // an amp named after them
+    CHECK(makerInPath("~/NAM/Boss HM-2 Full.nam").empty());
+    CHECK(makerInPath("~/NAM/Pedals/TS9 Tight.nam").empty());
+    CHECK(makerInPath("~/NAM/TS9 into 5150.nam") == "Talon");
     CHECK(makerInPath("~/IRs/Ampeg SVT 8x10 SM57.wav") == "Bastion");
     CHECK(makerInPath("~/IRs/Vox AC30 2x12.wav") == "Lyra");
     CHECK(makerInPath("~/IRs/Fender Twin Reverb.wav") == "Ventura");
@@ -492,30 +374,26 @@ TEST_CASE("a NAM model or IR naming a real maker gets one of ours after it, the 
     {
         const std::string key = "hash " + std::to_string(i);
         // heads: the maker before the style
-        CHECK(makerOf(defaultAmpImage(key, "JCM800 Clean", amps, GearLook::Real, "Monarch", gearMaker)) == "Monarch");
-        CHECK(makerOf(defaultAmpImage(key, "Lead", amps, GearLook::Real, "Darksun", gearMaker)) == "Darksun");
+        CHECK(makerOf(defaultAmpImage(key, "JCM800 Clean", amps, "Monarch", gearMaker)) == "Monarch");
+        CHECK(makerOf(defaultAmpImage(key, "Lead", amps, "Darksun", gearMaker)) == "Darksun");
         // half stacks, and combos for a combo; a maker without combos gives its half stack
-        CHECK(makerOf(defaultStackImage(key, amps, "Lead", GearLook::Real, "Ironclad", gearMaker)) == "Ironclad");
-        const std::string vox = defaultStackImage(key, amps, "AC30 Top Boost", GearLook::Real, "Lyra", gearMaker);
+        CHECK(makerOf(defaultStackImage(key, amps, "Lead", "Ironclad", gearMaker)) == "Ironclad");
+        const std::string vox = defaultStackImage(key, amps, "AC30 Top Boost", "Lyra", gearMaker);
         CHECK(makerOf(vox) == "Lyra");
         CHECK(cabImageSize(vox) == "combo");
-        CHECK(makerOf(defaultStackImage(key, amps, "Combo", GearLook::Real, "Aurum", gearMaker)) == "Aurum");
+        CHECK(makerOf(defaultStackImage(key, amps, "Combo", "Aurum", gearMaker)) == "Aurum");
         // cabinets of that maker, of the size the name gives if it has one
-        const std::string svt = defaultCabImage(key, "SVT 8x10", cabs, GearLook::Real, "Bastion", gearMaker);
+        const std::string svt = defaultCabImage(key, "SVT 8x10", cabs, "Bastion", gearMaker);
         CHECK(makerOf(svt) == "Bastion");
-        // pedal captures among the maker's spares
-        CHECK(makerOf(defaultPedalImage(key, pedals, GearLook::Real, "Hellion", gearMaker)) == "Hellion");
         // the same file, the same image
-        CHECK(defaultAmpImage(key, "Lead", amps, GearLook::Real, "Monarch", gearMaker)
-              == defaultAmpImage(key, "Lead", amps, GearLook::Real, "Monarch", gearMaker));
-        // a maker with none of that kind changes nothing; nor does the Alien look
-        CHECK(defaultAmpImage(key, "Lead", amps, GearLook::Real, "Hudson", gearMaker)
+        CHECK(defaultAmpImage(key, "Lead", amps, "Monarch", gearMaker)
+              == defaultAmpImage(key, "Lead", amps, "Monarch", gearMaker));
+        // a maker with none of that kind changes nothing
+        CHECK(defaultAmpImage(key, "Lead", amps, "Sora", gearMaker)
               == defaultAmpImage(key, "Lead", amps));
-        CHECK(defaultAmpImage(key, "Lead", amps, GearLook::Alien, "Monarch", gearMaker)
-              == defaultAmpImage(key, "Lead", amps, GearLook::Alien));
-        CHECK(defaultCabImage(key, "Cab", cabs, GearLook::Real, "Kaze", gearMaker) == defaultCabImage(key, "Cab", cabs));
+        CHECK(defaultCabImage(key, "Cab", cabs, "Nobody", gearMaker) == defaultCabImage(key, "Cab", cabs));
     }
-    // every maker the names give is one of ours that has gear (heads, combos, cabinets, half stacks or spare pedals)
+    // every maker the names give is one of ours that has gear (heads, combos, cabinets or half stacks)
     std::set<std::string> ours;
     for (const auto* ids : { &amps, &cabs, &pedals })
         for (const std::string& id : *ids)
@@ -523,9 +401,7 @@ TEST_CASE("a NAM model or IR naming a real maker gets one of ours after it, the 
                 ours.insert(maker);
     for (const char* name : { "Marshall", "Orange", "Peavey", "EVH", "Mesa", "Engl", "Diezel", "Soldano", "Bogner",
                               "Friedman", "Randall", "Hiwatt", "Dumble", "Two-Rock", "Fender", "Laney", "Ampeg",
-                              "Gallien", "Vox", "Roland", "Darkglass", "Blackstar", "Boss", "Ibanez", "EHX", "MXR",
-                              "ZVex", "Walrus", "Strymon", "EarthQuaker", "Mooer", "Behringer",
-                              "TC Electronic", "Fortin", "HM-2", "Fuzz Face", "RAT" })
+                              "Gallien", "Vox", "Roland", "Darkglass", "Blackstar", "Guv'nor", "B7K" })
     {
         CAPTURE(name);
         const std::string maker(makerInPath(name));

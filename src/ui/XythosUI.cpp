@@ -21,7 +21,6 @@
 #include "ParamHelp.hpp"
 #include "LedFlare.hpp"
 #include "PedalFaces.hpp"
-#include "PedalTint.hpp"
 #include "TextEdit.hpp"
 #include "Tone3000Logos.hpp"
 #include "Tone3000Platform.hpp"
@@ -40,7 +39,6 @@
 #include "state/ChainMigration.hpp"
 #include "state/ChainState.hpp"
 #include "state/Ink.hpp"
-#include "state/PedalSchemes.hpp"
 #include "state/Library.hpp"
 #include "state/LibraryScanner.hpp"
 #include "state/AudioFile.hpp"
@@ -266,10 +264,8 @@ enum class Hit {
     SettingsLevel,  // index: 0/1 the NAM level down/up, 2/3 the IR level down/up
     SettingsParallel,
     SettingsTheme,  // index = position in ink::themes()
-    SettingsPedalScheme, // index = -1 for the previous scheme, 1 for the next
     SettingsUpdates, // the update check on/off
     SettingsTouch,  // touch mode on/off
-    SettingsGear,   // gear type: index 0 Normal (rendered real gear), 1 Alien (the photos from before)
     UpdateOpen,     // the update banner: open the release page
     UpdateDismiss,  // the update banner's ×: hide it for this version
     PresetMenu,
@@ -920,7 +916,6 @@ protected:
         this->scale(scale, scale);
         currentTransform(fFrameXform);
         updateInkImage();
-        refreshPedalScheme();
         fontSize(14.0f);
 
         drawBackground();
@@ -1255,17 +1250,6 @@ protected:
             return true;
         }
 
-        case Hit::SettingsPedalScheme: {
-            const std::vector<std::string>& names = pedals::schemeNames();
-            const auto at = std::find(names.begin(), names.end(), fSettings.pedalScheme);
-            const int n = static_cast<int>(names.size());
-            const int current = at == names.end() ? 0 : static_cast<int>(at - names.begin());
-            const std::string next = names[static_cast<size_t>(((current + hit->index) % n + n) % n)];
-            updateSettings([next](Settings& settings) { settings.pedalScheme = next; });
-            repaint();
-            return true;
-        }
-
         case Hit::SettingsTheme:
             if (hit->index >= 0 && hit->index < static_cast<int>(ink::themes().size()))
                 updateSettings([name = std::string(ink::themes()[hit->index].name)](Settings& settings) {
@@ -1553,13 +1537,6 @@ protected:
         case Hit::SettingsUpdates:
             updateSettings([](Settings& settings) { settings.checkUpdates = !settings.checkUpdates; });
             return true;
-
-        case Hit::SettingsGear: {
-            const bool alien = hit->index == 1;
-            updateSettings([alien](Settings& settings) { settings.alienGear = alien; });
-            repaint();
-            return true;
-        }
 
         case Hit::SettingsTouch:
             updateSettings([](Settings& settings) { settings.touchMode = !settings.touchMode; });
@@ -2867,15 +2844,11 @@ private:
     std::vector<std::string> cabSizes() const
     {
         std::vector<std::string> sizes;
-        if (gearLook() == GearLook::Real && !cabImagesOfSize(builtinCabIds(), "r4x12").empty())
-            for (const char* size : kRenderedCabSizes)
-                sizes.push_back(std::string("r") + size);
-        else
-            for (const char* size : kCabSizes)
-                sizes.emplace_back(size);
+        for (const char* size : kRenderedCabSizes)
+            sizes.push_back(std::string("r") + size);
         return sizes;
     }
-    size_t bassCabSizes() const { return cabSizes().size() == kRenderedCabSizes.size() ? kRenderedBassCabSizes : kBassCabSizes; }
+    static size_t bassCabSizes() { return kRenderedBassCabSizes; }
 
     const BlockState* imagesBlock() const
     {
@@ -3703,6 +3676,7 @@ private:
         static constexpr std::pair<const char*, const char*> kTreadles[] = {
             { "wah", "Position" }, { "whammy", "Position" }, { "volume", "Volume" },
             { "autowah", "Position" }, { "laserwhammy", "Position" }, // (owner, 2026-12-10: treadles too)
+            { "talkbox", "Position" },                                // (owner, 2026-12-10: like the Auto Wah)
         };
         if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
             return std::nullopt;
@@ -4424,8 +4398,7 @@ private:
         return typeImage(BlockRegistry::builtin().find(block.typeId), thumb);
     }
 
-    // A block type's built-in image: in the Real look (owner, 2026-12-09) its own rendered pedal (renderedTypePedal()),
-    // in the Alien look its alien one (alienTypePedal(); owner, 2026-12-10: the photos redone in Blender), or the one
+    // A block type's built-in image: its own alien pedal (alienTypePedal(); owner, 2026-12-10), or the one
     // the user picked for the type (Settings::pedalImages["type:<typeId>"]); a pedal without one shows a generic pedal
     // picked by its typeId. NAM and IR blocks have none of their own.
     NanoImage* typeImage(const BlockDescriptor* type, bool thumb)
@@ -4434,34 +4407,28 @@ private:
             return nullptr;
         if (NanoImage* img = pedalImage(typePedalImageFor(type->typeId), thumb))
             return img;
-        return pedalImage(defaultPedalImage(type->typeId, sparePedalIds(), gearLook()), thumb);
+        return pedalImage(defaultPedalImage(type->typeId, sparePedalIds()), thumb);
     }
-
-    // The look the gear has (Settings::alienGear)
-    GearLook gearLook() const { return fSettings.alienGear ? GearLook::Alien : GearLook::Real; }
 
     // What a pedal type's picked image is kept under in Settings::pedalImages
     static constexpr std::string_view kTypePickPrefix = "type:";
     static std::string typePickKey(const std::string& typeId) { return std::string(kTypePickPrefix) + typeId; }
     static bool isTypePickKey(const std::string& key) { return key.rfind(kTypePickPrefix, 0) == 0; }
 
-    // The pedal a pedal type shows in the gear's look: the user's pick, else its own; "" if there's none
+    // The pedal a pedal type shows: the user's pick, else its own; "" if there's none
     std::string typePedalImageFor(const std::string& typeId) const
     {
         const std::vector<std::string>& ids = builtinPedalIds();
         const auto has = [&](const std::string& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
         const auto picked = fSettings.pedalImages.find(typePickKey(typeId));
-        if (picked != fSettings.pedalImages.end() && imageInLook(picked->second, gearLook()) && has(picked->second))
+        if (picked != fSettings.pedalImages.end() && has(picked->second))
             return picked->second;
         const char* own = ownTypePedal(typeId.c_str());
         return own != nullptr && has(own) ? std::string(own) : std::string();
     }
 
-    // A pedal type's own pedal in the gear's look
-    const char* ownTypePedal(const char* typeId) const
-    {
-        return gearLook() == GearLook::Alien ? alienTypePedal(typeId) : renderedTypePedal(typeId);
-    }
+    // A pedal type's own alien pedal
+    static const char* ownTypePedal(const char* typeId) { return alienTypePedal(typeId); }
 
     // The generic pedals: the built-in pedal images but the block types' own rendered ones (the spares among those
     // rendered, and every photo), which NAM pedal captures and pedals with no image pick from
@@ -4515,7 +4482,7 @@ private:
     {
         const std::vector<std::string>& ids = builtinAmpIds();
         const auto picked = fSettings.ampImages.find(cabKey(hash, path));
-        if (picked != fSettings.ampImages.end() && imageInLook(picked->second, gearLook())
+        if (picked != fSettings.ampImages.end()
             && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
         return defaultAmpImageFor(hash, path, stack);
@@ -4526,11 +4493,11 @@ private:
         const std::vector<std::string>& ids = builtinAmpIds();
         if (stack)
             if (std::string id = defaultStackImage(cabKey(hash, path), ids,
-                                                   path.empty() ? std::string() : fileStem(path), gearLook(),
+                                                   path.empty() ? std::string() : fileStem(path),
                                                    makerOfPath(path), gearMaker);
                 !id.empty())
                 return id;
-        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook(),
+        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids,
                                makerOfPath(path), gearMaker);
     }
 
@@ -4575,7 +4542,7 @@ private:
             return typePedalImageFor(hash.substr(kTypePickPrefix.size()));
         const std::vector<std::string>& ids = builtinPedalIds();
         const auto picked = fSettings.pedalImages.find(cabKey(hash, path));
-        if (picked != fSettings.pedalImages.end() && imageInLook(picked->second, gearLook())
+        if (picked != fSettings.pedalImages.end()
             && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
         return defaultPedalImageFor(hash, path);
@@ -4588,7 +4555,7 @@ private:
             const char* own = ownTypePedal(hash.c_str() + kTypePickPrefix.size());
             return own != nullptr ? std::string(own) : std::string();
         }
-        return defaultPedalImage(cabKey(hash, path), sparePedalIds(), gearLook(), makerOfPath(path), gearMaker);
+        return defaultPedalImage(cabKey(hash, path), sparePedalIds());
     }
 
     std::string pedalImageFor(const BlockState& block) const
@@ -4621,10 +4588,10 @@ private:
     {
         const std::vector<std::string>& ids = builtinCabIds();
         const auto picked = fSettings.cabImages.find(cabKey(hash, path));
-        if (picked != fSettings.cabImages.end() && imageInLook(picked->second, gearLook())
+        if (picked != fSettings.cabImages.end()
             && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
-        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook(),
+        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids,
                                makerOfPath(path), gearMaker);
     }
 
@@ -4743,7 +4710,7 @@ private:
         {
             const BuiltinImage builtin = builtinData(typeId, false);
             it = fBuiltinImages.emplace(typeId, CachedImage { std::make_unique<NanoImage>(), 0 }).first;
-            if (!loadTintedPedal(*it->second.image, typeId, false) && builtin.data != nullptr)
+            if (builtin.data != nullptr)
                 loadImage(*it->second.image, builtin.data, builtin.size);
             if (!it->second.image->isValid())
                 return nullptr; // stays in the map, empty, so it isn't looked up again
@@ -4782,7 +4749,7 @@ private:
         {
             it = fBuiltinThumbs.emplace(typeId, std::make_unique<NanoImage>()).first;
             const BuiltinImage builtin = builtinData(typeId, true);
-            if (!loadTintedPedal(*it->second, typeId, true) && builtin.data != nullptr)
+            if (builtin.data != nullptr)
                 loadImage(*it->second, builtin.data, builtin.size);
         }
         return it->second->isValid() ? it->second.get() : nullptr;
@@ -4862,109 +4829,9 @@ private:
         return result;
     }
 
-    // ---- the pedal colour schemes (owner, 2026-12-10; src/state/PedalSchemes.*, PedalTint.*)
-
-    // The scheme the rendered pedals are painted in: Settings::pedalScheme with the theme (Original in the Alien look,
-    // which shows none of them)
-    std::string pedalScheme() const
-    {
-        if (gearLook() == GearLook::Alien)
-            return std::string(pedals::kOriginal);
-        return pedals::resolveScheme(fSettings.pedalScheme, fSettings.theme);
-    }
-
-    // Whether a rendered pedal has recolourable layers
-    static bool hasPedalLayers(const char* id)
-    {
-        return builtinPedalLayerImage(id).data != nullptr && builtinPedalLayerImage((std::string(id) + "-tint").c_str()).data != nullptr;
-    }
-
-    // What a rendered pedal does, as a scheme's group (pedals::kGroups): its block type's category, drives for the
-    // spares (NAM pedal captures, mostly drives)
-    static int pedalGroup(const std::string& id)
-    {
-        static const std::map<std::string, Category> byImage = [] {
-            std::map<std::string, Category> out;
-            for (const BlockDescriptor* type : BlockRegistry::builtin().types())
-                if (const char* image = renderedTypePedal(type->typeId))
-                    out.emplace(image, type->category);
-            return out;
-        }();
-        const auto it = byImage.find(id);
-        if (it == byImage.end())
-            return 0;
-        switch (it->second)
-        {
-        case Category::Dynamics: return 1;
-        case Category::Eq: return 2;
-        case Category::Modulation: return 3;
-        case Category::Reverb: return 4;
-        case Category::Delay: return 5;
-        case Category::Pitch: return 6;
-        case Category::Synth: return 7;
-        case Category::Filter:
-        case Category::Wah: return 8;
-        default: return 0;
-        }
-    }
-
-    // A rendered pedal's colours in the current scheme (not Original)
-    pedals::Colours pedalColours(const std::string& id) const
-    {
-        const size_t dash = id.rfind('-');
-        const uint32_t seed = dash == std::string::npos ? 0u : static_cast<uint32_t>(std::atoi(id.c_str() + dash + 1));
-        return pedals::schemeColours(pedalScheme(), pedalGroup(id), seed);
-    }
-
-    // Loads a built-in pedal image (`key`, kPedalKey and its id) painted in the scheme's colours, if it's a rendered
-    // pedal with layers and the scheme isn't Original; false otherwise (the image is loaded as it is)
-    bool loadTintedPedal(NanoImage& img, const std::string& key, bool thumb)
-    {
-        if (!key.starts_with(kPedalKey) || pedalScheme() == pedals::kOriginal)
-            return false;
-        const std::string id = key.substr(kPedalKey.size());
-        if (!hasPedalLayers(id.c_str()))
-            return false;
-        const std::string tintId = id + "-tint";
-        const BuiltinImage base = thumb ? builtinPedalLayerThumb(id.c_str()) : builtinPedalLayerImage(id.c_str());
-        const BuiltinImage layers = thumb ? builtinPedalLayerThumb(tintId.c_str()) : builtinPedalLayerImage(tintId.c_str());
-        RgbaImage baseImage, layerImage, out;
-        if (base.data == nullptr || layers.data == nullptr || !decodeWebp(base.data, base.size, baseImage)
-            || !decodeWebp(layers.data, layers.size, layerImage))
-            return false;
-        const pedals::Colours colours = pedalColours(id);
-        if (!tintPedal(baseImage, layerImage, colours.paint, colours.ink, colours.art, out))
-            return false;
-        img = createImageFromRGBA(out.width, out.height, out.pixels.data(), IMAGE_GENERATE_MIPMAPS);
-        return img.isValid();
-    }
-
-    // At the start of a frame (nothing drawn yet, so no image in use): when the scheme has changed, the rendered pedals
-    // painted in the old one go, to be painted again when next drawn
-    void refreshPedalScheme()
-    {
-        const std::string scheme = pedalScheme();
-        if (scheme == fPedalSchemeShown)
-            return;
-        fPedalSchemeShown = scheme;
-        const auto painted = [](const std::string& key) {
-            return key.starts_with(kPedalKey) && hasPedalLayers(key.c_str() + kPedalKey.size());
-        };
-        std::erase_if(fBuiltinImages, [&](const auto& entry) { return painted(entry.first); });
-        std::erase_if(fBuiltinThumbs, [&](const auto& entry) { return painted(entry.first); });
-    }
-
-    // A rendered pedal's LED and lettering colours: the scheme's, or its own in the Original scheme
-    unsigned pedalLed(const AmpSprites& sprites) const
-    {
-        return pedalScheme() == pedals::kOriginal ? sprites.led : pedalColours(sprites.id).led;
-    }
-    unsigned pedalInk(const AmpSprites& sprites) const
-    {
-        if (sprites.led == 0 || pedalScheme() == pedals::kOriginal)
-            return sprites.ink;
-        return pedalColours(sprites.id).ink;
-    }
+    // A rendered pedal's LED and lettering colours
+    static unsigned pedalLed(const AmpSprites& sprites) { return sprites.led; }
+    static unsigned pedalInk(const AmpSprites& sprites) { return sprites.ink; }
 
     // One of those parts ("<id>-pointer", "<id>-on"), decoded once and kept
     NanoImage* ampPart(const std::string& name)
@@ -4998,7 +4865,8 @@ private:
 
     // A lit LED's flare (owner, 2026-12-10: "some kind of flare effect so that it looks brighter and more like it's
     // turned on"; all gear): a halo of its light, a hot core and a faint cross of streaks, added over the image.
-    // `cx`, `cy` its centre and `r` its radius on screen.
+    // `cx`, `cy` its centre and `r` its radius on screen. Kept small and faint (owner, 2026-12-10: "way too intense",
+    // "enormous on some graphics"): callers cap `r` by the gear's size (flareRadius()), and its colour stays in the core.
     void drawLedFlare(float cx, float cy, float r, const Color& colour)
     {
         r = std::max(r, 1.2f);
@@ -5006,7 +4874,7 @@ private:
             return Color(std::min(c.red * k, 1.0f), std::min(c.green * k, 1.0f), std::min(c.blue * k, 1.0f), 1.0f);
         };
         const Color none(0.0f, 0.0f, 0.0f, 1.0f);
-        const Color hot(0.55f + 0.45f * colour.red, 0.55f + 0.45f * colour.green, 0.55f + 0.45f * colour.blue, 1.0f);
+        const Color hot(0.3f + 0.7f * colour.red, 0.3f + 0.7f * colour.green, 0.3f + 0.7f * colour.blue, 1.0f);
         const auto glow = [&](float inner, float outer, const Color& c) {
             beginPath();
             circle(cx, cy, outer);
@@ -5015,24 +4883,28 @@ private:
         };
         save();
         beginAdditive();
-        glow(0.0f, r * 18.0f, scaled(colour, 0.10f)); // the light it throws
-        glow(r * 0.6f, r * 7.0f, scaled(colour, 0.35f));
-        // the streaks: a long one across, a shorter one up and down
-        for (const auto [sx, sy, len] : { std::tuple { 1.0f, 0.045f, 16.0f }, std::tuple { 0.045f, 1.0f, 8.0f } })
+        glow(0.0f, r * 6.0f, scaled(colour, 0.06f)); // the light it throws
+        glow(r * 0.5f, r * 3.0f, scaled(colour, 0.2f));
+        // the streaks: a short one across, a shorter one up and down
+        for (const auto [sx, sy, len] : { std::tuple { 1.0f, 0.05f, 6.0f }, std::tuple { 0.05f, 1.0f, 3.0f } })
         {
             save();
             translate(cx, cy);
             scale(sx, sy);
             beginPath();
             circle(0.0f, 0.0f, r * len);
-            fillPaint(radialGradient(0.0f, 0.0f, 0.0f, r * len, scaled(hot, 0.45f), none));
+            fillPaint(radialGradient(0.0f, 0.0f, 0.0f, r * len, scaled(hot, 0.25f), none));
             fill();
             restore();
         }
-        glow(0.0f, r * 1.8f, scaled(hot, 0.85f)); // the hot core
+        glow(0.0f, r * 1.4f, scaled(hot, 0.6f)); // the hot core
         endAdditive();
         restore();
     }
+
+    // A flare's radius on screen for a lit spot of `spotR` on gear drawn `gearW` wide: no bigger than a small LED's
+    // on that gear, however big the lit patch (a lamp's whole jewel, a lit panel)
+    static float flareRadius(float spotR, float gearW) { return std::min(spotR, gearW * 0.012f); }
 
     // ---- the treadles' rocking frames (owner, 2026-12-10; BlockImages.hpp)
 
@@ -5047,43 +4919,28 @@ private:
     float rockPosition(int block, uint32_t param) const
     {
         const BlockState& state = fChain.blocks[block];
-        if (state.typeId == "autowah" || state.typeId == "laserwhammy")
+        if (state.typeId == "autowah" || state.typeId == "laserwhammy" || state.typeId == "talkbox")
             return std::clamp(fParams[slotMeterParam(state.slot)], 0.0f, 1.0f);
         return std::clamp(normalized(param), 0.0f, 1.0f);
     }
 
-    // One rocking frame of a rendered treadle, painted in the scheme's colours, decoded once (the frames of one pedal
-    // at a time are kept: only the selected block's treadle rocks)
+    // One rocking frame of a rendered treadle, decoded once (the frames of one pedal at a time are kept: only the
+    // selected block's treadle rocks)
     NanoImage* rockFrame(const std::string& id, int k)
     {
-        const std::string scheme = pedalScheme();
-        if (id != fRockId || scheme != fRockScheme)
+        if (id != fRockId)
         {
             fRockFrames.clear();
             fRockId = id;
-            fRockScheme = scheme;
         }
         const std::string name = id + "-" + std::to_string(k);
         auto it = fRockFrames.find(name);
         if (it != fRockFrames.end())
             return it->second->isValid() ? it->second.get() : nullptr;
         auto img = std::make_unique<NanoImage>();
-        const BuiltinImage base = builtinPedalRockLayerImage(name.c_str());
-        const BuiltinImage layers = builtinPedalRockLayerImage((name + "-tint").c_str());
-        RgbaImage baseImage, layerImage, out;
-        if (scheme != pedals::kOriginal && base.data != nullptr && layers.data != nullptr
-            && decodeWebp(base.data, base.size, baseImage) && decodeWebp(layers.data, layers.size, layerImage))
-        {
-            const pedals::Colours colours = pedalColours(id);
-            if (tintPedal(baseImage, layerImage, colours.paint, colours.ink, colours.art, out))
-                *img = createImageFromRGBA(out.width, out.height, out.pixels.data(), IMAGE_GENERATE_MIPMAPS);
-        }
-        if (!img->isValid())
-        {
-            const BuiltinImage data = builtinPedalRockImage(name.c_str());
-            if (data.data != nullptr)
-                loadImage(*img, data.data, data.size);
-        }
+        const BuiltinImage data = builtinPedalRockImage(name.c_str());
+        if (data.data != nullptr)
+            loadImage(*img, data.data, data.size);
         it = fRockFrames.emplace(name, std::move(img)).first;
         return it->second->isValid() ? it->second.get() : nullptr;
     }
@@ -5190,7 +5047,7 @@ private:
             fill();
             endAdditive();
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
-                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, spot.r * ow, rgbColor(pedalLed(*sprites)));
+                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), rgbColor(pedalLed(*sprites)));
         }
         else if (sprites != nullptr && led == Led::On)
         {
@@ -5203,7 +5060,7 @@ private:
                 fillPaint(imagePattern(ox, oy, ow, oh, 0.0f, *on, 1.0f));
                 fill();
                 if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-on"); spot.found)
-                    drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, spot.r * ow,
+                    drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w),
                                  Color(spot.red, spot.green, spot.blue));
             }
         }
@@ -6735,11 +6592,6 @@ private:
             return { "Hide",
                      "Hides this notice until there's an even newer version. To stop checking altogether, turn off "
                      "Check for updates in the settings." };
-        case Hit::SettingsGear:
-            return { "Gear Type",
-                     "How the gear looks. Normal shows pedals, amps and cabinets after real gear, rendered in 3D, "
-                     "with knobs that turn. Alien shows the strange, otherworldly photos Xythos had before. A built-in "
-                     "image you picked shows only in its look; images of your own show in both." };
         case Hit::SettingsTouch:
             return { "Touch Mode",
                      "For a touchscreen, such as one on a pedalboard. Hold a finger on something to do what a "
@@ -10990,40 +10842,26 @@ private:
                                   : pedal ? pedalImageFor(fCabHash, fCabPath) : cabImageFor(fCabHash, fCabPath);
         const std::string fallback = amp ? defaultAmpImageFor(fCabHash, fCabPath, fCabStack)
                                    : pedal ? defaultPedalImageFor(fCabHash, fCabPath)
-                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids, gearLook(),
+                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids,
                                                              makerOfPath(fCabPath), gearMaker);
-        const bool real = gearLook() == GearLook::Real;
         const bool typePedal = isTypePickKey(fCabHash); // a pedal block type's rendered pedal
         // the sections: a cab size each; for pedals one without a heading; for amps the heads and the half stacks,
         // the kind the model shows by default first, each with a heading
         std::vector<std::vector<std::string>> sizes;
         if (amp)
         {
-            // the heads, and the amps with their speakers (half stacks and combos) first for an amp with its cab; in
-            // the Real look the lineup's then the Darksun ones, in the Alien look the alien ones
+            // the heads, and the amps with their speakers (half stacks and combos) first for an amp with its cab; the
+            // lineup's then the Darksun ones
             const auto withCabs = [&] {
-                if (real)
-                {
-                    sizes.push_back(cabImagesOfSize(ids, "hstack"));
-                    sizes.push_back(cabImagesOfSize(ids, "combo"));
-                    sizes.push_back(cabImagesOfSize(ids, "dsstack"));
-                    sizes.push_back(cabImagesOfSize(ids, "dscombo"));
-                }
-                else
-                {
-                    sizes.push_back(cabImagesOfSize(ids, "stack"));
-                    sizes.push_back(cabImagesOfSize(ids, "acombo"));
-                }
+                sizes.push_back(cabImagesOfSize(ids, "hstack"));
+                sizes.push_back(cabImagesOfSize(ids, "combo"));
+                sizes.push_back(cabImagesOfSize(ids, "dsstack"));
+                sizes.push_back(cabImagesOfSize(ids, "dscombo"));
             };
             if (fCabStack)
                 withCabs();
-            if (real)
-            {
-                sizes.push_back(cabImagesOfSize(ids, "head"));
-                sizes.push_back(cabImagesOfSize(ids, "darksun"));
-            }
-            else
-                sizes.push_back(cabImagesOfSize(ids, "amp"));
+            sizes.push_back(cabImagesOfSize(ids, "head"));
+            sizes.push_back(cabImagesOfSize(ids, "darksun"));
             if (!fCabStack)
                 withCabs();
             sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
@@ -11031,18 +10869,9 @@ private:
         }
         else if (pedal)
         {
-            // the rendered pedals: the lineup and the Darksun ones (Real), or the alien ones, the block types' then
-            // the generic ones (Alien)
-            if (real)
-            {
-                sizes.push_back(cabImagesOfSize(ids, "rpedal"));
-                sizes.push_back(cabImagesOfSize(ids, "dspedal"));
-            }
-            else
-            {
-                sizes.push_back(cabImagesOfSize(ids, "apedal"));
-                sizes.push_back(cabImagesOfSize(ids, "pedal"));
-            }
+            // the alien pedals: the block types' then the generic ones
+            sizes.push_back(cabImagesOfSize(ids, "apedal"));
+            sizes.push_back(cabImagesOfSize(ids, "pedal"));
             sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
                         sizes.end());
         }
@@ -11266,7 +11095,7 @@ private:
             {
                 // the built-in ones' heading (the cabs have theirs: Bass and Guitar; the amps one per section)
                 if (visible(ry, groupH))
-                    label(listX + 4.0f, ry + groupH - 10.0f, typePedal ? "Rendered pedals" : "Built-in pedals",
+                    label(listX + 4.0f, ry + groupH - 10.0f, "Built-in pedals",
                           theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 ry += groupH;
             }
@@ -12255,7 +12084,7 @@ private:
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
         const float w = std::min(800.0f, fWidth - 64.0f);
-        const float h = std::min(t3k::available() ? 656.0f : 616.0f, fHeight - 48.0f);
+        const float h = std::min(t3k::available() ? 576.0f : 536.0f, fHeight - 48.0f);
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -12343,55 +12172,6 @@ private:
         label(controlX + 88.0f, row + 14.0f,
               "once a day, from GitHub; a notice in the top bar when there's a new version", theme::textDim, 11.0f,
               ALIGN_LEFT | ALIGN_MIDDLE);
-        row += rowH;
-
-        rowLabel("Gear type");
-        drawButton({ controlX, row, 88.0f, 28.0f }, "Normal", !fSettings.alienGear, theme::accent, Hit::SettingsGear, 0);
-        drawButton({ controlX + 96.0f, row, 88.0f, 28.0f }, "Alien", fSettings.alienGear, theme::accent,
-                   Hit::SettingsGear, 1);
-        label(controlX + 200.0f, row + 14.0f, "real-looking gear, or the alien gear from before", theme::textDim,
-              11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        row += rowH;
-
-        // The pedals' colours (owner, 2026-12-10): the scheme, stepped through with the arrows (or a click on its
-        // name), and a strip of its paints
-        rowLabel("Pedal colours");
-        {
-            drawButton({ controlX, row, 28.0f, 28.0f }, "‹", false, theme::accent, Hit::SettingsPedalScheme, -1);
-            const std::string& name = fSettings.pedalScheme;
-            drawButton({ controlX + 34.0f, row, 170.0f, 28.0f }, name.c_str(), true, theme::accent,
-                       Hit::SettingsPedalScheme, 1);
-            drawButton({ controlX + 210.0f, row, 28.0f, 28.0f }, "›", false, theme::accent, Hit::SettingsPedalScheme,
-                       1);
-            const std::string scheme = pedals::resolveScheme(name, fSettings.theme);
-            if (scheme != pedals::kOriginal)
-            {
-                for (int g = 0; g < 8; ++g)
-                {
-                    const pedals::Colours c = pedals::schemeColours(scheme, g, static_cast<uint32_t>(g * 5 + 1));
-                    const float sx = controlX + 252.0f + g * 22.0f;
-                    beginPath();
-                    roundedRect(sx, row + 4.0f, 18.0f, 20.0f, 3.0f);
-                    NanoVG::fillColor(rgbColor(c.paint));
-                    fill();
-                    beginPath();
-                    roundedRect(sx + 0.5f, row + 4.5f, 17.0f, 19.0f, 3.0f);
-                    NanoVG::strokeColor(Color(1.0f, 1.0f, 1.0f, 0.18f));
-                    strokeWidth(1.0f);
-                    stroke();
-                    beginPath();
-                    circle(sx + 9.0f, row + 9.0f, 1.8f);
-                    NanoVG::fillColor(rgbColor(c.led));
-                    fill();
-                }
-                if (name == pedals::kMatchTheme)
-                    label(controlX + 432.0f, row + 14.0f, (std::string("(") + scheme + ")").c_str(), theme::textDim,
-                          11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-            }
-            else
-                label(controlX + 252.0f, row + 14.0f, "each pedal in the colours it was made in", theme::textDim, 11.0f,
-                      ALIGN_LEFT | ALIGN_MIDDLE);
-        }
         row += rowH;
 
         rowLabel("Touch mode");
@@ -12697,9 +12477,8 @@ private:
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
     std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)
     std::map<std::string, FlareSpot> fFlareSpots; // where their lit LEDs and lamps are
-    std::string fPedalSchemeShown; // the pedal colour scheme the cached rendered pedals are painted in
     std::map<std::string, std::unique_ptr<NanoImage>> fRockFrames; // the selected treadle's rocking frames
-    std::string fRockId, fRockScheme;                                // whose they are, in what scheme
+    std::string fRockId;                                             // whose they are
     int fTreadleParam = -1;      // a treadle being rocked (Hit::Treadle): the host parameter it moves
     int fTreadleBlock = -1;      // and its position in the chain
     float fTreadleLastY = 0.0f;  // the pointer's last height

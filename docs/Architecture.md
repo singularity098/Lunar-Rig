@@ -570,3 +570,28 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     pixels (`findFlareSpot()`, `src/ui/LedFlare.*`: the brightest spot of a pedal's `-glow` or an amp's `-on`, and its
     colour), so it needs nothing from the renders and covers gear rendered before it; the photo LEDs that remain get it
     too.
+
+35. **One look: alien pedals, real amps and cabinets** (owner, 2026-12-10: "The new alien pedal looks phenomenal ...
+    let's actually even get rid of the 'real' looking traditional gear, and it's only alien pedals again ... I would
+    like the traditional style amp heads, cabinets, stacks, and combos. Everything else goes"). The Gear type setting
+    is gone: pedals are the alien ones (`apedal-<n>`, `pedal-<n>`), amps, combos, half stacks and cabinets the rendered
+    real ones (`darksun-`, `head-`, `dscombo-`, `combo-`, `dsstack-`, `hstack-`, `r<size>-`). Removed: the lineup's
+    pedals (`rpedal-`) and the Darksun ones (`dspedal-`), the alien amps, combos, half stacks and cabinets (`amp-`,
+    `acombo-`, `stack-`, `<size>-`), their parts, and with the real pedals the pedal colour schemes (decisions log 31:
+    Settings' Pedal colours, `PedalSchemes`, `PedalTint`, the recolourable layers), since they only painted the real
+    pedals. `GearLook` and `imageInLook()` went too; old settings' `alienGear`, `pedalScheme` and picks of removed
+    images are ignored (the default shows). The pedal-only makers (Boss's Kaze, Ibanez's Arata...) left `kMakerWords`:
+    they have no gear now, and a pedal named before an amp ("TS9 into 5150") would otherwise hide the amp's maker. The
+    old binaries were also purged from the repository's history (owner: "please delete the old binary files like
+    images from the repo history"), so a fresh clone is small.
+    **LED flare** (same day): smaller and fainter (owner: "way too intense ... enormous on some graphics": the halo
+    6x the light's radius, was 18x; the streaks 6x and 3x, were 16x and 8x; the radius at most 1.2% of the gear's
+    width, `flareRadius()`, since a lamp's whole lit jewel or panel made a huge one), and on the lit lamp rather than
+    the brightest patch (owner: "on a Darksun red amp head it is not aligned to the red led ... and that flare should
+    have a red tint"): `findFlareSpot()` takes the patch with the most coloured light, so a chrome highlight on a
+    switch, brighter than the lamp, no longer wins, and the flare takes the lamp's red.
+    **Talk Box a treadle** (owner: "should the talk box pedal be made into a rocker pedal? Since it has
+    envelope/pedal capabilities?"): a `sidetreadle` like the Auto Wah (its knobs in a column), dragging the board
+    moves Position, and it rocks with its envelope or LFO (its `meter()` is where along the vowels it is).
+    **Logo**: the wordmark "Xythos" (capital X, the rest lowercase, the same hairline strokes) rather than "XYTHOS"
+    (owner: "a little bit overwhelming").

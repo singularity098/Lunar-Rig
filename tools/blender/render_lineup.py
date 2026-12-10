@@ -401,7 +401,7 @@ def maker_name(maker):
 
 
 def write_maker_table():
-    """The table of each rendered head's, combo's, cabinet's, half stack's and spare pedal's maker, between the
+    """The table of each rendered head's, combo's, cabinet's and half stack's maker, between the
     markers in src/ui/PedalFaces.cpp (the Amp and Cab Image dialogs group them by maker; owner, 2026-12-10; a NAM
     model naming a real maker gets one of ours after it, FileLooks' makerInPath())"""
     import gear_amps as ga
@@ -410,9 +410,6 @@ def write_maker_table():
         for mid, s in ga.specs(kind).items():
             maker = ga.HEADS[s["head"]]["maker"] if kind == "stacks" else s["maker"]
             rows.append(f'        {{ "{mid}", "{maker_name(maker)}" }},\n')
-    for i, p in enumerate(PEDALS):
-        if p["type"] is None and p["family"] not in ("treadle", "volume", "sidetreadle"):   # a capture: not a wah
-            rows.append(f'        {{ "rpedal-{i + 1}", "{maker_name(p["maker"])}" }},\n')
     path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")
     with open(path) as f:
         src = f.read()
@@ -584,7 +581,10 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     cache = os.path.join(out, "cache")
-    kinds = args.kinds or ["pedals", "heads", "combos", "cabs", "stacks"]
+    kinds = args.kinds or ["heads", "combos", "cabs", "stacks"]
+    # the plugin shows only the alien pedals (owner, 2026-12-10: render_alien.py); these are for looking at
+    if "pedals" in kinds and (args.install or args.faces_only):
+        sys.exit("render_lineup.py: the lineup's pedals aren't installed any more (alien pedals only: render_alien.py)")
     tex = gc.prepare_textures(cache)
     ra.jost(cache, 620)
     infos = []
