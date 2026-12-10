@@ -40,7 +40,8 @@ PEDALS = [
     P("distortion", "KAZE", "plate", "e8641c", "gloss", "boss", 3, "101010", "ff2a1a", None),
     P("fuzz", "ROTUNDA", "round", "b3161b", "hammertone", "davies", 2, "f4f0e8", "ff2a1a", None),
     P("gatedfuzz", "TREMOR", "compact", "4a1f7a", "sparkle", "witch", 3, "f4f4f4", "ff2a1a", "bolt",
-      knob_color="101010", art_color="101010"),   # owner, 2026-12-10: black knobs and decal, not gold
+      knob_color="101010", art_color="101010", decal_color="101010"),   # owner, 2026-12-10: black knobs and
+                                                                          # decal, not gold
     P("envdrive", "NARWHAL", "wide", "b8501c", "hammertone", "colorcap", 3, "f6eee0", "ff2a1a", "mountains",
       knob_color="d8d8dc", art_color="7a3010"),
     P("bitcrusher", "NUMERA", "compact", "1d2a1d", "matte", "soft", 3, "6cff6c", "2aff4a", "grid",

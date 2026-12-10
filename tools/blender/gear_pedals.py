@@ -350,9 +350,12 @@ def draw_glyph(glyph, box, y, mat):
 # ---- the pedal ------------------------------------------------------------------------------------------------------
 
 
-def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h):
+GLYPH_ROOM = 2.2   # the height kept for the glyph decal between the name and the footswitch, gaps included
+
+
+def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h, glyph=False):
     """Shrinks the knobs so their rows, their names, the LED and the block's name fit above the footswitch (two rows
-    of knobs on a short enclosure pushed the name onto it)"""
+    of knobs on a short enclosure pushed the name onto it), and the glyph decal too (two rows left it no room)"""
     led = 0.35 + 0.6 + 0.45          # the gap above the LED, the LED, the gap below it
     if fam in TREADLES + ("plate", "plastic"):
         return kr                    # knobs at the heel / the plate's switch fits itself to what's left
@@ -362,7 +365,7 @@ def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h):
         below = 3.4 + 0.95 + 1.0 + 0.3 + name_h
     else:
         fz = {"big": 2.9, "mini": 2.1, "barrow": 2.4}.get(fam, 2.6)
-        below = fz + 0.95 + 0.5 + name_h + (0.0 if fam == "big" else led)
+        below = fz + 0.95 + 0.5 + name_h + (0.0 if fam == "big" else led) + (GLYPH_ROOM - 0.5 if glyph else 0.0)
     room = L - top_margin - below
     return min(kr, room / (3.05 + 3.5 * (nrows - 1)))
 
@@ -416,7 +419,8 @@ def build_pedal(spec, tex, cache):
     kfam = fam
     kr = spec.get("knob_r") or knob_radius(kfam, rows, W if fam != "round" else W * 0.62)
     top_margin = {"plate": 0.95, "plastic": 1.1, "big": 1.3, "round": 3.6, "treadle": 0, "volume": 0}.get(fam, 1.0)
-    kr = fit_knob_radius(fam, kr, len(rows), L, top_margin, spec.get("name_h") or min(0.95, W * 0.13))
+    kr = fit_knob_radius(fam, kr, len(rows), L, top_margin, spec.get("name_h") or min(0.95, W * 0.13),
+                         bool(spec.get("glyph")) and fam not in ("round", "sidetreadle"))
 
     # ---- the layout, top down: knobs, their names (the UI's), the LED, the name (the UI's), graphics, footswitch
     knob_rows_z = []

@@ -70,10 +70,11 @@ def pedal_specs():
         if p.get("type") in glyphs:
             spec["glyph"] = glyphs[p["type"]]
         # the glyph's colour on the original pedal: black (owner, 2026-12-10), except on a paint too dark for it
-        # (its own graphics colour, else a tone of the paint); a pedal without a glyph keeps its graphics' colour
+        # (its lettering's colour: a dark tone of the paint barely showed); a pedal without a glyph keeps its
+        # graphics' colour; decal_color overrides (the Gated Fuzz's black, the owner's call)
         if "glyph" in spec:
-            spec["art_color"] = "141414" if not too_dark(p["paint"], p.get("finish")) else (
-                p.get("art_color") or tone_of(p["paint"]))
+            spec["art_color"] = p.get("decal_color") or (
+                "141414" if not too_dark(p["paint"], p.get("finish")) else p["ink"])
         else:
             spec["art_color"] = p.get("art_color") or tone_of(p["paint"])
         out[f"rpedal-{i + 1}"] = spec
