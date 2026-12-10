@@ -45,4 +45,11 @@ BuiltinImage builtinAmpPartImage(const char* name);
 BuiltinImage builtinAmpPartThumb(const char* name);
 const std::vector<std::string>& builtinAmpPartIds();
 
+// The rendered pedals' recolourable layers (PedalTint.hpp; the pedal colour schemes), by name: "rpedal-<n>", the pedal
+// with its paint, lettering and graphics black, and "rpedal-<n>-tint", its four grey layers. PedalLayerImages.cpp is
+// generated the same way, from resources/pedals/layers/ (tools/blender/render_lineup.py --install).
+BuiltinImage builtinPedalLayerImage(const char* name);
+BuiltinImage builtinPedalLayerThumb(const char* name);
+const std::vector<std::string>& builtinPedalLayerIds();
+
 } // namespace xythos

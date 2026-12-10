@@ -93,7 +93,28 @@ FINISHES = {
     "croc": ("tolex-croc-black", False, 0.0, 0.45, 0.2, 10.0, 0.8),
     "chrome": (None, True, 1.0, 0.08, 0.0, 0, 0),
     "plastic": ("pedal-powder", True, 0.0, 0.6, 0.0, 3.0, 0.15),
+    # the metal finishes as anodized aluminium in any colour: the photo's grain around the paint's colour, for the
+    # pedals' recolourable layers (owner, 2026-12-10: pedal colour schemes)
+    "brushed_t": ("brushed-aluminium", True, 1.0, 0.3, 0.0, 14.0, 0.05),
+    "raw_t": ("pedal-raw-aluminium", True, 1.0, 0.42, 0.0, 9.0, 0.1),
+    "engine_t": ("engine-turned", True, 1.0, 0.28, 0.0, 9.0, 0.15),
+    "swirl_t": ("swirl-steel", True, 1.0, 0.3, 0.0, 12.0, 0.05),
+    "plate_t": ("diamond-plate", True, 1.0, 0.25, 0.0, 10.0, 1.0),
 }
+
+# What a finish that keeps its own colour (a photo: raw metal, wood, covering, relic) becomes in a pedal's recolourable
+# layers, where any paint colour goes on it; the tintable ones stay as they are
+TINTABLE_FINISH = {
+    "stone": "powder", "raw": "raw_t", "brushed": "brushed_t", "brushedred": "brushed_t", "engine": "engine_t",
+    "swirl": "swirl_t", "anodblack": "brushed_t", "anodred": "brushed_t", "anodgold": "brushed_t",
+    "iridescent": "brushed_t", "rust": "hammertone", "bronze": "hammertone", "plate": "plate_t", "walnut": "gloss",
+    "tweed": "satin", "tolexbrown": "satin", "croc": "satin",
+}
+
+
+def tintable_finish(finish):
+    """The finish a pedal's recolourable layers are rendered in (TINTABLE_FINISH), and whether it's its own"""
+    return TINTABLE_FINISH.get(finish, finish), finish not in TINTABLE_FINISH
 
 
 def finish_material(name, color_hex, finish, tex, brightness=1.0):

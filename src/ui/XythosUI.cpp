@@ -20,6 +20,7 @@
 #include "OpenUrl.hpp"
 #include "ParamHelp.hpp"
 #include "PedalFaces.hpp"
+#include "PedalTint.hpp"
 #include "TextEdit.hpp"
 #include "Tone3000Logos.hpp"
 #include "Tone3000Platform.hpp"
@@ -38,6 +39,7 @@
 #include "state/ChainMigration.hpp"
 #include "state/ChainState.hpp"
 #include "state/Ink.hpp"
+#include "state/PedalSchemes.hpp"
 #include "state/Library.hpp"
 #include "state/LibraryScanner.hpp"
 #include "state/AudioFile.hpp"
@@ -262,6 +264,7 @@ enum class Hit {
     SettingsLevel,  // index: 0/1 the NAM level down/up, 2/3 the IR level down/up
     SettingsParallel,
     SettingsTheme,  // index = position in ink::themes()
+    SettingsPedalScheme, // index = -1 for the previous scheme, 1 for the next
     SettingsUpdates, // the update check on/off
     SettingsTouch,  // touch mode on/off
     SettingsGear,   // gear type: index 0 Normal (rendered real gear), 1 Alien (the photos from before)
@@ -913,6 +916,7 @@ protected:
         this->scale(scale, scale);
         currentTransform(fFrameXform);
         updateInkImage();
+        refreshPedalScheme();
         fontSize(14.0f);
 
         drawBackground();
@@ -1223,6 +1227,17 @@ protected:
             if (!spec)
                 return true;
             openChoiceMenu(static_cast<uint32_t>(hit->index), *spec, hit->rect);
+            return true;
+        }
+
+        case Hit::SettingsPedalScheme: {
+            const std::vector<std::string>& names = pedals::schemeNames();
+            const auto at = std::find(names.begin(), names.end(), fSettings.pedalScheme);
+            const int n = static_cast<int>(names.size());
+            const int current = at == names.end() ? 0 : static_cast<int>(at - names.begin());
+            const std::string next = names[static_cast<size_t>(((current + hit->index) % n + n) % n)];
+            updateSettings([next](Settings& settings) { settings.pedalScheme = next; });
+            repaint();
             return true;
         }
 
@@ -4681,7 +4696,7 @@ private:
         {
             const BuiltinImage builtin = builtinData(typeId, false);
             it = fBuiltinImages.emplace(typeId, CachedImage { std::make_unique<NanoImage>(), 0 }).first;
-            if (builtin.data != nullptr)
+            if (!loadTintedPedal(*it->second.image, typeId, false) && builtin.data != nullptr)
                 loadImage(*it->second.image, builtin.data, builtin.size);
             if (!it->second.image->isValid())
                 return nullptr; // stays in the map, empty, so it isn't looked up again
@@ -4720,7 +4735,7 @@ private:
         {
             it = fBuiltinThumbs.emplace(typeId, std::make_unique<NanoImage>()).first;
             const BuiltinImage builtin = builtinData(typeId, true);
-            if (builtin.data != nullptr)
+            if (!loadTintedPedal(*it->second, typeId, true) && builtin.data != nullptr)
                 loadImage(*it->second, builtin.data, builtin.size);
         }
         return it->second->isValid() ? it->second.get() : nullptr;
@@ -4805,6 +4820,110 @@ private:
         return result;
     }
 
+    // ---- the pedal colour schemes (owner, 2026-12-10; src/state/PedalSchemes.*, PedalTint.*)
+
+    // The scheme the rendered pedals are painted in: Settings::pedalScheme with the theme (Original in the Alien look,
+    // which shows none of them)
+    std::string pedalScheme() const
+    {
+        if (gearLook() == GearLook::Alien)
+            return std::string(pedals::kOriginal);
+        return pedals::resolveScheme(fSettings.pedalScheme, fSettings.theme);
+    }
+
+    // Whether a rendered pedal has recolourable layers
+    static bool hasPedalLayers(const char* id)
+    {
+        return builtinPedalLayerImage(id).data != nullptr && builtinPedalLayerImage((std::string(id) + "-tint").c_str()).data != nullptr;
+    }
+
+    // What a rendered pedal does, as a scheme's group (pedals::kGroups): its block type's category, drives for the
+    // spares (NAM pedal captures, mostly drives)
+    static int pedalGroup(const std::string& id)
+    {
+        static const std::map<std::string, Category> byImage = [] {
+            std::map<std::string, Category> out;
+            for (const BlockDescriptor* type : BlockRegistry::builtin().types())
+                if (const char* image = renderedTypePedal(type->typeId))
+                    out.emplace(image, type->category);
+            return out;
+        }();
+        const auto it = byImage.find(id);
+        if (it == byImage.end())
+            return 0;
+        switch (it->second)
+        {
+        case Category::Dynamics: return 1;
+        case Category::Eq: return 2;
+        case Category::Modulation: return 3;
+        case Category::Reverb: return 4;
+        case Category::Delay: return 5;
+        case Category::Pitch: return 6;
+        case Category::Synth: return 7;
+        case Category::Filter:
+        case Category::Wah: return 8;
+        default: return 0;
+        }
+    }
+
+    // A rendered pedal's colours in the current scheme (not Original)
+    pedals::Colours pedalColours(const std::string& id) const
+    {
+        const size_t dash = id.rfind('-');
+        const uint32_t seed = dash == std::string::npos ? 0u : static_cast<uint32_t>(std::atoi(id.c_str() + dash + 1));
+        return pedals::schemeColours(pedalScheme(), pedalGroup(id), seed);
+    }
+
+    // Loads a built-in pedal image (`key`, kPedalKey and its id) painted in the scheme's colours, if it's a rendered
+    // pedal with layers and the scheme isn't Original; false otherwise (the image is loaded as it is)
+    bool loadTintedPedal(NanoImage& img, const std::string& key, bool thumb)
+    {
+        if (!key.starts_with(kPedalKey) || pedalScheme() == pedals::kOriginal)
+            return false;
+        const std::string id = key.substr(kPedalKey.size());
+        if (!hasPedalLayers(id.c_str()))
+            return false;
+        const std::string tintId = id + "-tint";
+        const BuiltinImage base = thumb ? builtinPedalLayerThumb(id.c_str()) : builtinPedalLayerImage(id.c_str());
+        const BuiltinImage layers = thumb ? builtinPedalLayerThumb(tintId.c_str()) : builtinPedalLayerImage(tintId.c_str());
+        RgbaImage baseImage, layerImage, out;
+        if (base.data == nullptr || layers.data == nullptr || !decodeWebp(base.data, base.size, baseImage)
+            || !decodeWebp(layers.data, layers.size, layerImage))
+            return false;
+        const pedals::Colours colours = pedalColours(id);
+        if (!tintPedal(baseImage, layerImage, colours.paint, colours.ink, colours.art, out))
+            return false;
+        img = createImageFromRGBA(out.width, out.height, out.pixels.data(), IMAGE_GENERATE_MIPMAPS);
+        return img.isValid();
+    }
+
+    // At the start of a frame (nothing drawn yet, so no image in use): when the scheme has changed, the rendered pedals
+    // painted in the old one go, to be painted again when next drawn
+    void refreshPedalScheme()
+    {
+        const std::string scheme = pedalScheme();
+        if (scheme == fPedalSchemeShown)
+            return;
+        fPedalSchemeShown = scheme;
+        const auto painted = [](const std::string& key) {
+            return key.starts_with(kPedalKey) && hasPedalLayers(key.c_str() + kPedalKey.size());
+        };
+        std::erase_if(fBuiltinImages, [&](const auto& entry) { return painted(entry.first); });
+        std::erase_if(fBuiltinThumbs, [&](const auto& entry) { return painted(entry.first); });
+    }
+
+    // A rendered pedal's LED and lettering colours: the scheme's, or its own in the Original scheme
+    unsigned pedalLed(const AmpSprites& sprites) const
+    {
+        return pedalScheme() == pedals::kOriginal ? sprites.led : pedalColours(sprites.id).led;
+    }
+    unsigned pedalInk(const AmpSprites& sprites) const
+    {
+        if (sprites.led == 0 || pedalScheme() == pedals::kOriginal)
+            return sprites.ink;
+        return pedalColours(sprites.id).ink;
+    }
+
     // One of those parts ("<id>-pointer", "<id>-on"), decoded once and kept
     NanoImage* ampPart(const std::string& name)
     {
@@ -4868,7 +4987,22 @@ private:
         // a rendered head: its lamp lit and its switches on while the block is on; its knobs' pointers turned
         const AmpSprites* sprites = spritesOf(img);
         NanoImage* pointer = sprites != nullptr ? ampPart(std::string(sprites->id) + "-pointer") : nullptr;
-        if (sprites != nullptr && led == Led::On)
+        NanoImage* glow = sprites != nullptr && sprites->led != 0 ? ampPart(std::string(sprites->id) + "-glow") : nullptr;
+        if (glow != nullptr && led == Led::On)
+        {
+            // a recolourable pedal: its LED's light, white, added in the LED's colour
+            const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
+            const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
+            Paint paint = imagePattern(ox, oy, ow, oh, 0.0f, *glow, 1.0f);
+            paint.innerColor = paint.outerColor = rgbColor(pedalLed(*sprites));
+            beginAdditive();
+            beginPath();
+            rect(ox, oy, ow, oh);
+            fillPaint(paint);
+            fill();
+            endAdditive();
+        }
+        else if (sprites != nullptr && led == Led::On)
         {
             if (NanoImage* on = ampPart(std::string(sprites->id) + "-on"))
             {
@@ -4890,7 +5024,7 @@ private:
         }
         // a rendered pedal: the block's name where its name goes
         const bool printsNames = sprites != nullptr && sprites->nameH > 0.0f;
-        const unsigned inkRgb = sprites != nullptr ? sprites->ink : 0u;
+        const unsigned inkRgb = sprites != nullptr ? pedalInk(*sprites) : 0u;
         const Color ink(static_cast<int>(inkRgb >> 16 & 0xff), static_cast<int>(inkRgb >> 8 & 0xff),
                         static_cast<int>(inkRgb & 0xff));
         if (printsNames && !title.empty() && sprites->nameH * r.h >= 6.0f)
@@ -10694,6 +10828,30 @@ private:
         for (const std::string& size : cabSizeNames)
             sizes.push_back(cabImagesOfSize(ids, size));
         const auto open = [&](size_t i) { return pedal || fCabOpen[i]; };
+        // each section's images by maker, in name order (the rendered gear; owner, 2026-12-10), with a small heading
+        // over each where a section has several; the photos have no maker
+        struct MakerGroup {
+            std::string maker;
+            std::vector<std::string> ids;
+        };
+        std::vector<std::vector<MakerGroup>> groups(sizes.size());
+        for (size_t i = 0; i < sizes.size(); ++i)
+        {
+            for (const std::string& id : sizes[i])
+            {
+                const char* maker = gearMaker(id.c_str());
+                const std::string name = maker != nullptr ? maker : "";
+                auto it = std::find_if(groups[i].begin(), groups[i].end(),
+                                       [&](const MakerGroup& g) { return g.maker == name; });
+                if (it == groups[i].end())
+                    it = groups[i].insert(groups[i].end(), MakerGroup { name, {} });
+                it->ids.push_back(id);
+            }
+            std::stable_sort(groups[i].begin(), groups[i].end(),
+                             [](const MakerGroup& a, const MakerGroup& b) { return a.maker < b.maker; });
+        }
+        constexpr float makerH = 22.0f;
+        const auto makerHeads = [&](size_t i) { return groups[i].size() > 1; };
         // opened for a block: the user's own images first, then an Add Image… tile (owner, 2026-10-31: one chooser)
         const BlockState* block = imagesBlock();
         const bool own = block != nullptr && !block->image.empty()
@@ -10737,7 +10895,11 @@ private:
                 total += amp ? groupH : pedal ? 0.0f : sectionH;
                 const int c = columnsFor(width, tileWOf(i));
                 if (open(i) && !sizes[i].empty())
-                    total += ((sizes[i].size() + c - 1) / c) * (tileHOf(i) + gap) + gap;
+                {
+                    for (const MakerGroup& g : groups[i])
+                        total += (makerHeads(i) ? makerH : 0.0f) + ((g.ids.size() + c - 1) / c) * (tileHOf(i) + gap);
+                    total += gap;
+                }
             }
             return total;
         };
@@ -10911,45 +11073,56 @@ private:
             if (!open(i) || sizes[i].empty())
                 continue;
 
-            // its cabs: the IR's current one outlined, the default one labelled
-            for (size_t k = 0; k < sizes[i].size(); ++k)
+            // its cabs, by maker: the IR's current one outlined, the default one labelled
+            for (const MakerGroup& group : groups[i])
             {
-                const Rect r { listX + (k % cols) * (tileW + gap), ry + (k / cols) * (tileHi + gap), tileW, tileHi };
-                if (!visible(r.y, r.h))
-                    continue;
-                const std::string& id = sizes[i][k];
-                const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
-                surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
-                // the amps and pedals with their knobs at the NAM block's defaults (a rendered one's pointers)
-                if (NanoImage* img = amp ? ampImage(id, true) : pedal ? pedalImage(id, true) : cabImage(id, true))
-                    drawBlockImage(*img,
-                                   typePedal && block != nullptr ? BlockRegistry::builtin().find(block->typeId)
-                                   : pedal                       ? &kNamBlockDescriptor
-                                                                 : &kIrBlockDescriptor,
-                                   -1, r.x + 6.0f,
-                                   r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false);
-                if (id == current && !own && !showsSidecar)
+                if (makerHeads(i))
                 {
-                    beginPath();
-                    roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 6.0f);
-                    strokeColor(theme::accent);
-                    strokeWidth(2.0f);
-                    stroke();
+                    if (visible(ry, makerH))
+                        label(listX + 4.0f, ry + makerH - 8.0f, group.maker.empty() ? "Others" : group.maker.c_str(),
+                              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                    ry += makerH;
                 }
-                if (id == fallback)
+                for (size_t k = 0; k < group.ids.size(); ++k)
                 {
-                    const Rect pill { r.x + r.w / 2 - 30.0f, r.y + r.h - 26.0f, 60.0f, 18.0f };
-                    beginPath();
-                    roundedRect(pill.x, pill.y, pill.w, pill.h, 9.0f);
-                    fillColor(theme::popupFill);
-                    fill();
-                    label(pill.x + pill.w / 2, pill.y + pill.h / 2, "Default", theme::textDim, 10.0f,
-                          ALIGN_CENTER | ALIGN_MIDDLE);
+                    const Rect r { listX + (k % cols) * (tileW + gap), ry + (k / cols) * (tileHi + gap), tileW, tileHi };
+                    if (!visible(r.y, r.h))
+                        continue;
+                    const std::string& id = group.ids[k];
+                    const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
+                    surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
+                    // the amps and pedals with their knobs at the NAM block's defaults (a rendered one's pointers)
+                    if (NanoImage* img = amp ? ampImage(id, true) : pedal ? pedalImage(id, true) : cabImage(id, true))
+                        drawBlockImage(*img,
+                                       typePedal && block != nullptr ? BlockRegistry::builtin().find(block->typeId)
+                                       : pedal                       ? &kNamBlockDescriptor
+                                                                     : &kIrBlockDescriptor,
+                                       -1, r.x + 6.0f,
+                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false);
+                    if (id == current && !own && !showsSidecar)
+                    {
+                        beginPath();
+                        roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 6.0f);
+                        strokeColor(theme::accent);
+                        strokeWidth(2.0f);
+                        stroke();
+                    }
+                    if (id == fallback)
+                    {
+                        const Rect pill { r.x + r.w / 2 - 30.0f, r.y + r.h - 26.0f, 60.0f, 18.0f };
+                        beginPath();
+                        roundedRect(pill.x, pill.y, pill.w, pill.h, 9.0f);
+                        fillColor(theme::popupFill);
+                        fill();
+                        label(pill.x + pill.w / 2, pill.y + pill.h / 2, "Default", theme::textDim, 10.0f,
+                              ALIGN_CENTER | ALIGN_MIDDLE);
+                    }
+                    const int index = static_cast<int>(std::find(ids.begin(), ids.end(), id) - ids.begin());
+                    fHits.push_back({ clipped(r), Hit::CabChoose, index });
                 }
-                const int index = static_cast<int>(std::find(ids.begin(), ids.end(), id) - ids.begin());
-                fHits.push_back({ clipped(r), Hit::CabChoose, index });
+                ry += ((group.ids.size() + cols - 1) / cols) * (tileHi + gap);
             }
-            ry += ((sizes[i].size() + cols - 1) / cols) * (tileHi + gap) + gap;
+            ry += gap;
         }
         restore();
 
@@ -11818,7 +11991,7 @@ private:
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
         const float w = std::min(800.0f, fWidth - 64.0f);
-        const float h = std::min(t3k::available() ? 616.0f : 576.0f, fHeight - 48.0f);
+        const float h = std::min(t3k::available() ? 656.0f : 616.0f, fHeight - 48.0f);
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -11916,6 +12089,47 @@ private:
               11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
+        // The pedals' colours (owner, 2026-12-10): the scheme, stepped through with the arrows (or a click on its
+        // name), and a strip of its paints
+        rowLabel("Pedal colours");
+        {
+            drawButton({ controlX, row, 28.0f, 28.0f }, "‹", false, theme::accent, Hit::SettingsPedalScheme, -1);
+            const std::string& name = fSettings.pedalScheme;
+            drawButton({ controlX + 34.0f, row, 170.0f, 28.0f }, name.c_str(), true, theme::accent,
+                       Hit::SettingsPedalScheme, 1);
+            drawButton({ controlX + 210.0f, row, 28.0f, 28.0f }, "›", false, theme::accent, Hit::SettingsPedalScheme,
+                       1);
+            const std::string scheme = pedals::resolveScheme(name, fSettings.theme);
+            if (scheme != pedals::kOriginal)
+            {
+                for (int g = 0; g < 8; ++g)
+                {
+                    const pedals::Colours c = pedals::schemeColours(scheme, g, static_cast<uint32_t>(g * 5 + 1));
+                    const float sx = controlX + 252.0f + g * 22.0f;
+                    beginPath();
+                    roundedRect(sx, row + 4.0f, 18.0f, 20.0f, 3.0f);
+                    NanoVG::fillColor(rgbColor(c.paint));
+                    fill();
+                    beginPath();
+                    roundedRect(sx + 0.5f, row + 4.5f, 17.0f, 19.0f, 3.0f);
+                    NanoVG::strokeColor(Color(1.0f, 1.0f, 1.0f, 0.18f));
+                    strokeWidth(1.0f);
+                    stroke();
+                    beginPath();
+                    circle(sx + 9.0f, row + 9.0f, 1.8f);
+                    NanoVG::fillColor(rgbColor(c.led));
+                    fill();
+                }
+                if (name == pedals::kMatchTheme)
+                    label(controlX + 432.0f, row + 14.0f, (std::string("(") + scheme + ")").c_str(), theme::textDim,
+                          11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            }
+            else
+                label(controlX + 252.0f, row + 14.0f, "each pedal in the colours it was made in", theme::textDim, 11.0f,
+                      ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        row += rowH;
+
         rowLabel("Touch mode");
         drawButton({ controlX, row, 72.0f, 28.0f }, fSettings.touchMode ? "On" : "Off", fSettings.touchMode,
                    theme::accent, Hit::SettingsTouch, 0);
@@ -11995,6 +12209,10 @@ private:
     }
 
     static Color toColor(ink::Rgb color) { return Color(color.r, color.g, color.b); }
+    static Color rgbColor(uint32_t rgb)
+    {
+        return Color(static_cast<int>(rgb >> 16 & 0xff), static_cast<int>(rgb >> 8 & 0xff), static_cast<int>(rgb & 0xff));
+    }
 
     void drawMergePanel(float top)
     {
@@ -12214,6 +12432,7 @@ private:
     std::map<std::string, CachedImage> fBuiltinImages;
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
     std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)
+    std::string fPedalSchemeShown; // the pedal colour scheme the cached rendered pedals are painted in
     uint64_t fFrame = 0;
     NanoImage fKnobImage, fKnobPointer, fKnobSheen; // the pedal faces' knob, its pointer and its lighting (KnobImages.cpp)
     NanoImage fRimKnob, fRimKnobPointer, fRimKnobColour; // the knob with a glowing rim, tinted per pedal (KnobImages.cpp)

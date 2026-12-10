@@ -1804,13 +1804,13 @@ const std::vector<AmpSprites>& allAmpSprites()
         { "dspedal-4", 0.26843f, 0.3462f, 0.3450f, 0.3077f, 0.1920f, 0.1453f, 0.5055f, 0.7095f, 0.0701f, 0x0d1a26u },
         { "dspedal-5", 0.19631f, 0.3462f, 0.3230f, 0.3077f, 0.1920f, 0.1453f, 0.4834f, 0.7095f, 0.0701f, 0x101010u },
         { "dspedal-6", 0.19631f, 0.3462f, 0.3230f, 0.3077f, 0.1920f, 0.1453f, 0.4834f, 0.7095f, 0.0701f, 0xe8e8e8u },
-        { "rpedal-1", 0.19026f, 0.3805f, 0.3251f, 0.2390f, 0.1974f, 0.1135f, 0.4805f, 0.7731f, 0.0722f, 0x141414u },
-        { "rpedal-2", 0.24353f, 0.3382f, 0.3135f, 0.3236f, 0.1974f, 0.1522f, 0.4693f, 0.6956f, 0.0673f, 0x3a2416u },
-        { "rpedal-3", 0.19026f, 0.3805f, 0.3251f, 0.2390f, 0.1974f, 0.1135f, 0.4805f, 0.7731f, 0.0722f, 0xefe6cfu },
-        { "rpedal-4", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0xe8e8e8u },
-        { "rpedal-5", 0.19013f, 0.3382f, 0.4633f, 0.3236f, 0.1974f, 0.1522f, 0.6193f, 0.6956f, 0.0673f, 0x141210u },
-        { "rpedal-6", 0.15319f, 0.7335f, 0.7323f, 0.1959f, 0.1627f, 0.0927f, 0.4119f, 0.8146f, 0.0595f, 0xa3161bu },
-        { "rpedal-7", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0x101010u },
+        { "rpedal-1", 0.19026f, 0.3805f, 0.3251f, 0.2390f, 0.1974f, 0.1135f, 0.4805f, 0.7731f, 0.0722f, 0x141414u, 0x2a8cffu },
+        { "rpedal-2", 0.24353f, 0.3382f, 0.3135f, 0.3236f, 0.1974f, 0.1522f, 0.4693f, 0.6956f, 0.0673f, 0x3a2416u, 0xffa21au },
+        { "rpedal-3", 0.19026f, 0.3805f, 0.3251f, 0.2390f, 0.1974f, 0.1135f, 0.4805f, 0.7731f, 0.0722f, 0xefe6cfu, 0x2aff4au },
+        { "rpedal-4", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0xe8e8e8u, 0xffffffu },
+        { "rpedal-5", 0.19013f, 0.3382f, 0.4633f, 0.3236f, 0.1974f, 0.1522f, 0.6193f, 0.6956f, 0.0673f, 0x141210u, 0xffa21au },
+        { "rpedal-6", 0.15319f, 0.7335f, 0.7323f, 0.1959f, 0.1627f, 0.0927f, 0.4119f, 0.8146f, 0.0595f, 0xa3161bu, 0xff3aa8u },
+        { "rpedal-7", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0x101010u, 0xffa21au },
         { "rpedal-8", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0xd01818u },
         { "rpedal-9", 0.13961f, 0.3805f, 0.4582f, 0.2390f, 0.1974f, 0.1135f, 0.6135f, 0.7731f, 0.0722f, 0xeeeeeeu },
         { "rpedal-10", 0.17395f, 0.3382f, 0.2500f, 0.3236f, 0.1984f, 0.1522f, 0.4063f, 0.6956f, 0.0673f, 0x0c0c0cu },
@@ -2092,6 +2092,167 @@ const char* renderedTypePedal(const char* typeId)
     for (const TypePedal& entry : typePedals())
         if (std::strcmp(entry.typeId, typeId) == 0)
             return entry.image;
+    return nullptr;
+}
+
+namespace {
+
+struct GearMaker {
+    const char* image;
+    const char* maker;
+};
+
+// Each rendered head's, combo's, cabinet's and half stack's maker (tools/blender/gear_amps.py; written by
+// render_lineup.py --install)
+const std::vector<GearMaker>& gearMakers()
+{
+    static const std::vector<GearMaker> table = {
+// RENDERED-MAKERS-BEGIN
+        { "head-1", "Monarch" },
+        { "head-2", "Monarch" },
+        { "head-3", "Monarch" },
+        { "head-4", "Saffron" },
+        { "head-5", "Saffron" },
+        { "head-6", "Talon" },
+        { "head-7", "Talon" },
+        { "head-8", "Rift" },
+        { "head-9", "Ironclad" },
+        { "head-10", "Ironclad" },
+        { "head-11", "Stahl" },
+        { "head-12", "Falke" },
+        { "head-13", "Aurum" },
+        { "head-14", "Wolfram" },
+        { "head-15", "Harlan" },
+        { "head-16", "Rampart" },
+        { "head-17", "Hawkmoor" },
+        { "head-18", "Oberon" },
+        { "head-19", "Granite" },
+        { "head-20", "Ventura" },
+        { "head-21", "Halvern" },
+        { "head-22", "Bastion" },
+        { "head-23", "Galleon" },
+        { "head-24", "Hellforge" },
+        { "head-25", "Hellforge" },
+        { "head-26", "Mortis" },
+        { "head-27", "Mortis" },
+        { "head-28", "Ravenscar" },
+        { "head-29", "Stahl" },
+        { "head-30", "Talon" },
+        { "head-31", "Halvern" },
+        { "combo-1", "Ventura" },
+        { "combo-2", "Ventura" },
+        { "combo-3", "Ventura" },
+        { "combo-4", "Ventura" },
+        { "combo-5", "Ventura" },
+        { "combo-6", "Ventura" },
+        { "combo-7", "Ventura" },
+        { "combo-8", "Lyra" },
+        { "combo-9", "Lyra" },
+        { "combo-10", "Sora" },
+        { "combo-11", "Ironclad" },
+        { "combo-12", "Ironclad" },
+        { "combo-13", "Talon" },
+        { "combo-14", "Monarch" },
+        { "combo-15", "Saffron" },
+        { "combo-16", "Halvern" },
+        { "combo-17", "Patriot" },
+        { "combo-18", "Bastion" },
+        { "combo-19", "Galleon" },
+        { "combo-20", "Oberon" },
+        { "combo-21", "Wolfram" },
+        { "combo-22", "Hellforge" },
+        { "combo-23", "Mortis" },
+        { "combo-24", "Ravenscar" },
+        { "combo-25", "Stahl" },
+        { "combo-26", "Rampart" },
+        { "r4x12-1", "Monarch" },
+        { "r4x12-2", "Monarch" },
+        { "r4x12-3", "Monarch" },
+        { "r4x12-4", "Saffron" },
+        { "r4x12-5", "Talon" },
+        { "r4x12-6", "Rift" },
+        { "r4x12-7", "Ironclad" },
+        { "r4x12-8", "Stahl" },
+        { "r4x12-9", "Falke" },
+        { "r4x12-10", "Wolfram" },
+        { "r4x12-11", "Halvern" },
+        { "r4x12-12", "Rampart" },
+        { "r4x12-13", "Hawkmoor" },
+        { "r4x12-14", "Harlan" },
+        { "r4x12-15", "Aurum" },
+        { "r4x12-16", "Talon" },
+        { "r2x12-1", "Ventura" },
+        { "r2x12-2", "Lyra" },
+        { "r2x12-3", "Oberon" },
+        { "r2x12-4", "Ironclad" },
+        { "r2x12-5", "Monarch" },
+        { "r2x12-6", "Talon" },
+        { "r1x12-1", "Ventura" },
+        { "r1x12-2", "Ironclad" },
+        { "r1x12-3", "Granite" },
+        { "r1x12-4", "Monarch" },
+        { "r1x12-5", "Saffron" },
+        { "r2x10-1", "Ventura" },
+        { "r2x10-2", "Sora" },
+        { "r2x10-3", "Galleon" },
+        { "r4x10-1", "Bastion" },
+        { "r4x10-2", "Galleon" },
+        { "r4x10-3", "Ventura" },
+        { "r4x10-4", "Darksun" },
+        { "r1x10-1", "Patriot" },
+        { "r1x10-2", "Ventura" },
+        { "r8x10-1", "Bastion" },
+        { "r8x10-2", "Abyssal" },
+        { "r1x15-1", "Bastion" },
+        { "r1x15-2", "Galleon" },
+        { "r2x15-1", "Bastion" },
+        { "r4x12-17", "Hellforge" },
+        { "r4x12-18", "Mortis" },
+        { "r4x12-19", "Ravenscar" },
+        { "r2x12-7", "Mortis" },
+        { "hstack-1", "Monarch" },
+        { "hstack-2", "Monarch" },
+        { "hstack-3", "Monarch" },
+        { "hstack-4", "Saffron" },
+        { "hstack-5", "Talon" },
+        { "hstack-6", "Talon" },
+        { "hstack-7", "Rift" },
+        { "hstack-8", "Ironclad" },
+        { "hstack-9", "Ironclad" },
+        { "hstack-10", "Stahl" },
+        { "hstack-11", "Falke" },
+        { "hstack-12", "Aurum" },
+        { "hstack-13", "Wolfram" },
+        { "hstack-14", "Harlan" },
+        { "hstack-15", "Rampart" },
+        { "hstack-16", "Hawkmoor" },
+        { "hstack-17", "Oberon" },
+        { "hstack-18", "Granite" },
+        { "hstack-19", "Halvern" },
+        { "hstack-20", "Bastion" },
+        { "hstack-21", "Galleon" },
+        { "hstack-22", "Hellforge" },
+        { "hstack-23", "Mortis" },
+        { "hstack-24", "Mortis" },
+        { "hstack-25", "Ravenscar" },
+        { "hstack-26", "Stahl" },
+        { "hstack-27", "Talon" },
+        { "hstack-28", "Halvern" },
+// RENDERED-MAKERS-END
+    };
+    return table;
+}
+
+} // namespace
+
+const char* gearMaker(const char* id)
+{
+    if (std::strncmp(id, "darksun-", 8) == 0 || std::strncmp(id, "dscombo-", 8) == 0
+        || std::strncmp(id, "dsstack-", 8) == 0)
+        return "Darksun";
+    for (const GearMaker& entry : gearMakers())
+        if (std::strcmp(entry.image, id) == 0)
+            return entry.maker;
     return nullptr;
 }
 

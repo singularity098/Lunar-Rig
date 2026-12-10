@@ -218,6 +218,7 @@ add_library(xythos-engine STATIC
   src/state/ChainMigration.cpp
   src/state/ChainState.cpp
   src/state/Ink.cpp
+  src/state/PedalSchemes.cpp
   src/state/Library.cpp
   src/state/LibraryScanner.cpp
   src/state/AudioFile.cpp
@@ -331,6 +332,18 @@ add_custom_command(
   COMMENT "Embedding the rendered amp heads' parts"
   VERBATIM)
 
+# The rendered pedals' recolourable layers (the pedal colour schemes): resources/pedals/layers/
+# (tools/blender/render_lineup.py --install)
+file(GLOB XYTHOS_PEDAL_LAYER_IMAGES CONFIGURE_DEPENDS resources/pedals/layers/*.webp resources/pedals/layers/thumbs/*.webp)
+set(XYTHOS_PEDAL_LAYER_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalLayerImages.cpp)
+add_custom_command(
+  OUTPUT ${XYTHOS_PEDAL_LAYER_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals/layers
+          -DOUT=${XYTHOS_PEDAL_LAYER_IMAGES_CPP} -DKIND=PedalLayer -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${XYTHOS_PEDAL_LAYER_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  COMMENT "Embedding the rendered pedals' layers"
+  VERBATIM)
+
 dpf_add_plugin(xythos
   TARGETS ${XYTHOS_FORMATS}
   USE_FILE_BROWSER
@@ -344,6 +357,7 @@ dpf_add_plugin(xythos
     ${XYTHOS_PEDAL_IMAGES_CPP}
     ${XYTHOS_AMP_IMAGES_CPP}
     ${XYTHOS_AMP_PART_IMAGES_CPP}
+    ${XYTHOS_PEDAL_LAYER_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
     src/ui/FontData.cpp
@@ -354,6 +368,7 @@ dpf_add_plugin(xythos
     src/ui/OpenUrl.cpp
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
+    src/ui/PedalTint.cpp
     src/ui/TextEdit.cpp
     src/ui/Tone3000Logos.cpp
     src/ui/Tone3000Platform.cpp
@@ -414,6 +429,7 @@ if(XYTHOS_BUILD_TESTS)
     tests/NamBlockTests.cpp
     tests/ParamHelpTests.cpp
     tests/PedalFaceTests.cpp
+    tests/PedalSchemeTests.cpp
     tests/PhaseCheckTests.cpp
     tests/PedalTests.cpp
     tests/PolyTrackingTests.cpp
@@ -447,6 +463,7 @@ if(XYTHOS_BUILD_TESTS)
     src/ui/Tone3000Platform.cpp
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
+    src/ui/PedalTint.cpp
     src/ui/RasterImage.cpp
     src/ui/TextEdit.cpp
     src/ui/WebpImage.cpp)

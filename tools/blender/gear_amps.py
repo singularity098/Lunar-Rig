@@ -136,6 +136,20 @@ MAKERS = {
                     brand_spacing=1.5, piping=None, corners="black", tolex_tex="carpet-black",
                     tolex_tint=(0.6, 0.6, 0.6), tolex_tile=14.0, grille_tex="grille-wire-mesh",
                     grille_tint=(0.6, 0.6, 0.6)),
+    # the metal makers (owner, 2026-12-10: "more black amplifiers and combos that look heavy metal focused, some
+    # with metal faces like chrome plating"): all black, chrome or steel faces
+    "HELLFORGE": dict(brand="HELLFORGE", brand_font="PirataOne-Regular.ttf", badge="chrome", badge_scale=1.3,
+                      panel="chrome", ink="101010", accent="c41a1a", piping=None, corners="chrome", knob="chrome",
+                      scale="dots", tolex_tex="tolex-bronco-black", tolex_tint=(0.3, 0.3, 0.3), front="plate",
+                      grille_tex="grille-black-jute", grille_tint=(0.7, 0.7, 0.7), lamp="ff2a1a"),
+    "MORTIS": dict(brand="MORTIS", brand_font="UnifrakturMaguntia-Book.ttf", badge="chrome", badge_scale=1.6,
+                   panel="black", ink="e0e0e0", accent="c41a1a", piping=None, corners="black", knob="line",
+                   line="e8251c", scale="dots", tolex_tex="tolex-bronco-black", tolex_tint=(0.25, 0.25, 0.25),
+                   grille_tex="grille-black-mesh", grille_tint=(0.7, 0.7, 0.7), lamp="ff2a1a"),
+    "RAVENSCAR": dict(brand="RAVENSCAR", brand_font="NewRocker-Regular.ttf", badge="chrome", badge_scale=1.3,
+                      panel="brushed-black", ink="d8dce8", accent="4a7cff", piping="9aa4b8", corners="chrome",
+                      knob="chrome", scale="dots", tolex_tex="tolex-croc-black", tolex_tint=(0.4, 0.4, 0.4),
+                      grille_tex="grille-black-silver-stripe", grille_tint=(0.75, 0.75, 0.75), lamp="2a8cff"),
     "DARKSUN": dict(brand="DARKSUN", logo="sun", badge="chrome", piping="c8c8c8", corners="black"),
 }
 
@@ -199,6 +213,20 @@ HEADS = [
     head("Bastion", "SVX 300", "BS-300", (66, 30, 28), "clean crunch", labels=BASS5, panel_h=9.0),
     head("GALLEON", "800 BASS", "GL-800", (48, 28, 14), "clean", labels=BASS5, panel_h=7.6, knob_r=0.95,
          name_on_panel=False),
+    # the metal heads (2026-12-10)
+    head("HELLFORGE", "FURNACE 150", "HF-150", (74, 28, 30), "highgain extreme", labels=METAL5, badge="#0c0c0c"),
+    head("HELLFORGE", "CRUCIBLE 100", "HF-100", (72, 27, 28), "highgain extreme", labels=HG5, panel="brushed-black",
+         ink="e8e8e8", front="grille", knob="line", line="e8251c"),
+    head("MORTIS", "REQUIEM 120", "MO-120", (72, 28, 28), "highgain extreme", labels=METAL5),
+    head("MORTIS", "REQUIEM CHROME", "MO-120C", (72, 28, 28), "highgain extreme", labels=METAL5, panel="chrome",
+         ink="101010", front="steel", corners="chrome", knob="chrome", badge="#0c0c0c"),
+    head("RAVENSCAR", "NIGHTFALL 100", "RV-100", (70, 27, 28), "highgain extreme", labels=HG5),
+    head("STAHL", "STAHLWERK 7", "ST-7", (72, 27, 28), "highgain extreme", labels=METAL5, panel="chrome",
+         front="steel", ink="101010", badge="#0c0c0c"),
+    head("TALON", "6060 BLACKOUT", "TL-6060B", (68, 27, 27), "highgain extreme", labels=METAL5, badge="#2a2a2a",
+         ink="9a9a9a", knob="line", line="5a5a5a", lamp="ff2a1a"),
+    head("HALVERN", "IRONHEART CHROME", "HV-IHC", (70, 27, 27), "highgain extreme", labels=METAL5, panel="chrome",
+         ink="101010", front="plate", corners="chrome", badge="#0c0c0c"),
 ]
 
 
@@ -250,6 +278,14 @@ COMBOS = [
     combo("Oberon", "OVERDRIVE 112", "OD-112", (60, 26, 48), "clean jazz crunch", tolex_tex="tolex-oxblood",
           tolex_tint=WHITE, tolex_tile=11.0),
     combo("WOLFRAM", "UBERDRUCK 212", "WF-212", (70, 28, 52), "highgain extreme", labels=METAL5),
+    # the metal combos (2026-12-10)
+    combo("HELLFORGE", "FURNACE 212", "HF-212", (70, 28, 52), "highgain extreme", labels=METAL5, front="grille",
+          grille_tex="grille-wire-mesh", grille_tint=(0.75, 0.75, 0.78)),
+    combo("MORTIS", "REQUIEM 212", "MO-212", (70, 28, 52), "highgain extreme", labels=METAL5),
+    combo("RAVENSCAR", "NIGHTFALL 112", "RV-112", (58, 27, 46), "highgain extreme", labels=HG5),
+    combo("STAHL", "INFERNO 212", "ST-212", (70, 28, 52), "highgain extreme", labels=HG5, panel="chrome",
+          ink="101010"),
+    combo("RAMPART", "RX 212", "RP-212", (70, 28, 52), "highgain extreme", labels=METAL5),
 ]
 
 # ---- cabinets -------------------------------------------------------------------------------------------------------
@@ -323,6 +359,11 @@ CABS = [
     cab("GALLEON", "1x15", (58, 40, 62), "Galleon 1x15", tolex_tex="duratex", tolex_tint=(0.25, 0.25, 0.26),
         tolex_tile=14.0, corners="black", vents=True),
     cab("Bastion", "2x15", (66, 42, 96), "Bastion 2x15", vents=True),
+    # the metal makers' cabinets (2026-12-10)
+    cab("HELLFORGE", "4x12", (76, 36, 76), "Hellforge 4x12, diamond plate", front="recess", plate=True),
+    cab("MORTIS", "4x12", (76, 36, 76), "Mortis 4x12"),
+    cab("RAVENSCAR", "4x12", (76, 36, 76), "Ravenscar 4x12, croc"),
+    cab("MORTIS", "2x12", (70, 30, 54), "Mortis 2x12"),
 ]
 
 
@@ -343,6 +384,11 @@ STACKS = [
     stack(17, 18, "Oberon on a 2x12"), stack(18, 25, "Granite on a 1x12"),
     stack(20, 10, "Halvern Ironheart on a 4x12"), stack(21, 38, "Bastion SVX on an 8x10"),
     stack(22, 32, "Galleon 800 on a 4x10"),
+    # the metal half stacks (2026-12-10)
+    stack(23, 41, "Hellforge Furnace on a diamond plate 4x12"), stack(25, 42, "Mortis Requiem on a 4x12"),
+    stack(26, 42, "Mortis Requiem Chrome on a 4x12"), stack(27, 43, "Ravenscar Nightfall on a croc 4x12"),
+    stack(28, 7, "Stahlwerk 7 on a 4x12"), stack(29, 4, "Talon 6060 Blackout on a 4x12"),
+    stack(30, 10, "Halvern Ironheart Chrome on a 4x12"),
 ]
 
 

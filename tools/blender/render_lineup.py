@@ -29,12 +29,278 @@ from gear_pedal_table import PEDALS  # noqa: E402
 ROOT = ra.ROOT
 
 
+# The power LEDs' colours (owner, 2026-12-10: "varying colours for the power LEDs"): a pedal whose table entry has the
+# usual red gets one of these, picked by its number, never one close to its paint's hue (a red LED on a red pedal)
+LED_COLOURS = ["ff2a1a", "2aff4a", "2a8cff", "ffa21a", "ffffff", "b07aff", "2affe0", "ff3aa8", "ffe02a"]
+
+
+def _hue(hex_):
+    import colorsys
+    r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, l, sat = colorsys.rgb_to_hls(r, g, b)
+    return h * 360, sat * (1 - abs(2 * l - 1))   # the hue and how coloured it looks
+
+
+def led_colour(i, p):
+    if p["led"] != "ff2a1a":
+        return p["led"]
+    ph, pc = _hue(p["paint"]) if p["paint"] != "ffffff" else (0, 0)
+    for k in range(len(LED_COLOURS)):
+        c = LED_COLOURS[(i * 5 + k) % len(LED_COLOURS)]
+        ch, cc = _hue(c)
+        if pc < 0.25 or cc < 0.2 or min(abs(ph - ch), 360 - abs(ph - ch)) > 40:
+            return c
+    return "ffffff"
+
+
+def load_glyphs():
+    """The block types' glyphs (src/ui/BlockGlyphs.cpp) as glyphs.json next to this script makes them: built with
+    tools/blender/dump_glyphs.cpp (its header says how), run with every typeId of gear_pedal_table.py"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "glyphs.json")
+    with open(path) as f:
+        return json.load(f)
+
+
 def pedal_specs():
     out = {}
+    glyphs = load_glyphs()
     for i, p in enumerate(PEDALS):
-        spec = dict(p, lamp=p["led"], style_tags="", code="", name=p["maker"])
+        led = led_colour(i, p)
+        spec = dict(p, led=led, lamp=led, style_tags="", code="", name=p["maker"])
+        if p.get("type") in glyphs:
+            spec["glyph"] = glyphs[p["type"]]
+        # the glyph's colour on the original pedal: black (owner, 2026-12-10), except on a paint too dark for it
+        # (its own graphics colour, else a tone of the paint); a pedal without a glyph keeps its graphics' colour
+        if "glyph" in spec:
+            spec["art_color"] = "141414" if not too_dark(p["paint"], p.get("finish")) else (
+                p.get("art_color") or tone_of(p["paint"]))
+        else:
+            spec["art_color"] = p.get("art_color") or tone_of(p["paint"])
         out[f"rpedal-{i + 1}"] = spec
     return out
+
+
+def too_dark(paint, finish):
+    """Whether a black glyph would vanish on the paint (photo finishes judged by their look: metal is light)"""
+    if finish in ("raw", "brushed", "engine", "swirl", "plate", "anodgold", "iridescent", "brushedred", "bronze"):
+        return False
+    if finish in ("anodblack", "stone", "croc"):
+        return True
+    def lin(c):
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(int(paint[i:i + 2], 16) / 255) for i in (0, 2, 4))
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    return (lum + 0.05) / (0.007 + 0.05) < 2.2
+
+
+def tone_of(hex_):
+    """A darker tone of a light colour, a lighter one of a dark one: graphics that sit quietly on the paint"""
+    import colorsys
+    r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, l, sat = colorsys.rgb_to_hls(r, g, b)
+    l = l - 0.24 if l > 0.5 else l + 0.2
+    r, g, b = colorsys.hls_to_rgb(h, min(max(l, 0.0), 1.0), sat)
+    return "".join(f"{round(v * 255):02x}" for v in (r, g, b))
+
+
+# ---- the pedals' recolourable layers (owner, 2026-12-10: pedal colour schemes) ----------------------------------------
+#
+# Each pedal is rendered five times: its paint black, white and mid gray, its lettering white and its graphics white
+# (the rest black). What a colour does to the paint is then known: with B the black pass and W, G the white and gray
+# ones less B, a paint c (0..1 a channel, as displayed) gives B + c (4G - W) + c^2 (2W - 4G), the curve through the
+# three; the lettering and graphics add their colour times theirs. The plugin (src/ui/PedalTint.*) does that sum when it
+# loads a pedal, for any colour scheme. The unlit LED lens is neutral and its glow white, tinted when drawn.
+LENS = "8c8c8c"
+PASSES = {   # pass: paint, ink, graphics
+    "W": ("ffffff", "000000", "000000"),
+    "G": ("808080", "000000", "000000"),
+    "I": ("000000", "ffffff", "000000"),
+    "A": ("000000", "000000", "ffffff"),
+}
+
+
+def pass_spec(spec, paint, ink, art):
+    fin, _ = gc.tintable_finish(spec.get("finish", "gloss"))
+    return dict(spec, paint=paint, ink=ink, art_color=art, led=LENS, lamp="ffffff", bright=1.0, finish=fin)
+
+
+def render_still(mid, spec, args, tex, cache, out, name):
+    """One full pass of a pedal (its knobs' pointers left out, the LED off): out/<mid>-<name>.png"""
+    scene, head = gp.build_pedal(spec, tex, cache)
+    lo, hi = ra.scene_extent()
+    centre = ((lo.x + hi.x) / 2, 0, (lo.z + hi.z) / 2)
+    ra.studio(scene, head, hi.x - lo.x, hi.z - lo.z, centre)
+    setup_render(scene, args, 16)
+    for parts in head.pointers:
+        for ob in parts:
+            ob.hide_render = True
+    path = os.path.join(out, f"{mid}-{name}.png")
+    ra.render(scene, path)
+    return path
+
+
+def render_pedal(mid, spec, args, tex, cache, out):
+    """A pedal's passes and its images: the original look (out/<mid>.webp), the black pass and the layers
+    (out/layers/<mid>.webp, <mid>-tint.webp), the pointer and the LED's glow (out/<mid>-pointer.webp, -glow.webp)"""
+    ra.WIDTH_PX = gp.FAMILIES[spec["family"]]["px"]
+    black = pass_spec(spec, "000000", "000000", "000000")
+    base_png, on_png, ptr_png, face = ra.render_model(mid, black, args, tex, cache, gp.build_pedal)
+    info = ra.finish(mid, dict(spec, lamp="ffffff"), base_png, on_png, ptr_png, face, out, False, "pedal")
+    pngs = {k: render_still(mid, pass_spec(spec, *v), args, tex, cache, out, k) for k, v in PASSES.items()}
+    _, own = gc.tintable_finish(spec.get("finish", "gloss"))
+    if not own:   # a finish of its own colour (metal, wood...): the original rendered as it is
+        pngs["O"] = render_still(mid, dict(spec, led=LENS, lamp="ffffff"), args, tex, cache, out, "O")
+    compose_pedal(mid, spec, base_png, on_png, pngs, face, info, out)
+    return info
+
+
+def _load(path):
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(Image.open(path)).astype(np.float32)
+    return a / (65535.0 if a.max() > 255 else 255.0)
+
+
+def hex01(h):
+    import numpy as np
+    return np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)], np.float32)
+
+
+def tint_layers(B, dW, dG, dI, dA, paint, ink, art):
+    """What the plugin does (PedalTint.cpp): the black pass with the colours' layers added"""
+    import numpy as np
+    c, k, a = hex01(paint), hex01(ink), hex01(art)
+    rgb = B[..., :3] + c * (4 * dG - dW)[..., None] + (c * c) * (2 * dW - 4 * dG)[..., None] \
+        + k * dI[..., None] + a * dA[..., None]
+    return np.dstack([np.clip(rgb, 0, 1), B[..., 3]])
+
+
+def compose_pedal(mid, spec, base_png, on_png, pngs, face, info, out):
+    import numpy as np
+    from PIL import Image, ImageFilter
+    B = _load(base_png)
+    h, w = B.shape[:2]
+    ys, xs = np.nonzero(B[..., 3] > 0.002)   # the crop finish() made
+    cx0, cy0 = max(0, xs.min() - 4), max(0, ys.min() - 4)
+    cx1, cy1 = min(w, xs.max() + 5), min(h, ys.max() + 5)
+    crop = (slice(cy0, cy1), slice(cx0, cx1))
+    q = lambda x: np.round(np.clip(x, 0, 1) * 255) / 255
+    Bc = q(B[crop])
+    layer = {k: q((_load(p)[crop][..., :3] - B[crop][..., :3]).mean(axis=2)) for k, p in pngs.items() if k != "O"}
+    if "O" in pngs:
+        orig = _load(pngs["O"])[crop]
+    else:
+        orig = tint_layers(Bc, layer["W"], layer["G"], layer["I"], layer["A"], spec["paint"], spec["ink"],
+                           spec["art_color"])
+
+    hw, hh = cx1 - cx0, cy1 - cy0
+    info["led"] = spec["led"]
+    info["tint"] = True
+    if on_png is None:   # no LED (a rocker): no glow
+        info["glow"] = [0.0, 0.0, 0.0, 0.0]
+        glow = None
+    else:
+        glow = led_glow(B, on_png, face, (cx0, cy0, cx1, cy1), info)
+    write_pedal(mid, orig, Bc, layer, glow, info, out)
+
+
+def led_glow(B, on_png, face, crop_box, info):
+    """The LED's glow: what lighting it added (white), with a soft bloom round the lens, cut to the "on" box"""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    cx0, cy0, cx1, cy1 = crop_box
+    on = _load(on_png)
+    ox0, oy0, ox1, oy1 = [int(round(v)) for v in face["on_box"]]
+    ox0, oy0, ox1, oy1 = max(ox0, cx0), max(oy0, cy0), min(ox1, cx1), min(oy1, cy1)
+    lift = np.clip(on[oy0:oy1, ox0:ox1, :3] - B[oy0:oy1, ox0:ox1, :3], 0, 1)
+    lx, ly, lr = face["lamp"]
+    yy, xx = np.mgrid[oy0:oy1, ox0:ox1]
+    disk = np.hypot(xx + 0.5 - lx, yy + 0.5 - ly) <= lr * 1.05
+    core = np.clip(lift.max(axis=2) * 2.0, 0, 1) * disk
+    bloom = np.asarray(Image.fromarray((core * 255).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(radius=max(2, (oy1 - oy0) / 14)))).astype(np.float32) / 255
+    glow = np.clip(lift + bloom[..., None] * 0.75, 0, 1)
+    ph, pw = glow.shape[:2]
+    fy = np.minimum(np.arange(ph), np.arange(ph)[::-1])[:, None]
+    fx = np.minimum(np.arange(pw), np.arange(pw)[::-1])[None, :]
+    glow *= np.clip(np.minimum(fx, fy) / 4.0, 0, 1)[..., None]
+    hw, hh = cx1 - cx0, cy1 - cy0
+    info["glow"] = [(ox0 - cx0) / hw, (oy0 - cy0) / hh, (ox1 - ox0) / hw, (oy1 - oy0) / hh]
+    return glow
+
+
+def write_pedal(mid, orig, Bc, layer, glow, info, out):
+    import numpy as np
+    from PIL import Image
+
+    def save(arr, path, mode="RGBA", **kw):
+        im = Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8), mode)
+        im.save(path, "WEBP", method=6, exact=True, **kw)
+        return im
+
+    os.makedirs(os.path.join(out, "layers"), exist_ok=True)
+    save(orig, os.path.join(out, f"{mid}.webp"), quality=96)
+    save(Bc, os.path.join(out, "layers", f"{mid}.webp"), quality=94)
+    strips = np.concatenate([layer[k] for k in ("W", "G", "I", "A")], axis=0)
+    save(np.dstack([strips] * 3), os.path.join(out, "layers", f"{mid}-tint.webp"), "RGB", quality=94)
+    glow_path = os.path.join(out, f"{mid}-glow.webp")
+    if glow is not None:
+        save(np.dstack([glow, np.ones(glow.shape[:2])]), glow_path, lossless=True)
+    elif os.path.exists(glow_path):
+        os.remove(glow_path)
+    sprites_line(info)
+    with open(os.path.join(out, f"{mid}.json"), "w") as f:
+        json.dump(info, f, indent=1)
+
+
+def sprites_line(info):
+    """The pedal's AmpSprites entry: as finish() writes it, with its LED's colour and where its glow goes"""
+    gx, gy, gw, gh = info["glow"]
+    line = info["cpp_sprites"]
+    head, tail = line.split('"', 2)[:2], line.split('"', 2)[2]
+    parts = [p.strip() for p in tail.strip().lstrip(",").rstrip("},").split(",")]
+    if len(parts) < 10:   # no name box (a rocker): no name printed, no ink
+        parts = parts[:5] + ["0.0000f"] * 4 + ["0x000000u"]
+    parts[1:5] = [f"{gx:.4f}f", f"{gy:.4f}f", f"{gw:.4f}f", f"{gh:.4f}f"]   # the "on" box is the glow's
+    info["cpp_sprites"] = f'{{ "{info["id"]}", ' + ", ".join(parts) + f', 0x{info["led"]}u }},'
+
+
+def install_pedal(mid, out):
+    """Copies a pedal's images from --out into resources/: the original look and its thumbnail, the layers and theirs,
+    the pointer and the glow"""
+    import shutil
+    from PIL import Image
+    home = os.path.join(ROOT, "resources", "pedals")
+    parts = os.path.join(ROOT, "resources", "amps", "parts")
+    for sub in ("thumbs", os.path.join("layers", "thumbs")):
+        os.makedirs(os.path.join(home, sub), exist_ok=True)
+    im = Image.open(os.path.join(out, f"{mid}.webp"))
+    shutil.copyfile(os.path.join(out, f"{mid}.webp"), os.path.join(home, f"{mid}.webp"))
+    tw = max(1, round(384 * im.width / im.height))
+    im.resize((tw, 384), Image.LANCZOS).save(os.path.join(home, "thumbs", f"{mid}.webp"), "WEBP", quality=92,
+                                             method=6, exact=True)
+    base = Image.open(os.path.join(out, "layers", f"{mid}.webp"))
+    shutil.copyfile(os.path.join(out, "layers", f"{mid}.webp"), os.path.join(home, "layers", f"{mid}.webp"))
+    base.resize((tw, 384), Image.LANCZOS).save(os.path.join(home, "layers", "thumbs", f"{mid}.webp"), "WEBP",
+                                               quality=92, method=6, exact=True)
+    tint = Image.open(os.path.join(out, "layers", f"{mid}-tint.webp")).convert("L")
+    shutil.copyfile(os.path.join(out, "layers", f"{mid}-tint.webp"), os.path.join(home, "layers", f"{mid}-tint.webp"))
+    sh = tint.height // 4
+    small = [tint.crop((0, k * sh, tint.width, (k + 1) * sh)).resize((tw, 384), Image.LANCZOS) for k in range(4)]
+    strip = Image.new("L", (tw, 384 * 4))
+    for k, s in enumerate(small):
+        strip.paste(s, (0, 384 * k))
+    strip.convert("RGB").save(os.path.join(home, "layers", "thumbs", f"{mid}-tint.webp"), "WEBP", quality=92,
+                              method=6, exact=True)
+    for part in ("pointer", "glow"):
+        src = os.path.join(out, f"{mid}-{part}.webp")
+        if os.path.exists(src):
+            shutil.copyfile(src, os.path.join(parts, f"{mid}-{part}.webp"))
+        elif os.path.exists(os.path.join(parts, f"{mid}-{part}.webp")):
+            os.remove(os.path.join(parts, f"{mid}-{part}.webp"))
+    old_on = os.path.join(parts, f"{mid}-on.webp")
+    if os.path.exists(old_on):
+        os.remove(old_on)
 
 
 def amp_specs(kind):
@@ -52,6 +318,29 @@ def write_type_table(specs):
     rows = "".join(f'        {{ "{s["type"]}", "{mid}" }},\n' for mid, s in specs.items() if s.get("type"))
     with open(path, "w") as f:
         f.write(src[:i] + rows + src[j:])
+
+
+def maker_name(maker):
+    """A maker as the dialogs list it: "TALON" is "Talon", "Monarch" stays"""
+    return maker.title() if maker.isupper() else maker
+
+
+def write_maker_table():
+    """The table of each rendered head's, combo's, cabinet's and half stack's maker, between the markers in
+    src/ui/PedalFaces.cpp (the Amp and Cab Image dialogs group them by maker; owner, 2026-12-10)"""
+    import gear_amps as ga
+    rows = []
+    for kind in ("heads", "combos", "cabs", "stacks"):
+        for mid, s in ga.specs(kind).items():
+            maker = ga.HEADS[s["head"]]["maker"] if kind == "stacks" else s["maker"]
+            rows.append(f'        {{ "{mid}", "{maker_name(maker)}" }},\n')
+    path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")
+    with open(path) as f:
+        src = f.read()
+    begin, end = "// RENDERED-MAKERS-BEGIN\n", "// RENDERED-MAKERS-END"
+    i, j = src.index(begin) + len(begin), src.index(end)
+    with open(path, "w") as f:
+        f.write(src[:i] + "".join(rows) + src[j:])
 
 
 def render_cab(mid, spec, args, tex, cache, out):
@@ -230,7 +519,10 @@ def main():
                     out, f"{mid}.json" if kind != "cabs" else f"{mid}.webp"))):
                 done = os.path.exists(os.path.join(out, f"{mid}.json" if kind != "cabs" else f"{mid}.webp"))
                 if args.faces_only and args.install and done and not args.preview:
-                    install_from_out(mid, kind, out)
+                    if kind == "pedals":
+                        install_pedal(mid, out)
+                    else:
+                        install_from_out(mid, kind, out)
                 if kind != "cabs" and done:
                     with open(os.path.join(out, f"{mid}.json")) as f:
                         infos.append(json.load(f))
@@ -240,10 +532,11 @@ def main():
                 print("rendered", mid, flush=True)
                 continue
             if kind == "pedals":
-                ra.WIDTH_PX = gp.FAMILIES[spec["family"]]["px"]
-
-                def builder(s, t, c):
-                    return gp.build_pedal(s, t, c)
+                infos.append(render_pedal(mid, spec, args, tex, cache, out))
+                if args.install and not args.preview:
+                    install_pedal(mid, out)
+                print("rendered", mid, flush=True)
+                continue
             else:
                 import gear_amps as ga
                 ra.WIDTH_PX = spec.get("px", 1400)
@@ -259,6 +552,8 @@ def main():
             write_type_table(specs)
     if (args.install or args.faces_only) and infos and not args.preview:
         ra.write_faces(infos)
+    if (args.install or args.faces_only) and not args.preview and set(kinds) - {"pedals"}:
+        write_maker_table()
 
 
 if __name__ == "__main__":

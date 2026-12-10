@@ -69,7 +69,12 @@ FAMILIES = {
     "round": dict(W=15.0, L=15.0, T=5.5, bevel=0.0, px=1000),
     "treadle": dict(W=10.4, L=25.0, T=6.0, bevel=0.8, px=640),
     "volume": dict(W=9.0, L=25.0, T=6.0, bevel=0.8, px=600),
+    # a treadle with its knobs, LED and footswitch in a column on its right (owner, 2026-12-10: the whammy; rockers
+    # have no knobs at the heel)
+    "sidetreadle": dict(W=15.4, L=25.0, T=6.0, bevel=0.8, px=900),
 }
+TREADLES = ("treadle", "volume", "sidetreadle")
+SIDE_TREADLE_W = 10.4   # the treadle part of a sidetreadle
 
 KNOB_ROWS = {  # knobs per row, by family and count
     "compact": {1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3]},
@@ -80,6 +85,7 @@ KNOB_ROWS = {  # knobs per row, by family and count
     "mini": {1: [1], 2: [2]},
     "screamer": {1: [1], 2: [2], 3: [3]},
     "treadle": {1: [1], 2: [2], 3: [3]},
+    "sidetreadle": {1: [1], 2: [1, 1], 3: [1, 1, 1]},
     "round": {1: [1], 2: [2], 3: [3]},
 }
 MAX_KNOBS = {f: max(r) for f, r in KNOB_ROWS.items()}
@@ -87,8 +93,8 @@ MAX_KNOBS.update(wedge=6, plastic=4, volume=1)
 
 
 def knob_radius(family, rows, W):
-    n = max(rows)
-    base = {"compact": 1.0, "wedge": 1.0, "wide": 1.0, "big": 1.35, "plate": 0.68, "plastic": 0.72, "barrow": 1.15,
+    n = max(rows) if rows else 1
+    base = {"sidetreadle": 1.0, "compact": 1.0, "wedge": 1.0, "wide": 1.0, "big": 1.35, "plate": 0.68, "plastic": 0.72, "barrow": 1.15,
             "mini": 0.62, "screamer": 0.8, "treadle": 0.7, "volume": 0.75, "round": 1.15}[family]
     fit = (W - 1.2) / (n * 2.75)       # room for the knob and its name beside the next
     return min(base, fit)
@@ -301,6 +307,46 @@ def draw_art(art, box, y, mat, W, L, fs):
         ob.data.bevel_resolution = 1
 
 
+GLYPH_SCALE = 0.042     # cm per glyph unit: every glyph the same size (owner, 2026-12-10), unless its box is smaller
+GLYPH_LINE = 0.105      # half the width of its lines, cm: thick
+
+
+def draw_glyph(glyph, box, y, mat):
+    """A block type's glyph (src/ui/BlockGlyphs.cpp, dumped to glyphs.json by dump_glyphs.cpp) as a flat printed decal
+    (owner, 2026-12-10: flat, thick lines, one size) centred in `box` (x0, z0, x1, z1) on the face plane y: its strokes
+    as thick lines with round ends, its dots as discs. The glyphs fill about x 26..98, y 74..122 of a 124x200 frame, y
+    down."""
+    x0, z0, x1, z1 = box
+    w, h = x1 - x0, z1 - z0
+    if w <= 0.5 or h <= 0.5:
+        return
+    xs = [p[0] for st in glyph["strokes"] for p in st] + [d[0] for d in glyph["dots"]]
+    ys = [p[1] for st in glyph["strokes"] for p in st] + [d[1] for d in glyph["dots"]]
+    gx0, gx1, gy0, gy1 = min(xs), max(xs), min(ys), max(ys)
+    k = min(GLYPH_SCALE, (w - 0.4) / (gx1 - gx0 + 6), (h - 0.3) / (gy1 - gy0 + 6))
+    width = GLYPH_LINE * k / GLYPH_SCALE
+    cx, cz, gcx, gcy = (x0 + x1) / 2, (z0 + z1) / 2, (gx0 + gx1) / 2, (gy0 + gy1) / 2
+
+    def at(px, py):
+        return (cx + (px - gcx) * k, cz - (py - gcy) * k)
+
+    for st in glyph["strokes"]:
+        if len(st) < 2:
+            continue
+        closed = len(st) > 2 and abs(st[0][0] - st[-1][0]) < 1e-3 and abs(st[0][1] - st[-1][1]) < 1e-3
+        pts = [at(*p) for p in (st[:-1] if closed else st)]
+        ob = ra.poly_curve("glyph_line", [pts], y, mat, bevel=width, cyclic=closed)
+        ob.data.bevel_resolution = 4
+        ob.data.use_fill_caps = True
+        ob.scale = (1, 1, 0.04)   # the tube pressed flat onto the face: a printed line
+        if not closed:            # round ends
+            for px, pz in (pts[0], pts[-1]):
+                cap = ra.poly_curve("glyph_cap", [circle_pts(px, pz, width, 24)], y, mat, fill=True, extrude=0.002)
+    discs = [circle_pts(*at(d[0], d[1]), max(d[2] * k, width * 1.25), 28) for d in glyph["dots"]]
+    for disc in discs:   # one object each: overlapping discs in one curve would cut holes
+        ra.poly_curve("glyph_dot", [disc], y, mat, fill=True, extrude=0.002)
+
+
 # ---- the pedal ------------------------------------------------------------------------------------------------------
 
 
@@ -308,7 +354,7 @@ def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h):
     """Shrinks the knobs so their rows, their names, the LED and the block's name fit above the footswitch (two rows
     of knobs on a short enclosure pushed the name onto it)"""
     led = 0.35 + 0.6 + 0.45          # the gap above the LED, the LED, the gap below it
-    if fam in ("treadle", "volume", "plate", "plastic"):
+    if fam in TREADLES + ("plate", "plastic"):
         return kr                    # knobs at the heel / the plate's switch fits itself to what's left
     if fam == "screamer":
         below = 5.0 + 0.3 + 0.35 + name_h
@@ -358,8 +404,15 @@ def build_pedal(spec, tex, cache):
     else:
         ra.box("enclosure", (W, T, L), (0, 0, L / 2), F["bevel"], paint, segments=6)
 
-    rows = KNOB_ROWS.get(fam, KNOB_ROWS["compact"])[spec["n"]] if fam not in ("wedge", "plastic", "volume") else \
-        KNOB_ROWS[{"wedge": "compact", "plastic": "plate", "volume": "treadle"}[fam]][spec["n"]]
+    if spec["n"] == 0:
+        rows = []   # a rocker: no knobs (owner, 2026-12-10)
+    else:
+        rows = KNOB_ROWS.get(fam, KNOB_ROWS["compact"])[spec["n"]] if fam not in ("wedge", "plastic", "volume") else \
+            KNOB_ROWS[{"wedge": "compact", "plastic": "plate", "volume": "treadle"}[fam]][spec["n"]]
+    side = fam == "sidetreadle"
+    Wt = SIDE_TREADLE_W if side else W      # the treadle's part of the width, and its centre
+    xt = -W / 2 + Wt / 2 if side else 0.0
+    xs = (W / 2 + (-W / 2 + Wt)) / 2        # a sidetreadle's column
     kfam = fam
     kr = spec.get("knob_r") or knob_radius(kfam, rows, W if fam != "round" else W * 0.62)
     top_margin = {"plate": 0.95, "plastic": 1.1, "big": 1.3, "round": 3.6, "treadle": 0, "volume": 0}.get(fam, 1.0)
@@ -367,15 +420,19 @@ def build_pedal(spec, tex, cache):
 
     # ---- the layout, top down: knobs, their names (the UI's), the LED, the name (the UI's), graphics, footswitch
     knob_rows_z = []
-    if fam in ("treadle", "volume"):
-        z = 4.3
-        knob_rows_z = [z]
+    if side:
+        z = L - 3.2 - kr
+        for k in range(len(rows)):
+            knob_rows_z.append(z)
+            z -= kr * 3.7
+    elif fam in TREADLES:
+        knob_rows_z = [4.3] if rows else []
     else:
         z = L - top_margin - kr
         for k in range(len(rows)):
             knob_rows_z.append(z)
             z -= kr * 3.5
-    labels_bottom = knob_rows_z[-1] - kr * 2.05
+    labels_bottom = knob_rows_z[-1] - kr * 2.05 if knob_rows_z else L
     name_h = spec.get("name_h") or min(0.95, W * 0.13)
     led_r = 0.3
     fs_r = 0.95
@@ -393,11 +450,20 @@ def build_pedal(spec, tex, cache):
         name_box = (-W / 2 + 0.7, W / 2 - 0.7)
         fs_at = ((0, 2.6), 2.0)
         art_box = (-W / 2 + 0.6, 5.0, W / 2 - 0.6, name_z - name_h / 2 - 0.3)
-    elif fam in ("treadle", "volume"):
-        led_at = (-W / 2 + 1.0, knob_rows_z[0]) if spec["n"] < 3 else (W / 2 - 0.8, 1.35)
-        name_z = 1.4
+    elif side:
+        # the column: knobs, the LED, the footswitch at the bottom; the name on the heel
+        led_at = (xs, labels_bottom - 0.6 - led_r)
+        name_z = 2.6
         name_h = 0.62
-        name_box = (-W / 2 + 1.0, W / 2 - 1.6)
+        name_box = (xt - Wt / 2 + 1.0, xt + Wt / 2 - 1.0)
+        fs_at = ((xs, 3.4), fs_r)
+        art_box = None
+    elif fam in TREADLES:
+        # a rocker: the LED and the name on the heel plate; the toe is the switch
+        led_at = (0, 4.65)
+        name_z = 2.5
+        name_h = 0.62
+        name_box = (-W / 2 + 1.0, W / 2 - 1.0)
         fs_at = ((0, L - 5.5), 3.2)
         art_box = None
     elif fam == "round":
@@ -416,7 +482,7 @@ def build_pedal(spec, tex, cache):
         art_box = (-W / 2 + 0.5, fz + fs_r + 0.55, W / 2 - 0.5, name_z - name_h / 2 - 0.35)
         if fam == "big":
             led_at = (W / 2 - 1.6, fz)
-    if spec.get("led_pos") == "top" and fam not in ("plate", "plastic", "treadle", "volume", "round"):
+    if spec.get("led_pos") == "top" and fam not in ("plate", "plastic", "round") + TREADLES:
         led_at = (0, L - 0.75)
     if spec.get("knob_offset"):
         knob_rows_z = [zz - spec["knob_offset"] for zz in knob_rows_z]
@@ -427,7 +493,7 @@ def build_pedal(spec, tex, cache):
         span = W - 1.2 if fam != "round" else W * 0.62
         pitch = min(span / n, kr * 3.1)
         for k in range(n):
-            kx = (k - (n - 1) / 2) * pitch
+            kx = (k - (n - 1) / 2) * pitch if not side else xs
             kz = zk
             if fam == "round" and n == 3 and k == 1:
                 kz += 0.8
@@ -459,55 +525,67 @@ def build_pedal(spec, tex, cache):
                gc.finish_material("switch", spec.get("switch_color", spec["paint"]), "satin", tex, 0.8), 4)
         for k in range(6):
             ra.box("switch_rib", (4.2, 0.06, 0.08), (sx, face - 0.66, sz - 1.2 + k * 0.48), 0.02, hole, 1)
-    elif fam in ("treadle", "volume"):
-        tw, tz0, tz1 = W - 0.9, 6.0, L - 0.7
+    elif fam in TREADLES:
+        tw, tz0, tz1 = Wt - 0.9, 6.0, L - 0.7
         tmat = paint if not spec.get("treadle_chrome") else mats["chrome"]
-        ra.box("treadle", (tw, 1.0, tz1 - tz0), (0, face - 0.55, (tz0 + tz1) / 2), 0.5, tmat, 4)
+        ra.box("treadle", (tw, 1.0, tz1 - tz0), (xt, face - 0.55, (tz0 + tz1) / 2), 0.5, tmat, 4)
         rw = tw - (2.0 if fam == "treadle" else 1.2)
         rub = ra.tolex_material(tex["rubber-treadle"], (0.9, 0.9, 0.9), 6.0)
-        ra.box("rubber", (rw, 0.3, tz1 - tz0 - 4.4), (0, face - 1.1, (tz0 + tz1) / 2 - 0.6), 0.3, rub, 3)
+        ra.box("rubber", (rw, 0.3, tz1 - tz0 - 4.4), (xt, face - 1.1, (tz0 + tz1) / 2 - 0.6), 0.3, rub, 3)
         for sx in (-1, 1):   # the rails the treadle rocks on, showing along its sides
-            ra.box("rail", (0.35, 0.5, tz1 - tz0 - 1.0), (sx * (tw / 2 + 0.05), face - 0.3, (tz0 + tz1) / 2), 0.15,
+            ra.box("rail", (0.35, 0.5, tz1 - tz0 - 1.0), (xt + sx * (tw / 2 + 0.05), face - 0.3, (tz0 + tz1) / 2), 0.15,
                    mats["chrome"], 3)
-        ra.box("axle", (W + 0.3, 0.9, 0.9), (0, face - 0.2, tz0 + 1.6), 0.4, mats["chrome"], 4)
-        ra.box("heel", (W - 0.8, 0.2, 5.4), (0, face - 0.08, 3.0), 0.2,
+        ra.box("axle", (Wt + 0.3, 0.9, 0.9), (xt, face - 0.2, tz0 + 1.6), 0.4, mats["chrome"], 4)
+        ra.box("heel", (Wt - 0.8, 0.2, 5.4), (xt, face - 0.08, 3.0), 0.2,
                gc.finish_material("heel", spec.get("heel", "1a1a1c"), "satin", tex), 2)
 
-    # graphics
-    if art_box and spec.get("art"):
+    # graphics: the block type's glyph from the alien look as a decal (owner, 2026-12-10), in the graphics' place (a
+    # frame, border or pinstripe, stays round it); else the pedal's own graphics
+    frame_art = spec.get("art") in ("border", "pinstripe")
+    if art_box and spec.get("glyph"):
+        y_art = (plate_face - 0.003) if fam in ("plate", "plastic") else printed
+        draw_glyph(spec["glyph"], art_box, y_art, art_mat)
+        if frame_art:
+            draw_art(spec["art"], (0, 0, 0, 0), printed, art_mat, W, L, fs_at)
+    elif art_box and spec.get("art"):
         y_art = (plate_face - 0.003) if fam in ("plate", "plastic") else printed
         draw_art(spec["art"], art_box, y_art, art_mat, W, L if fam not in ("plate", "plastic") else plate_top, fs_at)
     elif spec.get("art") in ("border", "pinstripe") and fam not in ("round",):
         draw_art(spec["art"], (0, 0, 0, 0), printed, art_mat, W, L, fs_at)
 
-    # the LED
+    # the LED (none on a rocker, owner 2026-12-10: just the treadle)
+    rocker = fam in ("treadle", "volume") and spec["n"] == 0
     led = hex_rgb(spec.get("led", "ff2a1a"))
-    lx, lz = led_at
-    ly = face - (0.18 if fam in ("treadle", "volume") else 0)
-    lr = led_r * (1.5 if spec.get("led_style") == "jewel" else 1.0)
-    if spec.get("led_style") == "jewel":
-        ra.cyl("led_bezel", lr, 0.35, lx, ly, lz, mats["chrome"], bevel=0.08)
-        bpy.ops.mesh.primitive_ico_sphere_add(radius=lr * 0.78, subdivisions=2, location=(lx, ly - 0.35, lz))
+    if rocker:
+        head.lamp = None
+        head.on_box = None
     else:
-        ra.cyl("led_bezel", lr, 0.25, lx, ly, lz, mats["chrome"], bevel=0.05)
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=lr * 0.7, location=(lx, ly - 0.22, lz))
-    lens = ra.named("led", ra.lamp_material(led, False))
-    lens.scale = (1, 0.8, 1)
-    ld = bpy.data.lights.new("led_light", "POINT")
-    ld.energy = 0.0
-    ld.color = led
-    ld.shadow_soft_size = 0.2
-    lo = bpy.data.objects.new("led_light", ld)
-    lo.location = (lx, ly - 0.8, lz)
-    bpy.context.collection.objects.link(lo)
-    head.lamp = lens
-    head.lamp_light = lo
-    head.lamp_centre = ((lx, ly, lz), lr)
-    head.on_box = (lx - 1.3, lz - 1.3, lx + 1.3, lz + 1.3)
+        lx, lz = led_at
+        ly = face - (0.18 if fam in ("treadle", "volume") else 0)   # a rocker's on its heel plate
+        lr = led_r * (1.5 if spec.get("led_style") == "jewel" else 1.0)
+        if spec.get("led_style") == "jewel":
+            ra.cyl("led_bezel", lr, 0.35, lx, ly, lz, mats["chrome"], bevel=0.08)
+            bpy.ops.mesh.primitive_ico_sphere_add(radius=lr * 0.78, subdivisions=2, location=(lx, ly - 0.35, lz))
+        else:
+            ra.cyl("led_bezel", lr, 0.25, lx, ly, lz, mats["chrome"], bevel=0.05)
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=lr * 0.7, location=(lx, ly - 0.22, lz))
+        lens = ra.named("led", ra.lamp_material(led, False))
+        lens.scale = (1, 0.8, 1)
+        ld = bpy.data.lights.new("led_light", "POINT")
+        ld.energy = 0.0
+        ld.color = led
+        ld.shadow_soft_size = 0.2
+        lo = bpy.data.objects.new("led_light", ld)
+        lo.location = (lx, ly - 0.8, lz)
+        bpy.context.collection.objects.link(lo)
+        head.lamp = lens
+        head.lamp_light = lo
+        head.lamp_centre = ((lx, ly, lz), lr)
+        head.on_box = (lx - 1.3, lz - 1.3, lx + 1.3, lz + 1.3)
 
     # the footswitch
     (fx, fz), fr = fs_at
-    if fam not in ("plate", "plastic", "screamer", "treadle", "volume"):
+    if fam not in ("plate", "plastic", "screamer", "treadle", "volume"):   # (a sidetreadle's in its column)
         style = spec.get("switch", "stomp")
         spots = [fx]
         if spec.get("second_switch") and fam in ("wide", "big"):   # a second one, for looks; the right one works
@@ -528,17 +606,17 @@ def build_pedal(spec, tex, cache):
 
     # the maker's lettering
     mfont = gc.font(cache, maker["font"])
-    msize = 0.6 * maker["size"] * (W / 6.8) ** 0.5
+    msize = 0.6 * maker["size"] * (Wt / 6.8) ** 0.5
     if fam in ("plate", "plastic"):
         mz, my = 3.1, plate_face - 0.003
         mx = -W / 2 + 0.95
         word = ra.text(spec["maker"], mfont, msize, mx, my, mz, ink, align="LEFT", spacing=maker["spacing"],
                        name="maker")
-    elif fam == "screamer":
-        word = ra.text(spec["maker"], mfont, msize, 0, printed, name_z - name_h / 2 - 0.55, ink,
+    elif fam == "screamer":   # top right, across from the LED: the middle is the glyph's (owner, 2026-12-10)
+        word = ra.text(spec["maker"], mfont, msize * 0.8, W / 2 - 0.75, printed, L - 0.85, ink, align="RIGHT",
                        spacing=maker["spacing"], name="maker")
-    elif fam in ("treadle", "volume"):
-        word = ra.text(spec["maker"], mfont, msize * 1.5, 0, face - 1.26, L - 2.6, ink, extrude=0.04,
+    elif fam in TREADLES:
+        word = ra.text(spec["maker"], mfont, msize * 1.5, xt, face - 1.26, L - 2.6, ink, extrude=0.04,
                        spacing=maker["spacing"], name="maker")
     elif fam == "round":
         word = ra.text(spec["maker"], mfont, msize * 1.6, 0, printed, W - 1.6, ink, spacing=maker["spacing"],
@@ -547,11 +625,11 @@ def build_pedal(spec, tex, cache):
         mz = (fs_at[0][1] - fs_r) / 2 + 0.05 if fam != "big" else 1.1
         word = ra.text(spec["maker"], mfont, msize, 0, printed, max(mz, 0.75), ink, spacing=maker["spacing"],
                        name="maker")
-    if ra.text_width(word) > W * 0.6:
-        word.data.size *= W * 0.6 / ra.text_width(word)
+    if ra.text_width(word) > Wt * 0.6:
+        word.data.size *= Wt * 0.6 / ra.text_width(word)
 
     # jacks on the sides and the DC socket on top (pedals that have them showing)
-    if fam not in ("round", "treadle", "volume"):
+    if fam not in ("round",) + TREADLES:
         jz = L - 4.2
         for sx in (-1, 1):
             _cyl_x("jack_nut", 0.62, sx * 0.3, sx * W / 2, 0, jz, mats["chrome"], verts=6, bevel=0.04)
@@ -559,7 +637,7 @@ def build_pedal(spec, tex, cache):
         ra.box("dc", (1.3, 1.3, 0.9), (0, 0, L + 0.35), 0.15, plastic, 2)
 
     nx0, nx1 = name_box
-    head.name_box = (nx0, name_z - name_h / 2, nx1, name_z + name_h / 2)
+    head.name_box = None if rocker else (nx0, name_z - name_h / 2, nx1, name_z + name_h / 2)
     return scene, head
 
 

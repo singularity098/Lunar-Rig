@@ -318,7 +318,7 @@ TEST_CASE("every rendered pedal has knobs that turn any block's controls, a foot
     CHECK(count + lineupPedals() == static_cast<int>(renderedPedalFaces().size()));
 }
 
-TEST_CASE("every pedal of the lineup has knobs, a footswitch, its LED and name, inside it and apart")
+TEST_CASE("every pedal of the lineup has its knobs, a footswitch, its LED and name, inside it and apart")
 {
     const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
     const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
@@ -336,8 +336,8 @@ TEST_CASE("every pedal of the lineup has knobs, a footswitch, its LED and name, 
         const float aspect = static_cast<float>(thumb.height) / static_cast<float>(thumb.width);
         const PedalFace* face = genericPedalFace(id.c_str());
         REQUIRE(face != nullptr);
-        REQUIRE(face->knobs.size() >= 1);
-        REQUIRE(face->knobs.size() <= 6);
+        REQUIRE(face->knobs.size() <= 6); // a rocker (the wah, the volume pedal) has none
+        const bool rocker = face->knobs.empty();
         const FaceSwitch& sw = face->footswitch;
         // circles in units of the width: the knobs and the footswitch never overlap
         struct Circle { float x, y, r; };
@@ -362,12 +362,25 @@ TEST_CASE("every pedal of the lineup has knobs, a footswitch, its LED and name, 
                       > circles[i].r + circles[j].r);
         const AmpSprites* sprites = ampSprites(id.c_str());
         REQUIRE(sprites != nullptr);
-        CHECK(sprites->pointerHalf > face->knobs[0].radius);
+        if (!rocker)
+            CHECK(sprites->pointerHalf > face->knobs[0].radius);
         CHECK(sprites->onX >= 0.0f);
         CHECK(sprites->onY >= 0.0f);
         CHECK(sprites->onX + sprites->onW <= 1.0f);
         CHECK(sprites->onY + sprites->onH <= 1.0f);
-        // the block's name, printed by the plugin, on none of them
+        // its LED's glow (a rocker has no LED: just the treadle; owner, 2026-12-10)
+        if (sprites->led != 0) // rendered with its layers (2026-12-10)
+        {
+            CHECK((sprites->onW > 0.0f) == std::filesystem::exists(parts / (id + "-glow.webp")));
+            CHECK((sprites->onW > 0.0f) != rocker);
+        }
+        else
+            CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
+        if (!rocker)
+            CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
+        // the block's name, printed by the plugin, on none of them (a rocker's has none)
+        if (rocker)
+            continue;
         REQUIRE(sprites->nameH > 0.0f);
         CHECK(sprites->nameX >= 0.0f);
         CHECK(sprites->nameX + sprites->nameW <= 1.0f);
@@ -377,8 +390,6 @@ TEST_CASE("every pedal of the lineup has knobs, a footswitch, its LED and name, 
             const float ny = std::clamp(c.y, sprites->nameY * aspect, (sprites->nameY + sprites->nameH) * aspect);
             CHECK(std::hypot(c.x - nx, c.y - ny) >= c.r * 0.9f);
         }
-        CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
-        CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
     }
 }
 
