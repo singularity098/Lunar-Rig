@@ -3,6 +3,8 @@
 
 #include "engine/blocks/VolumeBlocks.hpp"
 
+#include "engine/TempoSync.hpp"
+#include "engine/dsp/Lfo.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -14,6 +16,8 @@ namespace xythos {
 namespace {
 
 constexpr const char* kTaperNames[] = { "Audio", "Linear" };
+constexpr const char* kVolumeSourceNames[] = { "Pedal", "Envelope", "LFO" };
+constexpr const char* kVolumeDirectionNames[] = { "Up", "Down" };
 
 class VolumeBlock : public Block {
 public:
@@ -21,28 +25,103 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         fGain.prepare(sampleRate, 0.015);
+        fLfo.prepare(sampleRate);
+        updateRate();
+        updateEnvelope();
         fSnap = true;
     }
 
     void setParam(int index, float value) override
     {
-        if (index == kVolumeParamVolume)
+        switch (index)
+        {
+        case kVolumeParamVolume:
             fTravel = value / 100.0f;
-        else if (index == kVolumeParamTaper)
+            break;
+        case kVolumeParamTaper:
             fLinear = value >= 0.5f;
-        fGain.setTarget(fLinear ? fTravel : volumeTaper(fTravel));
+            break;
+        case kVolumeParamSource:
+            fSource = static_cast<VolumeSource>(std::clamp(static_cast<int>(value + 0.5f), 0, 2));
+            break;
+        case kVolumeParamDepth:
+            fDepth = std::clamp(value / 100.0f, 0.0f, 1.0f);
+            break;
+        case kVolumeParamSensitivity:
+            fSensitivity = dbToGain(value);
+            break;
+        case kVolumeParamAttack:
+            fAttackMs = value;
+            updateEnvelope();
+            break;
+        case kVolumeParamDecay:
+            fDecayMs = value;
+            updateEnvelope();
+            break;
+        case kVolumeParamRate:
+            fRateHz = value;
+            updateRate();
+            break;
+        case kVolumeParamSync:
+            fSync = value >= 0.5f;
+            updateRate();
+            break;
+        case kVolumeParamDirection:
+            fDown = value >= 0.5f;
+            break;
+        }
+        if (fSource == VolumeSource::Pedal)
+            fGain.setTarget(gainAt(fTravel));
+    }
+
+    void setTempo(double bpm) override
+    {
+        if (bpm != fBpm)
+        {
+            fBpm = bpm;
+            updateRate();
+        }
+    }
+
+    void setSongPosition(double beats) override
+    {
+        // synced: lock the LFO to the song, so the treadle is heel down on the beat
+        if (fSync)
+        {
+            const ParamSpec& spec = kVolumeBlockDescriptor.params[kVolumeParamRate];
+            fLfo.syncTo(songPhase(beats, rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz)))));
+        }
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
+        const bool pedal = fSource == VolumeSource::Pedal;
         if (fSnap)
         {
             fSnap = false;
-            fGain.snap(fGain.target());
+            if (pedal)
+                fGain.snap(fGain.target());
         }
         for (uint32_t i = 0; i < frames; ++i)
         {
+            float in = std::fabs(io[0][i]);
+            if (numChannels > 1)
+                in = std::max(in, std::fabs(io[1][i]));
+            // the envelope and LFO keep running whatever the source, so switching to one doesn't start from nothing
+            const float env = fEnvelope.process(in);
+            const double lfoPhase = fLfo.advance();
+            if (!pedal)
+            {
+                float moved = fSource == VolumeSource::Lfo
+                                  ? static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * lfoPhase))
+                                  : std::min(1.0f, env * fSensitivity);
+                if (fDown)
+                    moved = 1.0f - moved;
+                fPosition = 1.0f - fDepth * (1.0f - moved);
+                fGain.setTarget(gainAt(fPosition * fTravel));
+            }
             float gain = fGain.next();
             if (std::fabs(gain - fGain.target()) < 1e-5f)
             {
@@ -53,13 +132,53 @@ public:
             for (uint32_t ch = 0; ch < numChannels; ++ch)
                 io[ch][i] *= gain;
         }
+        fShown = pedal ? fTravel : fPosition;
     }
 
-    void reset() override { fSnap = true; }
+    void reset() override
+    {
+        fSnap = true;
+        fEnvelope.reset();
+        fLfo.reset();
+        if (fSource != VolumeSource::Pedal)
+        {
+            fPosition = fDown ? 1.0f : 1.0f - fDepth;
+            fGain.snap(gainAt(fPosition * fTravel));
+        }
+    }
+
+    // Where the treadle is, 0 heel down .. 1 toe down: Volume with the Pedal source, else where the source has it
+    float meter() const override { return fShown; }
 
 private:
+    float gainAt(float travel) const { return fLinear ? std::clamp(travel, 0.0f, 1.0f) : volumeTaper(travel); }
+
+    void updateEnvelope()
+    {
+        fEnvelope.prepare(fSampleRate, std::max(0.1f, fAttackMs), std::max(1.0f, fDecayMs));
+    }
+
+    void updateRate()
+    {
+        const ParamSpec& spec = kVolumeBlockDescriptor.params[kVolumeParamRate];
+        fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
+    }
+
+    double fSampleRate = 48000.0;
     float fTravel = 1.0f;
     bool fLinear = false;
+    VolumeSource fSource = VolumeSource::Pedal;
+    float fDepth = 1.0f;
+    float fSensitivity = 10.0f;
+    float fAttackMs = 50.0f, fDecayMs = 300.0f;
+    float fRateHz = 1.0f;
+    bool fSync = false;
+    double fBpm = 120.0;
+    bool fDown = false;
+    float fPosition = 1.0f;
+    float fShown = 1.0f;
+    EnvelopeFollower fEnvelope;
+    Lfo fLfo;
     Smoother fGain;
     bool fSnap = true;
 };
@@ -202,8 +321,19 @@ const BlockDescriptor kVolumeBlockDescriptor = {
     {
         ParamSpec { "Volume", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Taper", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kTaperNames },
+        ParamSpec { "Source", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kVolumeSourceNames },
+        ParamSpec { "Depth", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 20.0f, ParamScale::Linear },
+        ParamSpec { "Attack", "ms", 1.0f, 2000.0f, 50.0f, ParamScale::Log },
+        ParamSpec { "Decay", "ms", 20.0f, 3000.0f, 300.0f, ParamScale::Log },
+        ParamSpec { "Rate", "Hz", 0.05f, 10.0f, 1.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
+        ParamSpec { "Direction", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kVolumeDirectionNames },
     },
     [] { return std::unique_ptr<Block>(new VolumeBlock()); },
+    kVolumeParamSync,
+    kVolumeParamRate,
+    true, // syncedIsRate
 };
 
 const BlockDescriptor kSwellBlockDescriptor = {

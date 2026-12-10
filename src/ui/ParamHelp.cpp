@@ -518,6 +518,29 @@ constexpr BlockHelp kBlockHelp[] = {
     { "volume", "Taper",
       "How the knob's travel maps to loudness. Audio feels even all the way through, like a real volume pedal. "
       "Linear stays quiet longer and comes in late, which suits slow swells." },
+    { "volume", "Source",
+      "What moves the pedal: Pedal (the Volume knob, or an expression pedal mapped to it), Envelope (your playing: "
+      "the pedal goes down as you play and comes back up when you stop, for swells or, with Direction Down, ducking) "
+      "or LFO (it rocks steadily up and down at Rate, a tremolo). With Envelope and LFO, Volume is the loudest it gets." },
+    { "volume", "Depth",
+      "With Envelope or LFO: how far the pedal moves back from the toe. 100% goes all the way to silence; lower "
+      "settings keep some level at the heel, for a gentler swell or tremolo." },
+    { "volume", "Sensitivity",
+      "With Envelope: how strongly your playing pushes the pedal down. Raise it until soft playing opens it fully; "
+      "lower it so only harder picking does." },
+    { "volume", "Attack",
+      "With Envelope: how long the pedal takes to go down when you play. Short follows every pick; long (500 ms "
+      "and more) fades each phrase in, like a swell with your foot." },
+    { "volume", "Decay",
+      "With Envelope: how long the pedal takes to come back up when you stop playing or a note dies away. Short "
+      "closes quickly; long lets notes ring out before it fades." },
+    { "volume", "Rate",
+      "With LFO: how fast the pedal rocks, in cycles per second. Slow rates give a gentle swell and fade; fast ones "
+      "a choppy tremolo." },
+    { "volume", "Sync", SYNC_HELP("rate") " The pedal is at the heel on the beat while the DAW plays." },
+    { "volume", "Direction",
+      "With Envelope or LFO: Up goes louder as the source rises (playing harder swells it in). Down turns it over: "
+      "playing makes it quieter, like a ducker." },
 
     // Auto Swell
     { "swell", "Attack",
@@ -2300,7 +2323,8 @@ constexpr TypeHelp kTypeHelp[] = {
     { "volume",
       "A volume pedal. Map Volume to an expression pedal with MIDI learn (right-click the knob) to fade in, swell or "
       "turn down. Before drive blocks it changes how hard they're hit; after them it only changes the level. Audio "
-      "taper feels natural to the ear." },
+      "taper feels natural to the ear. Set Source to Envelope or LFO and it moves by itself: swelling with your "
+      "playing, or rocking up and down like a tremolo." },
     { "swell",
       "Automatic volume swells: each note fades in, removing the pick attack, for violin-like pads. Attack sets "
       "how slow the fade-in is. It works best with a delay or reverb after it, which smears the swells into an "

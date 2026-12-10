@@ -621,6 +621,70 @@ TEST_CASE("volume pedal tapers")
     CHECK(testing::rms(x[0], 12000, 24000) == 0.0);
 }
 
+TEST_CASE("volume pedal: Envelope and LFO move the treadle themselves")
+{
+    // Envelope: quiet before you play, up to Volume once you do; Down turns it over
+    {
+        auto block = make(kVolumeBlockDescriptor);
+        block->setParam(kVolumeParamSource, 1.0f);
+        block->setParam(kVolumeParamAttack, 200.0f);
+        block->reset(); // from the heel, as when the plugin starts
+        auto x = sine(220.0, 0.3f, 48000);
+        testing::runBlock(*block, x);
+        CHECK(testing::rms(x[0], 0, 960) < 0.3 * 0.707 * 0.1);       // the first 20 ms: still swelling in
+        CHECK(testing::rms(x[0], 36000, 48000) == doctest::Approx(0.3 * 0.707).epsilon(0.05)); // then full
+        CHECK(block->meter() == doctest::Approx(1.0f).epsilon(0.01));
+
+        auto ducker = make(kVolumeBlockDescriptor);
+        ducker->setParam(kVolumeParamSource, 1.0f);
+        ducker->setParam(kVolumeParamDirection, 1.0f);
+        ducker->setParam(kVolumeParamDepth, 50.0f);
+        auto y = sine(220.0, 0.3f, 48000);
+        testing::runBlock(*ducker, y);
+        CHECK(ducker->meter() == doctest::Approx(0.5f).epsilon(0.01));
+        CHECK(testing::rms(y[0], 36000, 48000) == doctest::Approx(0.3 * 0.707 * volumeTaper(0.5f)).epsilon(0.05));
+    }
+    // LFO: the level goes up and down at Rate, between Depth below the toe and the toe
+    {
+        auto block = make(kVolumeBlockDescriptor);
+        block->setParam(kVolumeParamSource, 2.0f);
+        block->setParam(kVolumeParamRate, 2.0f);
+        block->setParam(kVolumeParamTaper, 1.0f);
+        block->setParam(kVolumeParamDepth, 80.0f);
+        auto x = sine(1000.0, 0.5f, 48000);
+        {
+            testing::AllocationGuard guard;
+            testing::runBlock(*block, x);
+        }
+        double lo = 1.0, hi = 0.0;
+        for (size_t w = 0; w + 480 <= x[0].size(); w += 480)
+        {
+            const double r = testing::rms(x[0], w, w + 480) / (0.5 * 0.707);
+            lo = std::min(lo, r);
+            hi = std::max(hi, r);
+        }
+        CHECK(lo == doctest::Approx(0.2).epsilon(0.1));
+        CHECK(hi == doctest::Approx(1.0).epsilon(0.05));
+    }
+}
+
+TEST_CASE("volume pedal: old blocks get the auto controls at their defaults")
+{
+    ChainState chain;
+    BlockState old;
+    old.typeId = kVolumeBlockDescriptor.typeId;
+    old.slot = 0;
+    old.params[kVolumeParamVolume] = 0.7f;
+    chain.blocks.push_back(old);
+    const auto migrated = migrateBlocks(chain);
+    REQUIRE(migrated.size() == 1);
+    const ParamSpec& depth = kVolumeBlockDescriptor.params[kVolumeParamDepth];
+    CHECK(chain.blocks[0].params[kVolumeParamDepth] == doctest::Approx(depth.toNormalized(depth.def)));
+    CHECK(chain.blocks[0].params[kVolumeParamSource] == 0.0f); // Pedal, as they were
+    CHECK(chain.blocks[0].params[kVolumeParamVolume] == 0.7f);
+    CHECK(chain.blocks[0].config.contains(kVolumeAutoKey));
+}
+
 TEST_CASE("auto swell fades each new note in")
 {
     auto block = make(kSwellBlockDescriptor);

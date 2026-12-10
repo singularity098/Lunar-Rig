@@ -32,7 +32,7 @@ struct Settings {
     // The look (ink::themes(); owner, 2026-11-08): a theme's name, Iris to start. It replaced the accent colour and the
     // highlight style and colours ("accent", "accentColor", "highlightStyle", "highlightColors", "savedColors"),
     // which are ignored now.
-    std::string theme = "Glacier";
+    std::string theme = "Iris";
     // (The gear type, "alienGear", and the pedal colour schemes, "pedalScheme", are gone, owner 2026-12-10: alien
     // pedals with real amps and cabinets only; their keys are ignored.)
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)

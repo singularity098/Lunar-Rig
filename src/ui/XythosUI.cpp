@@ -29,6 +29,7 @@
 #include "engine/Params.hpp"
 #include "engine/PhaseCheck.hpp"
 #include "engine/TapTempo.hpp"
+#include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/CompressorBlock.hpp"
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
@@ -4920,6 +4921,9 @@ private:
     {
         const BlockState& state = fChain.blocks[block];
         if (state.typeId == "autowah" || state.typeId == "laserwhammy" || state.typeId == "talkbox")
+            return std::clamp(fParams[slotMeterParam(state.slot)], 0.0f, 1.0f);
+        // the Volume pedal with Envelope or LFO (owner, 2026-12-10) moves its treadle itself too
+        if (state.typeId == "volume" && normalized(slotParam(state.slot, kVolumeParamSource)) > 0.25f)
             return std::clamp(fParams[slotMeterParam(state.slot)], 0.0f, 1.0f);
         return std::clamp(normalized(param), 0.0f, 1.0f);
     }
