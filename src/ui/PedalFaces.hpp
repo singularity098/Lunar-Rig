@@ -91,6 +91,10 @@ struct AmpSprites {
     float onX, onY, onW, onH;
     float nameX = 0.0f, nameY = 0.0f, nameW = 0.0f, nameH = 0.0f;
     unsigned ink = 0;
+    // A rendered pedal with recolourable layers (resources/pedals/layers/; the pedal colour schemes, owner, 2026-12-10):
+    // its power LED's colour in its original look (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
+    // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with the LED's colour (the scheme's, or this).
+    unsigned led = 0;
 };
 
 // A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them
@@ -102,5 +106,9 @@ const std::vector<AmpSprites>& allAmpSprites();
 // those (the rest are spares, which NAM pedal captures pick among)
 const char* renderedTypePedal(const char* typeId);
 bool isTypePedalImage(const char* id);
+
+// The maker of a rendered head, combo, cabinet or half stack ("Monarch", "Darksun"), or nullptr for an image without
+// one (the photos, the pedals); the Amp and Cab Image dialogs group by it
+const char* gearMaker(const char* id);
 
 } // namespace xythos

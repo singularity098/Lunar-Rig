@@ -540,6 +540,9 @@ def build(spec, tex, cache):
         front_mat = tolex_material(tex["diamond-plate"], spec.get("plate_tint", (k, k, k * 1.02)), 18.0)
         bsdf(front_mat).inputs["Roughness"].default_value = 0.22
         bsdf(front_mat).inputs["Metallic"].default_value = 1.0
+    elif spec.get("front") == "steel":   # a brushed steel sheet in place of the cloth (the all-metal faces)
+        front_mat = metal_panel_material("front_steel", tex["metal"], hex_rgb(spec.get("steel", "d8dade")),
+                                         roughness=0.18)
     else:
         front_mat = grille_material(tex[spec.get("grille_tex", "grille")], gw, gh,
                                     spec.get("grille_tint", (0.42, 0.42, 0.42)), spec.get("grille_tile", 12.0))
@@ -884,20 +887,33 @@ def render_model(mid, spec, args, tex, cache, builder=None):
             ob.hide_render = True
     render(scene, base_png)
 
-    # pass 2: the lamp lit and the switches on, only around them
-    head.lamp.data.materials[0] = lamp_material(hex_rgb(spec["lamp"]), True)
-    head.lamp_light.data.energy = 3.0
-    for rk, _, on in head.rockers:
-        rk.rotation_euler = on
-    x0, z0, x1, z1 = head.on_box
-    set_border(scene, cam, x0, z0, x1, z1, 0)
-    render(scene, on_png)
-    head.lamp.data.materials[0] = lamp_material(hex_rgb(spec["lamp"]), False)
-    head.lamp_light.data.energy = 0.0
-    for rk, off, _ in head.rockers:
-        rk.rotation_euler = off
+    # pass 2: the lamp lit and the switches on, only around them (none for a pedal without an LED: a rocker)
+    if head.lamp is None:
+        on_png = None
+        x0 = z0 = x1 = z1 = 0.0
+    else:
+        head.lamp.data.materials[0] = lamp_material(hex_rgb(spec["lamp"]), True)
+        head.lamp_light.data.energy = 3.0
+        for rk, _, on in head.rockers:
+            rk.rotation_euler = on
+        x0, z0, x1, z1 = head.on_box
+        set_border(scene, cam, x0, z0, x1, z1, 0)
+        render(scene, on_png)
+        head.lamp.data.materials[0] = lamp_material(hex_rgb(spec["lamp"]), False)
+        head.lamp_light.data.energy = 0.0
+        for rk, off, _ in head.rockers:
+            rk.rotation_euler = off
 
-    # pass 3: the first knob's pointer alone, everything else held out
+    # pass 3: the first knob's pointer alone, everything else held out (none for a pedal without knobs: a rocker)
+    if not head.knob_centres:
+        ptr_png = None
+    else:
+        render_pointer(scene, cam, head, ptr_png)
+    scene.render.use_border = False
+    return finish_face(scene, cam, head, base_png, on_png, ptr_png, x0, z0, x1, z1)
+
+
+def render_pointer(scene, cam, head, ptr_png):
     kx = head.knob_centres[0][0]
     turning = set(head.pointers[0])
     for ob in scene.objects:
@@ -909,8 +925,12 @@ def render_model(mid, spec, args, tex, cache, builder=None):
     reach = head.knob_radius * 2.3
     set_border(scene, cam, kx - reach, kz - reach, kx + reach, kz + reach, 0)
     render(scene, ptr_png)
-    scene.render.use_border = False
+    for ob in scene.objects:
+        if ob.type in ("MESH", "CURVE", "FONT"):
+            ob.is_holdout = False
 
+
+def finish_face(scene, cam, head, base_png, on_png, ptr_png, x0, z0, x1, z1):
     # where things are, in the base image's pixels
     face = {"knobs": [], "pixels": [scene.render.resolution_x, scene.render.resolution_y]}
     sc = scene.render.resolution_percentage / 100
@@ -919,12 +939,18 @@ def render_model(mid, spec, args, tex, cache, builder=None):
         face["knobs"].append((px * sc, py * sc))
     sx, sy = to_px(scene, cam, head.switch[0])
     face["switch"] = (sx * sc, sy * sc, head.switch[1] / cam.data.ortho_scale * scene.render.resolution_x * sc)
-    lx, ly = to_px(scene, cam, head.lamp_centre[0])
-    face["lamp"] = (lx * sc, ly * sc, head.lamp_centre[1] / cam.data.ortho_scale * scene.render.resolution_x * sc)
+    if head.lamp is not None:
+        lx, ly = to_px(scene, cam, head.lamp_centre[0])
+        face["lamp"] = (lx * sc, ly * sc, head.lamp_centre[1] / cam.data.ortho_scale * scene.render.resolution_x * sc)
+    else:
+        face["lamp"] = (0.0, 0.0, 0.0)
     face["knob_radius_px"] = head.knob_radius / cam.data.ortho_scale * scene.render.resolution_x * sc
-    a = to_px(scene, cam, (x0, 0, z1))
-    b = to_px(scene, cam, (x1, 0, z0))
-    face["on_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
+    if head.lamp is not None:
+        a = to_px(scene, cam, (x0, 0, z1))
+        b = to_px(scene, cam, (x1, 0, z0))
+        face["on_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
+    else:
+        face["on_box"] = (0.0, 0.0, 0.0, 0.0)
     if getattr(head, "name_box", None):  # a pedal: where the UI prints the block's name (x0, z0, x1, z1)
         nx0, nz0, nx1, nz1 = head.name_box
         a = to_px(scene, cam, (nx0, 0, nz1))
@@ -949,31 +975,36 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         return a
 
     base = load(base_png)
-    on = load(on_png)
-    ptr = load(ptr_png)
+    on = load(on_png) if on_png else None
+    ptr = load(ptr_png) if ptr_png else None
     h, w = base.shape[:2]
-    # the "on" pass is the base outside its border; paste it in, with a glow around the lamp's brightest pixels
-    ox0, oy0, ox1, oy1 = [int(round(v)) for v in face["on_box"]]
-    ox0, oy0, ox1, oy1 = max(0, ox0), max(0, oy0), min(w, ox1), min(h, oy1)
-    patch = on[oy0:oy1, ox0:ox1].copy()
-    # the glow comes from what the lamp lit: the patch brighter than the base, within the lamp's bezel
-    lx, ly, lr = face["lamp"]
-    yy, xx = np.mgrid[oy0:oy1, ox0:ox1]
-    disk = (np.hypot(xx + 0.5 - lx, yy + 0.5 - ly) <= lr * 1.05)
-    lift = np.clip(patch[..., :3].max(axis=2) - base[oy0:oy1, ox0:ox1, :3].max(axis=2), 0, 1) * disk
-    tint = np.array([int(spec["lamp"][i:i + 2], 16) / 255 for i in (0, 2, 4)], np.float32)
-    bright = np.clip(lift * 2.0, 0, 1)[..., None] * tint
-    glow_img = Image.fromarray((np.clip(bright, 0, 1) * 255).astype(np.uint8))
-    glow = np.asarray(glow_img.filter(ImageFilter.GaussianBlur(radius=max(2, (oy1 - oy0) / 14)))).astype(np.float32)
-    glow /= 255.0
-    patch[..., :3] = 1 - (1 - patch[..., :3]) * (1 - glow * 0.9)  # screen
-    patch[..., 3] = np.maximum(patch[..., 3], glow.max(axis=2) * 0.9)
-    # feather the patch's edge: the base below is the same there
-    ph, pw = patch.shape[:2]
-    fy = np.minimum(np.arange(ph), np.arange(ph)[::-1])[:, None]
-    fx = np.minimum(np.arange(pw), np.arange(pw)[::-1])[None, :]
-    feather = np.clip(np.minimum(fx, fy) / 6.0, 0, 1)
-    patch[..., 3] *= feather
+    if on_png is None:   # no LED (a rocker): an empty "on" box in the middle
+        ox0 = ox1 = w // 2
+        oy0 = oy1 = h // 2
+        patch = np.zeros((1, 1, 4), np.float32)
+    else:
+        # the "on" pass is the base outside its border; paste it in, with a glow around the lamp's brightest pixels
+        ox0, oy0, ox1, oy1 = [int(round(v)) for v in face["on_box"]]
+        ox0, oy0, ox1, oy1 = max(0, ox0), max(0, oy0), min(w, ox1), min(h, oy1)
+        patch = on[oy0:oy1, ox0:ox1].copy()
+        # the glow comes from what the lamp lit: the patch brighter than the base, within the lamp's bezel
+        lx, ly, lr = face["lamp"]
+        yy, xx = np.mgrid[oy0:oy1, ox0:ox1]
+        disk = (np.hypot(xx + 0.5 - lx, yy + 0.5 - ly) <= lr * 1.05)
+        lift = np.clip(patch[..., :3].max(axis=2) - base[oy0:oy1, ox0:ox1, :3].max(axis=2), 0, 1) * disk
+        tint = np.array([int(spec["lamp"][i:i + 2], 16) / 255 for i in (0, 2, 4)], np.float32)
+        bright = np.clip(lift * 2.0, 0, 1)[..., None] * tint
+        glow_img = Image.fromarray((np.clip(bright, 0, 1) * 255).astype(np.uint8))
+        glow = np.asarray(glow_img.filter(ImageFilter.GaussianBlur(radius=max(2, (oy1 - oy0) / 14)))).astype(np.float32)
+        glow /= 255.0
+        patch[..., :3] = 1 - (1 - patch[..., :3]) * (1 - glow * 0.9)  # screen
+        patch[..., 3] = np.maximum(patch[..., 3], glow.max(axis=2) * 0.9)
+        # feather the patch's edge: the base below is the same there
+        ph, pw = patch.shape[:2]
+        fy = np.minimum(np.arange(ph), np.arange(ph)[::-1])[:, None]
+        fx = np.minimum(np.arange(pw), np.arange(pw)[::-1])[None, :]
+        feather = np.clip(np.minimum(fx, fy) / 6.0, 0, 1)
+        patch[..., 3] *= feather
 
     # crop everything to the head (a few pixels' margin)
     alpha = base[..., 3]
@@ -992,10 +1023,13 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         return (px - cx0) / hw, (py - cy0) / hh
 
     # the pointer: a square around the first knob's centre (rounded to a pixel, the centre of an odd square)
-    kx, ky = face["knobs"][0]
-    half = int(math.ceil(face["knob_radius_px"] * 2.05))
-    ix, iy = int(round(kx)), int(round(ky))
-    pointer = ptr[iy - half:iy + half + 1, ix - half:ix + half + 1]
+    if face["knobs"]:
+        kx, ky = face["knobs"][0]
+        half = int(math.ceil(face["knob_radius_px"] * 2.05))
+        ix, iy = int(round(kx)), int(round(ky))
+        pointer = ptr[iy - half:iy + half + 1, ix - half:ix + half + 1]
+    else:   # no knobs (a rocker): no pointer
+        half, pointer = 0, None
 
     def save(arr, path, quality=96, lossless=False):
         im = Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
@@ -1004,7 +1038,8 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
 
     os.makedirs(out, exist_ok=True)
     head_im = save(head, os.path.join(out, f"{mid}.webp"))
-    save(pointer, os.path.join(out, f"{mid}-pointer.webp"), lossless=True)
+    if pointer is not None:
+        save(pointer, os.path.join(out, f"{mid}-pointer.webp"), lossless=True)
     save(patch, os.path.join(out, f"{mid}-on.webp"), lossless=True)
     if install:
         amps = os.path.join(ROOT, "resources", "amps")
@@ -1016,7 +1051,8 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
             thumb = head_im.resize((384, max(1, round(384 * hh / hw))), Image.LANCZOS)
         thumb.save(os.path.join(home, "thumbs", f"{mid}.webp"), "WEBP", quality=92, method=6, exact=True)
         os.makedirs(os.path.join(amps, "parts"), exist_ok=True)  # every render's parts, pedals' too
-        save(pointer, os.path.join(amps, "parts", f"{mid}-pointer.webp"), lossless=True)
+        if pointer is not None:
+            save(pointer, os.path.join(amps, "parts", f"{mid}-pointer.webp"), lossless=True)
         save(patch, os.path.join(amps, "parts", f"{mid}-on.webp"), lossless=True)
 
     knobs = []
@@ -1032,7 +1068,7 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         "kind": kind,
         "id": mid, "name": spec["name"], "code": spec["code"], "size": [hw, hh],
         "knobs": knobs, "switch": [sfx, sfy, sr / hw],
-        "pointer": {"half": (half + 0.5) / hw},
+        "pointer": {"half": (half + 0.5) / hw if pointer is not None else 0.0},
         "on": [px0, py0, px1 - px0, py1 - py0],
         "style_tags": spec["style_tags"],
     }
@@ -1048,7 +1084,7 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         nx0, ny0 = frac(face["name_box"][0], face["name_box"][1])
         nx1, ny1 = frac(face["name_box"][2], face["name_box"][3])
         extra = (f', {nx0:.4f}f, {ny0:.4f}f, {nx1 - nx0:.4f}f, {ny1 - ny0:.4f}f, 0x{spec["ink"]}u')
-    info["cpp_sprites"] = (f'{{ "{mid}", {(half + 0.5) / hw:.5f}f, {px0:.4f}f, {py0:.4f}f, {px1 - px0:.4f}f, '
+    info["cpp_sprites"] = (f'{{ "{mid}", {info["pointer"]["half"]:.5f}f, {px0:.4f}f, {py0:.4f}f, {px1 - px0:.4f}f, '
                            f'{py1 - py0:.4f}f{extra} }},')
     with open(os.path.join(out, f"{mid}.json"), "w") as f:
         json.dump(info, f, indent=1)

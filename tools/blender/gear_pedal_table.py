@@ -7,7 +7,7 @@ renumber (the numbers are stored in settings); add new ones at the end. An entry
 own pedal (render_lineup.py writes the table typeId -> image into src/ui/PedalFaces.cpp); one without is a spare,
 the pool NAM pedal captures pick from by their content hash, and every one can be picked for any pedal.
 
-n: how many knobs (they turn the block's face controls, then its first knobs); paint: the colour (#rrggbb without
+n: how many knobs, 0 for none (rockers: owner, 2026-12-10) (they turn the block's face controls, then its first knobs); paint: the colour (#rrggbb without
 the #); ink: what the plugin prints the names in, and the maker's lettering; art: graphics (gear_pedals.draw_art()).
 """
 
@@ -40,7 +40,7 @@ PEDALS = [
     P("distortion", "KAZE", "plate", "e8641c", "gloss", "boss", 3, "101010", "ff2a1a", None),
     P("fuzz", "ROTUNDA", "round", "b3161b", "hammertone", "davies", 2, "f4f0e8", "ff2a1a", None),
     P("gatedfuzz", "TREMOR", "compact", "4a1f7a", "sparkle", "witch", 3, "f4f4f4", "ff2a1a", "bolt",
-      knob_color="d8b04a", art_color="d8b04a"),
+      knob_color="101010", art_color="101010"),   # owner, 2026-12-10: black knobs and decal, not gold
     P("envdrive", "NARWHAL", "wide", "b8501c", "hammertone", "colorcap", 3, "f6eee0", "ff2a1a", "mountains",
       knob_color="d8d8dc", art_color="7a3010"),
     P("bitcrusher", "NUMERA", "compact", "1d2a1d", "matte", "soft", 3, "6cff6c", "2aff4a", "grid",
@@ -61,7 +61,7 @@ PEDALS = [
     P("gate", "KAZE", "plate", "f0f0ec", "gloss", "boss", 3, "101010", "ff2a1a", None),
     P("humeliminator", "TERRA", "compact", "1a2a4a", "powder", "soft", 2, "e8eef8", "2a8cff", "waves",
       art_color="5a7ab0"),
-    P("volume", "BARROW", "volume", "141414", "satin", "soft", 1, "e8e8e8", "ff2a1a", None),
+    P("volume", "BARROW", "volume", "141414", "satin", "soft", 0, "e8e8e8", "ff2a1a", None),
     P("swell", "TERRA", "compact", "f2b8c8", "gloss", "soft", 2, "3a1020", "ff2a1a", "waves", art_color="c86a88"),
     P("killswitch", "BARROW", "barrow", "101010", "gloss", "davies", 3, "e01a1a", "ff2a1a", "bolt"),
     # ---- EQ
@@ -124,7 +124,7 @@ PEDALS = [
     P("octave", "ROTUNDA", "round", "c8a040", "metallic", "chrome", 2, "1a1408", "ff2a1a", None),
     P("polyoctave", "HUDSON", "big", "1a6a7a", "gloss", "cream", 4, "f4f4f4", "ff2a1a", "border"),
     P("pitch", "NUMERA", "compact", "c41a1a", "satin", "soft", 3, "f4f4f4", "ff2a1a", "grid", art_color="8a1010"),
-    P("whammy", "NUMERA", "treadle", "c41a1a", "satin", "soft", 2, "f4f4f4", "ff2a1a", None),
+    P("whammy", "NUMERA", "sidetreadle", "c8141a", "gloss", "soft", 2, "f4f4f4", "ff2a1a", None),
     P("laserwhammy", "NUMERA", "compact", "ff2a6a", "gloss", "soft", 3, "101010", "2a8cff", "bolt",
       art_color="1a1a1a"),
     P("harmonizer", "KAZE", "plate", "2a2a6a", "metallic", "boss", 3, "f4f4f4", "ff2a1a", None),
@@ -174,7 +174,7 @@ PEDALS = [
     P("filter", "HUDSON", "big", "5a1a8a", "gloss", "cream", 4, "f4f4f4", "ff2a1a", "border"),
     P("robotfilter", "TREMOR", "compact", "b8bcc4", "metallic", "witch", 3, "101010", "ff2a1a", "grid",
       knob_color="c41a1a", art_color="7a7e86"),
-    P("wah", "BARROW", "treadle", "101010", "satin", "soft", 2, "e8e8e8", "ff2a1a", None),
+    P("wah", "BARROW", "treadle", "101010", "satin", "soft", 0, "e8e8e8", "ff2a1a", None),
     P("autowah", "KAZE", "plate", "8ac81a", "metallic", "boss", 3, "101010", "ff2a1a", None),
     P("talkbox", "TERRA", "compact", "c42a1a", "satin", "soft", 3, "f4f4f4", "ff2a1a", None),
 
@@ -212,9 +212,9 @@ PEDALS = [
     P(None, "STRATA", "wide", "2a4ac8", "metallic", "speed", 4, "f4f4f4", "ffffff", None, second_switch=True),
     P(None, "BRANDT", "plastic", "141414", "plastic", "soft", 3, "e01a1a", "ff2a1a", None, plate="c41a1a"),
     P(None, "BRANDT", "plastic", "f2c81a", "plastic", "soft", 3, "101010", "ff2a1a", None),
-    P(None, "LYRA", "treadle", "1a1a1a", "satin", "soft", 2, "e8e8e8", "ff2a1a", None, treadle_chrome=True),
-    P(None, "BARROW", "treadle", "5a0e14", "satin", "soft", 2, "f4f4f4", "ff2a1a", None),
-    P(None, "Hellion", "treadle", "0c0c0c", "wrinkle", "soft", 2, "e01a1a", "ff2a1a", None),
+    P(None, "LYRA", "treadle", "1a1a1a", "satin", "soft", 0, "e8e8e8", "ff2a1a", None, treadle_chrome=True),
+    P(None, "BARROW", "treadle", "5a0e14", "satin", "soft", 0, "f4f4f4", "ff2a1a", None),
+    P(None, "Hellion", "treadle", "0c0c0c", "wrinkle", "soft", 0, "e01a1a", "ff2a1a", None),
     P(None, "TERRA", "compact", "1a1a1a", "satin", "soft", 3, "30c8f4", "2a8cff", "waves", art_color="1a5a7a"),
     P(None, "Monarch", "compact", "0c0c0c", "satin", "capped", 3, "e2b867", "ff2a1a", "band", art_color="e2b867"),
     P(None, "KAZE", "plate", "5a2a8a", "metallic", "boss", 3, "f4f4f4", "ff2a1a", None),

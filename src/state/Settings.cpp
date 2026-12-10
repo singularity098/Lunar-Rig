@@ -36,6 +36,7 @@ std::string Settings::toJson() const
         { "parallel", parallel },
         { "theme", theme },
         { "alienGear", alienGear },
+        { "pedalScheme", pedalScheme },
         { "favorites", favorites },
         { "embedFiles", embedFiles },
         { "defaultPreset", defaultPreset },
@@ -91,6 +92,7 @@ Settings Settings::fromJson(std::string_view text)
         get("parallel", settings.parallel);
         get("theme", settings.theme);
         get("alienGear", settings.alienGear);
+        get("pedalScheme", settings.pedalScheme);
         get("favorites", settings.favorites);
         get("embedFiles", settings.embedFiles);
         get("defaultPreset", settings.defaultPreset);

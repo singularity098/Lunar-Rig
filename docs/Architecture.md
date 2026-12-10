@@ -490,3 +490,19 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     (`Settings::pedalImages["type:<typeId>"]`); in the Alien look its photo. The Darksun heads, combos, stacks and
     pedals count as Normal. Users' own images show in both.
 30. **The Sampler's file formats** (owner, 2026-12-09: "Can the sampler pedal also accept FLAC, MP3 and similar?"): WAV, AIFF, FLAC (native or in Ogg) and MP3 through mackron's dr_libs (dr_wav, dr_flac, dr_mp3: single headers, public domain or MIT-0, decoding from memory; a submodule pinned to a commit after their last tags, for its fixes for badly formed files), rather than NAM Core's WAV reader (WAV only) or ffmpeg (far too heavy for a plugin). Ogg Vorbis isn't read: stb_vorbis, the only decoder of its size, freed bad pointers and asked for exabyte allocations on mutated files within a few thousand tries, while dr_libs ran clean under ASan and UBSan for 560,000 (with `-fwrapv`: dr_flac's prediction overflows int on damaged files); libvorbis would do if the owner wants it. Opus, AAC and M4A aren't read either (no small, safe decoder). Files are read up to 128 MB and decoded a chunk at a time up to 30 s, so a large or hostile file costs at most that.
+31. **Pedal colour schemes, recoloured in the UI** (owner, 2026-12-10: "ship one copy of the pedal each and recolor
+    them in the application on the fly? an option for the pedals to match the theme"): each rendered pedal ships as
+    its original look plus layers, from which the UI makes any paint, lettering and decal colour
+    (`tintPedal()`, `src/ui/PedalTint.*`), rather than a render per scheme (16 schemes x 145 pedals) or a shader.
+    Three passes with the paint black, white and mid gray fit the paint's response as a quadratic in its colour
+    (out = B + c(4G-W) + c^2(2W-4G)), and white-lettering and white-decal passes add the ink and decal linearly;
+    stored as 8-bit gray differences, they're within about 5/255 of a true render, tested on colours far from the
+    original. Photo finishes (brushed metal, walnut, tweed) can't be repainted, so their layers use a paintable
+    stand-in and the original look ships as its own render. Cost: about a third more per pedal than one image.
+    The scheme is one setting for every pedal (`Settings::pedalScheme`): Match theme (the default), Original,
+    Blackout, Neon Noir, Monochrome + Red, or any theme's; `pedals::schemeColours()` picks each pedal's colours from
+    its group (the block's category) and a seed, with lettering contrast at least 3:1 and the decal black wherever
+    black reads (owner: "favor black"). The LED's light is a white additive part tinted at draw time, so LED colours
+    vary per pedal (owner: "varying colors for the power LEDs") and follow the scheme. The alien glyphs came back as
+    flat decals (owner: thick lines, one size); rockers lost their knobs and LED (owner: "just the treadle pedal").
+
