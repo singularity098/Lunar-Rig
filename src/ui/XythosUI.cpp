@@ -10852,6 +10852,48 @@ private:
         }
         constexpr float makerH = 22.0f;
         const auto makerHeads = [&](size_t i) { return groups[i].size() > 1; };
+        // a section's tiles packed into rows: a maker's tiles together, several makers to a row where they fit, each
+        // named over its first tile
+        struct Placed {
+            const std::string* id;
+            int col, row;
+        };
+        struct Named {
+            const char* maker;
+            int col, row, span;
+        };
+        struct Packed {
+            std::vector<Placed> tiles;
+            std::vector<Named> names;
+            int rows = 0;
+        };
+        const auto pack = [&](size_t i, int cols) {
+            Packed p;
+            int col = 0, row = 0;
+            for (const MakerGroup& g : groups[i])
+            {
+                const int n = static_cast<int>(g.ids.size());
+                if (col > 0 && col + std::min(n, cols) > cols)
+                {
+                    col = 0;
+                    ++row;
+                }
+                if (makerHeads(i))
+                    p.names.push_back({ g.maker.empty() ? "Others" : g.maker.c_str(), col, row, std::min(n, cols - col) });
+                for (const std::string& id : g.ids)
+                {
+                    if (col >= cols)
+                    {
+                        col = 0;
+                        ++row;
+                    }
+                    p.tiles.push_back({ &id, col, row });
+                    ++col;
+                }
+            }
+            p.rows = sizes[i].empty() ? 0 : row + 1;
+            return p;
+        };
         // opened for a block: the user's own images first, then an Add Image… tile (owner, 2026-10-31: one chooser)
         const BlockState* block = imagesBlock();
         const bool own = block != nullptr && !block->image.empty()
@@ -10895,11 +10937,7 @@ private:
                 total += amp ? groupH : pedal ? 0.0f : sectionH;
                 const int c = columnsFor(width, tileWOf(i));
                 if (open(i) && !sizes[i].empty())
-                {
-                    for (const MakerGroup& g : groups[i])
-                        total += (makerHeads(i) ? makerH : 0.0f) + ((g.ids.size() + c - 1) / c) * (tileHOf(i) + gap);
-                    total += gap;
-                }
+                    total += pack(i, c).rows * ((makerHeads(i) ? makerH : 0.0f) + tileHOf(i) + gap) + gap;
             }
             return total;
         };
@@ -11074,21 +11112,25 @@ private:
                 continue;
 
             // its cabs, by maker: the IR's current one outlined, the default one labelled
-            for (const MakerGroup& group : groups[i])
+            const Packed packed = pack(i, cols);
+            const float headH = makerHeads(i) ? makerH : 0.0f, rowH = headH + tileHi + gap;
+            for (const Named& name : packed.names)
             {
-                if (makerHeads(i))
+                const float ny = ry + name.row * rowH;
+                if (!visible(ny, makerH))
+                    continue;
+                fontSize(11.0f);
+                const std::string text = fitText(name.maker, name.span * (tileW + gap) - gap - 4.0f);
+                label(listX + name.col * (tileW + gap) + 4.0f, ny + makerH - 8.0f, text.c_str(), theme::textDim, 11.0f,
+                      ALIGN_LEFT | ALIGN_MIDDLE);
+            }
+            {
+                for (const Placed& tilePos : packed.tiles)
                 {
-                    if (visible(ry, makerH))
-                        label(listX + 4.0f, ry + makerH - 8.0f, group.maker.empty() ? "Others" : group.maker.c_str(),
-                              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-                    ry += makerH;
-                }
-                for (size_t k = 0; k < group.ids.size(); ++k)
-                {
-                    const Rect r { listX + (k % cols) * (tileW + gap), ry + (k / cols) * (tileHi + gap), tileW, tileHi };
+                    const Rect r { listX + tilePos.col * (tileW + gap), ry + tilePos.row * rowH + headH, tileW, tileHi };
                     if (!visible(r.y, r.h))
                         continue;
-                    const std::string& id = group.ids[k];
+                    const std::string& id = *tilePos.id;
                     const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
                     surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
                     // the amps and pedals with their knobs at the NAM block's defaults (a rendered one's pointers)
@@ -11120,9 +11162,8 @@ private:
                     const int index = static_cast<int>(std::find(ids.begin(), ids.end(), id) - ids.begin());
                     fHits.push_back({ clipped(r), Hit::CabChoose, index });
                 }
-                ry += ((group.ids.size() + cols - 1) / cols) * (tileHi + gap);
             }
-            ry += gap;
+            ry += packed.rows * rowH + gap;
         }
         restore();
 
