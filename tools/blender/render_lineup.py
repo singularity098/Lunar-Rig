@@ -171,7 +171,7 @@ def render_rock(mid, spec, args, tex, cache, out):
 
     def still(s, path):
         scene, head = gp.build_pedal(s, tex, cache)
-        ra.studio(scene, head, hi.x - lo.x, hi.z - lo.z, ((lo.x + hi.x) / 2, 0, (lo.z + hi.z) / 2))
+        ra.studio(scene, head, hi.x - lo.x, hi.z - lo.z, ((lo.x + hi.x) / 2, 0, (lo.z + hi.z) / 2), box=(lo, hi))
         setup_render(scene, args, 16)
         for parts in head.pointers:
             for ob in parts:
@@ -181,7 +181,7 @@ def render_rock(mid, spec, args, tex, cache, out):
 
     rock_dir = os.path.join(out, "rock")
     os.makedirs(os.path.join(rock_dir, "layers"), exist_ok=True)
-    # the crop of the pedal's own image: the black pass at rest
+    # the crop of the pedal's own image: its black pass (heel down, as the image is)
     B0 = _load(still(pass_spec(spec, *black), os.path.join(rock_dir, f"{mid}-rest.png")))
     ys, xs = np.nonzero(B0[..., 3] > 0.002)
     h, w = B0.shape[:2]

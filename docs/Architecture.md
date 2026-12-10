@@ -521,7 +521,9 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     up or down moves its control (`Hit::Treadle`), and a click that doesn't move it is still a rocker's toe switch.
     The Auto Wah and Laser Whammy report where their envelope or LFO has the treadle as their meter (no meter is
     shown for them), so the treadle rocks as they play: the first animation besides the tuner's Aurora. Seen straight
-    from above, a rocking board mostly changes in its shading and its ends; whole renders cost about 1 MB a treadle
-    (eight treadles), where moving only the board would have needed its shadow on the body faked. Only the selected
+    from above, a rocking board only changed in its shading, so treadle pedals alone are seen from 20 degrees lower,
+    from the heel (owner: "make an exception ... so that it's very obvious that the treadle is rocking"), and their
+    own image is heel down (the toe highest, so the image's crop holds every frame). Whole renders cost about 1 MB a
+    treadle (eight treadles), where moving only the board would have needed its shadow on the body faked. Only the selected
     block's treadle rocks: tiles keep the still image.
 
