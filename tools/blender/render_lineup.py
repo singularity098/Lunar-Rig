@@ -401,14 +401,18 @@ def maker_name(maker):
 
 
 def write_maker_table():
-    """The table of each rendered head's, combo's, cabinet's and half stack's maker, between the markers in
-    src/ui/PedalFaces.cpp (the Amp and Cab Image dialogs group them by maker; owner, 2026-12-10)"""
+    """The table of each rendered head's, combo's, cabinet's, half stack's and spare pedal's maker, between the
+    markers in src/ui/PedalFaces.cpp (the Amp and Cab Image dialogs group them by maker; owner, 2026-12-10; a NAM
+    model naming a real maker gets one of ours after it, FileLooks' makerInPath())"""
     import gear_amps as ga
     rows = []
     for kind in ("heads", "combos", "cabs", "stacks"):
         for mid, s in ga.specs(kind).items():
             maker = ga.HEADS[s["head"]]["maker"] if kind == "stacks" else s["maker"]
             rows.append(f'        {{ "{mid}", "{maker_name(maker)}" }},\n')
+    for i, p in enumerate(PEDALS):
+        if p["type"] is None and p["family"] not in ("treadle", "volume", "sidetreadle"):   # a capture: not a wah
+            rows.append(f'        {{ "rpedal-{i + 1}", "{maker_name(p["maker"])}" }},\n')
     path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")
     with open(path) as f:
         src = f.read()
@@ -634,7 +638,7 @@ def main():
             write_type_table(specs)
     if (args.install or args.faces_only) and infos and not args.preview:
         ra.write_faces(infos)
-    if (args.install or args.faces_only) and not args.preview and set(kinds) - {"pedals"}:
+    if (args.install or args.faces_only) and not args.preview:
         write_maker_table()
 
 

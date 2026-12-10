@@ -4524,10 +4524,12 @@ private:
         const std::vector<std::string>& ids = builtinAmpIds();
         if (stack)
             if (std::string id = defaultStackImage(cabKey(hash, path), ids,
-                                                   path.empty() ? std::string() : fileStem(path), gearLook());
+                                                   path.empty() ? std::string() : fileStem(path), gearLook(),
+                                                   makerOfPath(path), gearMaker);
                 !id.empty())
                 return id;
-        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook());
+        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook(),
+                               makerOfPath(path), gearMaker);
     }
 
     std::string ampImageFor(const BlockState& block) const
@@ -4584,7 +4586,7 @@ private:
             const char* own = renderedTypePedal(hash.c_str() + kTypePickPrefix.size());
             return own != nullptr ? std::string(own) : std::string();
         }
-        return defaultPedalImage(cabKey(hash, path), sparePedalIds(), gearLook());
+        return defaultPedalImage(cabKey(hash, path), sparePedalIds(), gearLook(), makerOfPath(path), gearMaker);
     }
 
     std::string pedalImageFor(const BlockState& block) const
@@ -4601,6 +4603,13 @@ private:
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
+    // The maker of ours (gear_amps.py, gear_pedals.py) whose gear a NAM model's or IR's path names by a real one
+    // ("Marshall", "JCM800", "TS9"; makerInPath()), for its default image; the home folder and above don't count
+    static std::string_view makerOfPath(const std::string& path)
+    {
+        return path.empty() ? std::string_view() : makerInPath(shortenHomePath(path));
+    }
+
     // What an IR's picked cab image (or a NAM pedal's picked pedal image) is stored under in the settings: its
     // content hash (its path if it has none)
     static std::string cabKey(const std::string& hash, const std::string& path) { return hash.empty() ? path : hash; }
@@ -4613,7 +4622,8 @@ private:
         if (picked != fSettings.cabImages.end() && imageInLook(picked->second, gearLook())
             && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
-        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook());
+        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids, gearLook(),
+                               makerOfPath(path), gearMaker);
     }
 
     std::string cabImageFor(const BlockState& block) const
@@ -10932,7 +10942,8 @@ private:
                                   : pedal ? pedalImageFor(fCabHash, fCabPath) : cabImageFor(fCabHash, fCabPath);
         const std::string fallback = amp ? defaultAmpImageFor(fCabHash, fCabPath, fCabStack)
                                    : pedal ? defaultPedalImageFor(fCabHash, fCabPath)
-                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids, gearLook());
+                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids, gearLook(),
+                                                             makerOfPath(fCabPath), gearMaker);
         const bool real = gearLook() == GearLook::Real;
         const bool typePedal = isTypePickKey(fCabHash); // a pedal block type's rendered pedal
         // the sections: a cab size each; for pedals one without a heading; for amps the heads and the half stacks,
@@ -10997,7 +11008,7 @@ private:
         {
             for (const std::string& id : sizes[i])
             {
-                const char* maker = gearMaker(id.c_str());
+                const char* maker = pedal ? nullptr : gearMaker(id.c_str());   // pedals: the spares have makers
                 const std::string name = maker != nullptr ? maker : "";
                 auto it = std::find_if(groups[i].begin(), groups[i].end(),
                                        [&](const MakerGroup& g) { return g.maker == name; });
