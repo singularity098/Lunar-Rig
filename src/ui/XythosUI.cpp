@@ -4866,7 +4866,7 @@ private:
     // A lit LED's flare (owner, 2026-12-10: "some kind of flare effect so that it looks brighter and more like it's
     // turned on"; all gear): a halo of its light, a hot core and a faint cross of streaks, added over the image.
     // `cx`, `cy` its centre and `r` its radius on screen. Kept small and faint (owner, 2026-12-10: "way too intense",
-    // "enormous on some graphics"): callers cap `r` by the gear's size (flareRadius()), and its colour stays in the core.
+    // "enormous on some graphics"; then "too small": its reach halfway back): callers cap `r` by the gear's size (flareRadius()), and its colour stays in the core.
     void drawLedFlare(float cx, float cy, float r, const Color& colour)
     {
         r = std::max(r, 1.2f);
@@ -4883,10 +4883,10 @@ private:
         };
         save();
         beginAdditive();
-        glow(0.0f, r * 6.0f, scaled(colour, 0.06f)); // the light it throws
-        glow(r * 0.5f, r * 3.0f, scaled(colour, 0.2f));
+        glow(0.0f, r * 12.0f, scaled(colour, 0.06f)); // the light it throws
+        glow(r * 0.55f, r * 5.0f, scaled(colour, 0.2f));
         // the streaks: a short one across, a shorter one up and down
-        for (const auto [sx, sy, len] : { std::tuple { 1.0f, 0.05f, 6.0f }, std::tuple { 0.05f, 1.0f, 3.0f } })
+        for (const auto [sx, sy, len] : { std::tuple { 1.0f, 0.05f, 11.0f }, std::tuple { 0.05f, 1.0f, 5.5f } })
         {
             save();
             translate(cx, cy);
@@ -4897,7 +4897,7 @@ private:
             fill();
             restore();
         }
-        glow(0.0f, r * 1.4f, scaled(hot, 0.6f)); // the hot core
+        glow(0.0f, r * 1.6f, scaled(hot, 0.6f)); // the hot core
         endAdditive();
         restore();
     }
