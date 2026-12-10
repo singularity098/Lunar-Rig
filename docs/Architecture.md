@@ -527,3 +527,20 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     treadle (eight treadles), where moving only the board would have needed its shadow on the body faked. Only the selected
     block's treadle rocks: tiles keep the still image.
 
+33. **Gear by the maker a file names** (owner, 2026-12-10: "an algorithm that does a quick analysis on the filename
+    and directory path of the nam or ir file ... understand what manufacturer that file is meant to sound like, and
+    associate it to an appropriate image"). Our makers are each after a real one (Darksun after Blackstar, Monarch
+    after Marshall, Ironclad after Mesa/Boogie...; `gear_amps.py` and `gear_pedals.py`, MAKERS). `makerInPath()`
+    (FileLooks) reads a NAM model's or IR's file name, then its three nearest folders (never the home folder or
+    above: the UI passes the path through `shortenHomePath()`), against `kMakerWords`: real makers and models
+    ("JCM800", "Recto", "5150 III", "SVT", "AC30", "TS9", "HM-2", "Big Muff"), the models first (a "Boss HM-2" is
+    the chainsaw pedal's maker, Hellion, not the Boss-like Kaze), whole words with letters and digits alike ("rat"
+    isn't "ratio", "b15" isn't "b150") unless marked as going on ("jcm*"). The `default*Image()` functions take that
+    maker and `gearMaker()` and narrow their choice to the maker's images when it has some of that kind (a head, a
+    half stack or combo, its combo for a combo's name else its half stack, a cabinet with the size from the name
+    first, a spare pedal for a NAM pedal capture), still by the content hash, and before the style the name gives (a
+    Marshall's clean channel shows a Monarch). A maker with none of that kind, or no maker, picks as before, and so
+    does the Alien look (the photos have no makers). The spare pedals' makers joined the RENDERED-MAKERS table
+    (`render_lineup.py`'s `write_maker_table()`), all but the treadles, so a pedal capture is never shown as a wah;
+    the Pedal Image dialog doesn't group by them. This changes the default image of files naming a maker: a pick the
+    user made still wins.

@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "ui/FileLooks.hpp"
+#include "ui/PedalFaces.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -428,4 +429,104 @@ TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, o
     CHECK(defaultStackImage("", all, "JCM800", GearLook::Alien) == "stack-1");
     CHECK(stacks.size() >= 6);
     CHECK(combos.size() >= 6);
+}
+
+namespace {
+
+std::vector<std::string> imageIdsIn(const char* dir)
+{
+    std::vector<std::string> ids;
+    for (const auto& entry : std::filesystem::directory_iterator(dir))
+        if (entry.path().extension() == ".webp")
+            ids.push_back(entry.path().stem().string());
+    return ids;
+}
+
+} // namespace
+
+TEST_CASE("the maker a NAM model's or IR's path names, by a real brand or model")
+{
+    CHECK(makerInPath("/x/Marshall JCM800 Lead.nam") == "Monarch");
+    CHECK(makerInPath("~/NAM/Amps/JCM800_2203_Crunch.nam") == "Monarch");
+    CHECK(makerInPath("~/NAM/Mesa Boogie/Lead Channel.nam") == "Ironclad");   // a folder
+    CHECK(makerInPath("~/NAM/Mesa Boogie/Marshall JVM OD1.nam") == "Monarch");   // the file name before its folders
+    CHECK(makerInPath("~/NAM/Recto Modern G7.nam") == "Ironclad");
+    CHECK(makerInPath("~/NAM/EVH 5150 III Red.nam") == "Rift");                 // the model before "5150"
+    CHECK(makerInPath("~/NAM/5150 Lead.nam") == "Talon");
+    CHECK(makerInPath("~/NAM/6505+ Rhythm.nam") == "Talon");
+    CHECK(makerInPath("~/NAM/Boss HM-2 Full.nam") == "Hellion");                // the model before the maker
+    CHECK(makerInPath("~/NAM/Boss DS-1.nam") == "Kaze");
+    CHECK(makerInPath("~/NAM/Pedals/TS9 Tight.nam") == "Arata");
+    CHECK(makerInPath("~/NAM/Pedals/Pro Co RAT 2.nam") == "Vermin");
+    CHECK(makerInPath("~/NAM/Big_Muff_Pi.nam") == "Hudson");
+    CHECK(makerInPath("~/IRs/Ampeg SVT 8x10 SM57.wav") == "Bastion");
+    CHECK(makerInPath("~/IRs/Vox AC30 2x12.wav") == "Lyra");
+    CHECK(makerInPath("~/IRs/Fender Twin Reverb.wav") == "Ventura");
+    CHECK(makerInPath("~/NAM/Blackstar HT-5.nam") == "Darksun");
+    CHECK(makerInPath("~/NAM/Darkglass B7K.nam") == "Abyssal");
+    CHECK(makerInPath("~/NAM/Engl Powerball.nam") == "Stahl");
+    CHECK(makerInPath("~/NAM/Diezel VH4 Ch3.nam") == "Falke");
+    CHECK(makerInPath("~/NAM/Soldano SLO-100.nam") == "Aurum");
+    CHECK(makerInPath("~/NAM/Packs.zip!/Orange Rockerverb/Dirty.nam") == "Saffron");   // inside a zip
+    // nothing a maker's: words inside others, the home folder, numbers that go on
+    CHECK(makerInPath("~/NAM/My Amp Clean.nam").empty());
+    CHECK(makerInPath("~/NAM/Ratio Test.nam").empty());
+    CHECK(makerInPath("~/NAM/Slow Blues.nam").empty());
+    CHECK(makerInPath("~/NAM/B150 Heavy.nam").empty());
+    CHECK(makerInPath("~/rat/a/b/c/Lead.nam").empty());              // the file and three folders only
+    CHECK(makerInPath("").empty());
+}
+
+TEST_CASE("a NAM model or IR naming a real maker gets one of ours after it, the same one each time")
+{
+    const std::vector<std::string> amps = imageIdsIn(XYTHOS_AMP_IMAGES);
+    const std::vector<std::string> cabs = imageIdsIn(XYTHOS_CAB_IMAGES);
+    const std::vector<std::string> pedals = imageIdsIn(XYTHOS_PEDAL_IMAGES);
+    const auto makerOf = [](const std::string& id) {
+        const char* maker = gearMaker(id.c_str());
+        return std::string(maker != nullptr ? maker : "");
+    };
+    for (int i = 0; i < 200; ++i)
+    {
+        const std::string key = "hash " + std::to_string(i);
+        // heads: the maker before the style
+        CHECK(makerOf(defaultAmpImage(key, "JCM800 Clean", amps, GearLook::Real, "Monarch", gearMaker)) == "Monarch");
+        CHECK(makerOf(defaultAmpImage(key, "Lead", amps, GearLook::Real, "Darksun", gearMaker)) == "Darksun");
+        // half stacks, and combos for a combo; a maker without combos gives its half stack
+        CHECK(makerOf(defaultStackImage(key, amps, "Lead", GearLook::Real, "Ironclad", gearMaker)) == "Ironclad");
+        const std::string vox = defaultStackImage(key, amps, "AC30 Top Boost", GearLook::Real, "Lyra", gearMaker);
+        CHECK(makerOf(vox) == "Lyra");
+        CHECK(cabImageSize(vox) == "combo");
+        CHECK(makerOf(defaultStackImage(key, amps, "Combo", GearLook::Real, "Aurum", gearMaker)) == "Aurum");
+        // cabinets of that maker, of the size the name gives if it has one
+        const std::string svt = defaultCabImage(key, "SVT 8x10", cabs, GearLook::Real, "Bastion", gearMaker);
+        CHECK(makerOf(svt) == "Bastion");
+        // pedal captures among the maker's spares
+        CHECK(makerOf(defaultPedalImage(key, pedals, GearLook::Real, "Hellion", gearMaker)) == "Hellion");
+        // the same file, the same image
+        CHECK(defaultAmpImage(key, "Lead", amps, GearLook::Real, "Monarch", gearMaker)
+              == defaultAmpImage(key, "Lead", amps, GearLook::Real, "Monarch", gearMaker));
+        // a maker with none of that kind changes nothing; nor does the Alien look
+        CHECK(defaultAmpImage(key, "Lead", amps, GearLook::Real, "Hudson", gearMaker)
+              == defaultAmpImage(key, "Lead", amps));
+        CHECK(defaultAmpImage(key, "Lead", amps, GearLook::Alien, "Monarch", gearMaker)
+              == defaultAmpImage(key, "Lead", amps, GearLook::Alien));
+        CHECK(defaultCabImage(key, "Cab", cabs, GearLook::Real, "Kaze", gearMaker) == defaultCabImage(key, "Cab", cabs));
+    }
+    // every maker the names give is one of ours that has gear (heads, combos, cabinets, half stacks or spare pedals)
+    std::set<std::string> ours;
+    for (const auto* ids : { &amps, &cabs, &pedals })
+        for (const std::string& id : *ids)
+            if (const char* maker = gearMaker(id.c_str()))
+                ours.insert(maker);
+    for (const char* name : { "Marshall", "Orange", "Peavey", "EVH", "Mesa", "Engl", "Diezel", "Soldano", "Bogner",
+                              "Friedman", "Randall", "Hiwatt", "Dumble", "Two-Rock", "Fender", "Laney", "Ampeg",
+                              "Gallien", "Vox", "Roland", "Darkglass", "Blackstar", "Boss", "Ibanez", "EHX", "MXR",
+                              "ZVex", "Walrus", "Strymon", "EarthQuaker", "Mooer", "Behringer",
+                              "TC Electronic", "Fortin", "HM-2", "Fuzz Face", "RAT" })
+    {
+        CAPTURE(name);
+        const std::string maker(makerInPath(name));
+        CHECK(ours.count(maker) == 1);
+    }
 }

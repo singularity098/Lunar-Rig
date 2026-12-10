@@ -133,17 +133,29 @@ std::vector<std::string> imagesOf(const std::vector<std::string>& ids, std::init
     return result;
 }
 
+// The ids of `maker` from `ids`, in their order; none without a maker or a way to tell
+std::vector<std::string> ofMaker(const std::vector<std::string>& ids, std::string_view maker, MakerOf makerOf)
+{
+    std::vector<std::string> result;
+    if (maker.empty() || makerOf == nullptr)
+        return result;
+    for (const std::string& id : ids)
+        if (const char* m = makerOf(id.c_str()); m != nullptr && maker == m)
+            result.push_back(id);
+    return result;
+}
+
 } // namespace
 
 std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            GearLook look)
+                            GearLook look, std::string_view maker, MakerOf makerOf)
 {
     std::vector<std::string> inLook;
     for (const std::string& id : ids)
         if (imageInLook(id, look))
             inLook.push_back(id);
     if (inLook.empty() && look == GearLook::Real)   // none rendered: the photos
-        return defaultCabImage(key, fileName, ids, GearLook::Alien);
+        return defaultCabImage(key, fileName, ids, GearLook::Alien, maker, makerOf);
     if (inLook.empty())
         return {};
     const std::string r = look == GearLook::Real ? "r" : "";
@@ -152,6 +164,9 @@ std::string defaultCabImage(std::string_view key, std::string_view fileName, con
         const std::vector<std::string> fours = cabImagesOfSize(inLook, r + "4x12");
         return fours.empty() ? inLook.front() : fours.front();
     }
+    // the maker the path names, if it has cabs (owner, 2026-12-10), of any size, though the size the name gives first
+    if (std::vector<std::string> own = ofMaker(inLook, maker, makerOf); !own.empty())
+        inLook = std::move(own);
     // most IRs are of a 4x12, so the rest only when the name says so (owner, 2026-10-29; was any size)
     std::vector<std::string> pool;
     if (const std::string_view size = cabSizeInName(fileName); !size.empty())
@@ -164,7 +179,8 @@ std::string defaultCabImage(std::string_view key, std::string_view fileName, con
     return pool[static_cast<size_t>(dice.below(static_cast<int>(pool.size())))];
 }
 
-std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids, GearLook look)
+std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids, GearLook look,
+                              std::string_view maker, MakerOf makerOf)
 {
     // the rendered pedals in the Real look (owner, 2026-12-09: their knobs turn), the photos in the Alien one; in their
     // numbers' order, so a new image (a higher number) only changes some files' picks, never the order
@@ -176,6 +192,8 @@ std::string defaultPedalImage(std::string_view key, const std::vector<std::strin
         return {};
     if (key.empty())
         return sorted.front();
+    if (std::vector<std::string> own = ofMaker(sorted, maker, makerOf); !own.empty())
+        sorted = std::move(own);
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
 }
@@ -412,7 +430,7 @@ unsigned ampStyleInName(std::string_view name)
 }
 
 std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            GearLook look)
+                            GearLook look, std::string_view maker, MakerOf makerOf)
 {
     // the heads only (the half stacks are in the same folder), in their numbers' order, so the pick doesn't depend
     // on the order the ids come in; the rendered heads in the Real look (owner, 2026-12-08: real gear), the photos in
@@ -425,6 +443,10 @@ std::string defaultAmpImage(std::string_view key, std::string_view fileName, con
         return {};
     if (key.empty())
         return sorted.front();
+    // the maker the path names first, if it has heads (owner, 2026-12-10): a Marshall's clean channel shows a
+    // Monarch, a clean-looking one if it has one
+    if (std::vector<std::string> own = ofMaker(sorted, maker, makerOf); !own.empty())
+        sorted = std::move(own);
     std::vector<std::string> pool;
     if (const unsigned style = ampStyleInName(fileName); style != 0)
         for (const std::string& id : sorted)
@@ -448,16 +470,23 @@ bool comboInName(std::string_view name)
 }
 
 std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName,
-                              GearLook look)
+                              GearLook look, std::string_view maker, MakerOf makerOf)
 {
     // the rendered ones in the Real look (owner, 2026-12-09): a combo for a name saying it's one, else a half stack;
     // the photographed half stacks in the Alien one
     std::vector<std::string> sorted;
     if (look == GearLook::Real)
     {
-        sorted = comboInName(fileName) ? imagesOf(ids, { "dscombo", "combo" }) : imagesOf(ids, { "dsstack", "hstack" });
+        const std::vector<std::string> combos = imagesOf(ids, { "dscombo", "combo" });
+        const std::vector<std::string> stacks = imagesOf(ids, { "dsstack", "hstack" });
+        const bool combo = comboInName(fileName);
+        // the maker the path names, if it has any (owner, 2026-12-10): its combo or half stack as the name says,
+        // else the other (a Vox is a combo, a Fender mostly one)
+        std::vector<std::string> ownCombos = ofMaker(combos, maker, makerOf);
+        std::vector<std::string> ownStacks = ofMaker(stacks, maker, makerOf);
+        sorted = combo ? (ownCombos.empty() ? ownStacks : ownCombos) : (ownStacks.empty() ? ownCombos : ownStacks);
         if (sorted.empty())
-            sorted = imagesOf(ids, { "dsstack", "hstack" });
+            sorted = combo && !combos.empty() ? combos : stacks;
     }
     if (sorted.empty())
         sorted = cabImagesOfSize(ids, "stack");
@@ -467,6 +496,157 @@ std::string defaultStackImage(std::string_view key, const std::vector<std::strin
         return sorted.front();
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
+}
+
+namespace {
+
+// The real brands and models a NAM model's or IR's path may name, and our maker after each (tools/blender/gear_amps.py
+// and gear_pedals.py, MAKERS: their comments say which real maker each is after). In order: what's tried first wins
+// within one part of the path, so the models come before the makers (a "Boss HM-2" is a Hellion, the chainsaw pedal's,
+// "EVH 5150 III" a Rift before "5150" makes it a Talon) and the words that mean other things too come last. A word
+// with a * may go on ("jcm" in "jcm800", "mesa" in "mesaboogie"); the others are whole words, letters and digits
+// alike ("rat" isn't "ratio", "b15" isn't "b150").
+// Matched case-blind on the name with '_' and '.' read as spaces.
+struct MakerWord {
+    const char* word;
+    const char* maker;
+};
+constexpr MakerWord kMakerWords[] = {
+    // pedals named for the model
+    { "hm-2", "Hellion" }, { "hm2", "Hellion" }, { "hm-2w", "Hellion" }, { "heavy metal", "Hellion" },
+    { "metal zone", "Hellion" }, { "mt-2", "Hellion" }, { "mt2", "Hellion" }, { "chainsaw", "Hellion" },
+    { "tube screamer", "Arata" }, { "tubescreamer", "Arata" }, { "ts9*", "Arata" }, { "ts-9*", "Arata" },
+    { "ts808*", "Arata" }, { "ts-808*", "Arata" }, { "ts 808", "Arata" }, { "ts10", "Arata" }, { "ts mini", "Arata" },
+    { "tsmini", "Arata" }, { "od808", "Arata" }, { "od-808", "Arata" }, { "screamer", "Arata" },
+    { "ds-1", "Kaze" }, { "ds1", "Kaze" }, { "sd-1", "Kaze" }, { "sd1", "Kaze" }, { "bd-2", "Kaze" }, { "bd2", "Kaze" },
+    { "blues driver", "Kaze" }, { "od-1", "Kaze" }, { "od-3", "Kaze" }, { "super overdrive", "Kaze" },
+    { "big muff", "Hudson" }, { "bigmuff", "Hudson" }, { "muff", "Hudson" }, { "memory man", "Hudson" },
+    { "soul food", "Hudson" }, { "east river", "Hudson" },
+    { "turbo rat", "Vermin" }, { "proco", "Vermin" }, { "pro co", "Vermin" },
+    { "fuzz face", "Rotunda" }, { "fuzzface", "Rotunda" }, { "dallas arbiter", "Rotunda" }, { "tone bender", "Rotunda" },
+    { "tonebender", "Rotunda" },
+    { "fuzz factory", "Zyvex" }, { "box of rock", "Zyvex" }, { "super hard on", "Zyvex" },
+    { "crybaby", "Barrow" }, { "cry baby", "Barrow" }, { "distortion+", "Barrow" }, { "dist+", "Barrow" },
+    { "carbon copy", "Barrow" }, { "phase 90", "Barrow" },
+    { "whammy", "Numera" }, { "bad monkey", "Numera" },
+    { "precision drive", "Obsidian" }, { "zuul", "Obsidian" },
+    { "big sky", "Strata" }, { "bigsky", "Strata" }, { "timeline", "Strata" }, { "riverside", "Strata" },
+    { "microtubes", "Abyssal" }, { "b7k", "Abyssal" }, { "b3k", "Abyssal" }, { "alpha omega", "Abyssal" },
+    { "vintage ultra", "Abyssal" },
+    { "guvnor", "Monarch" }, { "guv'nor", "Monarch" }, { "shredmaster", "Monarch" }, { "bluesbreaker", "Monarch" },
+    { "grid slammer", "Ironclad" }, { "throttle box", "Ironclad" },
+    // amps named for the model
+    { "5150iii", "Rift" }, { "5150 iii", "Rift" }, { "5153", "Rift" }, { "stealth", "Rift" },
+    { "5150*", "Talon" }, { "6505*", "Talon" }, { "6534", "Talon" }, { "invective", "Talon" }, { "jsx", "Talon" },
+    { "xxx", "Talon" },
+    { "rectifier", "Ironclad" }, { "recto*", "Ironclad" }, { "dual rec", "Ironclad" }, { "triple rec", "Ironclad" },
+    { "mark iv", "Ironclad" }, { "mark v", "Ironclad" }, { "mark iic*", "Ironclad" }, { "mark 2c*", "Ironclad" },
+    { "mark iii", "Ironclad" }, { "triple crown", "Ironclad" }, { "badlander", "Ironclad" }, { "road king", "Ironclad" },
+    { "powerball", "Stahl" }, { "savage", "Stahl" }, { "invader", "Stahl" }, { "fireball", "Stahl" },
+    { "vh4", "Falke" }, { "vh-4", "Falke" }, { "herbert", "Falke" }, { "hagen", "Falke" }, { "d-moll", "Falke" },
+    { "slo", "Aurum" }, { "slo100", "Aurum" }, { "slo-100", "Aurum" }, { "slo 100", "Aurum" }, { "astroverb", "Aurum" },
+    { "uberschall", "Wolfram" }, { "ecstasy", "Wolfram" }, { "shiva", "Wolfram" },
+    { "be100", "Harlan" }, { "be-100", "Harlan" }, { "be 100", "Harlan" }, { "dirty shirley", "Harlan" },
+    { "hbe", "Harlan" }, { "be-od", "Harlan" },
+    { "satan", "Rampart" }, { "warhead", "Rampart" }, { "rm100", "Rampart" },
+    { "dr103", "Hawkmoor" }, { "dr-103", "Hawkmoor" }, { "dr504", "Hawkmoor" }, { "dr-504", "Hawkmoor" },
+    { "overdrive special", "Oberon" }, { "ods", "Oberon" }, { "ods100", "Oberon" }, { "ods-100", "Oberon" }, { "steel string singer", "Oberon" },
+    { "zendrive", "Oberon" },
+    { "twin reverb", "Ventura" }, { "deluxe reverb", "Ventura" }, { "super reverb", "Ventura" }, { "bassman", "Ventura" },
+    { "princeton", "Ventura" }, { "vibrolux", "Ventura" }, { "blues junior", "Ventura" }, { "hot rod deville", "Ventura" },
+    { "hot rod deluxe", "Ventura" }, { "champ", "Ventura" }, { "tweed", "Ventura" }, { "5e3", "Ventura" },
+    { "blackface", "Ventura" }, { "silverface", "Ventura" }, { "bandmaster", "Ventura" },
+    { "ironheart", "Halvern" }, { "lionheart", "Halvern" }, { "vh100", "Halvern" }, { "gh100", "Halvern" },
+    { "aor", "Halvern" },
+    { "svt*", "Bastion" }, { "b-15", "Bastion" }, { "b15", "Bastion" }, { "portaflex", "Bastion" }, { "v4b", "Bastion" },
+    { "800rb", "Galleon" }, { "400rb", "Galleon" },
+    { "ac30*", "Lyra" }, { "ac 30", "Lyra" }, { "ac-30", "Lyra" }, { "ac15*", "Lyra" }, { "ac 15", "Lyra" },
+    { "ac-15", "Lyra" }, { "ac10", "Lyra" }, { "top boost", "Lyra" }, { "night train", "Lyra" },
+    { "jc120", "Sora" }, { "jc-120", "Sora" }, { "jc 120", "Sora" }, { "jc40", "Sora" }, { "jazz chorus", "Sora" },
+    { "jcm*", "Monarch" }, { "jvm*", "Monarch" }, { "jmp*", "Monarch" }, { "jtm*", "Monarch" }, { "plexi", "Monarch" },
+    { "dsl*", "Monarch" }, { "silver jubilee", "Monarch" }, { "2555*", "Monarch" }, { "1959slp", "Monarch" }, { "1959 slp", "Monarch" }, { "1959hw", "Monarch" },
+    { "1987x", "Monarch" }, { "super lead", "Monarch" }, { "superlead", "Monarch" },
+    { "rockerverb", "Saffron" }, { "thunderverb", "Saffron" }, { "tiny terror", "Saffron" },
+    { "dual terror", "Saffron" }, { "or50", "Saffron" }, { "or120", "Saffron" }, { "or15", "Saffron" },
+    { "th30", "Saffron" }, { "ad30", "Saffron" },
+    { "ht-5*", "Darksun" }, { "ht5*", "Darksun" }, { "series one", "Darksun" }, { "artisan", "Darksun" },
+    // the makers
+    { "marshall", "Monarch" }, { "orange", "Saffron" }, { "peavey", "Talon" }, { "evh", "Rift" },
+    { "mesa*", "Ironclad" }, { "boogie", "Ironclad" }, { "engl", "Stahl" }, { "diezel", "Falke" },
+    { "soldano", "Aurum" }, { "bogner", "Wolfram" }, { "friedman", "Harlan" }, { "randall", "Rampart" },
+    { "hiwatt", "Hawkmoor" }, { "dumble", "Oberon" }, { "two-rock", "Granite" }, { "two rock", "Granite" },
+    { "tworock", "Granite" }, { "fender", "Ventura" }, { "laney", "Halvern" }, { "ampeg", "Bastion" },
+    { "gallien", "Galleon" }, { "gallien-krueger", "Galleon" }, { "vox", "Lyra" }, { "roland", "Sora" },
+    { "darkglass", "Abyssal" }, { "blackstar", "Darksun" },
+    { "boss", "Kaze" }, { "ibanez", "Arata" }, { "maxon", "Arata" }, { "ehx", "Hudson" },
+    { "electro-harmonix", "Hudson" }, { "electro harmonix", "Hudson" }, { "electroharmonix", "Hudson" },
+    { "mxr", "Barrow" }, { "dunlop", "Barrow" }, { "zvex", "Zyvex" }, { "z.vex", "Zyvex" }, { "z-vex", "Zyvex" },
+    { "walrus", "Narwhal" }, { "digitech", "Numera" }, { "strymon", "Strata" }, { "earthquaker", "Tremor" },
+    { "earth quaker", "Tremor" }, { "eqd", "Tremor" }, { "mooer", "Minimo" }, { "behringer", "Brandt" },
+    { "tc electronic", "Terra" }, { "tcelectronic", "Terra" }, { "fortin", "Obsidian" }, { "revv", "Obsidian" },
+    { "horizon devices", "Obsidian" },
+    // last: short or everyday words
+    { "rat", "Vermin" }, { "twin", "Ventura" }, { "deluxe", "Ventura" }, { "gk", "Galleon" },
+};
+
+bool isAlnum(char c) { return isAlpha(c) || isDigit(c); }
+
+// Whether `word` is in `text` (lowercase) with no letter or digit right before it, nor after it unless `prefix`
+bool hasTerm(const std::string& text, std::string_view word, bool prefix)
+{
+    for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1))
+    {
+        const size_t end = at + word.size();
+        if ((at == 0 || !isAlnum(text[at - 1])) && (prefix || end >= text.size() || !isAlnum(text[end])))
+            return true;
+    }
+    return false;
+}
+
+// The part of a path after its last '/' or '\\' (or '!', inside a zip), and where that separator is (0 if none)
+std::string_view lastPart(std::string_view path, size_t& start)
+{
+    size_t at = path.find_last_of("/\\!");
+    start = at == std::string_view::npos ? 0 : at;
+    return at == std::string_view::npos ? path : path.substr(at + 1);
+}
+
+} // namespace
+
+std::string_view makerInPath(std::string_view path)
+{
+    // the file name (without its extension), then up to three folders, nearest first; not the home folder's own
+    // name or above it (a user called "rat"), which the UI leaves out (shortenHomePath())
+    std::string_view rest = path;
+    for (int part = 0; part < 4 && !rest.empty(); ++part)
+    {
+        size_t start = 0;
+        std::string_view name = lastPart(rest, start);
+        rest = rest.substr(0, start);
+        if (part == 0)
+            if (const size_t dot = name.find_last_of('.'); dot != std::string_view::npos && dot > 0)
+                name = name.substr(0, dot);
+        if (name == "~" || name.empty())
+        {
+            if (name == "~")
+                break;
+            continue;
+        }
+        std::string text = lowerAscii(name);
+        for (char& c : text)
+            if (c == '_' || c == '.')
+                c = ' ';
+        for (const MakerWord& entry : kMakerWords)
+        {
+            std::string_view word = entry.word;
+            const bool prefix = !word.empty() && word.back() == '*';
+            if (prefix)
+                word.remove_suffix(1);
+            if (hasTerm(text, word, prefix))
+                return entry.maker;
+        }
+    }
+    return {};
 }
 
 } // namespace xythos
