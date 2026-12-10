@@ -330,7 +330,7 @@ std::shared_ptr<const SamplerSample> loadSamplerSample(const std::string& path)
     const auto size = std::filesystem::file_size(fsPath, ec);
     const auto time = ec ? std::filesystem::file_time_type {} : std::filesystem::last_write_time(fsPath, ec);
     const std::string key = *file + "|" + std::to_string(ec ? 0 : size) + "|"
-                          + std::to_string(time.time_since_epoch().count());
+                          + std::to_string(static_cast<long long>(time.time_since_epoch().count())); // (libc++: a 128-bit count)
     static std::mutex mutex;
     static std::map<std::string, std::weak_ptr<const SamplerSample>> cache;
     {

@@ -110,7 +110,11 @@ TEST_CASE("a sidecar image next to a model is found by its name, in either case 
     writeFileAtomic(dir / "My Amp.nam", "{}");
     CHECK(findSidecarImage(model).empty());
     writeFileAtomic(dir / "My Amp.JPG", "\xff\xd8\xff\xe0 jpeg");
-    CHECK(fs::path(findSidecarImage(model)).filename() == "My Amp.JPG");
+    // (on a case-insensitive filesystem, Windows' and macOS', it's found under the extension tried first, ".jpg")
+    const std::string found = findSidecarImage(model);
+    REQUIRE_FALSE(found.empty());
+    std::error_code ec;
+    CHECK(fs::equivalent(pathFromUtf8(found), dir / "My Amp.JPG", ec));
     // .png comes first
     writeFileAtomic(dir / "My Amp.png", pngBytes('\x08'));
     CHECK(findSidecarImage(model) == pathToUtf8(dir / "My Amp.png"));
