@@ -6,13 +6,15 @@ textures (tools/blender/textures/, docs/RealGearTextures.md).
 
     python3 tools/blender/render_lineup.py [pedals heads combos cabs stacks] [--only ID ...] [--out DIR]
                                            [--samples N] [--preview] [--install] [--sheets] [--faces-only]
+                                           [--rock-only] [--no-rock]
 
 Pedals: gear_pedals.py, gear_pedal_table.py. Heads, combos, cabinets, half stacks: gear_amps.py. Each model is
 rendered with render_amp.py's passes (the base image with the knobs' pointers left out, the pointer, the lamp lit)
 and installed like the Darksun heads: --install writes resources/pedals/rpedal-<n>.webp, resources/amps/
 head-<n>, combo-<n>, hstack-<n>, resources/cabs/r<size>-<n> (cabinets: one pass, no parts), the parts in
 resources/amps/parts/, and the faces in src/ui/PedalFaces.cpp, with the table of which pedal each block type shows.
---sheets lays the renders in --out out on contact sheets. Runs with Blender's Python module (pip install bpy),
+Treadle pedals also get their rocking frames (render_rock(); resources/pedals/rock/), unless --no-rock;
+--rock-only renders only those. --sheets lays the renders in --out out on contact sheets. Runs with Blender's Python module (pip install bpy),
 Pillow, NumPy and fontTools.
 """
 import argparse
@@ -153,6 +155,78 @@ def render_pedal(mid, spec, args, tex, cache, out):
         pngs["O"] = render_still(mid, dict(spec, led=LENS, lamp="ffffff"), args, tex, cache, out, "O")
     compose_pedal(mid, spec, base_png, on_png, pngs, face, info, out)
     return info
+
+
+def render_rock(mid, spec, args, tex, cache, out):
+    """A treadle's rocking frames (owner, 2026-12-10: the panel shows the treadle where the block has it, and the auto
+    pedals rock theirs as they play): gear_pedals.ROCK_FRAMES of them, heel down to toe down, each the whole pedal
+    with its layers like the pedal's own image, from the same camera and cut to the same crop, so the UI draws one
+    over the other: out/rock/<mid>-<k>.webp and out/rock/layers/<mid>-<k>.webp, <mid>-<k>-tint.webp"""
+    import numpy as np
+    ra.WIDTH_PX = gp.FAMILIES[spec["family"]]["px"]
+    black = ("000000", "000000", "000000")
+    scene, head = gp.build_pedal(pass_spec(spec, *black), tex, cache)
+    lo, hi = ra.scene_extent()
+    lo, hi = lo.copy(), hi.copy()
+
+    def still(s, path):
+        scene, head = gp.build_pedal(s, tex, cache)
+        ra.studio(scene, head, hi.x - lo.x, hi.z - lo.z, ((lo.x + hi.x) / 2, 0, (lo.z + hi.z) / 2))
+        setup_render(scene, args, 16)
+        for parts in head.pointers:
+            for ob in parts:
+                ob.hide_render = True
+        ra.render(scene, path)
+        return path
+
+    rock_dir = os.path.join(out, "rock")
+    os.makedirs(os.path.join(rock_dir, "layers"), exist_ok=True)
+    # the crop of the pedal's own image: the black pass at rest
+    B0 = _load(still(pass_spec(spec, *black), os.path.join(rock_dir, f"{mid}-rest.png")))
+    ys, xs = np.nonzero(B0[..., 3] > 0.002)
+    h, w = B0.shape[:2]
+    crop = (slice(max(0, ys.min() - 4), min(h, ys.max() + 5)), slice(max(0, xs.min() - 4), min(w, xs.max() + 5)))
+    q = lambda x: np.round(np.clip(x, 0, 1) * 255) / 255
+    _, own = gc.tintable_finish(spec.get("finish", "gloss"))
+    for k in range(gp.ROCK_FRAMES):
+        angle = gp.ROCK_HEEL + (gp.ROCK_TOE - gp.ROCK_HEEL) * k / (gp.ROCK_FRAMES - 1)
+        B = _load(still(dict(pass_spec(spec, *black), rock=angle), os.path.join(rock_dir, f"{mid}-{k}-B.png")))
+        Bc = q(B[crop])
+        layer = {}
+        for name, colours in PASSES.items():
+            P = _load(still(dict(pass_spec(spec, *colours), rock=angle), os.path.join(rock_dir, f"{mid}-{k}-{name}.png")))
+            layer[name] = q((P[crop][..., :3] - B[crop][..., :3]).mean(axis=2))
+        if not own:
+            orig = _load(still(dict(spec, led=LENS, lamp="ffffff", rock=angle),
+                               os.path.join(rock_dir, f"{mid}-{k}-O.png")))[crop]
+        else:
+            orig = tint_layers(Bc, layer["W"], layer["G"], layer["I"], layer["A"], spec["paint"], spec["ink"],
+                               spec["art_color"])
+        save_webp(orig, os.path.join(rock_dir, f"{mid}-{k}.webp"), quality=94)
+        save_webp(Bc, os.path.join(rock_dir, "layers", f"{mid}-{k}.webp"), quality=92)
+        strips = np.concatenate([layer[n] for n in ("W", "G", "I", "A")], axis=0)
+        save_webp(np.dstack([strips] * 3), os.path.join(rock_dir, "layers", f"{mid}-{k}-tint.webp"), "RGB", quality=92)
+        print("rock frame", mid, k, flush=True)
+
+
+def save_webp(arr, path, mode="RGBA", **kw):
+    import numpy as np
+    from PIL import Image
+    im = Image.fromarray((np.clip(arr, 0, 1) * 255 + 0.5).astype(np.uint8), mode)
+    im.save(path, "WEBP", method=6, exact=True, **kw)
+    return im
+
+
+def install_rock(mid, out):
+    """Copies a treadle's rocking frames from --out into resources/pedals/rock/ (and layers/)"""
+    import shutil
+    home = os.path.join(ROOT, "resources", "pedals", "rock")
+    os.makedirs(os.path.join(home, "layers"), exist_ok=True)
+    for k in range(gp.ROCK_FRAMES):
+        shutil.copyfile(os.path.join(out, "rock", f"{mid}-{k}.webp"), os.path.join(home, f"{mid}-{k}.webp"))
+        for suffix in ("", "-tint"):
+            name = f"{mid}-{k}{suffix}.webp"
+            shutil.copyfile(os.path.join(out, "rock", "layers", name), os.path.join(home, "layers", name))
 
 
 def _load(path):
@@ -499,6 +573,8 @@ def main():
     ap.add_argument("--sheets", action="store_true", help="only lay out the contact sheets from --out")
     ap.add_argument("--faces-only", action="store_true",
                     help="write the faces from the JSONs in --out, no render (with --install, copy the renders in too)")
+    ap.add_argument("--rock-only", action="store_true", help="only the treadles' rocking frames")
+    ap.add_argument("--no-rock", action="store_true", help="not the treadles' rocking frames")
     ap.add_argument("--skip-done", action="store_true", help="skip models whose JSON (or cab WebP) is in --out")
     args = ap.parse_args(argv)
     out = os.path.abspath(args.out)
@@ -533,9 +609,14 @@ def main():
                 print("rendered", mid, flush=True)
                 continue
             if kind == "pedals":
-                infos.append(render_pedal(mid, spec, args, tex, cache, out))
-                if args.install and not args.preview:
-                    install_pedal(mid, out)
+                if not args.rock_only:
+                    infos.append(render_pedal(mid, spec, args, tex, cache, out))
+                    if args.install and not args.preview:
+                        install_pedal(mid, out)
+                if spec["family"] in gp.TREADLES and not args.no_rock:
+                    render_rock(mid, spec, args, tex, cache, out)
+                    if args.install and not args.preview:
+                        install_rock(mid, out)
                 print("rendered", mid, flush=True)
                 continue
             else:

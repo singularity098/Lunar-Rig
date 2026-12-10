@@ -505,4 +505,23 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     black reads (owner: "favor black"). The LED's light is a white additive part tinted at draw time, so LED colours
     vary per pedal (owner: "varying colors for the power LEDs") and follow the scheme. The alien glyphs came back as
     flat decals (owner: thick lines, one size); rockers lost their knobs and LED (owner: "just the treadle pedal").
+32. **Glyphs filling their space; treadles end to end, and rocking** (owner, 2026-12-10). Glyphs: of 20 treatments
+    rendered on one pedal (big, small, the whole face at 50%, tone on tone, foil, embossed, a medallion, a sticker...)
+    the owner kept black, as before, but big: the glyph fills the space between the block's name and the footswitch
+    (`draw_glyph()`, up to `GLYPH_MAX` so a big pedal's is no bigger than a compact's), its lines the same width on
+    every pedal (they had thinned with a glyph squeezed into a smaller box). Treadles: the board runs the whole
+    length, as on a real wah or Whammy (photos from the owner; there was a blank heel plate), its axle a third of the
+    way up (was at the board's end), standing `TREADLE_LIFT` above the body so it has room to rock. The Whammy's
+    column: knobs, the name, then near the bottom a big stomp switch with the LED just above it, as on the real one;
+    the Auto Wah and Laser Whammy became treadles of that kind. Rocking (owner: "animation of the pedal being rocked
+    ... the user may drag the mouse to rock the pedal ... we can see the animation occur in the main display"): the
+    block panel draws a treadle where its block has it, from `ROCK_FRAMES` renders of the whole pedal, heel down
+    (+12 degrees) to toe down (-7; a little more than a real wah's, so it reads from above), with their layers like the pedal's own image and cut to its crop
+    (`render_lineup.py`'s `render_rock()`, `resources/pedals/rock/`), the two nearest crossfaded; dragging the board
+    up or down moves its control (`Hit::Treadle`), and a click that doesn't move it is still a rocker's toe switch.
+    The Auto Wah and Laser Whammy report where their envelope or LFO has the treadle as their meter (no meter is
+    shown for them), so the treadle rocks as they play: the first animation besides the tuner's Aurora. Seen straight
+    from above, a rocking board mostly changes in its shading and its ends; whole renders cost about 1 MB a treadle
+    (eight treadles), where moving only the board would have needed its shadow on the body faked. Only the selected
+    block's treadle rocks: tiles keep the still image.
 

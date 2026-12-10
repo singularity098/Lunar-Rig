@@ -75,6 +75,11 @@ FAMILIES = {
 }
 TREADLES = ("treadle", "volume", "sidetreadle")
 SIDE_TREADLE_W = 10.4   # the treadle part of a sidetreadle
+TREADLE_LIFT = 1.9       # how far a treadle's board stands above the body, cm: room to rock (heel down, toe down)
+TREADLE_AXLE = 0.36      # where the axle is, as a share of the board's length from the heel
+ROCK_HEEL, ROCK_TOE = 12.0, -7.0  # the board's angle heel down and toe down, degrees (positive: toe up)
+ROCK_FRAMES = 9          # the frames of the rocking treadle, heel down to toe down (render_lineup.py, the UI)
+SIDE_SWITCH_SCALE = 1.4  # a sidetreadle's stomp switch, bigger than a stompbox's: the foot finds it beside the treadle
 
 KNOB_ROWS = {  # knobs per row, by family and count
     "compact": {1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3]},
@@ -307,15 +312,18 @@ def draw_art(art, box, y, mat, W, L, fs):
         ob.data.bevel_resolution = 1
 
 
-GLYPH_SCALE = 0.042     # cm per glyph unit: every glyph the same size (owner, 2026-12-10), unless its box is smaller
-GLYPH_LINE = 0.105      # half the width of its lines, cm: thick
+GLYPH_SCALE = 0.042     # cm per glyph unit below which the lines thin with the glyph (a box too small for it)
+GLYPH_MAX = 0.075       # cm per glyph unit at most: a big pedal's glyph no bigger than a compact's
+GLYPH_LINE = 0.105      # half the width of its lines, cm: thick, the same on every pedal
+GLYPH_INSET = 0.15      # the margin kept inside the glyph's box, cm
 
 
 def draw_glyph(glyph, box, y, mat):
     """A block type's glyph (src/ui/BlockGlyphs.cpp, dumped to glyphs.json by dump_glyphs.cpp) as a flat printed decal
-    (owner, 2026-12-10: flat, thick lines, one size) centred in `box` (x0, z0, x1, z1) on the face plane y: its strokes
-    as thick lines with round ends, its dots as discs. The glyphs fill about x 26..98, y 74..122 of a 124x200 frame, y
-    down."""
+    (owner, 2026-12-10: flat, black, thick lines) centred in `box` (x0, z0, x1, z1) on the face plane y, as big as the
+    box allows (owner, 2026-12-10: number 13 of the glyph experiments, filling the space between the name and the
+    footswitch) up to GLYPH_MAX, its lines the same width on every pedal: its strokes as thick lines with round ends,
+    its dots as discs. The glyphs fill about x 26..98, y 74..122 of a 124x200 frame, y down."""
     x0, z0, x1, z1 = box
     w, h = x1 - x0, z1 - z0
     if w <= 0.5 or h <= 0.5:
@@ -323,8 +331,9 @@ def draw_glyph(glyph, box, y, mat):
     xs = [p[0] for st in glyph["strokes"] for p in st] + [d[0] for d in glyph["dots"]]
     ys = [p[1] for st in glyph["strokes"] for p in st] + [d[1] for d in glyph["dots"]]
     gx0, gx1, gy0, gy1 = min(xs), max(xs), min(ys), max(ys)
-    k = min(GLYPH_SCALE, (w - 0.4) / (gx1 - gx0 + 6), (h - 0.3) / (gy1 - gy0 + 6))
-    width = GLYPH_LINE * k / GLYPH_SCALE
+    room = 2 * (GLYPH_INSET + GLYPH_LINE)
+    k = min(GLYPH_MAX, (w - room) / max(gx1 - gx0, 1e-3), (h - room) / max(gy1 - gy0, 1e-3))
+    width = GLYPH_LINE * min(1.0, k / GLYPH_SCALE)
     cx, cz, gcx, gcy = (x0 + x1) / 2, (z0 + z1) / 2, (gx0 + gx1) / 2, (gy0 + gy1) / 2
 
     def at(px, py):
@@ -455,12 +464,13 @@ def build_pedal(spec, tex, cache):
         fs_at = ((0, 2.6), 2.0)
         art_box = (-W / 2 + 0.6, 5.0, W / 2 - 0.6, name_z - name_h / 2 - 0.3)
     elif side:
-        # the column: knobs, the LED, the footswitch at the bottom; the name on the heel
-        led_at = (xs, labels_bottom - 0.6 - led_r)
-        name_z = 2.6
+        # the column (owner, 2026-12-10, after a real Whammy's photo): the knobs, the name, and near the bottom a big
+        # stomp switch with the LED just above it (the treadle runs the whole length, so the name left the heel)
         name_h = 0.62
-        name_box = (xt - Wt / 2 + 1.0, xt + Wt / 2 - 1.0)
-        fs_at = ((xs, 3.4), fs_r)
+        name_z = labels_bottom - 0.45 - name_h / 2
+        name_box = (xs - (W - Wt) / 2 + 0.6, xs + (W - Wt) / 2 - 0.6)
+        fs_at = ((xs, 3.6), fs_r * SIDE_SWITCH_SCALE)
+        led_at = (xs, 3.6 + fs_r * SIDE_SWITCH_SCALE + 1.0)
         art_box = None
     elif fam in TREADLES:
         # a rocker: the LED and the name on the heel plate; the toe is the switch
@@ -530,16 +540,25 @@ def build_pedal(spec, tex, cache):
         for k in range(6):
             ra.box("switch_rib", (4.2, 0.06, 0.08), (sx, face - 0.66, sz - 1.2 + k * 0.48), 0.02, hole, 1)
     elif fam in TREADLES:
-        tw, tz0, tz1 = Wt - 0.9, 6.0, L - 0.7
+        # the treadle runs the whole length, end to end (owner, 2026-12-10, with photos of a real wah and Whammy: the
+        # blank heel looked strange), its axle about a third of the way up (was at the board's lower end); one with
+        # knobs at its heel keeps the heel plate showing
+        heel_knobs = bool(rows) and not side
+        tw, tz0, tz1 = Wt - 0.9, 6.0 if heel_knobs else 0.3, L - (0.7 if heel_knobs else 0.3)
+        axle_z = tz0 + 1.6 if heel_knobs else tz0 + (tz1 - tz0) * TREADLE_AXLE
+        lift = 0.0 if heel_knobs else TREADLE_LIFT
+        head.treadle_axle = (xt, face - 0.05 - lift, axle_z)
+        head.treadle_lift = lift
         tmat = paint if not spec.get("treadle_chrome") else mats["chrome"]
-        ra.box("treadle", (tw, 1.0, tz1 - tz0), (xt, face - 0.55, (tz0 + tz1) / 2), 0.5, tmat, 4)
+        ra.box("treadle", (tw, 1.0, tz1 - tz0), (xt, face - 0.55 - lift, (tz0 + tz1) / 2), 0.5, tmat, 4)
         rw = tw - (2.0 if fam == "treadle" else 1.2)
         rub = ra.tolex_material(tex["rubber-treadle"], (0.9, 0.9, 0.9), 6.0)
-        ra.box("rubber", (rw, 0.3, tz1 - tz0 - 4.4), (xt, face - 1.1, (tz0 + tz1) / 2 - 0.6), 0.3, rub, 3)
+        ra.box("rubber", (rw, 0.3, tz1 - tz0 - 4.4), (xt, face - 1.1 - lift, (tz0 + tz1) / 2 - 0.6), 0.3, rub, 3)
         for sx in (-1, 1):   # the rails the treadle rocks on, showing along its sides
-            ra.box("rail", (0.35, 0.5, tz1 - tz0 - 1.0), (xt + sx * (tw / 2 + 0.05), face - 0.3, (tz0 + tz1) / 2), 0.15,
+            ra.box("rail", (0.35, 0.5 + lift, tz1 - tz0 - 1.0), (xt + sx * (tw / 2 + 0.05), face - 0.3 - lift / 2,
+                                                                (tz0 + tz1) / 2), 0.15,
                    mats["chrome"], 3)
-        ra.box("axle", (Wt + 0.3, 0.9, 0.9), (xt, face - 0.2, tz0 + 1.6), 0.4, mats["chrome"], 4)
+        ra.box("axle", (Wt + 0.3, 0.9, 0.9), (xt, face - 0.2 - lift, axle_z), 0.4, mats["chrome"], 4)
         ra.box("heel", (Wt - 0.8, 0.2, 5.4), (xt, face - 0.08, 3.0), 0.2,
                gc.finish_material("heel", spec.get("heel", "1a1a1c"), "satin", tex), 2)
 
@@ -601,11 +620,12 @@ def build_pedal(spec, tex, cache):
                 ra.cyl(f"fs_washer{k}", 1.0, 0.06, sx, face, fz, mats["satin"], bevel=0.02)
                 ra.cyl(f"fs_cap{k}", 0.9, 1.0, sx, face - 0.06, fz, gc.plain("fs_rubber", "121212", 0.8), bevel=0.35)
             else:
-                ra.cyl(f"fs_washer{k}", 0.95, 0.06, sx, face, fz, mats["satin"], bevel=0.02)
-                ra.cyl(f"fs_nut{k}", 0.82, 0.32, sx, face - 0.06, fz, mats["chrome"], verts=6, bevel=0.06,
+                q = SIDE_SWITCH_SCALE if side else 1.0   # a sidetreadle's bigger stomp switch
+                ra.cyl(f"fs_washer{k}", 0.95 * q, 0.06, sx, face, fz, mats["satin"], bevel=0.02)
+                ra.cyl(f"fs_nut{k}", 0.82 * q, 0.32 * q, sx, face - 0.06, fz, mats["chrome"], verts=6, bevel=0.06 * q,
                        smooth_angle=20)
-                ra.cyl(f"fs_bush{k}", 0.6, 0.62, sx, face - 0.06, fz, mats["satin"], verts=48)
-                ra.cyl(f"fs_button{k}", 0.5, 1.15, sx, face - 0.06, fz, mats["chrome"], bevel=0.2)
+                ra.cyl(f"fs_bush{k}", 0.6 * q, 0.62 * q, sx, face - 0.06, fz, mats["satin"], verts=48)
+                ra.cyl(f"fs_button{k}", 0.5 * q, 1.15 * q, sx, face - 0.06, fz, mats["chrome"], bevel=0.2 * q)
     head.switch = ((fx, face, fz), fr)
 
     # the maker's lettering
@@ -620,7 +640,7 @@ def build_pedal(spec, tex, cache):
         word = ra.text(spec["maker"], mfont, msize * 0.8, W / 2 - 0.75, printed, L - 0.85, ink, align="RIGHT",
                        spacing=maker["spacing"], name="maker")
     elif fam in TREADLES:
-        word = ra.text(spec["maker"], mfont, msize * 1.5, xt, face - 1.26, L - 2.6, ink, extrude=0.04,
+        word = ra.text(spec["maker"], mfont, msize * 1.5, xt, face - 1.1 - head.treadle_lift, L - 2.6, ink, extrude=0.04,
                        spacing=maker["spacing"], name="maker")
     elif fam == "round":
         word = ra.text(spec["maker"], mfont, msize * 1.6, 0, printed, W - 1.6, ink, spacing=maker["spacing"],
@@ -639,6 +659,21 @@ def build_pedal(spec, tex, cache):
             _cyl_x("jack_nut", 0.62, sx * 0.3, sx * W / 2, 0, jz, mats["chrome"], verts=6, bevel=0.04)
             _cyl_x("jack_ring", 0.45, sx * 0.55, sx * W / 2, 0, jz, mats["chrome"], bevel=0.04)
         ra.box("dc", (1.3, 1.3, 0.9), (0, 0, L + 0.35), 0.15, plastic, 2)
+
+    # a treadle rocked (spec["rock"], degrees, positive toe up: render_lineup.py's frames): the board, its rubber and
+    # its lettering turn about the axle
+    if spec.get("rock") and head.treadle_axle:
+        piv = bpy.data.objects.new("treadle_pivot", None)
+        bpy.context.collection.objects.link(piv)
+        piv.location = head.treadle_axle
+        bpy.context.view_layer.update()
+        for ob in list(scene.objects):
+            if ob.name.split(".")[0] in ("treadle", "rubber", "maker"):
+                mw = ob.matrix_world.copy()
+                ob.parent = piv
+                ob.matrix_world = mw
+        piv.rotation_euler = (math.radians(spec["rock"]), 0, 0)
+        bpy.context.view_layer.update()
 
     nx0, nx1 = name_box
     head.name_box = None if rocker else (nx0, name_z - name_h / 2, nx1, name_z + name_h / 2)
