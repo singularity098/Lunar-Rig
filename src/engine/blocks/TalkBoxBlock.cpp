@@ -96,7 +96,8 @@ public:
             if (numChannels > 1)
                 in = std::max(in, std::fabs(io[1][i]));
             fPosition.setTarget(target(in));
-            const Formants f = talkBoxFormants(fPath, fPosition.next());
+            fShown = fPosition.next();
+            const Formants f = talkBoxFormants(fPath, fShown);
             const float freqs[3] = { f.f1, f.f2, f.f3 };
             const float mix = fMix.next();
             const float level = fLevel.next();
@@ -115,6 +116,10 @@ public:
             }
         }
     }
+
+    // Where along the vowels it is (0..1): the UI rocks the treadle there (owner, 2026-12-10: a treadle, like the Auto
+    // Wah), whatever moves it
+    float meter() const override { return fShown; }
 
     void reset() override
     {
@@ -150,6 +155,7 @@ private:
 
     double fSampleRate = 48000.0;
     float fKnob = 0.5f;
+    float fShown = 0.5f;
     int fPath = 0;
     int fSource = 0;
     float fSensitivity = 0.5f;

@@ -190,7 +190,11 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     cache = os.path.join(out, "cache")
-    kinds = args.kinds or ["pedals", "heads", "combos", "cabs", "stacks"]
+    kinds = args.kinds or ["pedals"]
+    # the plugin shows the real amps and cabinets (owner, 2026-12-10: render_lineup.py); the alien ones' textures and
+    # emblems are gone
+    if set(kinds) - {"pedals"}:
+        sys.exit("render_alien.py: only the alien pedals are made now (real amps and cabinets: render_lineup.py)")
     tex = gc.prepare_textures(cache)
     al.CACHE = cache
     ra.jost(cache, 620)

@@ -57,9 +57,8 @@ struct FaceParams {
 const FaceParams* faceParams(const char* typeId);
 const std::vector<FaceParams>& allFaceParams();
 
-// The rendered pedals' faces (resources/pedals/; owner, 2026-12-09 and 2026-12-10), by image id: the Darksun ones
-// ("dspedal-<n>"; tools/blender/render_gear.py), the lineup's ("rpedal-<n>"; render_lineup.py) and the alien ones
-// ("apedal-<n>" for the block types, "pedal-<n>" the generic ones; render_alien.py). Their knobs have no names, so they
+// The rendered pedals' faces (resources/pedals/; owner, 2026-12-10), by image id: the alien ones ("apedal-<n>" for the
+// block types, "pedal-<n>" the generic ones; tools/blender/render_alien.py). Their knobs have no names, so they
 // turn whatever the block's face knobs are (faceParams()), and they have AmpSprites (their pointer, the LED lit, where
 // the block's name is printed). nullptr for an unknown id.
 const PedalFace* genericPedalFace(const char* id);
@@ -69,7 +68,7 @@ const std::vector<PedalFace>& renderedPedalFaces();
 // Treble and Output, and the power switch, which turns the block on or off. No LEDs: their knobs and lamp are part of
 // the render (AmpSprites). The Darksun heads, combos and half stacks ("darksun-<n>", "dscombo-<n>", "dsstack-<n>";
 // tools/blender/render_amp.py, render_gear.py; owner, 2026-12-08), the lineup's ("head-<n>", "combo-<n>", "hstack-<n>";
-// render_lineup.py) and the alien ones ("amp-<n>", "acombo-<n>", "stack-<n>"; render_alien.py; owner, 2026-12-10).
+// render_lineup.py).
 // nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
 const std::vector<PedalFace>& renderedAmpFaces();
@@ -78,7 +77,7 @@ const std::vector<PedalFace>& renderedAmpFaces();
 // turned over each knob (the head image has the knobs without their pointers), a square `pointerHalf` (a fraction of
 // the image's width) each side of the knob's centre; and "<id>-on", the lamp lit and the switches on, laid over
 // (onX, onY, onW, onH) of the image (fractions of its width and height) while the block is on. The rendered combos and
-// half stacks ("dscombo-<n>", "dsstack-<n>") have the same. A rendered pedal ("dspedal-<n>") also has where the UI
+// half stacks ("dscombo-<n>", "dsstack-<n>") have the same. A rendered pedal ("apedal-<n>", "pedal-<n>") also has where the UI
 // prints the block's name (nameX, nameY, nameW, nameH, fractions of the image; nameH is the text's height) and the
 // colour it, and its knobs' names, are printed in (0xRRGGBB); nameH is 0 on the rest, which have their names printed.
 struct AmpSprites {
@@ -87,9 +86,8 @@ struct AmpSprites {
     float onX, onY, onW, onH;
     float nameX = 0.0f, nameY = 0.0f, nameW = 0.0f, nameH = 0.0f;
     unsigned ink = 0;
-    // A rendered pedal with recolourable layers (resources/pedals/layers/; the pedal colour schemes, owner, 2026-12-10):
-    // its power LED's colour in its original look (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
-    // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with the LED's colour (the scheme's, or this).
+    // A rendered pedal: its power LED's colour (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
+    // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with this colour.
     unsigned led = 0;
 };
 
@@ -97,14 +95,11 @@ struct AmpSprites {
 const AmpSprites* ampSprites(const char* id);
 const std::vector<AmpSprites>& allAmpSprites();
 
-// The rendered pedal (resources/pedals/, "rpedal-<n>"; tools/blender/render_lineup.py; owner, 2026-12-09: every pedal
-// its own) a block type shows in the Real look, or nullptr for a type without one; and whether an image is one of
-// those (the rest are spares, which NAM pedal captures pick among)
-const char* renderedTypePedal(const char* typeId);
+// Whether an image is a block type's own alien pedal (the rest are spares, which NAM pedal captures pick among)
 bool isTypePedalImage(const char* id);
 
 // The alien pedal (resources/pedals/, "apedal-<n>"; tools/blender/render_alien.py; owner, 2026-12-10) a block type
-// shows in the Alien look, or nullptr for a type without one; isTypePedalImage() counts these too
+// shows, or nullptr for a type without one
 const char* alienTypePedal(const char* typeId);
 
 // The maker of a rendered head, combo, cabinet or half stack ("Monarch", "Darksun"), or nullptr for an image without

@@ -55,3 +55,17 @@ TEST_CASE("nothing lit, or nothing at all, has no flare")
     CHECK_FALSE(findFlareSpot(dim).found);
     CHECK_FALSE(findFlareSpot(RgbaImage {}).found);
 }
+
+TEST_CASE("a lamp's flare goes on the lamp, not on a brighter chrome highlight")
+{
+    // a Darksun head's lit part: a small white highlight on a switch, brighter than the big red lamp
+    RgbaImage image = blank(300, 150);
+    disc(image, 60.0f, 40.0f, 5.0f, 255, 250, 250);
+    disc(image, 90.0f, 65.0f, 20.0f, 245, 105, 75);
+    const FlareSpot spot = findFlareSpot(image);
+    REQUIRE(spot.found);
+    CHECK(spot.x * 300.0f == doctest::Approx(90.0).epsilon(0.02));
+    CHECK(spot.y * 150.0f == doctest::Approx(65.0).epsilon(0.02));
+    CHECK(spot.red == doctest::Approx(1.0));
+    CHECK(spot.green < 0.5f);
+}

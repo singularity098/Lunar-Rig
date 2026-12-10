@@ -2491,8 +2491,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "synth-like textures. The steps can be random, a repeating eight-step pattern, or follow your picking. Put it "
       "before or after drive." },
     { "talkbox",
-      "A talk box: formant filters that make the guitar sound like it's saying vowels. Map Position to an "
-      "expression pedal to make it talk, let your picking open it (Envelope), or sweep it with the LFO. Put it "
+      "A talk box: formant filters that make the guitar sound like it's saying vowels. Rock its treadle (drag it) "
+      "or map Position to an expression pedal to make it talk, let your picking open it (Envelope), or sweep it "
+      "with the LFO; the treadle shows where it is. Put it "
       "after drive, where there are more harmonics to shape." },
     { "supersaw",
       "A huge, detuned synth: seven saws slightly out of tune with each other and spread across the stereo field, "

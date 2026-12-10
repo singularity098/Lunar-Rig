@@ -54,7 +54,7 @@ namespace {
 // A pedal of the lineup (render_lineup.py) or an alien one (render_alien.py; owner, 2026-12-10): rendered alike
 bool lineupLike(const std::string& id)
 {
-    return id.starts_with("rpedal-") || id.starts_with("apedal-") || id.starts_with("pedal-");
+    return id.starts_with("apedal-") || id.starts_with("pedal-");
 }
 
 // Those in resources/pedals/
@@ -119,53 +119,12 @@ TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a s
     CHECK(count + static_cast<int>(renderedPedalFaces().size()) == static_cast<int>(allAmpSprites().size()));
 }
 
-TEST_CASE("every rendered pedal has knobs that turn any block's controls, a footswitch, its pointer, LED and name")
+TEST_CASE("every built-in pedal image has a face, and every face an image")
 {
-    const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
-    const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
-    int count = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(images))
-    {
-        if (entry.path().extension() != ".webp")
-            continue;
-        const std::string id = entry.path().stem().string();
-        if (!id.starts_with("dspedal-"))
-            continue; // the lineup's: below
-        CAPTURE(id);
-        ++count;
-        const PedalFace* face = genericPedalFace(id.c_str());
-        REQUIRE(face != nullptr);
-        REQUIRE(face->knobs.size() >= 2);
-        REQUIRE(face->knobs.size() <= 3);
-        for (size_t i = 0; i < face->knobs.size(); ++i)
-        {
-            CHECK(std::string(face->knobs[i].param).empty()); // whatever the block's face knobs are
-            CHECK(face->knobs[i].radius > 0.0f);
-            if (i > 0)
-                CHECK(face->knobs[i].x - face->knobs[i - 1].x > face->knobs[i].radius * 2.0f);
-        }
-        CHECK(face->leds.empty()); // the LED is the render's
-        const FaceSwitch& sw = face->footswitch;
-        CHECK(sw.radius > 0.0f);
-        CHECK(sw.y > face->knobs[0].y);
-        const AmpSprites* sprites = ampSprites(id.c_str());
-        REQUIRE(sprites != nullptr);
-        CHECK(sprites->pointerHalf > face->knobs[0].radius);
-        CHECK(sprites->onY > face->knobs[0].y);       // the LED below the knobs
-        CHECK(sprites->onY + sprites->onH < sw.y);    // and above the footswitch
-        CHECK(sprites->nameH > 0.0f);                 // the block's name printed between them
-        CHECK(sprites->nameY > sprites->onY);
-        CHECK(sprites->nameY + sprites->nameH < sw.y - sw.radius);
-        CHECK(sprites->nameX >= 0.0f);
-        CHECK(sprites->nameX + sprites->nameW <= 1.0f);
-        CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
-        CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
-        CHECK(std::filesystem::exists(images / "thumbs" / (id + ".webp")));
-    }
-    CHECK(count + lineupPedals() == static_cast<int>(renderedPedalFaces().size()));
+    CHECK(lineupPedals() == static_cast<int>(renderedPedalFaces().size()));
 }
 
-TEST_CASE("every pedal of the lineup, and every alien one, has its knobs, a footswitch, its LED and name, apart")
+TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apart")
 {
     const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
     const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
@@ -237,22 +196,6 @@ TEST_CASE("every pedal of the lineup, and every alien one, has its knobs, a foot
             const float ny = std::clamp(c.y, sprites->nameY * aspect, (sprites->nameY + sprites->nameH) * aspect);
             CHECK(std::hypot(c.x - nx, c.y - ny) >= c.r * 0.9f);
         }
-    }
-}
-
-TEST_CASE("each pedal block type has a rendered pedal of its own, or none yet")
-{
-    std::vector<std::string> seen;
-    for (const BlockDescriptor* type : BlockRegistry::builtin().types())
-    {
-        const char* id = renderedTypePedal(type->typeId);
-        if (id == nullptr)
-            continue;
-        CAPTURE(type->typeId);
-        CHECK(isTypePedalImage(id));
-        CHECK(genericPedalFace(id) != nullptr);
-        CHECK(std::find(seen.begin(), seen.end(), id) == seen.end()); // its own
-        seen.emplace_back(id);
     }
 }
 

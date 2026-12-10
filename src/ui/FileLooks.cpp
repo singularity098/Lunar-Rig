@@ -107,18 +107,6 @@ std::string_view cabSizeInName(std::string_view name)
     return {};
 }
 
-bool imageInLook(std::string_view id, GearLook look)
-{
-    const std::string_view prefix = cabImageSize(id);
-    bool real = false;
-    for (const std::string_view rendered : { "darksun", "head", "dscombo", "combo", "dsstack", "hstack", "dspedal",
-                                             "rpedal" })
-        real = real || prefix == rendered;
-    for (const char* size : kRenderedCabSizes)
-        real = real || prefix == std::string("r") + size;
-    return real == (look == GearLook::Real);
-}
-
 namespace {
 
 // The ids of the given prefixes, each prefix's in their numbers' order, one prefix after another
@@ -148,52 +136,45 @@ std::vector<std::string> ofMaker(const std::vector<std::string>& ids, std::strin
 } // namespace
 
 std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            GearLook look, std::string_view maker, MakerOf makerOf)
+                            std::string_view maker, MakerOf makerOf)
 {
-    std::vector<std::string> inLook;
-    for (const std::string& id : ids)
-        if (imageInLook(id, look))
-            inLook.push_back(id);
-    if (inLook.empty() && look == GearLook::Real)   // none rendered: the photos
-        return defaultCabImage(key, fileName, ids, GearLook::Alien, maker, makerOf);
-    if (inLook.empty())
+    std::vector<std::string> cabs;
+    for (const char* size : kRenderedCabSizes)
+    {
+        std::vector<std::string> some = cabImagesOfSize(ids, std::string("r") + size);
+        cabs.insert(cabs.end(), some.begin(), some.end());
+    }
+    if (cabs.empty())
         return {};
-    const std::string r = look == GearLook::Real ? "r" : "";
     if (key.empty())
     {
-        const std::vector<std::string> fours = cabImagesOfSize(inLook, r + "4x12");
-        return fours.empty() ? inLook.front() : fours.front();
+        const std::vector<std::string> fours = cabImagesOfSize(cabs, "r4x12");
+        return fours.empty() ? cabs.front() : fours.front();
     }
     // the maker the path names, if it has cabs (owner, 2026-12-10), of any size, though the size the name gives first
-    if (std::vector<std::string> own = ofMaker(inLook, maker, makerOf); !own.empty())
-        inLook = std::move(own);
+    if (std::vector<std::string> own = ofMaker(cabs, maker, makerOf); !own.empty())
+        cabs = std::move(own);
     // most IRs are of a 4x12, so the rest only when the name says so (owner, 2026-10-29; was any size)
     std::vector<std::string> pool;
     if (const std::string_view size = cabSizeInName(fileName); !size.empty())
-        pool = cabImagesOfSize(inLook, r + std::string(size));
+        pool = cabImagesOfSize(cabs, "r" + std::string(size));
     if (pool.empty())
-        pool = cabImagesOfSize(inLook, r + "4x12");
+        pool = cabImagesOfSize(cabs, "r4x12");
     if (pool.empty())
-        pool = inLook;
+        pool = cabs;
     Dice dice(key);
     return pool[static_cast<size_t>(dice.below(static_cast<int>(pool.size())))];
 }
 
-std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids, GearLook look,
-                              std::string_view maker, MakerOf makerOf)
+std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids)
 {
-    // the rendered pedals in the Real look (owner, 2026-12-09: their knobs turn), the photos in the Alien one; in their
-    // numbers' order, so a new image (a higher number) only changes some files' picks, never the order
-    std::vector<std::string> sorted = look == GearLook::Real ? imagesOf(ids, { "dspedal", "rpedal" })
-                                                             : cabImagesOfSize(ids, "pedal");
-    if (sorted.empty() && look == GearLook::Real)   // none rendered: the photos
-        sorted = cabImagesOfSize(ids, "pedal");
+    // the generic alien pedals, in their numbers' order, so a new image (a higher number) only changes some files'
+    // picks, never the order
+    const std::vector<std::string> sorted = cabImagesOfSize(ids, "pedal");
     if (sorted.empty())
         return {};
     if (key.empty())
         return sorted.front();
-    if (std::vector<std::string> own = ofMaker(sorted, maker, makerOf); !own.empty())
-        sorted = std::move(own);
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
 }
@@ -246,84 +227,6 @@ constexpr AmpImageStyle kAmpImageStyles[] = {
     { "head-29", kAmpHighGain | kAmpExtreme },
     { "head-30", kAmpHighGain | kAmpExtreme },
     { "head-31", kAmpHighGain | kAmpExtreme },
-    { "amp-1", kAmpHighGain },
-    { "amp-2", kAmpClean },
-    { "amp-3", kAmpHighGain },
-    { "amp-4", kAmpClean },
-    { "amp-5", kAmpExtreme },
-    { "amp-6", kAmpCrunch },
-    { "amp-7", kAmpCrunch },
-    { "amp-8", kAmpHighGain },
-    { "amp-9", kAmpClean | kAmpJazz },
-    { "amp-10", kAmpExtreme },
-    { "amp-11", kAmpClean | kAmpJazz },
-    { "amp-12", kAmpExtreme },
-    { "amp-13", kAmpExtreme },
-    { "amp-14", kAmpClean },
-    { "amp-15", kAmpCrunch },
-    { "amp-16", kAmpCrunch | kAmpExtreme },
-    { "amp-17", kAmpHighGain },
-    { "amp-18", kAmpExtreme },
-    { "amp-19", kAmpExtreme },
-    { "amp-20", kAmpCrunch },
-    { "amp-21", kAmpExtreme },
-    { "amp-22", kAmpClean | kAmpCrunch },
-    { "amp-23", kAmpCrunch | kAmpHighGain },
-    { "amp-24", kAmpHighGain },
-    { "amp-25", kAmpHighGain },
-    { "amp-26", kAmpCrunch },
-    { "amp-27", kAmpHighGain | kAmpExtreme },
-    { "amp-28", kAmpExtreme },
-    { "amp-29", kAmpHighGain | kAmpExtreme },
-    { "amp-30", kAmpClean | kAmpCrunch },
-    { "amp-31", kAmpClean | kAmpCrunch },
-    { "amp-32", kAmpCrunch | kAmpHighGain },
-    { "amp-33", kAmpClean | kAmpCrunch },
-    { "amp-34", kAmpClean | kAmpJazz },
-    { "amp-35", kAmpHighGain },
-    { "amp-36", kAmpHighGain },
-    { "amp-37", kAmpClean | kAmpCrunch },
-    { "amp-38", kAmpHighGain | kAmpExtreme },
-    { "amp-39", kAmpHighGain },
-    { "amp-40", kAmpHighGain },
-    { "amp-41", kAmpClean | kAmpCrunch },
-    { "amp-42", kAmpExtreme },
-    { "amp-43", kAmpClean | kAmpJazz },
-    { "amp-44", kAmpExtreme },
-    { "amp-45", kAmpExtreme },
-    { "amp-46", kAmpExtreme },
-    { "amp-47", kAmpCrunch | kAmpHighGain },
-    { "amp-48", kAmpHighGain },
-    { "amp-49", kAmpHighGain },
-    { "amp-50", kAmpClean | kAmpCrunch },
-    { "amp-51", kAmpCrunch | kAmpHighGain },
-    { "amp-52", kAmpClean | kAmpCrunch },
-    { "amp-53", kAmpCrunch },
-    { "amp-54", kAmpHighGain | kAmpExtreme },
-    { "amp-55", kAmpHighGain },
-    { "amp-56", kAmpExtreme },
-    { "amp-57", kAmpCrunch },
-    { "amp-58", kAmpHighGain | kAmpExtreme },
-    { "amp-59", kAmpCrunch },
-    { "amp-60", kAmpCrunch | kAmpHighGain },
-    { "amp-61", kAmpClean | kAmpCrunch },
-    { "amp-62", kAmpHighGain | kAmpExtreme },
-    { "amp-63", kAmpClean | kAmpJazz },
-    { "amp-64", kAmpHighGain },
-    { "amp-65", kAmpCrunch },
-    { "amp-66", kAmpClean },
-    { "amp-67", kAmpExtreme },
-    { "amp-68", kAmpHighGain },
-    { "amp-69", kAmpCrunch },
-    { "amp-70", kAmpHighGain },
-    { "amp-71", kAmpCrunch | kAmpHighGain },
-    { "amp-72", kAmpExtreme },
-    { "amp-73", kAmpHighGain | kAmpExtreme },
-    { "amp-74", kAmpHighGain | kAmpExtreme },
-    { "amp-75", kAmpExtreme },
-    { "amp-76", kAmpCrunch | kAmpHighGain },
-    { "amp-77", kAmpClean | kAmpJazz },
-    { "amp-78", kAmpHighGain | kAmpExtreme },
 };
 
 std::string lowerAscii(std::string_view text)
@@ -430,15 +333,11 @@ unsigned ampStyleInName(std::string_view name)
 }
 
 std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            GearLook look, std::string_view maker, MakerOf makerOf)
+                            std::string_view maker, MakerOf makerOf)
 {
     // the heads only (the half stacks are in the same folder), in their numbers' order, so the pick doesn't depend
-    // on the order the ids come in; the rendered heads in the Real look (owner, 2026-12-08: real gear), the photos in
-    // the Alien one (owner, 2026-12-09: kept as a setting)
-    std::vector<std::string> sorted = look == GearLook::Real ? imagesOf(ids, { "darksun", "head" })
-                                                             : cabImagesOfSize(ids, "amp");
-    if (sorted.empty() && look == GearLook::Real)
-        sorted = cabImagesOfSize(ids, "amp");
+    // on the order the ids come in; the rendered heads (owner, 2026-12-08: real gear)
+    std::vector<std::string> sorted = imagesOf(ids, { "darksun", "head" });
     if (sorted.empty())
         return {};
     if (key.empty())
@@ -470,32 +369,20 @@ bool comboInName(std::string_view name)
 }
 
 std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName,
-                              GearLook look, std::string_view maker, MakerOf makerOf)
+                              std::string_view maker, MakerOf makerOf)
 {
-    // the rendered ones in the Real look (owner, 2026-12-09): a combo for a name saying it's one, else a half stack;
-    // the alien half stacks and combos in the Alien one
-    std::vector<std::string> sorted;
-    if (look == GearLook::Real)
-    {
-        const std::vector<std::string> combos = imagesOf(ids, { "dscombo", "combo" });
-        const std::vector<std::string> stacks = imagesOf(ids, { "dsstack", "hstack" });
-        const bool combo = comboInName(fileName);
-        // the maker the path names, if it has any (owner, 2026-12-10): its combo or half stack as the name says,
-        // else the other (a Vox is a combo, a Fender mostly one)
-        std::vector<std::string> ownCombos = ofMaker(combos, maker, makerOf);
-        std::vector<std::string> ownStacks = ofMaker(stacks, maker, makerOf);
-        sorted = combo ? (ownCombos.empty() ? ownStacks : ownCombos) : (ownStacks.empty() ? ownCombos : ownStacks);
-        if (sorted.empty())
-            sorted = combo && !combos.empty() ? combos : stacks;
-    }
+    // the rendered ones (owner, 2026-12-09): a combo for a name saying it's one, else a half stack
+    const std::vector<std::string> combos = imagesOf(ids, { "dscombo", "combo" });
+    const std::vector<std::string> stacks = imagesOf(ids, { "dsstack", "hstack" });
+    const bool combo = comboInName(fileName);
+    // the maker the path names, if it has any (owner, 2026-12-10): its combo or half stack as the name says, else the
+    // other (a Vox is a combo, a Fender mostly one)
+    const std::vector<std::string> ownCombos = ofMaker(combos, maker, makerOf);
+    const std::vector<std::string> ownStacks = ofMaker(stacks, maker, makerOf);
+    std::vector<std::string> sorted = combo ? (ownCombos.empty() ? ownStacks : ownCombos)
+                                            : (ownStacks.empty() ? ownCombos : ownStacks);
     if (sorted.empty())
-    {
-        // the alien ones (owner, 2026-12-10): a combo for a name saying it's one, if there are some
-        if (comboInName(fileName))
-            sorted = cabImagesOfSize(ids, "acombo");
-        if (sorted.empty())
-            sorted = cabImagesOfSize(ids, "stack");
-    }
+        sorted = combo && !combos.empty() ? combos : stacks;
     if (sorted.empty())
         return {};
     if (key.empty())
@@ -519,24 +406,6 @@ struct MakerWord {
 };
 constexpr MakerWord kMakerWords[] = {
     // pedals named for the model
-    { "hm-2", "Hellion" }, { "hm2", "Hellion" }, { "hm-2w", "Hellion" }, { "heavy metal", "Hellion" },
-    { "metal zone", "Hellion" }, { "mt-2", "Hellion" }, { "mt2", "Hellion" }, { "chainsaw", "Hellion" },
-    { "tube screamer", "Arata" }, { "tubescreamer", "Arata" }, { "ts9*", "Arata" }, { "ts-9*", "Arata" },
-    { "ts808*", "Arata" }, { "ts-808*", "Arata" }, { "ts 808", "Arata" }, { "ts10", "Arata" }, { "ts mini", "Arata" },
-    { "tsmini", "Arata" }, { "od808", "Arata" }, { "od-808", "Arata" }, { "screamer", "Arata" },
-    { "ds-1", "Kaze" }, { "ds1", "Kaze" }, { "sd-1", "Kaze" }, { "sd1", "Kaze" }, { "bd-2", "Kaze" }, { "bd2", "Kaze" },
-    { "blues driver", "Kaze" }, { "od-1", "Kaze" }, { "od-3", "Kaze" }, { "super overdrive", "Kaze" },
-    { "big muff", "Hudson" }, { "bigmuff", "Hudson" }, { "muff", "Hudson" }, { "memory man", "Hudson" },
-    { "soul food", "Hudson" }, { "east river", "Hudson" },
-    { "turbo rat", "Vermin" }, { "proco", "Vermin" }, { "pro co", "Vermin" },
-    { "fuzz face", "Rotunda" }, { "fuzzface", "Rotunda" }, { "dallas arbiter", "Rotunda" }, { "tone bender", "Rotunda" },
-    { "tonebender", "Rotunda" },
-    { "fuzz factory", "Zyvex" }, { "box of rock", "Zyvex" }, { "super hard on", "Zyvex" },
-    { "crybaby", "Barrow" }, { "cry baby", "Barrow" }, { "distortion+", "Barrow" }, { "dist+", "Barrow" },
-    { "carbon copy", "Barrow" }, { "phase 90", "Barrow" },
-    { "whammy", "Numera" }, { "bad monkey", "Numera" },
-    { "precision drive", "Obsidian" }, { "zuul", "Obsidian" },
-    { "big sky", "Strata" }, { "bigsky", "Strata" }, { "timeline", "Strata" }, { "riverside", "Strata" },
     { "microtubes", "Abyssal" }, { "b7k", "Abyssal" }, { "b3k", "Abyssal" }, { "alpha omega", "Abyssal" },
     { "vintage ultra", "Abyssal" },
     { "guvnor", "Monarch" }, { "guv'nor", "Monarch" }, { "shredmaster", "Monarch" }, { "bluesbreaker", "Monarch" },
@@ -584,15 +453,8 @@ constexpr MakerWord kMakerWords[] = {
     { "tworock", "Granite" }, { "fender", "Ventura" }, { "laney", "Halvern" }, { "ampeg", "Bastion" },
     { "gallien", "Galleon" }, { "gallien-krueger", "Galleon" }, { "vox", "Lyra" }, { "roland", "Sora" },
     { "darkglass", "Abyssal" }, { "blackstar", "Darksun" },
-    { "boss", "Kaze" }, { "ibanez", "Arata" }, { "maxon", "Arata" }, { "ehx", "Hudson" },
-    { "electro-harmonix", "Hudson" }, { "electro harmonix", "Hudson" }, { "electroharmonix", "Hudson" },
-    { "mxr", "Barrow" }, { "dunlop", "Barrow" }, { "zvex", "Zyvex" }, { "z.vex", "Zyvex" }, { "z-vex", "Zyvex" },
-    { "walrus", "Narwhal" }, { "digitech", "Numera" }, { "strymon", "Strata" }, { "earthquaker", "Tremor" },
-    { "earth quaker", "Tremor" }, { "eqd", "Tremor" }, { "mooer", "Minimo" }, { "behringer", "Brandt" },
-    { "tc electronic", "Terra" }, { "tcelectronic", "Terra" }, { "fortin", "Obsidian" }, { "revv", "Obsidian" },
-    { "horizon devices", "Obsidian" },
     // last: short or everyday words
-    { "rat", "Vermin" }, { "twin", "Ventura" }, { "deluxe", "Ventura" }, { "gk", "Galleon" },
+    { "twin", "Ventura" }, { "deluxe", "Ventura" }, { "gk", "Galleon" },
 };
 
 bool isAlnum(char c) { return isAlpha(c) || isDigit(c); }

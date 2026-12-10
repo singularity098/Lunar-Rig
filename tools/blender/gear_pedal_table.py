@@ -178,7 +178,8 @@ PEDALS = [
       knob_color="c41a1a", art_color="7a7e86"),
     P("wah", "BARROW", "treadle", "101010", "satin", "soft", 0, "e8e8e8", "ff2a1a", None),
     P("autowah", "KAZE", "sidetreadle", "8ac81a", "metallic", "boss", 3, "101010", "ff2a1a", None),   # (as above)
-    P("talkbox", "TERRA", "compact", "c42a1a", "satin", "soft", 3, "f4f4f4", "ff2a1a", None),
+    P("talkbox", "TERRA", "sidetreadle", "c42a1a", "satin", "soft", 3, "f4f4f4", "ff2a1a", None),   # (owner, 2026-12-10:
+                                                                                               # a treadle, like the Auto Wah)
 
     # ---- spares: NAM pedal captures pick among these (and anything can be picked); many of them drives, mostly metal
     P(None, "Hellion", "plate", "101010", "gloss", "boss", 4, "f08a1c", "ff2a1a", "flames", art_color="5a2a08"),
