@@ -9826,8 +9826,15 @@ private:
         constexpr float kHeaderHeight = 64.0f, kImagePad = 8.0f, kMinCellWidth = 76.0f;
         NanoImage* const img = blockImage(block);
         float aspect = 1.0f; // the image's width / height (the drawn art is square)
+        float wideAspect = 1.0f;
         if (img && img->getSize().getHeight() > 0)
-            aspect = std::clamp(static_cast<float>(img->getSize().getWidth()) / img->getSize().getHeight(), 0.4f, 2.0f);
+        {
+            wideAspect = static_cast<float>(img->getSize().getWidth()) / img->getSize().getHeight();
+            aspect = std::clamp(wideAspect, 0.4f, 2.0f);
+        }
+        // a rack unit (owner, 2026-12-11: the 15-band EQ), far wider than high: the image across the panel under the
+        // header and the controls in a row below it (two if one won't fit), rather than a sliver beside them
+        const bool banner = wideAspect > 3.0f;
         const float imageMaxH = height - 2 * kPanelMargin;
         const float imageMaxW = (imageMaxH - 2 * kImagePad) * aspect + 2 * kImagePad;
         float rowsSpace = height - kHeaderHeight - kPanelMargin;
@@ -9852,7 +9859,7 @@ private:
         int columns = std::max(count, 1);
         while (columns > minColumns && freeWidth - columns * kCellWidth * controlScale < imageMaxW)
             --columns;
-        const int rows = (count + columns - 1) / columns;
+        int rows = (count + columns - 1) / columns;
         const float imageWanted = std::min(imageMaxW, 140.0f);
         // the cells narrower, then smaller, so they fit beside the image
         if (columns * kMinCellWidth * controlScale > freeWidth - imageWanted)
@@ -9861,12 +9868,26 @@ private:
         float cellWidth = kCellWidth * controlScale;
         if (freeWidth - columns * cellWidth < imageWanted)
             cellWidth = std::max(kMinCellWidth * controlScale, (freeWidth - imageWanted) / columns);
-        const float imageW = std::clamp(freeWidth - columns * cellWidth, 0.0f, imageMaxW);
-        const float imageH = imageW >= imageMaxW ? imageMaxH
-                                                 : std::max(0.0f, (imageW - 2 * kImagePad) / aspect + 2 * kImagePad);
+        float imageW = std::clamp(freeWidth - columns * cellWidth, 0.0f, imageMaxW);
+        float imageH = imageW >= imageMaxW ? imageMaxH
+                                           : std::max(0.0f, (imageW - 2 * kImagePad) / aspect + 2 * kImagePad);
 
         // Image area: the block's image, or the drawn art; centred in the panel's height when it can't fill it
-        const float imageX = left + kPanelMargin, imageY = top + (height - imageH) / 2;
+        float imageX = left + kPanelMargin, imageY = top + (height - imageH) / 2;
+        if (banner)
+        {
+            const float gridAvail = width - 2 * kPanelMargin;
+            rows = count * kMinCellWidth * kMinControlScale <= gridAvail ? 1 : 2;
+            columns = (count + rows - 1) / rows;
+            controlScale = std::clamp(gridAvail / (columns * kMinCellWidth), kMinControlScale, 1.0f);
+            cellWidth = std::min(kCellWidth * controlScale, gridAvail / columns);
+            rowsSpace = rows * kCompactCellHeight * controlScale;
+            gridOriginY = top + height - kTightBottom - rowsSpace;
+            imageX = left + kPanelMargin;
+            imageY = top + kHeaderHeight;
+            imageW = gridAvail;
+            imageH = std::max(0.0f, gridOriginY - imageY - 4.0f);
+        }
         const bool showImage = imageW >= 60.0f && imageH >= 60.0f;
         if (showImage)
         {
@@ -9897,7 +9918,7 @@ private:
         }
 
         // Header: name and file, above the controls, and the Image button (the user's own images) on the right
-        const float textX = showImage ? imageX + imageW + kPanelMargin : left + kPanelMargin;
+        const float textX = showImage && !banner ? imageX + imageW + kPanelMargin : left + kPanelMargin;
         const std::string path = block.config.value("path", std::string());
         const Rect imageButton { left + width - kPanelMargin - 92.0f, top + 14.0f, 92.0f, 28.0f };
         drawButton(imageButton, "Image…", userImage(block) != nullptr || sidecarImage(block) != nullptr, theme::accent,

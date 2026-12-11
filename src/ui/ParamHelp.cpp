@@ -575,6 +575,64 @@ constexpr BlockHelp kBlockHelp[] = {
     { "eq.graphic", "Level",
       "Overall volume after the EQ. Boosting bands makes things louder; use this to match the level with bypass." },
 
+    // 10-Band EQ
+    { "eq.graphic10", "31",
+      "Boosts or cuts the sub lows around 31 Hz: rumble you feel more than hear. Usually best cut on guitar to tighten the low end; on bass it adds the deepest weight." },
+    { "eq.graphic10", "63",
+      "Boosts or cuts the low end around 63 Hz: the thump of a palm mute and a cab's boom. Cut to tighten, boost for a bigger bottom." },
+    { "eq.graphic10", "125",
+      "Boosts or cuts around 125 Hz: body and punch. Boost for a fuller sound, cut if it's boomy." },
+    { "eq.graphic10", "250",
+      "Boosts or cuts the low mids around 250 Hz: warmth, and mud when there's too much. Cutting it a little often clears up a mix." },
+    { "eq.graphic10", "500",
+      "Boosts or cuts around 500 Hz, where boxy, honky sounds live. Cut to open the sound up, boost for a thicker, vintage midrange." },
+    { "eq.graphic10", "1k",
+      "Boosts or cuts the mids around 1 kHz: the core of a guitar's voice. Boost to cut through a band, cut for a scooped sound." },
+    { "eq.graphic10", "2k",
+      "Boosts or cuts the upper mids around 2 kHz: bite and pick attack. A little boost helps a solo stand out; too much sounds harsh." },
+    { "eq.graphic10", "4k",
+      "Boosts or cuts around 4 kHz: presence and edge. Cut it if the sound is piercing or tiring." },
+    { "eq.graphic10", "8k",
+      "Boosts or cuts the highs around 8 kHz: sparkle on cleans, fizz on distortion. Cut it to smooth a fizzy high-gain tone." },
+    { "eq.graphic10", "16k",
+      "Boosts or cuts the very top around 16 kHz: air and shimmer. Subtle on guitar; cut it to remove hiss." },
+    { "eq.graphic10", "Level",
+      "Overall volume after the EQ. Boosting bands makes things louder; use this to match the level with bypass." },
+
+    // 15-Band EQ
+    { "eq.graphic15", "25",
+      "Boosts or cuts the very bottom around 25 Hz: sub rumble. Usually cut it, to keep the low end tight and save headroom." },
+    { "eq.graphic15", "40",
+      "Boosts or cuts around 40 Hz: the lowest notes of a bass and the deepest thump. Cut on guitar to tighten it." },
+    { "eq.graphic15", "63",
+      "Boosts or cuts around 63 Hz: the boom of a cab and the punch of a palm mute. Cut to tighten, boost for weight." },
+    { "eq.graphic15", "100",
+      "Boosts or cuts around 100 Hz: thump and weight. Cut to clean up a boomy sound, boost for body." },
+    { "eq.graphic15", "160",
+      "Boosts or cuts around 160 Hz: fullness and the body of the low strings. Too much starts to sound muddy." },
+    { "eq.graphic15", "250",
+      "Boosts or cuts the low mids around 250 Hz: warmth, and mud when there's too much. A small cut often clears a mix." },
+    { "eq.graphic15", "400",
+      "Boosts or cuts around 400 Hz, where boxy, cardboard sounds live. Cut it to open the sound up." },
+    { "eq.graphic15", "630",
+      "Boosts or cuts around 630 Hz: a honky, nasal range. Cut a little for a smoother midrange, boost for a vintage push." },
+    { "eq.graphic15", "1k",
+      "Boosts or cuts around 1 kHz: the core of a guitar's voice. Boost it to cut through a band, cut for a scooped sound." },
+    { "eq.graphic15", "1.6k",
+      "Boosts or cuts around 1.6 kHz: bite and attack. A small boost helps a lead stand out." },
+    { "eq.graphic15", "2.5k",
+      "Boosts or cuts around 2.5 kHz: presence and pick definition. Too much sounds harsh." },
+    { "eq.graphic15", "4k",
+      "Boosts or cuts around 4 kHz: edge and clarity. Cut it if the sound is piercing or tiring to listen to." },
+    { "eq.graphic15", "6.3k",
+      "Boosts or cuts around 6.3 kHz: sparkle on cleans, fizz on distortion. Cut to smooth a fizzy tone." },
+    { "eq.graphic15", "10k",
+      "Boosts or cuts around 10 kHz: air and brilliance. Cut to tame hiss and harshness." },
+    { "eq.graphic15", "16k",
+      "Boosts or cuts the very top around 16 kHz: shimmer. Subtle on guitar; cut it to remove hiss." },
+    { "eq.graphic15", "Level",
+      "Overall volume after the EQ. Boosting bands makes things louder; use this to match the level with bypass." },
+
     // Parametric EQ
     { "eq.parametric", "Low Cut",
       "Removes everything below this frequency. Use it to get rid of rumble and boom, often 60-100 Hz. All the way "
@@ -2333,6 +2391,14 @@ constexpr TypeHelp kTypeHelp[] = {
       "A 7-band graphic EQ, like the classic pedal: each slider boosts or cuts one range from 100 Hz (low end) to "
       "6.4 kHz (presence and fizz). Use it before an amp model to shape what drives it, or after the cab to shape "
       "your final tone. Level makes up for the change in volume." },
+    { "eq.graphic10",
+      "A 10-band graphic EQ covering the whole spectrum, from 31 Hz (sub lows) to 16 kHz (air), one octave per "
+      "slider. Shape your tone before an amp model, or after the cab for your final sound; on bass, the low bands "
+      "reach the deepest notes. Level makes up for the change in volume." },
+    { "eq.graphic15",
+      "A 15-band rack graphic EQ: 25 Hz to 16 kHz in narrower 2/3-octave bands, for precise shaping or for "
+      "notching out a boomy or harsh spot without touching its neighbours. Most at home at the end of the chain, "
+      "after the cab, to shape the final sound. Level makes up for the change in volume." },
     { "eq.parametric",
       "A precise studio EQ: low and high shelves, a sweepable mid band with adjustable width (Q), and low and high "
       "cuts. Use it after the cab to fix problems, like cutting a boomy low end, taming harsh highs or boosting "

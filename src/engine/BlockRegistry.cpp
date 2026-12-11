@@ -115,6 +115,8 @@ const BlockRegistry& BlockRegistry::builtin()
         &kSwellBlockDescriptor,
         &kKillSwitchBlockDescriptor,
         &kGraphicEqBlockDescriptor,
+        &kGraphicEq10BlockDescriptor,
+        &kGraphicEq15BlockDescriptor,
         &kParametricEqBlockDescriptor,
         &kAcousticBlockDescriptor,
         &kChorusBlockDescriptor,

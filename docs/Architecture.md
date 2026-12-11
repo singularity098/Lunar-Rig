@@ -636,3 +636,15 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     Choice control, Quality and Lookahead) have up and down arrows beside the button (`drawStepArrows()`,
     `Hit::ChoiceStep`, `QualityStep`, `LookaheadStep`): the item above or below in the menu, dim at its ends. Tracking
     stays a button that flips Mono and Poly.
+39. **A 10-band EQ pedal and a 15-band EQ rack unit** (owner, 2026-12-11: "a 10 band ... a wider pedal", "a 15 band
+    EQ? Maybe that one should be a rack unit"). `eq.graphic10` (10-Band EQ: 31 Hz to 16 kHz in octaves, Q 1.4, ±15
+    dB, and Level) and `eq.graphic15` (15-Band EQ: the ISO 2/3-octave centres from 25 Hz to 16 kHz, Q 2.15, ±12 dB
+    like a rack graphic, since fifteen overlapping bands at +15 got too loud, and Level: 16 parameters, every slot's)
+    share the Graphic EQ's code (`GraphicEqBlock<N>`; a band past 0.45 of the sample rate is kept under it). Their
+    pedals have a slider for every control: the 10-band in a wider enclosure (`gear_pedals` family `eq10`, 11.6 x
+    12.2 cm), the 15-band a 2U, 19-inch rack panel (`build_rack()`: ears with screws in their slots, the glyph over
+    the block's name with the LED and a bypass button beside them, 16 sliders with Level set apart by a line,
+    blackened steel; its thumbnail 768 px wide). The block panel lays out an image over three times as wide as high
+    as a banner (`banner` in `drawSelectedPanel()`): across the panel under the header, the controls in one row below
+    it (two if they won't fit at `kMinControlScale`). The chain's tiles show every slider where its control is, as
+    they did for the 7-band and parametric pedals.

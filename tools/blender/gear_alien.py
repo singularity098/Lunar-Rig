@@ -382,12 +382,16 @@ def pedal_spec(mid, rnd, colour, glyph, family="compact", n=3, light=False):
 # block types whose pedal the owner asked for in a particular look, over the random one: finish, paint, knob
 TYPE_LOOKS = {
     "gate": dict(finish="satin", paint="0e0e10", knob="soft"),   # owner, 2026-12-11: black, not shiny like chrome
+    "eq.graphic15": dict(finish="blacksteel", paint="ffffff"),   # a rack panel: dark metal (the gloss caught a band of
+                                                                  # light right across it)
 }
 
 
 # block types whose pedal has sliders instead of knobs (owner, 2026-12-11: the EQs, every band on the face), how many:
 # one for each of the block's knobs, in the panel's order (genericFaceParams() in the UI)
-SLIDERS = {"eq.graphic": 8, "eq.parametric": 8}
+SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}
+# and their enclosures: compact, but the 10-band's wider pedal and the 15-band's rack unit (owner, 2026-12-11)
+SLIDER_FAMILIES = {"eq.graphic10": "eq10", "eq.graphic15": "rack"}
 
 
 # the DI boxes and bass preamps (owner, 2026-12-11: they looked like any pedal): square boxes with more knobs
@@ -432,7 +436,9 @@ def pedal_specs():
             spec.pop("knob_color", None)
         if t in SLIDERS:
             spec["sliders"] = SLIDERS[t]
-            spec["family"] = "compact"
+            spec["family"] = SLIDER_FAMILIES.get(t, "compact")
+            if spec["family"] == "rack":
+                spec["frame"] = False
         out[mid] = spec
     for k in range(1, 100):
         path = os.path.join(GLYPHS, f"pedal-{k}.png")

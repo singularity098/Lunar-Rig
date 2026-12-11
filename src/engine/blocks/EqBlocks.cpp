@@ -17,9 +17,11 @@ namespace {
 // parameters a step at a time, every kUpdateInterval samples, so sweeping a knob doesn't click.
 constexpr uint32_t kUpdateInterval = 32;
 
+// A graphic EQ of N peaking bands at `freqs`, each `q` wide, and an output level (param N)
+template <int N>
 class GraphicEqBlock : public Block {
 public:
-    GraphicEqBlock()
+    GraphicEqBlock(const float (&freqs)[N], double q) : fFreqs(freqs), fQ(q)
     {
         fLevel.snap(1.0f);
     }
@@ -28,7 +30,7 @@ public:
     {
         fSampleRate = sampleRate;
         fLevel.prepare(sampleRate);
-        for (int b = 0; b < kGraphicEqBands; ++b)
+        for (int b = 0; b < N; ++b)
             fGain[b].prepare(sampleRate / kUpdateInterval, 0.03);
         fSnap = true;
         updateFilters();
@@ -37,9 +39,9 @@ public:
 
     void setParam(int index, float value) override
     {
-        if (index >= 0 && index < kGraphicEqBands)
+        if (index >= 0 && index < N)
             fGain[index].setTarget(value);
-        else if (index == kGraphicEqParamLevel)
+        else if (index == N)
             fLevel.setTarget(dbToGain(value));
     }
 
@@ -69,7 +71,7 @@ public:
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 float x = io[ch][i];
-                for (int b = 0; b < kGraphicEqBands; ++b)
+                for (int b = 0; b < N; ++b)
                     x = fFilters[ch][b].process(x);
                 io[ch][i] = x * level;
             }
@@ -86,15 +88,20 @@ public:
 private:
     void updateFilters()
     {
-        // Q of about 1.4: one-octave bands that overlap like a pedal's
-        for (int b = 0; b < kGraphicEqBands; ++b)
+        // a band near or past Nyquist (16 kHz at a low sample rate) is kept below it
+        for (int b = 0; b < N; ++b)
+        {
+            const double freq = std::min<double>(fFreqs[b], fSampleRate * 0.45);
             for (auto& channel : fFilters)
-                channel[b].setPeak(fSampleRate, kGraphicEqFreqs[b], fGain[b].value(), 1.4);
+                channel[b].setPeak(fSampleRate, freq, fGain[b].value(), fQ);
+        }
     }
 
+    const float (&fFreqs)[N];
+    const double fQ;
     double fSampleRate = 48000.0;
-    Biquad fFilters[2][kGraphicEqBands];
-    Smoother fGain[kGraphicEqBands];
+    Biquad fFilters[2][N];
+    Smoother fGain[N];
     Smoother fLevel;
     uint32_t fCounter = 0;
     bool fSnap = true;
@@ -225,7 +232,58 @@ const BlockDescriptor kGraphicEqBlockDescriptor = {
         ParamSpec { "6.4k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
     },
-    [] { return std::unique_ptr<Block>(new GraphicEqBlock()); },
+    // Q of about 1.4: one-octave bands that overlap like a pedal's
+    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEqBands>(kGraphicEqFreqs, 1.4)); },
+};
+
+const BlockDescriptor kGraphicEq10BlockDescriptor = {
+    "eq.graphic10",
+    "10-Band EQ",
+    Category::Eq,
+    kGraphicEq10Bands + 1,
+    {
+        ParamSpec { "31", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "63", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "125", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "250", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "500", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "1k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "2k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "4k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "8k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "16k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
+    },
+    // one-octave bands, as wide as the 7-band's
+    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEq10Bands>(kGraphicEq10Freqs, 1.4)); },
+};
+
+const BlockDescriptor kGraphicEq15BlockDescriptor = {
+    "eq.graphic15",
+    "15-Band EQ",
+    Category::Eq,
+    kGraphicEq15Bands + 1,
+    {
+        ParamSpec { "25", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "40", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "63", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "100", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "160", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "250", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "400", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "630", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "1k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "1.6k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "2.5k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "4k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "6.3k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "10k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "16k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+    },
+    // 2/3-octave bands (Q 2.15), overlapping like a rack graphic's; ±12 dB like one (with all fifteen up, ±15 got
+    // too loud)
+    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEq15Bands>(kGraphicEq15Freqs, 2.15)); },
 };
 
 const BlockDescriptor kParametricEqBlockDescriptor = {

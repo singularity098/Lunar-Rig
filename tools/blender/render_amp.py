@@ -1068,7 +1068,9 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         amps = os.path.join(ROOT, "resources", "amps")
         home = os.path.join(ROOT, "resources", "pedals") if kind == "pedal" else amps
         head_im.save(os.path.join(home, f"{mid}.webp"), "WEBP", quality=96, method=6, exact=True)
-        if kind == "pedal":
+        if kind == "pedal" and hw > 2 * hh:   # a rack unit: 768 wide
+            thumb = head_im.resize((768, max(1, round(768 * hh / hw))), Image.LANCZOS)
+        elif kind == "pedal":
             thumb = head_im.resize((max(1, round(384 * hw / hh)), 384), Image.LANCZOS)
         else:
             thumb = head_im.resize((384, max(1, round(384 * hh / hw))), Image.LANCZOS)
