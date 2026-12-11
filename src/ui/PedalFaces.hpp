@@ -35,12 +35,22 @@ struct FaceRim {
     bool lit() const { return r != 0 || g != 0 || b != 0; }
 };
 
+// A slider on a block's image (owner, 2026-12-11: the EQ pedals, every band on the face): its cap slides between
+// `top` (the control at its top) and `bottom` (at its bottom), fractions of the image's height, at `x` (of its width);
+// `width` is the cap's (of the image's width). Like a rendered pedal's knobs, `param` is empty: a face's sliders turn
+// the block's knobs in the panel's order (genericFaceParams() in the UI). The cap is the image's "pointer" part.
+struct FaceSlider {
+    const char* param;
+    float x, top, bottom, width;
+};
+
 struct PedalFace {
     const char* typeId;
     std::vector<FaceKnob> knobs;
     std::vector<FaceLed> leds;
     FaceSwitch footswitch;
     FaceRim rim;
+    std::vector<FaceSlider> sliders = {}; // a slider pedal's (its knobs are none)
 };
 
 // The name a face engraves under a knob turning `param`: at most five letters, so neighbouring knobs' names don't run

@@ -385,6 +385,11 @@ TYPE_LOOKS = {
 }
 
 
+# block types whose pedal has sliders instead of knobs (owner, 2026-12-11: the EQs, every band on the face), how many:
+# one for each of the block's knobs, in the panel's order (genericFaceParams() in the UI)
+SLIDERS = {"eq.graphic": 8, "eq.parametric": 8}
+
+
 # the DI boxes and bass preamps (owner, 2026-12-11: they looked like any pedal): square boxes with more knobs
 # (gear_pedals.DI_FAMILIES), how many by what each block has
 DI_KNOBS = {"studiodi": 3, "valvedi": 2, "optodi": 3, "hifipreamp": 7, "tubepreamp": 5, "britishpreamp": 7,
@@ -425,6 +430,9 @@ def pedal_specs():
         if t in TYPE_LOOKS:
             spec.update(TYPE_LOOKS[t])
             spec.pop("knob_color", None)
+        if t in SLIDERS:
+            spec["sliders"] = SLIDERS[t]
+            spec["family"] = "compact"
         out[mid] = spec
     for k in range(1, 100):
         path = os.path.join(GLYPHS, f"pedal-{k}.png")
@@ -462,6 +470,9 @@ def build_pedal(spec, tex, cache):
                 bpy.context.collection.objects.link(h)
         if base == "maker":
             bpy.data.objects.remove(ob)
+        elif base.startswith("slider_line"):   # a slider cap's line, lit like the symbol
+            ob.data.materials.clear()
+            ob.data.materials.append(lit)
     if spec.get("frame"):
         F = gp.FAMILIES[spec["family"]]
         W, L, T = F["W"], F["L"], F["T"]
