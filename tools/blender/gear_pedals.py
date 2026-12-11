@@ -72,7 +72,14 @@ FAMILIES = {
     # a treadle with its knobs, LED and footswitch in a column on its right (owner, 2026-12-10: the whammy; rockers
     # have no knobs at the heel)
     "sidetreadle": dict(W=15.4, L=25.0, T=6.0, bevel=0.8, px=900),
+    # DI boxes and bass preamps (owner, 2026-12-11: "a little bigger and square shaped ... with more knobs", after a
+    # photo of an MXR Bass DI): square boxes, a row or two of smaller knobs, the footswitch to one side with the LED
+    # over it, the glyph beside it, and a few mini toggles on some
+    "di": dict(W=12.0, L=12.0, T=4.6, bevel=0.45, px=1000),
+    "diwide": dict(W=13.4, L=11.6, T=4.6, bevel=0.45, px=1060),
+    "ditall": dict(W=11.4, L=12.8, T=4.6, bevel=0.45, px=980),
 }
+DI_FAMILIES = ("di", "diwide", "ditall")
 TREADLES = ("treadle", "volume", "sidetreadle")
 SIDE_TREADLE_W = 10.4   # the treadle part of a sidetreadle
 TREADLE_LIFT = 1.9       # how far a treadle's board stands above the body, cm: room to rock (heel down, toe down)
@@ -95,6 +102,8 @@ KNOB_ROWS = {  # knobs per row, by family and count
     "sidetreadle": {1: [1], 2: [1, 1], 3: [1, 1, 1]},
     "round": {1: [1], 2: [2], 3: [3]},
 }
+for _f in DI_FAMILIES:
+    KNOB_ROWS[_f] = {1: [1], 2: [2], 3: [3], 4: [4], 5: [3, 2], 6: [3, 3], 7: [4, 3], 8: [4, 4], 9: [5, 4]}
 MAX_KNOBS = {f: max(r) for f, r in KNOB_ROWS.items()}
 MAX_KNOBS.update(wedge=6, plastic=4, volume=1)
 
@@ -102,7 +111,8 @@ MAX_KNOBS.update(wedge=6, plastic=4, volume=1)
 def knob_radius(family, rows, W):
     n = max(rows) if rows else 1
     base = {"sidetreadle": 1.0, "compact": 1.0, "wedge": 1.0, "wide": 1.0, "big": 1.35, "plate": 0.68, "plastic": 0.72, "barrow": 1.15,
-            "mini": 0.62, "screamer": 0.8, "treadle": 0.7, "volume": 0.75, "round": 1.15}[family]
+            "mini": 0.62, "screamer": 0.8, "treadle": 0.7, "volume": 0.75, "round": 1.15,
+            "di": 1.2, "diwide": 1.2, "ditall": 1.2}[family]
     fit = (W - 1.2) / (n * 2.75)       # room for the knob and its name beside the next
     return min(base, fit)
 
@@ -361,6 +371,7 @@ def draw_glyph(glyph, box, y, mat):
 # ---- the pedal ------------------------------------------------------------------------------------------------------
 
 
+DI_ZONE = 4.6     # a DI box's zone at the bottom: its footswitch with the LED over it, the glyph beside them
 GLYPH_ROOM = 2.2   # the height kept for the glyph decal between the name and the footswitch, gaps included
 
 
@@ -370,7 +381,9 @@ def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h, glyph=False):
     led = 0.35 + 0.6 + 0.45          # the gap above the LED, the LED, the gap below it
     if fam in TREADLES + ("plate", "plastic"):
         return kr                    # knobs at the heel / the plate's switch fits itself to what's left
-    if fam == "screamer":
+    if fam in DI_FAMILIES:
+        below = DI_ZONE + 0.4 + name_h + 0.35   # the footswitch, LED and glyph's zone, the name, the gaps
+    elif fam == "screamer":
         below = 5.0 + 0.3 + 0.35 + name_h
     elif fam == "round":
         below = 3.4 + 0.95 + 1.0 + 0.3 + name_h
@@ -429,7 +442,7 @@ def build_pedal(spec, tex, cache):
     xs = (W / 2 + (-W / 2 + Wt)) / 2        # a sidetreadle's column
     kfam = fam
     kr = spec.get("knob_r") or knob_radius(kfam, rows, W if fam != "round" else W * 0.62)
-    top_margin = {"plate": 0.95, "plastic": 1.1, "big": 1.3, "round": 3.6, "treadle": 0, "volume": 0}.get(fam, 1.0)
+    top_margin = {"di": 1.1, "diwide": 1.1, "ditall": 1.1, "plate": 0.95, "plastic": 1.1, "big": 1.3, "round": 3.6, "treadle": 0, "volume": 0}.get(fam, 1.0)
     kr = fit_knob_radius(fam, kr, len(rows), L, top_margin, spec.get("name_h") or min(0.95, W * 0.13),
                          bool(spec.get("glyph")) and fam not in ("round", "sidetreadle"))
 
@@ -459,6 +472,21 @@ def build_pedal(spec, tex, cache):
         plate_top = name_z - name_h / 2 - 0.35
         fs_at = ((0, plate_top / 2 + 0.2), min(W / 2 - 0.6, plate_top / 2 - 0.3))
         art_box = (-W / 2 + 0.75, 3.8, W / 2 - 0.75, plate_top - 0.4)
+    elif fam in DI_FAMILIES:
+        # the name under the knobs; below it the footswitch to one side (spec["fs_side"], 1 right, -1 left) with the
+        # LED over it, the glyph across from them, and spec["toggles"] mini toggles in a column at the outer edge
+        sd = spec.get("fs_side", 1)
+        name_z = labels_bottom - 0.35 - name_h / 2
+        name_box = (-W / 2 + 0.6, W / 2 - 0.6)
+        zone_top = name_z - name_h / 2 - 0.4
+        fx, fz = sd * (W / 2 - 2.1), 2.4
+        fs_at = ((fx, fz), fs_r)
+        led_at = (fx, min(fz + fs_r + 1.0, zone_top - 0.45))
+        inner = fx - sd * 1.75
+        ntog = min(spec.get("toggles", 0), max(0, int((zone_top - 0.9) / 1.25)))
+        outer = -sd * (W / 2 - (2.0 if ntog else 0.6))
+        art_box = (min(inner, outer), 0.9, max(inner, outer), zone_top)
+        toggles_at = [(-sd * (W / 2 - 1.15), zone_top - 0.55 - k * 1.25) for k in range(ntog)]
     elif fam == "screamer":
         led_at = (-W / 2 + 1.05, L - 0.85)
         name_z = labels_bottom - 0.35 - name_h / 2
@@ -577,6 +605,21 @@ def build_pedal(spec, tex, cache):
         draw_art(spec["art"], art_box, y_art, art_mat, W, L if fam not in ("plate", "plastic") else plate_top, fs_at)
     elif spec.get("art") in ("border", "pinstripe") and fam not in ("round",):
         draw_art(spec["art"], (0, 0, 0, 0), printed, art_mat, W, L, fs_at)
+
+    # a DI box's mini toggles (for looks: pad, ground lift, ...), each a hex nut, a bushing and a bat flipped up or down
+    if fam in DI_FAMILIES:
+        for k, (tx, tz) in enumerate(toggles_at):
+            ra.cyl("toggle_nut", 0.42, 0.22, tx, face, tz, mats["chrome"], verts=6, bevel=0.04, smooth_angle=20)
+            ra.cyl("toggle_bush", 0.26, 0.42, tx, face - 0.22, tz, mats["satin"], verts=32)
+            up = 1 if (k + spec.get("toggle_flip", 0)) % 2 == 0 else -1
+            bpy.ops.mesh.primitive_cylinder_add(radius=0.09, depth=1.0, vertices=24,
+                                                location=(tx, face - 0.64 - 0.45, tz + up * 0.21),
+                                                rotation=(math.pi / 2 - up * math.radians(25), 0, 0))
+            ra.named("toggle_bat", mats["chrome"])
+            bpy.ops.object.shade_auto_smooth(angle=math.radians(35))
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.13, location=(tx, face - 0.64 - 0.9, tz + up * 0.42))
+            ra.named("toggle_tip", mats["chrome"])
+            bpy.ops.object.shade_smooth()
 
     # the LED (none on a rocker, owner 2026-12-10: just the treadle)
     rocker = fam in ("treadle", "volume") and spec["n"] == 0
