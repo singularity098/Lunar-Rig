@@ -2327,11 +2327,20 @@ protected:
         }
         const float x = static_cast<float>(ev.pos.getX() / uiScale());
         const float y = static_cast<float>(ev.pos.getY() / uiScale());
-        if (const HitArea* hit = hitAt(x, y); hit && (hit->kind == Hit::Knob || hit->kind == Hit::FaceSlider)
-                                                && ev.delta.getY() != 0.0)
+        // the wheel turns knobs (the panel's and the image's), moves sliders (vertical on a pedal's face, horizontal
+        // on the pages) and rocks treadles (up: toe down)
+        if (const HitArea* hit = hitAt(x, y); hit && ev.delta.getY() != 0.0)
         {
-            scrollKnob(static_cast<uint32_t>(hit->index), static_cast<float>(ev.delta.getY()), ev.mod & kModifierShift);
-            return true;
+            int param = -1;
+            if (hit->kind == Hit::Knob || hit->kind == Hit::FaceSlider || hit->kind == Hit::Slider)
+                param = hit->index;
+            else if (hit->kind == Hit::Treadle)
+                param = static_cast<int>(hit->value);
+            if (param >= 0)
+            {
+                scrollKnob(static_cast<uint32_t>(param), static_cast<float>(ev.delta.getY()), ev.mod & kModifierShift);
+                return true;
+            }
         }
         if (y < kChainTop || y > kChainTop + fLayout.height)
             return false;
@@ -6593,8 +6602,8 @@ private:
             return { "Tracking", kTrackingHelp };
         case Hit::Treadle:
             return { "Treadle",
-                     "Drag up or down to rock the pedal, toe down or heel down, as your foot would (Shift: finely; "
-                     "double-click: back to its default). It shows where the pedal is: on the Auto Wah and Laser "
+                     "Drag up or down, or turn the mouse wheel over it, to rock the pedal, toe down or heel down, as "
+                     "your foot would (Shift: finely; double-click: back to its default). It shows where the pedal is: on the Auto Wah and Laser "
                      "Whammy, where the envelope or LFO is rocking it as you play. Click the toe of a wah or volume "
                      "pedal without dragging to turn it on or off. Right-click to map an expression pedal to it." };
         case Hit::CabImage:
