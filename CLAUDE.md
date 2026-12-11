@@ -268,6 +268,7 @@ The file browser opens in the host's working directory. Final checks happen in R
 - Replace Block on a NAM/IR block opens Add Block in the file's library folder with it picked (`openReplaceDialog()`).
 - The block panel's controls take two rows down to `kCompactCellHeight` (104 px) rows when the 128 px ones don't fit two (a split's shorter panel), and below that, or when the cells and the image don't fit side by side, the whole grid is drawn smaller, down to `kMinControlScale` (0.8; owner, 2026-12-11: the hit areas and the mouse are mapped by the same scale). A split's tiles are `kSplitTileSize` (88 px), its rows `kSplitRowGap` apart.
 - Knob drags count left/right movement as well as up/down.
+- The mouse wheel turns knobs, moves sliders (face and page) and rocks treadles (`onScroll()`, `scrollKnob()`: 2% a notch, Shift 0.2%; owner, 2026-12-11).
 - On X11 the UI defines an arrow cursor on its own window (`defineArrowCursor()` in `src/ui/Vsync.cpp`); without it X showed Reaper's resize cursor over the plugin.
 - The looper's clicks go to the engine's click bus (`Block::setClickOutput()`), past the blocks after it; Count-In defaults to 8, Click to 150% (max 200%), and Tap sets BPM (`TapTempo`; the UI mirrors it into the BPM parameter, `watchLooperTap()`) (owner, 2026-10-31).
 - Middle-clicking a block enables or bypasses it (owner, 2026-10-30; it removed it from 2026-10-24).
