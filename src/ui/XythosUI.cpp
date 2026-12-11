@@ -173,6 +173,28 @@ std::string qualityText(const nlohmann::json& config)
     return hqFromConfig(config) ? "HQ " + std::to_string(hqLatencyFromConfig(config)) : std::string("Standard");
 }
 
+// Which item of the Quality button's menu a block's config is: 0 Standard, i + 1 HQ at kHqLatenciesMs[i]
+int qualityIndex(const nlohmann::json& config)
+{
+    if (!hqFromConfig(config))
+        return 0;
+    const int latency = hqLatencyFromConfig(config);
+    for (size_t i = 0; i < std::size(kHqLatenciesMs); ++i)
+        if (kHqLatenciesMs[i] == latency)
+            return static_cast<int>(i) + 1;
+    return static_cast<int>(std::size(kHqLatenciesMs));
+}
+
+// Which of kLookaheads a lookahead in ms is (the nearest)
+int lookaheadIndex(double ms)
+{
+    int best = 0;
+    for (size_t i = 1; i < std::size(kLookaheads); ++i)
+        if (std::fabs(kLookaheads[i] - ms) < std::fabs(kLookaheads[best] - ms))
+            best = static_cast<int>(i);
+    return best;
+}
+
 constexpr const char* kLookaheadHelp =
     "Lets the pedal hear your notes a few milliseconds before it plays them, so it can find each note's pitch "
     "before the note starts: notes start on time, without wrong notes from the pick's attack. The whole plugin's "
@@ -239,11 +261,17 @@ enum class Hit {
     MetroResetAccents,
     Tap,          // tap tempo
     FaceSwitch,   // a pedal image's footswitch; index = position in the chain: turn the block on or off
+    FaceSlider,   // a slider on a pedal's image: index = host parameter; the rect is its track and `value` how far the
+                  // cap's centre stops short of the rect's top and bottom; drag up or down
     A2Size,       // index = position in the chain
     Lookahead,    // index = position in the chain: a menu of the lookaheads
     Quality,      // index = position in the chain: a menu of Standard and the HQ latencies ("hq", "hqLatency")
     Tracking,     // index = position in the chain: toggles the "poly" config (Mono or Poly)
     Choice,       // index = host parameter; click opens a menu of the choices
+    // the up/down arrows beside a dropdown (owner, 2026-12-11): `value` -1 for the item above in its menu, +1 below
+    ChoiceStep,   // index = host parameter (a Choice)
+    QualityStep,  // index = position in the chain (the Quality button's menu)
+    LookaheadStep, // index = position in the chain (the Lookahead button's menu)
     InClip,
     OutClip,
     DialogBackdrop,
@@ -1105,6 +1133,33 @@ protected:
             editParameter(hit->index, true);
             return true;
 
+        case Hit::FaceSlider: {
+            if (isSlot(hit->index))
+                beginEdit(); // one undo step per gesture
+            if (doubleClick)
+            {
+                setNormalized(hit->index, defaultNormalized(hit->index), true);
+                return true;
+            }
+            // a press on the cap moves it from where it is; elsewhere on the track it jumps there first
+            const float top = hit->rect.y + hit->value, bottom = hit->rect.y + hit->rect.h - hit->value;
+            const float travel = std::max(1.0f, bottom - top);
+            float value = normalized(hit->index);
+            const float capY = bottom - travel * value;
+            if (std::fabs(y - capY) > hit->value)
+            {
+                value = std::clamp((bottom - y) / travel, 0.0f, 1.0f);
+                setNormalized(hit->index, value, false);
+            }
+            fDragParam = hit->index;
+            fFaceSliderTravel = travel;
+            fDragStartX = x;
+            fDragStartY = y;
+            fDragStartValue = value;
+            editParameter(hit->index, true);
+            return true;
+        }
+
         case Hit::Momentary:
             // a footswitch press: no undo step, and back to 0 on release
             if (fMomentaryReleasePending)
@@ -1828,6 +1883,47 @@ protected:
             return true;
         }
 
+        case Hit::ChoiceStep:
+            if (const ParamSpec* spec = slotSpec(hit->index))
+            {
+                const int last = static_cast<int>(spec->max - spec->min);
+                const int current = static_cast<int>(std::lround(spec->toValue(normalized(hit->index)) - spec->min));
+                const int next = std::clamp(current + static_cast<int>(hit->value), 0, last);
+                if (next != current)
+                {
+                    beginEdit();
+                    setNormalized(static_cast<uint32_t>(hit->index), spec->toNormalized(spec->min + next), true);
+                }
+            }
+            return true;
+
+        case Hit::QualityStep: {
+            nlohmann::json& config = fChain.blocks[hit->index].config;
+            const int next = std::clamp(qualityIndex(config) + static_cast<int>(hit->value), 0,
+                                        static_cast<int>(std::size(kHqLatenciesMs)));
+            if (next == qualityIndex(config))
+                return true;
+            beginEdit();
+            config["hq"] = next > 0;
+            if (next > 0)
+                config["hqLatency"] = kHqLatenciesMs[next - 1];
+            sendChain();
+            return true;
+        }
+
+        case Hit::LookaheadStep: {
+            nlohmann::json& config = fChain.blocks[hit->index].config;
+            const int current = lookaheadIndex(config.value("lookahead", 0.0));
+            const int next = std::clamp(current + static_cast<int>(hit->value), 0,
+                                        static_cast<int>(std::size(kLookaheads)) - 1);
+            if (next == current)
+                return true;
+            beginEdit();
+            config["lookahead"] = kLookaheads[next];
+            sendChain();
+            return true;
+        }
+
         case Hit::Tracking: {
             beginEdit();
             nlohmann::json& config = fChain.blocks[hit->index].config;
@@ -2031,6 +2127,16 @@ protected:
             setNormalized(param, std::clamp(normalized(param) + dy / range, 0.0f, 1.0f), false);
             return true;
         }
+        if (fDragParam >= 0 && fFaceSliderTravel > 0.0f)
+        {
+            // a pedal's slider: the cap follows the mouse up and down (Shift for fine control)
+            const float range = fFaceSliderTravel * ((ev.mod & kModifierShift) ? 10.0f : 1.0f);
+            const float value = std::clamp(fDragStartValue + (fDragStartY - y) / range, 0.0f, 1.0f);
+            setNormalized(static_cast<uint32_t>(fDragParam), value, false);
+            fDragStartValue = value;
+            fDragStartY = y;
+            return true;
+        }
         if (fDragParam >= 0 && fSliderRect.w > 0.0f)
         {
             setNormalized(static_cast<uint32_t>(fDragParam), std::clamp((x - fSliderRect.x) / fSliderRect.w, 0.0f, 1.0f),
@@ -2221,7 +2327,8 @@ protected:
         }
         const float x = static_cast<float>(ev.pos.getX() / uiScale());
         const float y = static_cast<float>(ev.pos.getY() / uiScale());
-        if (const HitArea* hit = hitAt(x, y); hit && hit->kind == Hit::Knob && ev.delta.getY() != 0.0)
+        if (const HitArea* hit = hitAt(x, y); hit && (hit->kind == Hit::Knob || hit->kind == Hit::FaceSlider)
+                                                && ev.delta.getY() != 0.0)
         {
             scrollKnob(static_cast<uint32_t>(hit->index), static_cast<float>(ev.delta.getY()), ev.mod & kModifierShift);
             return true;
@@ -3779,7 +3886,7 @@ private:
         }
 
         if (hit->kind == Hit::Knob || hit->kind == Hit::Toggle || hit->kind == Hit::Momentary
-            || hit->kind == Hit::Choice)
+            || hit->kind == Hit::Choice || hit->kind == Hit::FaceSlider)
         {
             const auto param = static_cast<uint32_t>(hit->index);
             if (!isMidiMappable(param))
@@ -3789,7 +3896,7 @@ private:
             entries.push_back({ "MIDI Learn", MenuAction::MidiLearn });
             if (const MidiMapping* mapping = fChain.midiMappingFor(param))
                 entries.push_back({ "Clear MIDI " + ccText(*mapping), MenuAction::MidiClear });
-            if (hit->kind == Hit::Knob)
+            if (hit->kind == Hit::Knob || hit->kind == Hit::FaceSlider)
                 entries.push_back({ "Reset to default", MenuAction::ResetParam });
             openMenu(x, y, std::move(entries));
             return true;
@@ -5200,6 +5307,126 @@ private:
             }
             fHits.push_back({ { cx - kr, cy - kr, 2 * kr, 2 * kr }, Hit::Knob, static_cast<int>(index) });
         }
+        if (!face->sliders.empty())
+            drawFaceSliders(*face, type, slot, r, sprites, pointer, interactive, printsNames, ink, led);
+    }
+
+    // A pedal's sliders (owner, 2026-12-11: the EQs): each cap (the image's "pointer" part, unturned) where its control
+    // is, its name under the track in the pedal's ink (its value while it's moved); drag a cap up or down
+    void drawFaceSliders(const PedalFace& face, const BlockDescriptor* type, int slot, const Rect& r,
+                         const AmpSprites* sprites, NanoImage* cap, bool interactive, bool printsNames,
+                         const Color& ink, Led led)
+    {
+        // dim LEDs in the caps, in the pedal's LED colour (owner, 2026-12-11: so where they are shows at a glance),
+        // and their light down the slot below them; dimmer while the block is bypassed
+        const bool glows = sprites != nullptr && sprites->led != 0;
+        const Color glowColor = glows ? rgbColor(pedalLed(*sprites)) : Color(0, 0, 0);
+        const float glowLevel = led == Led::On ? 1.0f : 0.35f;
+        const std::vector<int> params = genericFaceParams(type, face.sliders.size());
+        const float pitch = face.sliders.size() > 1
+                                ? std::fabs(face.sliders[1].x - face.sliders[0].x) * r.w
+                                : face.sliders[0].width * r.w * 1.5f;
+        for (size_t k = 0; k < face.sliders.size(); ++k)
+        {
+            const FaceSlider& slider = face.sliders[k];
+            const int param = k < params.size() ? params[k] : -1;
+            const float cx = r.x + slider.x * r.w;
+            const float top = r.y + slider.top * r.h, bottom = r.y + slider.bottom * r.h;
+            const float cw = slider.width * r.w;
+            uint32_t index = 0;
+            float n = 0.5f; // a slider with nothing to move (the block has fewer controls) stays in the middle
+            if (param >= 0)
+            {
+                const ParamSpec& spec = type->params[param];
+                index = slot >= 0 ? slotParam(slot, param) : 0;
+                n = slot >= 0 ? normalized(index) : spec.toNormalized(spec.def);
+            }
+            const float cy = bottom + (top - bottom) * std::clamp(n, 0.0f, 1.0f);
+            if (glows)
+            {
+                // the slot lit below the cap, fading toward the bottom
+                const float sw = std::max(1.0f, cw * 0.12f);
+                beginAdditive();
+                beginPath();
+                rect(cx - sw, cy, 2 * sw, bottom + cw * 0.35f - cy);
+                fillPaint(linearGradient(cx, cy, cx, bottom + cw * 0.35f, glowColor.withAlpha(0.45f * glowLevel),
+                                         glowColor.withAlpha(0.12f * glowLevel)));
+                fill();
+                endAdditive();
+            }
+            if (cap != nullptr && sprites != nullptr)
+            {
+                const float half = sprites->pointerHalf * r.w;
+                beginPath();
+                rect(cx - half, cy - half, 2 * half, 2 * half);
+                fillPaint(imagePattern(cx - half, cy - half, 2 * half, 2 * half, 0.0f, *cap, 1.0f));
+                fill();
+            }
+            else
+            {
+                beginPath();
+                roundedRect(cx - cw / 2, cy - cw * 0.3f, cw, cw * 0.6f, cw * 0.1f);
+                fillColor(Color(0x10, 0x10, 0x10));
+                fill();
+                fillRect(cx - cw * 0.42f, cy - 0.75f, cw * 0.84f, 1.5f, Color(0xf0, 0xf0, 0xf0));
+            }
+            if (glows)
+            {
+                // the cap's LED: a soft glow round its line, a little brighter on the line itself
+                beginAdditive();
+                beginPath();
+                rect(cx - cw, cy - cw * 0.6f, 2 * cw, cw * 1.2f);
+                fillPaint(boxGradient(cx - cw * 0.42f, cy - cw * 0.05f, cw * 0.84f, cw * 0.1f, cw * 0.1f, cw * 0.55f,
+                                      glowColor.withAlpha(0.55f * glowLevel), glowColor.withAlpha(0.0f)));
+                fill();
+                beginPath();
+                rect(cx - cw * 0.4f, cy - cw * 0.04f, cw * 0.8f, cw * 0.08f);
+                fillColor(glowColor.withAlpha(0.5f * glowLevel));
+                fill();
+                endAdditive();
+            }
+            if (param < 0)
+                continue;
+            const ParamSpec& spec = type->params[param];
+            const bool moving = interactive && slot >= 0 && fDragParam == static_cast<int>(index);
+            // its name under the track (where gear_pedals.py leaves room), while it's moved its value on a dark tab
+            const float labelY = bottom + cw * 1.16f;
+            if (moving)
+            {
+                const std::string value = valueText(index);
+                fontSize(11.0f);
+                Rectangle<float> bounds;
+                const float tw = textBounds(0, 0, value.c_str(), nullptr, bounds) + 12.0f;
+                beginPath();
+                roundedRect(cx - tw / 2, labelY - 9.0f, tw, 18.0f, 4.0f);
+                fillColor(theme::popupFill);
+                fill();
+                label(cx, labelY, value.c_str(), theme::text, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+            }
+            else if (printsNames && cw >= 9.0f)
+            {
+                std::string text = faceKnobLabel(spec.name);
+                for (char& c : text)
+                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                const float size = std::max(4.5f, cw * 0.45f / kFontScale);
+                fontSize(size);
+                text = fitText(text, pitch * 0.98f);
+                label(cx, labelY, text.c_str(), ink, size, ALIGN_CENTER | ALIGN_MIDDLE);
+            }
+            if (!interactive || slot < 0)
+                continue;
+            const float pad = cw * 0.35f; // the cap's half height, and a little
+            if (fLearnParam == static_cast<int>(index))
+            {
+                beginPath();
+                roundedRect(cx - pitch * 0.45f, top - pad - 2.0f, pitch * 0.9f, bottom - top + 2 * pad + 4.0f, 3.0f);
+                strokeColor(theme::accent);
+                strokeWidth(1.5f);
+                stroke();
+            }
+            fHits.push_back({ { cx - pitch * 0.48f, top - pad, pitch * 0.96f, bottom - top + 2 * pad },
+                              Hit::FaceSlider, static_cast<int>(index), pad });
+        }
     }
 
     // An LED: a lit lens with its glow, or a dark one, both with a little bezel and a highlight
@@ -5785,6 +6012,7 @@ private:
             editParameter(static_cast<uint32_t>(fDragParam), false);
             fDragParam = -1;
             fSliderRect = Rect {};
+            fFaceSliderTravel = 0.0f;
             return true;
         }
         if (fPressTile >= 0)
@@ -6330,6 +6558,7 @@ private:
         case Hit::Toggle:
         case Hit::Momentary:
         case Hit::Choice:
+        case Hit::FaceSlider:
         case Hit::Slider:
         case Hit::Step:
         case Hit::SetValue:
@@ -6354,6 +6583,12 @@ private:
             return { "A2 Full/Lite", kA2SizeHelp };
         case Hit::Quality:
             return { "Quality", kQualityHelp };
+        case Hit::ChoiceStep:
+        case Hit::QualityStep:
+        case Hit::LookaheadStep:
+            return { hit.value < 0.0f ? "Previous" : "Next",
+                     hit.value < 0.0f ? "Picks the item above the current one in the menu, without opening it."
+                                      : "Picks the item below the current one in the menu, without opening it." };
         case Hit::Tracking:
             return { "Tracking", kTrackingHelp };
         case Hit::Treadle:
@@ -6813,12 +7048,55 @@ private:
         }
     }
 
-    // A choice parameter: its name, and a button showing the current choice that opens a menu of them
-    void drawChoice(float cx, float cy, uint32_t index, const char* name)
+    // A choice parameter: its name, and a button showing the current choice that opens a menu of them, with arrows
+    // beside it for the choice above or below without the menu. `width` is the button's and the arrows' together.
+    void drawChoice(float cx, float cy, uint32_t index, const char* name, float width)
     {
         label(cx, cy - 26.0f, name, theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-        drawButton({ cx - 42.0f, cy - 14.0f, 84.0f, 28.0f }, valueText(index).c_str(), false, theme::accent,
-                   Hit::Choice, static_cast<int>(index));
+        const Rect button = dropdownButtonRect(cx, cy, width);
+        drawButton(button, valueText(index).c_str(), false, theme::accent, Hit::Choice, static_cast<int>(index));
+        int current = 0, last = 0;
+        if (const ParamSpec* spec = slotSpec(static_cast<int>(index)))
+        {
+            last = static_cast<int>(spec->max - spec->min);
+            current = static_cast<int>(std::lround(spec->toValue(normalized(index)) - spec->min));
+        }
+        drawStepArrows(button, Hit::ChoiceStep, static_cast<int>(index), current > 0, current < last);
+    }
+
+    // The block panel's dropdown buttons (choices, Quality, Lookahead): `width` wide with their arrows, about cx
+    static Rect dropdownButtonRect(float cx, float cy, float width)
+    {
+        return { cx - width / 2, cy - 14.0f, width - kStepArrowsWidth - 3.0f, 28.0f };
+    }
+
+    static constexpr float kStepArrowsWidth = 16.0f;
+
+    // Up and down arrows right of a dropdown's `button`: the item above or below the current one in its menu, without
+    // opening it (owner, 2026-12-11); an arrow with nothing past it is dim and does nothing
+    void drawStepArrows(const Rect& button, Hit kind, int index, bool canUp, bool canDown)
+    {
+        const float x = button.x + button.w + 3.0f, h = (button.h - 2.0f) / 2;
+        for (int k = 0; k < 2; ++k)
+        {
+            const Rect r { x, button.y + k * (h + 2.0f), kStepArrowsWidth, h };
+            const bool enabled = k == 0 ? canUp : canDown;
+            surface(r.x, r.y, r.w, r.h, 4.0f, Surface::Button, enabled && r.contains(fMouseX, fMouseY));
+            const float cx = r.x + r.w / 2, cy = r.y + r.h / 2, d = k == 0 ? -1.0f : 1.0f;
+            beginPath();
+            moveTo(cx - 4.0f, cy - d * 2.0f);
+            lineTo(cx, cy + d * 2.0f);
+            lineTo(cx + 4.0f, cy - d * 2.0f);
+            strokeColor(dimmed(enabled ? theme::text : theme::textDim.withAlpha(0.35f)));
+            strokeWidth(1.2f);
+            lineCap(ROUND);
+            lineJoin(ROUND);
+            stroke();
+            lineCap(BUTT);
+            lineJoin(MITER);
+            if (enabled)
+                fHits.push_back({ r, kind, index, k == 0 ? -1.0f : 1.0f });
+        }
     }
 
     // The looper's state, position in the loop and length
@@ -9749,6 +10027,8 @@ private:
             fMouseY = gridOriginY + (fMouseY - gridOriginY) / controlScale;
         }
         fDimControls = fParams[slotBypassParam(block.slot)] >= 0.5f;
+        // a dropdown and its arrows: 104 px, less in a narrow cell so it keeps clear of the next
+        const float dropdownWidth = std::min(104.0f, cellW - 6.0f);
         for (int i = 0; i < count; ++i)
         {
             const int row = i / columns;
@@ -9770,8 +10050,11 @@ private:
                 const bool hq = hqFromConfig(block.config);
                 const std::string text = qualityText(block.config);
                 label(cx, cy - 26.0f, "Quality", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-                drawButton({ cx - 42.0f, cy - 14.0f, 84.0f, 28.0f }, text.c_str(), hq, theme::accent, Hit::Quality,
-                           fSelected);
+                const Rect button = dropdownButtonRect(cx, cy, dropdownWidth);
+                drawButton(button, text.c_str(), hq, theme::accent, Hit::Quality, fSelected);
+                const int current = qualityIndex(block.config);
+                drawStepArrows(button, Hit::QualityStep, fSelected, current > 0,
+                               current < static_cast<int>(std::size(kHqLatenciesMs)));
                 continue;
             }
             if (control.cell == Cell::Tracking)
@@ -9787,8 +10070,11 @@ private:
                 const double ms = block.config.value("lookahead", 0.0);
                 const std::string text = lookaheadText(ms);
                 label(cx, cy - 26.0f, "Lookahead", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-                drawButton({ cx - 42.0f, cy - 14.0f, 84.0f, 28.0f }, text.c_str(), ms > 0.0, theme::accent,
-                           Hit::Lookahead, fSelected);
+                const Rect button = dropdownButtonRect(cx, cy, dropdownWidth);
+                drawButton(button, text.c_str(), ms > 0.0, theme::accent, Hit::Lookahead, fSelected);
+                const int current = lookaheadIndex(ms);
+                drawStepArrows(button, Hit::LookaheadStep, fSelected, current > 0,
+                               current < static_cast<int>(std::size(kLookaheads)) - 1);
                 continue;
             }
             if (control.cell == Cell::Meter)
@@ -9810,7 +10096,7 @@ private:
                            fParams[index] >= 0.5f || ((latchedBits(block.slot) >> control.param) & 1u) != 0,
                            theme::accent, Hit::Momentary, static_cast<int>(index));
             else if (spec.scale == ParamScale::Choice)
-                drawChoice(cx, cy, index, spec.name);
+                drawChoice(cx, cy, index, spec.name, dropdownWidth);
             else
                 drawKnob(cx, cy, index, spec.name);
         }
@@ -12575,6 +12861,7 @@ private:
     // metronome
     bool fMetroPanel = false;
     Rect fSliderRect; // the slider being dragged (w == 0: a knob is)
+    float fFaceSliderTravel = 0.0f; // a pedal's slider being dragged: its cap's travel in pixels (0: none is)
     TapTempo fTapTempo;                          // the metronome's
     TapTempo fLooperTap; // the looper's Tap, timed as the DSP times it
     bool fLooperPanel = false; // the looper page is open (in the chain's place)

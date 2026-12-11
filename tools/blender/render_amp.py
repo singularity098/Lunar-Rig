@@ -474,6 +474,7 @@ class Head:
         self.treadle_lift = 0.0   # and how far its board stands above the body
         self.camera_tilt = 0.0    # degrees the camera is lowered from straight above, toward the bottom (a treadle's)
         self.face_y = 0.0         # the face's plane, where the UI's knobs, names and LED box are projected from
+        self.sliders = []         # a pedal with sliders (its pointers are their caps): each (x, top z, bottom z), cm
 
 
 def build(spec, tex, cache):
@@ -968,6 +969,11 @@ def finish_face(scene, cam, head, base_png, on_png, ptr_png, x0, z0, x1, z1):
         face["on_box"] = (a[0] * sc, a[1] * sc, b[0] * sc, b[1] * sc)
     else:
         face["on_box"] = (0.0, 0.0, 0.0, 0.0)
+    face["sliders"] = []   # (x, top y, bottom y) in pixels: where a slider's cap centre goes, full to empty
+    for x, top, bottom in getattr(head, "sliders", []):
+        a = to_px(scene, cam, (x, head.face_y, top))
+        b = to_px(scene, cam, (x, head.face_y, bottom))
+        face["sliders"].append((a[0] * sc, a[1] * sc, b[1] * sc))
     if getattr(head, "name_box", None):  # a pedal: where the UI prints the block's name (x0, z0, x1, z1)
         nx0, nz0, nx1, nz1 = head.name_box
         a = to_px(scene, cam, (nx0, head.face_y, nz1))
@@ -1094,8 +1100,20 @@ def finish(mid, spec, base_png, on_png, ptr_png, face, out, install, kind="amp")
         nx1, ny1 = frac(face["name_box"][2], face["name_box"][3])
         info["name_box"] = [nx0, ny0, nx1 - nx0, ny1 - ny0]
         info["ink"] = spec["ink"]
+    sliders = []
+    for px, ptop, pbottom in face.get("sliders", []):
+        fx_, ft = frac(round(px), ptop)
+        sliders.append(("", fx_, ft, frac(px, pbottom)[1], face["knob_radius_px"] / 0.62 / hw))
+    info["sliders"] = sliders
     knob_cpp = ", ".join(f'{{ "{n}", {x:.4f}f, {y:.4f}f, {r:.4f}f }}' for n, x, y, r in knobs)
-    info["cpp_face"] = (f'{{ "{mid}",\n  {{ {knob_cpp} }},\n  {{}}, {{ {sfx:.4f}f, {sfy:.4f}f, {sr / hw:.4f}f }}, {{}} }},')
+    if sliders:   # a slider pedal: its caps are no knobs
+        knob_cpp = ""
+    slider_cpp = ""
+    if sliders:
+        slider_cpp = ",\n  { " + ", ".join(f'{{ "{n}", {x:.4f}f, {t:.4f}f, {b:.4f}f, {w:.4f}f }}'
+                                             for n, x, t, b, w in sliders) + " }"
+    info["cpp_face"] = (f'{{ "{mid}",\n  {{ {knob_cpp} }},\n  {{}}, {{ {sfx:.4f}f, {sfy:.4f}f, {sr / hw:.4f}f }}, {{}}'
+                        f'{slider_cpp} }},')
     extra = ""
     if "name_box" in face:
         nx0, ny0 = frac(face["name_box"][0], face["name_box"][1])

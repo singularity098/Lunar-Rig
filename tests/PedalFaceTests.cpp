@@ -143,7 +143,7 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
         const PedalFace* face = genericPedalFace(id.c_str());
         REQUIRE(face != nullptr);
         REQUIRE(face->knobs.size() <= 9); // a DI box up to nine (owner, 2026-12-11); a rocker (the wah, the volume pedal) none
-        const bool rocker = face->knobs.empty();
+        const bool rocker = face->knobs.empty() && face->sliders.empty();
         const FaceSwitch& sw = face->footswitch;
         // circles in units of the width: the knobs and the footswitch never overlap
         struct Circle { float x, y, r; };
@@ -155,6 +155,32 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
             circles.push_back({ knob.x, knob.y * aspect, knob.radius });
         }
         circles.push_back({ sw.x, sw.y * aspect, sw.radius });
+        // a slider pedal (the EQs; owner, 2026-12-11): sliders instead of knobs, in a row, apart, inside the pedal and
+        // clear of the footswitch and the name
+        CHECK((face->knobs.empty() || face->sliders.empty()));
+        struct Box { float x0, y0, x1, y1; };
+        std::vector<Box> tracks;
+        for (size_t k = 0; k < face->sliders.size(); ++k)
+        {
+            const FaceSlider& slider = face->sliders[k];
+            CHECK(std::string(slider.param).empty());
+            CHECK(slider.width > 0.0f);
+            CHECK(slider.top < slider.bottom);
+            const float h = slider.width * 0.35f; // the cap's half height, in units of the width
+            tracks.push_back({ slider.x - slider.width / 2, slider.top * aspect - h, slider.x + slider.width / 2,
+                               slider.bottom * aspect + h });
+            if (k > 0)
+                CHECK(slider.x - face->sliders[k - 1].x > slider.width);
+        }
+        for (const Box& b : tracks)
+        {
+            CHECK(b.x0 >= 0.0f);
+            CHECK(b.x1 <= 1.0f);
+            CHECK(b.y0 >= 0.0f);
+            CHECK(b.y1 <= aspect);
+            const float nx = std::clamp(sw.x, b.x0, b.x1), ny = std::clamp(sw.y * aspect, b.y0, b.y1);
+            CHECK(std::hypot(sw.x - nx, sw.y * aspect - ny) > sw.radius);
+        }
         for (const Circle& c : circles)
         {
             CHECK(c.x - c.r >= 0.0f);
@@ -168,8 +194,10 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
                       > circles[i].r + circles[j].r);
         const AmpSprites* sprites = ampSprites(id.c_str());
         REQUIRE(sprites != nullptr);
-        if (!rocker)
+        if (!face->knobs.empty())
             CHECK(sprites->pointerHalf > face->knobs[0].radius);
+        if (!face->sliders.empty())
+            CHECK(sprites->pointerHalf > face->sliders[0].width / 2); // the cap's square holds the cap
         CHECK(sprites->onX >= 0.0f);
         CHECK(sprites->onY >= 0.0f);
         CHECK(sprites->onX + sprites->onW <= 1.0f);
@@ -196,6 +224,9 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
             const float ny = std::clamp(c.y, sprites->nameY * aspect, (sprites->nameY + sprites->nameH) * aspect);
             CHECK(std::hypot(c.x - nx, c.y - ny) >= c.r * 0.9f);
         }
+        for (const FaceSlider& slider : face->sliders) // the names under the tracks (drawFaceSliders(): centred 1.16
+                                                       // cap widths below, about 0.45 high) clear the block's name
+            CHECK(slider.bottom * aspect + slider.width * 1.4f < sprites->nameY * aspect);
     }
 }
 

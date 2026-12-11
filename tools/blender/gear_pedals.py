@@ -89,6 +89,11 @@ TREADLE_TILT = 20.0      # treadle pedals are seen from this many degrees lower 
                          # (owner, 2026-12-10: so the rocking is plain, not only a change of shading)
 ROCK_FRAMES = 9          # the frames of the rocking treadle, heel down to toe down (render_lineup.py, the UI)
 SIDE_SWITCH_SCALE = 1.4  # a sidetreadle's stomp switch, bigger than a stompbox's: the foot finds it beside the treadle
+# sliders in place of knobs (owner, 2026-12-11: the EQ pedals, every band on the face, like a GE-7): spec["sliders"]
+# of them across the top, the LED above them; their caps are the parts that move (render_amp.py's "pointer" pass)
+SLIDER_TOP = 1.4         # the tracks' top below the enclosure's top, cm
+SLIDER_LEN = 3.3         # the tracks' length, cm
+SLIDER_CAP = (0.5, 0.3)  # a cap's width and height, cm (at most the pitch less a gap)
 
 KNOB_ROWS = {  # knobs per row, by family and count
     "compact": {1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3]},
@@ -431,8 +436,9 @@ def build_pedal(spec, tex, cache):
     else:
         ra.box("enclosure", (W, T, L), (0, 0, L / 2), F["bevel"], paint, segments=6)
 
-    if spec["n"] == 0:
-        rows = []   # a rocker: no knobs (owner, 2026-12-10)
+    nsl = spec.get("sliders", 0)
+    if spec["n"] == 0 or nsl:
+        rows = []   # a rocker: no knobs (owner, 2026-12-10); sliders instead of knobs
     else:
         rows = KNOB_ROWS.get(fam, KNOB_ROWS["compact"])[spec["n"]] if fam not in ("wedge", "plastic", "volume") else \
             KNOB_ROWS[{"wedge": "compact", "plastic": "plate", "volume": "treadle"}[fam]][spec["n"]]
@@ -461,6 +467,15 @@ def build_pedal(spec, tex, cache):
             knob_rows_z.append(z)
             z -= kr * 3.5
     labels_bottom = knob_rows_z[-1] - kr * 2.05 if knob_rows_z else L
+    sliders_at = []
+    if nsl:
+        # the tracks across the top, their names (the UI's) under them; the LED goes above them (led_pos "top"), so
+        # the room the layout below keeps for it under the controls is theirs
+        pitch = (W - 1.0) / nsl
+        st = L - SLIDER_TOP
+        sb = st - SLIDER_LEN
+        sliders_at = [((k - (nsl - 1) / 2) * pitch, st, sb) for k in range(nsl)]
+        labels_bottom = sb - 0.6 + (0.35 + 2 * 0.3 + 0.45)
     name_h = spec.get("name_h") or min(0.95, W * 0.13)
     led_r = 0.3
     fs_r = 0.95
@@ -526,7 +541,7 @@ def build_pedal(spec, tex, cache):
         art_box = (-W / 2 + 0.5, fz + fs_r + 0.55, W / 2 - 0.5, name_z - name_h / 2 - 0.35)
         if fam == "big":
             led_at = (W / 2 - 1.6, fz)
-    if spec.get("led_pos") == "top" and fam not in ("plate", "plastic", "round") + TREADLES:
+    if (spec.get("led_pos") == "top" or nsl) and fam not in ("plate", "plastic", "round") + TREADLES:
         led_at = (0, L - 0.75)
     if spec.get("knob_offset"):
         knob_rows_z = [zz - spec["knob_offset"] for zz in knob_rows_z]
@@ -546,6 +561,38 @@ def build_pedal(spec, tex, cache):
             head.knob_centres.append((kx, kface, kz))
             i += 1
     head.knob_radius = kr
+
+    # sliders: a black plate with the slot in it, ticks between them, and the cap (which moves: the UI draws it where
+    # the control is, from the "pointer" pass; head.sliders has each cap centre's travel, top to bottom)
+    if sliders_at:
+        cw, ch = min(SLIDER_CAP[0], pitch - 0.2), SLIDER_CAP[1]
+        white = gc.plain("slider_line", spec.get("line", "f4f4f4"), 0.4)
+        head.sliders = []
+        ticks = []
+        for k, (sx, st, sb) in enumerate(sliders_at):
+            h = st - sb
+            cz = (st + sb) / 2
+            ra.box(f"slider_plate{k}", (0.34, 0.08, h + 0.3), (sx, face - 0.02, cz), 0.12, plastic, 3)
+            ra.box(f"slider_slot{k}", (0.11, 0.05, h), (sx, face - 0.04, cz), 0.04, hole, 2)
+            cap = ra.box(f"slider_cap{k}", (cw, 0.62, ch), (sx, face - 0.41, cz), 0.07, mats["knob_black"], 3)
+            line = ra.box(f"slider_line{k}", (cw * 0.84, 0.03, 0.05), (sx, face - 0.735, cz), 0.0, white)
+            head.pointers.append([cap, line])
+            head.knob_centres.append((sx, face - 0.72, cz))
+            top, bottom = st - ch / 2 - 0.05, sb + ch / 2 + 0.05
+            head.sliders.append((sx, top, bottom))
+            for edge in ((-1, 1) if k == 0 else (1,)):   # the scale, between the tracks and at both ends
+                tx = sx + edge * pitch / 2
+                if k == 0 and edge == -1:
+                    tx = sx - pitch / 2 + 0.05
+                if k == len(sliders_at) - 1:
+                    tx = min(tx, sx + pitch / 2 - 0.05)
+                for t in range(5):
+                    tz = top + (bottom - top) * t / 4
+                    half = 0.11 if t == 2 else 0.06
+                    ticks.append([(tx - half, tz - 0.018), (tx + half, tz - 0.018), (tx + half, tz + 0.018),
+                                  (tx - half, tz + 0.018)])
+        ra.poly_curve("slider_ticks", ticks, printed, ink, fill=True, extrude=0.002)
+        head.knob_radius = cw * 0.62   # the cap's square: the pointer pass cuts 2.05x this round its centre
 
     # the panel under the plate pedals' knobs is the body; the plate itself
     if fam in ("plate", "plastic"):

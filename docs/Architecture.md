@@ -618,3 +618,21 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     finish and knobs chosen as for any alien pedal. A face with four or more knobs lays its controls out in the
     panel's order (`genericFaceParams()`), not face knobs first. The Laser Whammy now starts in Scream with
     Sensitivity at 15 dB (was Laser and 20 dB; `kLaserDefaultMode`); saved blocks keep their values.
+38. **Sliders on the EQ pedals; arrows beside the dropdowns** (owner, 2026-12-11: "sliders on the pedal graphic
+    instead of knobs ... so we can fit many more adjusters into the pedal graphic"; "up/down arrows allowing us to
+    select the next item in the list without pulling down the full menu"). The Graphic EQ's and Parametric EQ's
+    pedals (`apedal-31`, `apedal-32`) have eight sliders across the top in place of three knobs, one for each of the
+    block's knobs in the panel's order (`genericFaceParams()`): the Graphic EQ's seven bands and Level, the Parametric
+    EQ's eight controls, so every control is on the face. `gear_alien.SLIDERS` gives a type its sliders;
+    `gear_pedals.build_pedal()` lays them out (`SLIDER_TOP`, `SLIDER_LEN`, `SLIDER_CAP`: black plates with their slots,
+    a printed scale between them, the LED moved above them, the glyph smaller), and the caps, black with a line lit in
+    the pedal's neon, are what the "pointer" pass renders (`Head.sliders` has each cap's travel; the face lists them as
+    `PedalFace::sliders`, `FaceSlider`). The UI draws the cap part where each control is (`drawFaceSliders()`), the
+    control's name under its track in the pedal's ink (its value on a dark tab while it moves), a dim glow on each cap
+    and down its slot below it in the pedal's LED colour, as if lit by an LED (owner: so the positions show; dimmer
+    while bypassed), and `Hit::FaceSlider`
+    drags it: a press on the cap moves it from where it is, elsewhere on the track it jumps there first; Shift is
+    fine, double-click resets, the wheel turns it, right-click has MIDI Learn. The block panel's dropdowns (every
+    Choice control, Quality and Lookahead) have up and down arrows beside the button (`drawStepArrows()`,
+    `Hit::ChoiceStep`, `QualityStep`, `LookaheadStep`): the item above or below in the menu, dim at its ends. Tracking
+    stays a button that flips Mono and Poly.
