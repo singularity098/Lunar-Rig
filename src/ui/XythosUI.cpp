@@ -4829,6 +4829,9 @@ private:
                 && std::find(result.begin(), result.end(), p) == result.end())
                 result.push_back(p);
         }
+        // a face with many knobs (the DI boxes'; owner, 2026-12-11) lays them out in the panel's order
+        if (count >= 4)
+            std::sort(result.begin(), result.end());
         result.resize(count, -1);
         return result;
     }

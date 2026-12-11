@@ -825,6 +825,9 @@ TEST_CASE("laser whammy: the modes match their names, and every choice has one")
         if (laserMode(m).ring > 0.0f)
             CHECK((laserMode(m).ringHeel > 0.0f && laserMode(m).ringToe > 0.0f));
     }
+    // the defaults (owner, 2026-12-11): Scream, Sensitivity 15 dB
+    CHECK(static_cast<int>(spec.def) == laserModeIndex("Scream"));
+    CHECK(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity].def == 15.0f);
 }
 
 TEST_CASE("laser whammy: the pedal position from the source")

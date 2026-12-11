@@ -142,7 +142,7 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
         const float aspect = static_cast<float>(thumb.height) / static_cast<float>(thumb.width);
         const PedalFace* face = genericPedalFace(id.c_str());
         REQUIRE(face != nullptr);
-        REQUIRE(face->knobs.size() <= 6); // a rocker (the wah, the volume pedal) has none
+        REQUIRE(face->knobs.size() <= 9); // a DI box up to nine (owner, 2026-12-11); a rocker (the wah, the volume pedal) none
         const bool rocker = face->knobs.empty();
         const FaceSwitch& sw = face->footswitch;
         // circles in units of the width: the knobs and the footswitch never overlap

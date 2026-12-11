@@ -385,6 +385,23 @@ TYPE_LOOKS = {
 }
 
 
+# the DI boxes and bass preamps (owner, 2026-12-11: they looked like any pedal): square boxes with more knobs
+# (gear_pedals.DI_FAMILIES), how many by what each block has
+DI_KNOBS = {"studiodi": 3, "valvedi": 2, "optodi": 3, "hifipreamp": 7, "tubepreamp": 5, "britishpreamp": 7,
+            "driverdi": 6, "dualdrive": 7, "moderndrive": 9, "crossoverdrive": 6}
+
+
+def di_look(spec, mid):
+    """A DI box's enclosure and its variations: size, which side the footswitch is, mini toggles, a frame or not"""
+    rnd = random.Random(mid + "-di")
+    spec["family"] = rnd.choice(gp.DI_FAMILIES)
+    spec["n"] = DI_KNOBS[spec["type"]]
+    spec["fs_side"] = rnd.choice([1, -1])
+    spec["toggles"] = rnd.choice([0, 1, 2, 2, 3])
+    spec["toggle_flip"] = rnd.randrange(2)
+    spec["frame"] = rnd.random() < 0.35
+
+
 def pedal_specs():
     """Every alien pedal: apedal-<n> (each block type's: its glyph from BlockGlyphs.cpp in its old photo's colour) and
     pedal-<n> (the spares: the symbol off its photo)"""
@@ -403,6 +420,8 @@ def pedal_specs():
         n = p["n"] if p["family"] in gp.TREADLES else max(1, min(p["n"], 3))
         spec = pedal_spec(mid, rnd, colour, glyphs.get(t), fam, n, light=rnd.random() < 0.12)
         spec["type"] = t
+        if t in DI_KNOBS:
+            di_look(spec, mid)
         if t in TYPE_LOOKS:
             spec.update(TYPE_LOOKS[t])
             spec.pop("knob_color", None)

@@ -419,6 +419,8 @@ constexpr const char* kLaserModeNames[] = { "Laser",     "Pew Pew",   "Ray Gun",
                                             "Warp",      "Robot",     "Ring Low",  "Ring High",    "Scream", "Dive Bomb",
                                             "Octave Up", "Octave Down", "Fifth Up", "Doubler" };
 static_assert(sizeof(kLaserModeNames) / sizeof(kLaserModeNames[0]) == kLaserModeCount);
+// Scream is the default mode (owner, 2026-12-11; was Laser)
+constexpr float kLaserDefaultMode = 10.0f;
 constexpr const char* kLaserSourceNames[] = { "Envelope", "LFO", "Pedal" };
 constexpr const char* kLaserDirectionNames[] = { "Up", "Down" };
 constexpr const char* kLaserShapeNames[] = { "Sine", "Triangle", "Ramp Up", "Ramp Down", "Square" };
@@ -604,10 +606,10 @@ private:
         fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
     }
 
-    int fMode = 0;
+    int fMode = static_cast<int>(kLaserDefaultMode);
     float fRest = 0.0f;
     int fSource = 0;
-    float fSensitivityDb = 20.0f;
+    float fSensitivityDb = 15.0f;
     float fAttackMs = 10.0f;
     float fDecayMs = 300.0f;
     bool fDown = false;
@@ -1557,11 +1559,11 @@ const BlockDescriptor kLaserWhammyBlockDescriptor = {
     Category::Pitch,
     kLaserWhammyParamCount,
     {
-        ParamSpec { "Mode", "", 0.0f, static_cast<float>(kLaserModeCount - 1), 0.0f, ParamScale::Choice,
+        ParamSpec { "Mode", "", 0.0f, static_cast<float>(kLaserModeCount - 1), kLaserDefaultMode, ParamScale::Choice,
                     kLaserModeNames },
         ParamSpec { "Position", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Source", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kLaserSourceNames },
-        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 20.0f, ParamScale::Linear },
+        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 15.0f, ParamScale::Linear },
         ParamSpec { "Attack", "ms", 1.0f, 500.0f, 10.0f, ParamScale::Log },
         ParamSpec { "Decay", "ms", 20.0f, 2000.0f, 300.0f, ParamScale::Log },
         ParamSpec { "Direction", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kLaserDirectionNames },

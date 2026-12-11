@@ -607,3 +607,14 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     controls can be drawn up to 20% smaller (`kMinControlScale`; one scale on the whole grid, its hit areas and the
     mouse mapped to match) to keep two rows where 104 px rows don't fit, and to fit the cells beside the image
     rather than drop it or run off the panel.
+37. **DI boxes that look like DI boxes; the Laser Whammy's defaults** (owner, 2026-12-11: "most of the DI boxes don't
+    look like DI boxes ... a little bigger and square shaped ... with more knobs", after a photo of an MXR Bass DI).
+    The ten DI-category pedals (`apedal-1` to `apedal-10`) are rendered in three square enclosures
+    (`gear_pedals.DI_FAMILIES`: `di` 12 x 12 cm, `diwide` 13.4 x 11.6, `ditall` 11.4 x 12.8, all 4.6 deep): a row or
+    two of smaller knobs (as many as `gear_alien.DI_KNOBS` gives each type, up to nine: two to three for the plain DI
+    boxes, five to nine for the preamps and drives), the block's name under them, and at the bottom the footswitch to
+    one side with the LED over it and the glyph across from them. Each varies by its id (`di_look()`): the enclosure,
+    the footswitch's side, zero to three mini toggles (for looks) at the outer edge, a lit frame or not, with the
+    finish and knobs chosen as for any alien pedal. A face with four or more knobs lays its controls out in the
+    panel's order (`genericFaceParams()`), not face knobs first. The Laser Whammy now starts in Scream with
+    Sensitivity at 15 dB (was Laser and 20 dB; `kLaserDefaultMode`); saved blocks keep their values.
