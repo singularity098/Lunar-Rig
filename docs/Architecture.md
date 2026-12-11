@@ -595,3 +595,15 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     moves Position, and it rocks with its envelope or LFO (its `meter()` is where along the vowels it is).
     **Logo**: the wordmark "Xythos" (capital X, the rest lowercase, the same hairline strokes) rather than "XYTHOS"
     (owner: "a little bit overwhelming").
+36. **Rocking tiles, a black Noise Gate, a roomier split** (owner, 2026-12-11). The chain's tiles rock their
+    treadles too, so a wah or an auto pedal moving can be seen while another block is selected: `drawBlockImage()`
+    takes the tile's block, and the tiles draw thumbnails of the rocking frames (`resources/pedals/rock/thumbs/`, 384
+    px high like the pedals' thumbnails; `render_alien.py`'s `rock_thumb()`), kept for up to eight treadles
+    (`fRockThumbs`), the panel keeping one pedal's full frames as before. The Noise Gate's pedal is satin black with
+    black knobs (owner: "black instead of chrome/metal"; it was glossy black enamel with chrome knobs, whose sheen read
+    as metal): `TYPE_LOOKS` in `gear_alien.py` sets a type's finish, paint and knob over the random one. "Embed files
+    when exporting" moved from the preset menu to Settings ("Export with files"; `Hit::SettingsEmbed`), to shorten the
+    menu. With a split, the tiles are 88 px (were 100) and the rows 10 px apart (were 14), and the block panel's
+    controls can be drawn up to 20% smaller (`kMinControlScale`; one scale on the whole grid, its hit areas and the
+    mouse mapped to match) to keep two rows where 104 px rows don't fit, and to fit the cells beside the image
+    rather than drop it or run off the panel.

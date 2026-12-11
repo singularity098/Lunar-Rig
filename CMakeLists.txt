@@ -323,8 +323,8 @@ add_custom_command(
   VERBATIM)
 
 # The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"
-# (tools/blender/render_alien.py --install); no thumbnails
-file(GLOB XYTHOS_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp)
+# (tools/blender/render_alien.py --install), with thumbs/ for the chain's tiles
+file(GLOB XYTHOS_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp resources/pedals/rock/thumbs/*.webp)
 set(XYTHOS_PEDAL_ROCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalRockImages.cpp)
 add_custom_command(
   OUTPUT ${XYTHOS_PEDAL_ROCK_IMAGES_CPP}

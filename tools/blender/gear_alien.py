@@ -379,6 +379,12 @@ def pedal_spec(mid, rnd, colour, glyph, family="compact", n=3, light=False):
     return spec
 
 
+# block types whose pedal the owner asked for in a particular look, over the random one: finish, paint, knob
+TYPE_LOOKS = {
+    "gate": dict(finish="satin", paint="0e0e10", knob="soft"),   # owner, 2026-12-11: black, not shiny like chrome
+}
+
+
 def pedal_specs():
     """Every alien pedal: apedal-<n> (each block type's: its glyph from BlockGlyphs.cpp in its old photo's colour) and
     pedal-<n> (the spares: the symbol off its photo)"""
@@ -397,6 +403,9 @@ def pedal_specs():
         n = p["n"] if p["family"] in gp.TREADLES else max(1, min(p["n"], 3))
         spec = pedal_spec(mid, rnd, colour, glyphs.get(t), fam, n, light=rnd.random() < 0.12)
         spec["type"] = t
+        if t in TYPE_LOOKS:
+            spec.update(TYPE_LOOKS[t])
+            spec.pop("knob_color", None)
         out[mid] = spec
     for k in range(1, 100):
         path = os.path.join(GLYPHS, f"pedal-{k}.png")
