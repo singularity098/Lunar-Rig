@@ -78,6 +78,10 @@ FAMILIES = {
     "di": dict(W=12.0, L=12.0, T=4.6, bevel=0.45, px=1000),
     "diwide": dict(W=13.4, L=11.6, T=4.6, bevel=0.45, px=1060),
     "ditall": dict(W=11.4, L=12.8, T=4.6, bevel=0.45, px=980),
+    # sliders (owner, 2026-12-11): the 10-band EQ's wider pedal, and the 15-band's 2U rack unit (19 inches with its
+    # ears; build_rack())
+    "eq10": dict(W=11.6, L=12.2, T=3.9, bevel=0.5, px=1000),
+    "rack": dict(W=48.3, L=8.9, T=0.5, bevel=0.08, px=2600),
 }
 DI_FAMILIES = ("di", "diwide", "ditall")
 TREADLES = ("treadle", "volume", "sidetreadle")
@@ -117,7 +121,7 @@ def knob_radius(family, rows, W):
     n = max(rows) if rows else 1
     base = {"sidetreadle": 1.0, "compact": 1.0, "wedge": 1.0, "wide": 1.0, "big": 1.35, "plate": 0.68, "plastic": 0.72, "barrow": 1.15,
             "mini": 0.62, "screamer": 0.8, "treadle": 0.7, "volume": 0.75, "round": 1.15,
-            "di": 1.2, "diwide": 1.2, "ditall": 1.2}[family]
+            "di": 1.2, "diwide": 1.2, "ditall": 1.2, "eq10": 1.0, "rack": 1.0}[family]
     fit = (W - 1.2) / (n * 2.75)       # room for the knob and its name beside the next
     return min(base, fit)
 
@@ -401,6 +405,8 @@ def fit_knob_radius(fam, kr, nrows, L, top_margin, name_h, glyph=False):
 
 def build_pedal(spec, tex, cache):
     """A pedal and its render_amp.Head (what the passes change: the pointers, the LED; the footswitch and name box)"""
+    if spec["family"] == "rack":
+        return build_rack(spec, tex, cache)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     fam = spec["family"]
@@ -562,37 +568,9 @@ def build_pedal(spec, tex, cache):
             i += 1
     head.knob_radius = kr
 
-    # sliders: a black plate with the slot in it, ticks between them, and the cap (which moves: the UI draws it where
-    # the control is, from the "pointer" pass; head.sliders has each cap centre's travel, top to bottom)
+    # sliders
     if sliders_at:
-        cw, ch = min(SLIDER_CAP[0], pitch - 0.2), SLIDER_CAP[1]
-        white = gc.plain("slider_line", spec.get("line", "f4f4f4"), 0.4)
-        head.sliders = []
-        ticks = []
-        for k, (sx, st, sb) in enumerate(sliders_at):
-            h = st - sb
-            cz = (st + sb) / 2
-            ra.box(f"slider_plate{k}", (0.34, 0.08, h + 0.3), (sx, face - 0.02, cz), 0.12, plastic, 3)
-            ra.box(f"slider_slot{k}", (0.11, 0.05, h), (sx, face - 0.04, cz), 0.04, hole, 2)
-            cap = ra.box(f"slider_cap{k}", (cw, 0.62, ch), (sx, face - 0.41, cz), 0.07, mats["knob_black"], 3)
-            line = ra.box(f"slider_line{k}", (cw * 0.84, 0.03, 0.05), (sx, face - 0.735, cz), 0.0, white)
-            head.pointers.append([cap, line])
-            head.knob_centres.append((sx, face - 0.72, cz))
-            top, bottom = st - ch / 2 - 0.05, sb + ch / 2 + 0.05
-            head.sliders.append((sx, top, bottom))
-            for edge in ((-1, 1) if k == 0 else (1,)):   # the scale, between the tracks and at both ends
-                tx = sx + edge * pitch / 2
-                if k == 0 and edge == -1:
-                    tx = sx - pitch / 2 + 0.05
-                if k == len(sliders_at) - 1:
-                    tx = min(tx, sx + pitch / 2 - 0.05)
-                for t in range(5):
-                    tz = top + (bottom - top) * t / 4
-                    half = 0.11 if t == 2 else 0.06
-                    ticks.append([(tx - half, tz - 0.018), (tx + half, tz - 0.018), (tx + half, tz + 0.018),
-                                  (tx - half, tz + 0.018)])
-        ra.poly_curve("slider_ticks", ticks, printed, ink, fill=True, extrude=0.002)
-        head.knob_radius = cw * 0.62   # the cap's square: the pointer pass cuts 2.05x this round its centre
+        build_sliders(spec, head, sliders_at, pitch, face, printed, mats, plastic, hole, ink)
 
     # the panel under the plate pedals' knobs is the body; the plate itself
     if fam in ("plate", "plastic"):
@@ -774,6 +752,132 @@ def build_pedal(spec, tex, cache):
 
     nx0, nx1 = name_box
     head.name_box = None if rocker else (nx0, name_z - name_h / 2, nx1, name_z + name_h / 2)
+    return scene, head
+
+
+def build_sliders(spec, head, sliders_at, pitch, face, printed, mats, plastic, hole, ink, cap=SLIDER_CAP,
+                  plate=0.34, dividers=()):
+    """Sliders (x, top z, bottom z of each track): a black plate with the slot in it, ticks between them, and the cap
+    (which moves: the UI draws it where the control is, from the "pointer" pass; head.sliders gets each cap centre's
+    travel, top to bottom). `dividers`: x of printed lines splitting the bank (the rack's Level from its bands)"""
+    cw, ch = min(cap[0], pitch - 0.2), cap[1]
+    white = gc.plain("slider_line", spec.get("line", "f4f4f4"), 0.4)
+    head.sliders = []
+    ticks = []
+    for k, (sx, st, sb) in enumerate(sliders_at):
+        h = st - sb
+        cz = (st + sb) / 2
+        ra.box(f"slider_plate{k}", (plate, 0.08, h + 0.3), (sx, face - 0.02, cz), plate * 0.35, plastic, 3)
+        ra.box(f"slider_slot{k}", (plate * 0.32, 0.05, h), (sx, face - 0.04, cz), 0.04, hole, 2)
+        capob = ra.box(f"slider_cap{k}", (cw, 0.62, ch), (sx, face - 0.41, cz), min(0.07, ch * 0.2),
+                       mats["knob_black"], 3)
+        line = ra.box(f"slider_line{k}", (cw * 0.84, 0.03, max(0.05, ch * 0.16)), (sx, face - 0.735, cz), 0.0, white)
+        head.pointers.append([capob, line])
+        head.knob_centres.append((sx, face - 0.72, cz))
+        top, bottom = st - ch / 2 - 0.05, sb + ch / 2 + 0.05
+        head.sliders.append((sx, top, bottom))
+        gap = sliders_at[k + 1][0] - sx if k + 1 < len(sliders_at) else pitch
+        prev = sx - sliders_at[k - 1][0] if k > 0 else pitch
+        for edge in ((-1, 1) if k == 0 else (1,)):   # the scale, between the tracks and at both ends
+            tx = sx + edge * (gap if edge > 0 else prev) / 2
+            if k == 0 and edge == -1:
+                tx = sx - pitch / 2 + 0.05
+            if k == len(sliders_at) - 1:
+                tx = min(tx, sx + pitch / 2 - 0.05)
+            if any(abs(tx - d) < 0.3 for d in dividers):
+                continue
+            tick = min(0.11, pitch * 0.15)
+            for t in range(5):
+                tz = top + (bottom - top) * t / 4
+                half = tick if t == 2 else tick * 0.55
+                ticks.append([(tx - half, tz - 0.018), (tx + half, tz - 0.018), (tx + half, tz + 0.018),
+                              (tx - half, tz + 0.018)])
+    for d in dividers:
+        z0, z1 = sliders_at[0][2] - 0.2, sliders_at[0][1] + 0.2
+        ticks.append([(d - 0.02, z0), (d + 0.02, z0), (d + 0.02, z1), (d - 0.02, z1)])
+    ra.poly_curve("slider_ticks", ticks, printed, ink, fill=True, extrude=0.002)
+    head.knob_radius = cw * 0.62   # the cap's square: the pointer pass cuts 2.05x this round its centre
+
+
+RACK_EAR = 1.9   # a rack unit's ears, each side, cm
+
+
+def build_rack(spec, tex, cache):
+    """A 2U rack unit (owner, 2026-12-11: the 15-band EQ): a 19-inch front panel with its ears and screws, on the left
+    the glyph over the block's name (the UI's) with the LED and the bypass button beside them, and spec["sliders"]
+    sliders across the rest, the last (Level) set apart"""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    F = FAMILIES["rack"]
+    W, L, T = F["W"], F["L"], F["T"]
+    face = -T / 2
+    printed = face - 0.003
+    mats = dict(
+        chrome=ra.principled("chrome", (0.92, 0.92, 0.94), metallic=1.0, roughness=0.07),
+        satin=ra.principled("satin", (0.75, 0.75, 0.78), metallic=1.0, roughness=0.22),
+        knob_black=ra.principled("knob_black", hex_rgb("040404"), roughness=0.3, coat=0.3),
+    )
+    paint = gc.finish_material("paint", spec["paint"], spec.get("finish", "gloss"), tex, spec.get("bright", 1.0))
+    ink = gc.plain("ink", spec["ink"], 0.45)
+    art_mat = gc.plain("artink", spec.get("art_color", spec["ink"]), 0.4)
+    hole = ra.principled("hole", (0.002, 0.002, 0.002), roughness=0.9)
+    plastic = gc.plain("plastic", "080808", 0.5)
+    head = ra.Head()
+
+    # the panel, a chassis behind it (its edge shows), the ears' seams, the screws in their slots
+    ra.box("enclosure", (W, T, L), (0, 0, L / 2), F["bevel"], paint, segments=3)
+    ra.box("chassis", (W - 2 * RACK_EAR - 0.4, 6.0, L - 0.4), (0, T / 2 + 3.0, L / 2), 0.1,
+           ra.principled("chassis", (0.03, 0.03, 0.035), metallic=0.6, roughness=0.5), 2)
+    for sx in (-1, 1):
+        ex = sx * (W / 2 - RACK_EAR)
+        ra.box("ear_seam", (0.05, 0.04, L - 0.3), (ex, face - 0.005, L / 2), 0.0, hole)
+        for zz in (1.27, L - 1.27):
+            hx = sx * (W / 2 - RACK_EAR / 2)
+            ra.box("rack_slot", (0.95, 0.06, 0.62), (hx, face - 0.01, zz), 0.3, hole, 4)
+            ra.cyl("rack_screw", 0.42, 0.22, hx + sx * 0.12, face - 0.02, zz, mats["chrome"], bevel=0.12)
+            ra.box("screw_cross", (0.5, 0.04, 0.08), (hx + sx * 0.12, face - 0.25, zz), 0.0, hole)
+            ra.box("screw_cross", (0.08, 0.04, 0.5), (hx + sx * 0.12, face - 0.25, zz), 0.0, hole)
+
+    # the left zone: the glyph, the name under it; the LED over the bypass button beside them
+    x0 = -W / 2 + RACK_EAR + 0.6
+    zone_r = x0 + 6.0
+    bx = zone_r + 1.1
+    name_h = 0.75
+    name_box = (x0, 1.1, zone_r, 1.1 + name_h)
+    if spec.get("glyph"):
+        draw_glyph(spec["glyph"], (x0, 2.4, zone_r, L - 0.7), printed, art_mat)
+    lz, fz, fr, lr = 6.6, 3.0, 0.75, 0.3
+    ra.cyl("fs_washer", fr * 1.25, 0.06, bx, face, fz, mats["satin"], bevel=0.02)
+    ra.cyl("fs_button", fr, 0.55, bx, face - 0.06, fz, mats["chrome"], bevel=0.2)
+    head.switch = ((bx, face, fz), fr * 1.1)
+    ra.cyl("led_bezel", lr, 0.25, bx, face, lz, mats["chrome"], bevel=0.05)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=lr * 0.7, location=(bx, face - 0.22, lz))
+    led = hex_rgb(spec.get("led", "ff2a1a"))
+    lens = ra.named("led", ra.lamp_material(led, False))
+    lens.scale = (1, 0.8, 1)
+    ld = bpy.data.lights.new("led_light", "POINT")
+    ld.energy = 0.0
+    ld.color = led
+    ld.shadow_soft_size = 0.2
+    lo = bpy.data.objects.new("led_light", ld)
+    lo.location = (bx, face - 0.8, lz)
+    bpy.context.collection.objects.link(lo)
+    head.lamp, head.lamp_light = lens, lo
+    head.lamp_centre = ((bx, face, lz), lr)
+    head.on_box = (bx - 1.3, lz - 1.3, bx + 1.3, lz + 1.3)
+    ra.box("zone_seam", (0.04, 0.03, L - 1.6), (bx + 1.4, printed, L / 2), 0.0, ink)
+
+    # the sliders: the bands, then Level a little apart
+    n = spec["sliders"]
+    s0, s1 = bx + 2.4, W / 2 - RACK_EAR - 0.9
+    pitch = (s1 - s0) / (n - 1 + 0.6)
+    st, sb = L - 0.9, 1.75
+    xs = [s0 + pitch * k for k in range(n - 1)] + [s1]
+    sliders_at = [(x, st, sb) for x in xs]
+    build_sliders(spec, head, sliders_at, pitch, face, printed, mats, plastic, hole, ink, cap=(0.9, 0.5),
+                  plate=0.5, dividers=((xs[-2] + xs[-1]) / 2,))
+    head.face_y = face
+    head.name_box = (name_box[0], name_box[1], name_box[2], name_box[3])
     return scene, head
 
 

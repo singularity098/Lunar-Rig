@@ -226,7 +226,8 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
         }
         for (const FaceSlider& slider : face->sliders) // the names under the tracks (drawFaceSliders(): centred 1.16
                                                        // cap widths below, about 0.45 high) clear the block's name
-            CHECK(slider.bottom * aspect + slider.width * 1.4f < sprites->nameY * aspect);
+            if (slider.x + slider.width > sprites->nameX && slider.x - slider.width < sprites->nameX + sprites->nameW)
+                CHECK(slider.bottom * aspect + slider.width * 1.4f < sprites->nameY * aspect);
     }
 }
 

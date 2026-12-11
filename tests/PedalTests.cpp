@@ -156,6 +156,39 @@ TEST_CASE("graphic EQ boosts and cuts its bands")
     CHECK(sineGainDb(*block, 100.0) == doctest::Approx(-6.0).epsilon(0.1));
 }
 
+TEST_CASE("10-band EQ covers the spectrum from 31 Hz to 16 kHz")
+{
+    auto block = make(kGraphicEq10BlockDescriptor);
+    for (const double f : { 40.0, 300.0, 1500.0, 6000.0, 14000.0 })
+        CHECK(std::fabs(sineGainDb(*block, f)) < 0.05);
+    block->setParam(0, 12.0f);  // 31 Hz
+    block->setParam(5, -12.0f); // 1 kHz
+    block->setParam(9, 9.0f);   // 16 kHz
+    CHECK(sineGainDb(*block, 31.5) == doctest::Approx(12.0).epsilon(0.05));
+    CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(-12.0).epsilon(0.03));
+    CHECK(sineGainDb(*block, 16000.0) == doctest::Approx(9.0).epsilon(0.05));
+    CHECK(std::fabs(sineGainDb(*block, 250.0)) < 0.5);
+    block->setParam(kGraphicEq10ParamLevel, -6.0f);
+    CHECK(sineGainDb(*block, 250.0) == doctest::Approx(-6.0).epsilon(0.1));
+}
+
+TEST_CASE("15-band EQ: narrower 2/3-octave bands from 25 Hz to 16 kHz")
+{
+    auto block = make(kGraphicEq15BlockDescriptor);
+    CHECK(kGraphicEq15BlockDescriptor.numParams == 16); // every slot parameter
+    for (const double f : { 30.0, 500.0, 2000.0, 12000.0 })
+        CHECK(std::fabs(sineGainDb(*block, f)) < 0.05);
+    block->setParam(0, 12.0f);   // 25 Hz
+    block->setParam(12, -12.0f); // 6.3 kHz
+    CHECK(sineGainDb(*block, 25.0) == doctest::Approx(12.0).epsilon(0.05));
+    CHECK(sineGainDb(*block, 6300.0) == doctest::Approx(-12.0).epsilon(0.03));
+    // narrow: an octave from the cut band hardly moves (the 7-band's octave-wide bands would leave about -3 dB there)
+    CHECK(std::fabs(sineGainDb(*block, 3150.0)) < 1.5);
+    CHECK(std::fabs(sineGainDb(*block, 1000.0)) < 0.3);
+    block->setParam(kGraphicEq15ParamLevel, 4.0f);
+    CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(4.0).epsilon(0.1));
+}
+
 TEST_CASE("parametric EQ: mid band, cuts off at the ends of their ranges, and cutting")
 {
     auto block = make(kParametricEqBlockDescriptor);

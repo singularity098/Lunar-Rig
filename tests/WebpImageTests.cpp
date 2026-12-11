@@ -67,13 +67,26 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
         ++count;
         // all rendered (render_gear.py, render_lineup.py, render_alien.py), at their rendered size, at least 700 px
         // high, and some (the round and wide ones) about as wide; their thumbnails 384 px high
+        // A rack unit (the 15-band EQ; owner, 2026-12-11) is the exception: 2U by 19 inches, at least 2000 px wide
+        // and its thumbnail 768 px wide
         const std::string stem = entry.path().stem().string();
+        bool rack = false;
         for (const auto& [path, height] : { std::pair { entry.path(), 1280u },
                                             std::pair { images / "thumbs" / entry.path().filename(), 384u } })
         {
             const std::vector<unsigned char> data = readFile(path);
             RgbaImage img;
             REQUIRE(decodeWebp(data.data(), data.size(), img));
+            if (height == 1280u)
+                rack = img.width > img.height * 4;
+            if (rack)
+            {
+                CHECK(img.width < img.height * 7);
+                CHECK(img.width >= (height == 1280u ? 2000u : 768u));
+                if (height != 1280u)
+                    CHECK(img.width == 768u);
+                continue;
+            }
             if (height == 1280u)
                 CHECK(img.height >= (stem.starts_with("dspedal-") ? 960u : 700u));
             else

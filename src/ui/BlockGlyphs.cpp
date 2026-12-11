@@ -385,6 +385,21 @@ const std::map<std::string, Draw>& drawings()
              for (int k = 0; k < 5; ++k)
                  b.polyline({ { 32.0f + 15.0f * k, 118 }, { 32.0f + 15.0f * k, tops[k] } });
          } },
+        { "eq.graphic10", [](Builder& b) { // many bands, a smile across them, low end to air
+             static constexpr float tops[] = { 92, 98, 106, 110, 112, 110, 104, 96, 90 };
+             for (int k = 0; k < 9; ++k)
+                 b.polyline({ { 28.0f + 9.0f * k, 120 }, { 28.0f + 9.0f * k, tops[k] } });
+             b.polyline({ { 24, 84 }, { 104, 84 } });
+         } },
+        { "eq.graphic15", [](Builder& b) { // a rack's band of sliders: tracks with their caps on a curve
+             static constexpr float caps[] = { 104, 96, 92, 98, 106, 100, 94 };
+             for (int k = 0; k < 7; ++k)
+             {
+                 const float x = 28.0f + 12.0f * k;
+                 b.polyline({ { x, 120 }, { x, 80 } });
+                 b.polyline({ { x - 4.0f, caps[k] }, { x + 4.0f, caps[k] } });
+             }
+         } },
         { "eq.parametric", bumpAndDip },
 
         // Modulation

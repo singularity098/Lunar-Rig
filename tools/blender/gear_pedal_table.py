@@ -233,4 +233,7 @@ PEDALS = [
     # ---- added later, at the end (owner, 2026-12-09: the Sampler)
     P("sampler", "NUMERA", "compact", "1c4f8c", "metallic", "soft", 3, "f4f4f4", "2aff4a", "waves",
       art_color="6cb4ff"),
+    # (owner, 2026-12-11: the 10- and 15-band EQs; alien only, sliders: gear_alien.SLIDERS)
+    P("eq.graphic10", "STRATA", "wide", "1a1a1e", "metallic", "speed", 3, "e8e8e8", "2aff4a", "grid"),
+    P("eq.graphic15", "STRATA", "wide", "1a1a1e", "metallic", "speed", 3, "e8e8e8", "2aff4a", "grid"),
 ]
