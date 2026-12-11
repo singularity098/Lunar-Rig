@@ -132,9 +132,12 @@ constexpr float kTopBarHeight = 72.0f; // room for the big logo (owner, 2026-10-
 constexpr float kFontScale = 1.69f; // text is drawn this much larger than layout sizes (see fontSize())
 constexpr float kBottomBarHeight = 60.0f; // one row, names beside the knobs (owner, 2026-10-31: idea A; was 132)
 constexpr float kTileSize = 120.0f;
-constexpr float kSplitTileSize = 100.0f; // tiles are smaller with a split, to fit two rows
+constexpr float kSplitTileSize = 88.0f; // tiles are smaller with a split, to fit two rows (was 100 until the owner
+                                        // asked for more room for the block panel, 2026-12-11)
+constexpr float kShortSplitTileSize = 78.0f; // and smaller still in a window under kShortWindow high
+constexpr float kShortWindow = 680.0f;
 constexpr float kTileGap = 16.0f;
-constexpr float kRowGap = 14.0f;
+constexpr float kSplitRowGap = 10.0f;
 constexpr float kForkWidth = 28.0f;
 constexpr float kMergeWidth = 64.0f;
 constexpr float kChainTop = kTopBarHeight + 24.0f;
@@ -143,6 +146,7 @@ constexpr float kKnobRadius = 22.0f;
 constexpr float kCellWidth = 96.0f;
 constexpr float kCellHeight = 128.0f;
 constexpr float kCompactCellHeight = 104.0f; // rows this tight when that makes room for two
+constexpr float kMinControlScale = 0.8f;     // and the controls this much smaller at most, for two rows and the image
 constexpr float kPanelMargin = 16.0f;
 constexpr float kListBarWidth = 14.0f; // a dialog list's scroll bar, at its right edge
 constexpr uint kDoubleClickMs = 350;
@@ -267,6 +271,7 @@ enum class Hit {
     SettingsTheme,  // index = position in ink::themes()
     SettingsUpdates, // the update check on/off
     SettingsTouch,  // touch mode on/off
+    SettingsEmbed,  // exported presets embed their files on/off (owner, 2026-12-11: was in the preset menu)
     UpdateOpen,     // the update banner: open the release page
     UpdateDismiss,  // the update banner's ×: hide it for this version
     PresetMenu,
@@ -336,7 +341,6 @@ enum class MenuAction {
     PresetSave,
     PresetSaveAs,
     PresetExport, // a copy anywhere, with its files (system dialog)
-    PresetEmbed,
     PresetLoad,   // arg = index in fMenuPresets (the preset folder's presets)
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
@@ -1537,6 +1541,10 @@ protected:
 
         case Hit::SettingsUpdates:
             updateSettings([](Settings& settings) { settings.checkUpdates = !settings.checkUpdates; });
+            return true;
+
+        case Hit::SettingsEmbed:
+            updateSettings([](Settings& settings) { settings.embedFiles = !settings.embedFiles; });
             return true;
 
         case Hit::SettingsTouch:
@@ -3845,8 +3853,6 @@ private:
             { "Files", MenuAction::None },
             { "Open File…", MenuAction::PresetOpen },
             { "Export…", MenuAction::PresetExport },
-            { std::string("Embed files when exporting: ") + (fSettings.embedFiles ? "On" : "Off"),
-              MenuAction::PresetEmbed },
         };
 
         // the preset folder as it is on disk: top-level presets, then a folder entry per folder that opens a submenu
@@ -3978,9 +3984,6 @@ private:
             openFileBrowser(options);
             break;
         }
-        case MenuAction::PresetEmbed:
-            updateSettings([](Settings& settings) { settings.embedFiles = !settings.embedFiles; });
-            break;
         case MenuAction::PresetLoad:
             if (entry.arg < static_cast<int>(fMenuPresets.size()))
                 openPreset(fMenuPresets[entry.arg]);
@@ -4928,30 +4931,35 @@ private:
         return std::clamp(normalized(param), 0.0f, 1.0f);
     }
 
-    // One rocking frame of a rendered treadle, decoded once (the frames of one pedal at a time are kept: only the
-    // selected block's treadle rocks)
-    NanoImage* rockFrame(const std::string& id, int k)
+    // One rocking frame of a rendered treadle, decoded once: full size for the block panel (the frames of one pedal at
+    // a time are kept: only the selected block's treadle rocks there), thumbnails for the chain's tiles (owner,
+    // 2026-12-11: they rock too; small, so every treadle's in the chain are kept)
+    NanoImage* rockFrame(const std::string& id, int k, bool thumb = false)
     {
-        if (id != fRockId)
+        if (!thumb && id != fRockId)
         {
             fRockFrames.clear();
             fRockId = id;
         }
+        auto& cache = thumb ? fRockThumbs : fRockFrames;
         const std::string name = id + "-" + std::to_string(k);
-        auto it = fRockFrames.find(name);
-        if (it != fRockFrames.end())
+        auto it = cache.find(name);
+        if (it != cache.end())
             return it->second->isValid() ? it->second.get() : nullptr;
+        if (thumb && cache.size() >= kMaxRockThumbs)
+            cache.clear(); // a long chain of treadles, or ones since removed: start again
         auto img = std::make_unique<NanoImage>();
-        const BuiltinImage data = builtinPedalRockImage(name.c_str());
+        const BuiltinImage data = thumb ? builtinPedalRockThumb(name.c_str()) : builtinPedalRockImage(name.c_str());
         if (data.data != nullptr)
             loadImage(*img, data.data, data.size);
-        it = fRockFrames.emplace(name, std::move(img)).first;
+        it = cache.emplace(name, std::move(img)).first;
         return it->second->isValid() ? it->second.get() : nullptr;
     }
 
     // Draws a treadle at `position` (0 heel down .. 1 toe down) in the rect: the nearest frames, the second faded in
     // by how far between them it is; returns where it went (where `img`, the pedal's own image, would go)
-    Rect drawRockingTreadle(NanoImage& img, const char* id, float position, float x, float y, float w, float h)
+    Rect drawRockingTreadle(NanoImage& img, const char* id, float position, float x, float y, float w, float h,
+                            bool thumb = false)
     {
         const Size<uint> size = img.getSize();
         if (size.getWidth() == 0 || size.getHeight() == 0)
@@ -4968,12 +4976,12 @@ private:
             fillPaint(imagePattern(r.x, r.y, r.w, r.h, 0.0f, *frame, alpha));
             fill();
         };
-        NanoImage* a = rockFrame(id, k0);
+        NanoImage* a = rockFrame(id, k0, thumb);
         if (a == nullptr)
             return drawImageFit(img, x, y, w, h, 0.0f);
         draw(a, 1.0f);
         if (t > 0.002f)
-            if (NanoImage* b = rockFrame(id, k0 + 1))
+            if (NanoImage* b = rockFrame(id, k0 + 1, thumb))
                 draw(b, t);
         return r;
     }
@@ -5001,19 +5009,21 @@ private:
     //
     // A rendered pedal (render_gear.py; owner, 2026-12-09) shows any block: its knobs turn the block's face knobs
     // (genericFaceParams()), and their names and `title` (the block's name) are printed on it in its ink.
+    //
+    // A treadle rocks to where its block has it (`block` given): in the panel (interactive) and on the chain's tiles.
     void drawBlockImage(NanoImage& img, const BlockDescriptor* type, int slot, float x, float y, float w, float h,
                         float radius, bool interactive, Led led = Led::None, int block = -1,
                         const std::string& title = {})
     {
-        // a treadle in the block panel, with its rocking frames (owner, 2026-12-10): drawn where the block has it,
-        // or for the auto pedals where they've moved it
+        // a treadle with its rocking frames (owner, 2026-12-10; on the tiles too, 2026-12-11): drawn where the block
+        // has it, or for the auto pedals where they've moved it
         const AmpSprites* sprites = spritesOf(img);
         std::optional<uint32_t> treadle;
-        if (interactive && block >= 0 && sprites != nullptr && hasRockFrames(sprites->id))
+        if (block >= 0 && sprites != nullptr && hasRockFrames(sprites->id))
             treadle = treadleParam(block);
         Rect r;
         if (treadle)
-            r = drawRockingTreadle(img, sprites->id, rockPosition(block, *treadle), x, y, w, h);
+            r = drawRockingTreadle(img, sprites->id, rockPosition(block, *treadle), x, y, w, h, !interactive);
         else
             r = drawImageFit(img, x, y, w, h, radius);
         const PedalFace* face = faceOf(img, type);
@@ -5026,7 +5036,7 @@ private:
             fHits.push_back({ { sx - sr, sy - sr, 2 * sr, 2 * sr }, Hit::FaceSwitch, block });
         }
         // the board, over a rocker's toe switch: a press that doesn't move is the switch's (onMouse())
-        if (treadle)
+        if (treadle && interactive)
         {
             // a rocker is all board; a treadle with a column of knobs has its board on the left (gear_pedals.py's
             // SIDE_TREADLE_W of its 15.4 cm)
@@ -5812,7 +5822,7 @@ private:
     // The drop point nearest to a tile dragged with the mouse at (x, y)
     const DropPoint* dropPointAt(float x, float y) const
     {
-        const int row = fChain.split && y >= fLayout.rowY[1] - kRowGap / 2 ? 1 : 0;
+        const int row = fChain.split && y >= fLayout.rowY[1] - kSplitRowGap / 2 ? 1 : 0;
         const float left = x - fLayout.tile / 2;
         const DropPoint* best = nullptr;
         for (const DropPoint& drop : fLayout.drops)
@@ -6406,7 +6416,7 @@ private:
                      "Chooses the sound this Sampler plays: a WAV, AIFF, FLAC or MP3 file (the first 30 seconds of it). "
                      "Xythos finds the note it's at, shown under the block's name, and plays it at every note you "
                      "pick from there, at its own speed. If the note it found is wrong, correct it with Tune. "
-                     "Exported presets carry the sample with them when Embed files is on." };
+                     "Exported presets carry the sample with them when Export with files is on in the settings." };
         case Hit::SetDefaults:
             return { "Set as Default",
                      "Makes this block's current settings the ones new blocks of its type start with, in every "
@@ -6586,7 +6596,7 @@ private:
             return { "Settings",
                      "Opens the settings: the folders for your NAM and IR files, the default NAM A2 size, volume "
                      "normalization for new blocks and the levels it brings NAM models and IRs to, parallel processing of a split on a second CPU core, the "
-                     "daily check for a new version, touch mode for touchscreens, and the theme." };
+                     "daily check for a new version, whether exported presets embed their files, touch mode for touchscreens, and the theme." };
         case Hit::UpdateOpen:
             return { "New Version",
                      "A newer version of Xythos has been released. Click to open its release page in your web "
@@ -6603,6 +6613,12 @@ private:
                      "the chain's empty space to scroll it and drag lists up and down. Taps reach controls a little "
                      "outside them, and help no longer pops up wherever the pointer rests. Turn it off for a "
                      "mouse." };
+        case Hit::SettingsEmbed:
+            return { "Embed Files When Exporting",
+                     "When on, Export… in the preset menu puts copies of the NAM models, IRs, samples and images the "
+                     "preset uses inside the preset file, so it works on another computer that doesn't have them. "
+                     "When off, exported presets only name the files, which keeps them small. Presets saved with "
+                     "Save never embed files. TONE3000 models are never embedded." };
         case Hit::SettingsUpdates:
             return { "Check for Updates",
                      "Once a day, Xythos asks GitHub for the version number of its latest release and shows a "
@@ -8889,10 +8905,10 @@ private:
         ChainLayout& l = fLayout;
         const bool split = fChain.split.has_value();
         l = ChainLayout {};
-        l.tile = split ? kSplitTileSize : kTileSize;
+        l.tile = !split ? kTileSize : fHeight < kShortWindow ? kShortSplitTileSize : kSplitTileSize;
         l.rowY[0] = kChainTop;
-        l.rowY[1] = kChainTop + l.tile + kRowGap;
-        l.height = split ? 2 * l.tile + kRowGap : l.tile;
+        l.rowY[1] = kChainTop + l.tile + kSplitRowGap;
+        l.height = split ? 2 * l.tile + kSplitRowGap : l.tile;
         l.tiles.resize(fChain.blocks.size());
 
         const float step = l.tile + kTileGap;
@@ -9351,7 +9367,7 @@ private:
         globalAlpha(bypassed || missing || notRunning ? 0.35f : 1.0f);
         const Led led = bypassed || missing || notRunning ? Led::Off : Led::On;
         if (NanoImage* img = blockImage(block, true))
-            drawBlockImage(*img, type, static_cast<int>(block.slot), 16, 24, kTileSize - 32, 58, 4.0f, false, led, -1,
+            drawBlockImage(*img, type, static_cast<int>(block.slot), 16, 24, kTileSize - 32, 58, 4.0f, false, led, i,
                            imageTitle(block));
         else
             drawBlockArt(type, 16, 24, kTileSize - 32, 58, false, fileLookKey(block), led);
@@ -9523,29 +9539,47 @@ private:
 
         // Layout: the block image on the left, the controls right-justified in rows. The image should fill the
         // panel's height, so use fewer columns (more rows) while one row would leave it too narrow for that and
-        // there's height for the rows; in a small window, shrink the image, then narrow the cells.
-        constexpr float kHeaderHeight = 64.0f, kImagePad = 8.0f;
+        // there's height for the rows; in a small window, shrink the image, then narrow the cells. Where two rows
+        // still don't fit (a split's shorter panel), or the cells and the image don't fit side by side, the controls
+        // are drawn a little smaller, down to kMinControlScale (owner, 2026-12-11: every control and the image).
+        constexpr float kHeaderHeight = 64.0f, kImagePad = 8.0f, kMinCellWidth = 76.0f;
         NanoImage* const img = blockImage(block);
         float aspect = 1.0f; // the image's width / height (the drawn art is square)
         if (img && img->getSize().getHeight() > 0)
             aspect = std::clamp(static_cast<float>(img->getSize().getWidth()) / img->getSize().getHeight(), 0.4f, 2.0f);
         const float imageMaxH = height - 2 * kPanelMargin;
         const float imageMaxW = (imageMaxH - 2 * kImagePad) * aspect + 2 * kImagePad;
-        const float rowsSpace = height - kHeaderHeight - kPanelMargin;
-        // two rows fit in less height with the rows a little tighter (a split's shorter panel: owner, 2026-10-31)
+        float rowsSpace = height - kHeaderHeight - kPanelMargin;
+        float gridOriginY = top + kHeaderHeight;
+        float controlScale = 1.0f;
+        // two rows fit in less height with the rows a little tighter (a split's shorter panel: owner, 2026-10-31),
+        // and in less still with the controls smaller, closer under the header and the panel's bottom edge
         int rowsAvailable = std::max(1, static_cast<int>(rowsSpace / kCellHeight));
+        constexpr float kTightHeader = 58.0f, kTightBottom = 6.0f;
+        const float tightSpace = height - kTightHeader - kTightBottom;
         if (rowsAvailable < 2 && rowsSpace >= 2 * kCompactCellHeight)
             rowsAvailable = 2;
+        else if (rowsAvailable < 2 && count > 1 && tightSpace >= 2 * kCompactCellHeight * kMinControlScale)
+        {
+            rowsAvailable = 2;
+            rowsSpace = tightSpace;
+            gridOriginY = top + kTightHeader;
+            controlScale = std::min(1.0f, rowsSpace / (2 * kCompactCellHeight));
+        }
         const int minColumns = (count + rowsAvailable - 1) / rowsAvailable;
         const float freeWidth = width - 3 * kPanelMargin;
         int columns = std::max(count, 1);
-        while (columns > minColumns && freeWidth - columns * kCellWidth < imageMaxW)
+        while (columns > minColumns && freeWidth - columns * kCellWidth * controlScale < imageMaxW)
             --columns;
         const int rows = (count + columns - 1) / columns;
-        float cellWidth = kCellWidth;
         const float imageWanted = std::min(imageMaxW, 140.0f);
+        // the cells narrower, then smaller, so they fit beside the image
+        if (columns * kMinCellWidth * controlScale > freeWidth - imageWanted)
+            controlScale = std::max(kMinControlScale,
+                                    std::min(controlScale, (freeWidth - imageWanted) / (columns * kMinCellWidth)));
+        float cellWidth = kCellWidth * controlScale;
         if (freeWidth - columns * cellWidth < imageWanted)
-            cellWidth = std::max(76.0f, (freeWidth - imageWanted) / columns);
+            cellWidth = std::max(kMinCellWidth * controlScale, (freeWidth - imageWanted) / columns);
         const float imageW = std::clamp(freeWidth - columns * cellWidth, 0.0f, imageMaxW);
         const float imageH = imageW >= imageMaxW ? imageMaxH
                                                  : std::max(0.0f, (imageW - 2 * kImagePad) / aspect + 2 * kImagePad);
@@ -9685,15 +9719,32 @@ private:
         // stay a group); the last row centred too. A bypassed block's are dark grey: they still turn, but don't
         // change the sound.
         const float gridLeft = showImage ? textX : left + kPanelMargin;
-        const float gridWidth = left + width - kPanelMargin - gridLeft;
-        const float cellW = std::clamp(gridWidth / columns, cellWidth, cellWidth * 1.6f);
-        const float rowH = std::clamp(rowsSpace / rows, rows * kCellHeight > rowsSpace ? kCompactCellHeight : kCellHeight,
+        // drawn at full size about the grid's top left, then scaled (`controlScale`): the sizes below are unscaled
+        const float gridWidth = (left + width - kPanelMargin - gridLeft) / controlScale;
+        const float gridRowsSpace = rowsSpace / controlScale;
+        const float cellUnscaled = cellWidth / controlScale;
+        const float cellW = std::clamp(gridWidth / columns, cellUnscaled, cellUnscaled * 1.6f);
+        const float rowH = std::clamp(gridRowsSpace / rows,
+                                      rows * kCellHeight > gridRowsSpace ? kCompactCellHeight : kCellHeight,
                                       kCellHeight * 1.35f);
         // where a cell's knob centre is below its top: the content (knob ticks to value text) is about 96 px high
         const float knobDrop = rowH >= kCellHeight ? (rowH - kCellHeight) / 2 + 8.0f + kKnobRadius + 6.0f
                                                    : (rowH - 96.0f) / 2 + 28.0f;
-        const float gridTop = top + kHeaderHeight + std::max(0.0f, (rowsSpace - rows * rowH) / 2);
+        const float gridTop = gridOriginY + std::max(0.0f, (gridRowsSpace - rows * rowH) / 2);
         const float gridMid = gridLeft + gridWidth / 2;
+        // the transform, and the same for what the controls record: their hit areas, and the mouse they look at
+        const size_t firstGridHit = fHits.size();
+        const float savedMouseX = fMouseX, savedMouseY = fMouseY;
+        const bool scaled = controlScale < 0.999f;
+        if (scaled)
+        {
+            save();
+            translate(gridLeft, gridOriginY);
+            this->scale(controlScale, controlScale);
+            translate(-gridLeft, -gridOriginY);
+            fMouseX = gridLeft + (fMouseX - gridLeft) / controlScale;
+            fMouseY = gridOriginY + (fMouseY - gridOriginY) / controlScale;
+        }
         fDimControls = fParams[slotBypassParam(block.slot)] >= 0.5f;
         for (int i = 0; i < count; ++i)
         {
@@ -9761,6 +9812,18 @@ private:
                 drawKnob(cx, cy, index, spec.name);
         }
         fDimControls = false;
+        if (scaled)
+        {
+            restore();
+            fMouseX = savedMouseX;
+            fMouseY = savedMouseY;
+            for (size_t h = firstGridHit; h < fHits.size(); ++h)
+            {
+                Rect& r = fHits[h].rect;
+                r = { gridLeft + (r.x - gridLeft) * controlScale, gridOriginY + (r.y - gridOriginY) * controlScale,
+                      r.w * controlScale, r.h * controlScale };
+            }
+        }
     }
 
     void drawAddDialog()
@@ -12088,7 +12151,7 @@ private:
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
         const float w = std::min(800.0f, fWidth - 64.0f);
-        const float h = std::min(t3k::available() ? 576.0f : 536.0f, fHeight - 48.0f);
+        const float h = std::min(t3k::available() ? 616.0f : 576.0f, fHeight - 48.0f);
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -12176,6 +12239,13 @@ private:
         label(controlX + 88.0f, row + 14.0f,
               "once a day, from GitHub; a notice in the top bar when there's a new version", theme::textDim, 11.0f,
               ALIGN_LEFT | ALIGN_MIDDLE);
+        row += rowH;
+
+        rowLabel("Export with files");
+        drawButton({ controlX, row, 72.0f, 28.0f }, fSettings.embedFiles ? "On" : "Off", fSettings.embedFiles,
+                   theme::accent, Hit::SettingsEmbed, 0);
+        label(controlX + 88.0f, row + 14.0f, "exported presets carry their models, IRs and images", theme::textDim,
+              11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
         rowLabel("Touch mode");
@@ -12483,6 +12553,8 @@ private:
     std::map<std::string, FlareSpot> fFlareSpots; // where their lit LEDs and lamps are
     std::map<std::string, std::unique_ptr<NanoImage>> fRockFrames; // the selected treadle's rocking frames
     std::string fRockId;                                             // whose they are
+    std::map<std::string, std::unique_ptr<NanoImage>> fRockThumbs; // the tiles' treadles' rocking frames
+    static constexpr size_t kMaxRockThumbs = 8 * kRockFrames;
     int fTreadleParam = -1;      // a treadle being rocked (Hit::Treadle): the host parameter it moves
     int fTreadleBlock = -1;      // and its position in the chain
     float fTreadleLastY = 0.0f;  // the pointer's last height

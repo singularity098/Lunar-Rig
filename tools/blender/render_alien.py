@@ -101,7 +101,19 @@ def render_rock(mid, spec, args, tex, cache, out):
             home = os.path.join(ROOT, "resources", "pedals", "rock")
             os.makedirs(home, exist_ok=True)
             rl.save_webp(F, os.path.join(home, f"{mid}-{k}.webp"), quality=94)
+            rock_thumb(os.path.join(home, f"{mid}-{k}.webp"), home)
         print("rock frame", mid, k, flush=True)
+
+
+def rock_thumb(src, home):
+    """A rocking frame's thumbnail (384 px high, like the pedals'), for the chain's tiles, which rock too (owner,
+    2026-12-11): resources/pedals/rock/thumbs/"""
+    from PIL import Image
+    im = Image.open(src)
+    s = 384 / im.height
+    os.makedirs(os.path.join(home, "thumbs"), exist_ok=True)
+    im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS).save(
+        os.path.join(home, "thumbs", os.path.basename(src)), "WEBP", quality=92, method=6, exact=True)
 
 
 def render_cab(mid, spec, args, tex, cache, out):
@@ -157,6 +169,7 @@ def install_from_out(mid, kind, out):
         os.makedirs(os.path.join(home, "rock"), exist_ok=True)
         for f in frames:
             shutil.copyfile(f, os.path.join(home, "rock", os.path.basename(f)))
+            rock_thumb(os.path.join(home, "rock", os.path.basename(f)), os.path.join(home, "rock"))
     return True
 
 

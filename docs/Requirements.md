@@ -101,7 +101,7 @@
     - The block panel's large pedal art doesn't repeat the block's name, which the panel already shows (owner's request, 2026-10-23)
 - A menu is present at the top of the application to save and load presets
     - Saving keeps presets in the plugin's own preset folder (subfolders allowed), named in an in-app dialog rather than the system save dialog, and without embedded files (owner's decision, 2026-10-22)
-    - Export writes a copy anywhere with the system save dialog; exported presets can embed everything they use (NAM files, IRs, the user's images), so they can be shared
+    - Export writes a copy anywhere with the system save dialog; exported presets can embed everything they use (NAM files, IRs, the user's images), so they can be shared (whether they do is a Settings row, Export with files; owner, 2026-12-11: it was in the preset menu, which needed the room)
     - One saved preset can be marked as the default; new plugin instances load it
     - Manage Presets can rename a preset (owner, 2026-11-08): Rename turns its name into a text field, Enter renames the file in its folder (a name already taken there is refused, never overwritten), Esc leaves it; the default, its Program Change, the recent list and the open chain follow it
     - The preset menu lists the saved presets as they're arranged in folders, instead of a Recent list (owner's decision, 2026-10-22); each folder is a submenu that opens on hover, nested like the folders (owner, 2026-10-30)
