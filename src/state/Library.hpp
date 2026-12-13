@@ -65,6 +65,10 @@ struct ArchivePath {
 // Splits "a.zip!/b/c.nam"; nullopt for a plain path
 std::optional<ArchivePath> splitArchivePath(const std::string& path);
 
+// The files in a zip (any extension: .zip, .xpn...), '/'-separated as stored, directories left out; at most
+// `maxEntries` of them. nullopt if it isn't a zip that can be read.
+std::optional<std::vector<std::string>> listArchiveFiles(const std::string& archivePath, size_t maxEntries);
+
 struct LibraryEntry {
     std::string path;   // absolute (UTF-8); see the zip form above
     std::string name;   // file name without extension

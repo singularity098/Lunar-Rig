@@ -427,6 +427,21 @@ std::optional<ArchivePath> splitArchivePath(const std::string& path)
     return ArchivePath { path.substr(0, at), path.substr(at + kArchiveSeparator.size()) };
 }
 
+std::optional<std::vector<std::string>> listArchiveFiles(const std::string& archivePath, size_t maxEntries)
+{
+    Zip zip(pathFromUtf8(archivePath));
+    if (!zip.isOpen())
+        return std::nullopt;
+    std::vector<std::string> names;
+    for (mz_uint i = 0; i < zip.count() && names.size() < maxEntries; ++i)
+    {
+        mz_zip_archive_file_stat st;
+        if (zip.stat(i, st) && !st.m_is_directory && st.m_filename[0] != '\0')
+            names.emplace_back(st.m_filename);
+    }
+    return names;
+}
+
 std::string hashBytes(std::string_view bytes)
 {
     const XXH128_hash_t hash = XXH3_128bits(bytes.data(), bytes.size());

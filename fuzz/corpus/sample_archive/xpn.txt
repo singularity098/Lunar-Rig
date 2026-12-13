@@ -1,0 +1,12 @@
+Expansion.xml
+Drums.xpm
+Preview.mp3
+Samples/Kicks/Kick 1.wav
+Samples/Kicks/Kick 12.wav
+Samples/Snare.wav
+__MACOSX/Samples/._Snare.wav
+Samples/._Snare.wav
+Inner.zip
+../evil.wav
+Samples//double.wav
+C:/x.wav

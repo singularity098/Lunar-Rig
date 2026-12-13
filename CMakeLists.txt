@@ -222,6 +222,7 @@ add_library(xythos-engine STATIC
   src/state/LibraryScanner.cpp
   src/state/AudioFile.cpp
   src/state/SampleDecoder.cpp
+  src/state/SampleBrowser.cpp
   src/state/Paths.cpp
   src/state/Preset.cpp
   src/state/Settings.cpp
@@ -434,6 +435,7 @@ if(XYTHOS_BUILD_TESTS)
     tests/Tone3000Tests.cpp
     tests/ThirdSetTests.cpp
     tests/SamplerTests.cpp
+    tests/SampleBrowserTests.cpp
     tests/TrackingTests.cpp
     tests/TunerTests.cpp
     tests/UndoStackTests.cpp

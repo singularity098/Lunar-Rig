@@ -34,6 +34,7 @@
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
 #include "engine/blocks/SamplerBlock.hpp"
+#include "state/SampleBrowser.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "state/ChainExchange.hpp"
@@ -318,7 +319,12 @@ enum class Hit {
     PresetProgram,  // index = row in fPresetRows: learn the Program Change that loads it (again: none)
     BlockImage,     // the block panel's Image button: index = position in the chain
     SetDefaults,    // the block panel's Set as Default: index = position in the chain
-    SamplerFile,    // the Sampler's Sample… button: index = position in the chain
+    SamplerFile,    // the Sampler's Sample… button: index = position in the chain; opens the sample browser
+    SamplerStep,    // the arrows beside it: index = position in the chain, `value` -1 the sample before, +1 after
+    SampleRow,      // sample browser: index = item in fSampleItems (a folder or archive opens, a sample is picked)
+    SampleUp,       // sample browser: up a level
+    SampleOpenFile, // sample browser: a sample file, zip or .xpn anywhere (system dialog)
+    SampleOpenFolder, // sample browser: a folder anywhere (system folder picker)
     ClearDefaults,  // ... and Clear Default: index = position in the chain
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
     ImageDelete,    // index = image in fImageList: the first click asks, the second deletes
@@ -426,10 +432,11 @@ constexpr int looperFieldParam(int field)
 // heads (NAM amps)
 enum class PhotoKind { Cab, Pedal, Amp };
 
-enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages };
+enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples };
 
 // What a file picked in the file browser is for
-enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop };
+enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop,
+                          SampleSource, SampleFolder };
 
 // The folders a library list showed before and after the current one (back and forward)
 struct LibraryHistory {
@@ -903,6 +910,13 @@ protected:
         case BrowseTarget::SaveLoop:
             requestLoopSave(filename);
             return;
+        case BrowseTarget::SampleSource:
+            openSampleSource(filename);
+            return;
+        case BrowseTarget::SampleFolder:
+            // without a system folder picker: the folder the file picked is in
+            setSampleLocation(pathToUtf8(pathFromUtf8(filename).parent_path()));
+            return;
         case BrowseTarget::AddImage:
             addImageFile(filename);
             return;
@@ -986,6 +1000,8 @@ protected:
             drawImagesDialog();
         else if (fDialog == Dialog::CabImages)
             drawCabDialog();
+        else if (fDialog == Dialog::Samples)
+            drawSamplesDialog();
         drawHelp();
         drawTouchRing();
         drawScanlines();
@@ -1558,6 +1574,7 @@ protected:
 
         case Hit::SettingsChoose: {
             const bool nam = hit->index == kFieldNamDir;
+            fFolderForSamples = false;
             fFolderField = static_cast<Field>(hit->index);
             fFolderPicker.open(nam ? "Choose your NAM folder" : "Choose your IR folder",
                                nam ? fSettings.namDir : fSettings.irDir, getWindow().getNativeWindowHandle());
@@ -1830,16 +1847,31 @@ protected:
         case Hit::MenuFolder:
             return true; // its submenu opens on hover, so a click (or a tap) has nothing left to do
 
-        case Hit::SamplerFile: {
-            // the sample, picked like a missing file is located: the block's path (and hash, so presets embed it)
-            fLocateIndex = hit->index;
-            const std::string path = fChain.blocks[hit->index].config.value("path", std::string());
-            browse(BrowseTarget::Locate, "Choose a sample (WAV, AIFF, FLAC or MP3)",
-                   path.empty() || path.find("!/") != std::string::npos
-                       ? std::string()
-                       : pathToUtf8(pathFromUtf8(path).parent_path()));
+        case Hit::SamplerFile:
+            openSampleBrowser(hit->index);
             return true;
-        }
+
+        case Hit::SamplerStep:
+            stepSamplerSample(hit->index, static_cast<int>(hit->value));
+            return true;
+
+        case Hit::SampleRow:
+            if (hit->index >= 0 && hit->index < static_cast<int>(fSampleItems.size()))
+                activateSampleItem(hit->index);
+            return true;
+
+        case Hit::SampleUp:
+            setSampleLocation(parentSampleLocation(fSampleLocation));
+            return true;
+
+        case Hit::SampleOpenFile:
+            browse(BrowseTarget::SampleSource, "Open a sample, a zip or an MPC expansion (.xpn)", sampleStartDir());
+            return true;
+
+        case Hit::SampleOpenFolder:
+            fFolderForSamples = true;
+            fFolderPicker.open("Open a folder of samples", sampleStartDir(), getWindow().getNativeWindowHandle());
+            return true;
 
         case Hit::Locate:
             fLocateIndex = hit->index;
@@ -2248,6 +2280,8 @@ protected:
             closeDialog();
             return true;
         }
+        if (fDialog == Dialog::Samples && samplesKey(ev.key))
+            return true;
         if (fDialog == Dialog::AddBlock)
         {
             switch (ev.key)
@@ -3571,6 +3605,190 @@ private:
         lineJoin(MITER);
     }
 
+    // ---- The Sampler's sample browser (owner, 2026-12-13): a folder, a zip or an MPC expansion (.xpn) explored a
+    // level at a time; a click on a sample picks it and plays it (the config's audition stamp, SamplerBlock.hpp), so
+    // samples can be tried one after another. One undo step for all the picks made while it's open.
+
+    bool samplerAt(int index) const
+    {
+        return index >= 0 && index < static_cast<int>(fChain.blocks.size())
+            && fChain.blocks[static_cast<size_t>(index)].typeId == kSamplerBlockDescriptor.typeId;
+    }
+
+    // Where the system dialogs start: the location's folder (the folder holding an archive), else the home folder
+    std::string sampleStartDir() const
+    {
+        if (fSampleLocation.empty())
+            return {};
+        if (const std::optional<ArchivePath> at = splitArchivePath(fSampleLocation))
+            return pathToUtf8(pathFromUtf8(at->archive).parent_path());
+        return fSampleLocation;
+    }
+
+    void openSampleBrowser(int index)
+    {
+        if (!samplerAt(index))
+            return;
+        fSampleBlock = index;
+        fSampleEditOpen = false;
+        const std::string path = fChain.blocks[static_cast<size_t>(index)].config.value("path", std::string());
+        openDialog(Dialog::Samples);
+        fSampleLocation.clear();
+        fSampleItems.clear();
+        fSampleCursor = -1;
+        if (!path.empty())
+            setSampleLocation(sampleLocationOf(path));
+        if ((path.empty() || !fSampleListed) && !fSampleLastLocation.empty())
+            setSampleLocation(fSampleLastLocation);
+    }
+
+    // Shows a location in the browser: its folders, archives and samples, the cursor on the block's sample (or on the
+    // folder just left, going up)
+    void setSampleLocation(const std::string& location)
+    {
+        const std::string previous = fSampleLocation;
+        fSampleLocation = normalizeSampleLocation(location);
+        std::optional<std::vector<SampleBrowserItem>> items = listSampleLocation(fSampleLocation);
+        fSampleListed = items.has_value();
+        fSampleItems = items ? std::move(*items) : std::vector<SampleBrowserItem> {};
+        if (fSampleListed)
+            fSampleLastLocation = fSampleLocation;
+        fListScroll = 0.0f;
+        fSampleCursor = -1;
+        const std::string current = samplerAt(fSampleBlock)
+            ? fChain.blocks[static_cast<size_t>(fSampleBlock)].config.value("path", std::string())
+            : std::string();
+        for (int i = 0; i < static_cast<int>(fSampleItems.size()); ++i)
+        {
+            const SampleBrowserItem& item = fSampleItems[static_cast<size_t>(i)];
+            if ((item.kind == SampleBrowserItem::Kind::Sample && item.location == current)
+                || (item.kind != SampleBrowserItem::Kind::Sample && !previous.empty()
+                    && normalizeSampleLocation(item.location) == previous))
+                fSampleCursor = i;
+        }
+        fSampleScrollToCursor = true;
+        repaint();
+    }
+
+    // The system dialog's file: a zip or expansion opens in the browser, a sample is picked (its folder shown)
+    void openSampleSource(const std::string& file)
+    {
+        if (isSampleArchiveName(file))
+        {
+            setSampleLocation(file + std::string(kArchiveSeparator));
+            if (!fSampleListed)
+                showToast("Can't open " + fileStem(file) + ": not a zip file that can be read");
+            return;
+        }
+        setSampleLocation(sampleLocationOf(file));
+        pickSample(file);
+    }
+
+    // A folder or archive opens; a sample is picked and heard
+    void activateSampleItem(int i)
+    {
+        const SampleBrowserItem item = fSampleItems[static_cast<size_t>(i)];
+        fSampleCursor = i;
+        if (item.kind == SampleBrowserItem::Kind::Sample)
+            pickSample(item.location);
+        else
+            setSampleLocation(item.location);
+    }
+
+    // The browser's pick: the block's sample (one undo step while the browser is open)
+    void pickSample(const std::string& path)
+    {
+        if (!samplerAt(fSampleBlock))
+            return;
+        if (!fSampleEditOpen)
+        {
+            beginEdit();
+            fSampleEditOpen = true;
+        }
+        useSample(fSampleBlock, path);
+    }
+
+    // The arrows beside Sample…: the sample before or after the block's in its location
+    void stepSamplerSample(int index, int delta)
+    {
+        if (!samplerAt(index))
+            return;
+        const std::string path = fChain.blocks[static_cast<size_t>(index)].config.value("path", std::string());
+        if (path.empty())
+            return;
+        const std::optional<std::string> next = stepSample(path, delta);
+        if (!next)
+        {
+            showToast(listSampleLocation(sampleLocationOf(path)) ? "No other sample there"
+                                                                 : "Can't open the folder this sample is in");
+            return;
+        }
+        beginEdit();
+        useSample(index, *next);
+    }
+
+    // Sets a Sampler's sample (and its hash, so presets embed it) and has the block play it once
+    void useSample(int index, const std::string& path)
+    {
+        nlohmann::json& config = fChain.blocks[static_cast<size_t>(index)].config;
+        config["path"] = path;
+        if (const std::optional<std::string> hash = hashLibraryFile(path))
+            config["hash"] = *hash;
+        else
+            config.erase("hash");
+        config[kSamplerAuditionKey] = samplerAuditionStamp();
+        // the samples the panel described: only the chain's are kept (clicking through hundreds would hold them all)
+        for (auto it = fSamplerSamples.begin(); it != fSamplerSamples.end();)
+        {
+            const bool used = it->first != path
+                && std::any_of(fChain.blocks.begin(), fChain.blocks.end(), [&](const BlockState& block) {
+                       return block.typeId == kSamplerBlockDescriptor.typeId
+                           && block.config.value("path", std::string()) == it->first;
+                   });
+            it = used ? std::next(it) : fSamplerSamples.erase(it);
+        }
+        sendChain();
+        repaint();
+    }
+
+    // The browser's keys: Up/Down move through the list (a sample is picked and heard), Enter or Right opens a folder,
+    // Left or Backspace goes up
+    bool samplesKey(uint key)
+    {
+        const int n = static_cast<int>(fSampleItems.size());
+        if (key == kKeyUp || key == kKeyDown)
+        {
+            if (n == 0)
+                return true;
+            const int next = fSampleCursor < 0 ? (key == kKeyUp ? n - 1 : 0)
+                                               : std::clamp(fSampleCursor + (key == kKeyUp ? -1 : 1), 0, n - 1);
+            fSampleCursor = next;
+            fSampleScrollToCursor = true;
+            if (fSampleItems[static_cast<size_t>(next)].kind == SampleBrowserItem::Kind::Sample)
+                pickSample(fSampleItems[static_cast<size_t>(next)].location);
+            repaint();
+            return true;
+        }
+        if (key == kKeyEnter || key == kKeyRight)
+        {
+            if (fSampleCursor >= 0 && fSampleCursor < n)
+            {
+                if (fSampleItems[static_cast<size_t>(fSampleCursor)].kind != SampleBrowserItem::Kind::Sample)
+                    activateSampleItem(fSampleCursor);
+                else if (key == kKeyEnter)
+                    closeDialog();
+            }
+            return true;
+        }
+        if (key == kKeyLeft || key == kKeyBackspace)
+        {
+            if (!fSampleLocation.empty())
+                setSampleLocation(parentSampleLocation(fSampleLocation));
+            return true;
+        }
+        return false;
+    }
+
     void locateFile(int index, const std::string& path)
     {
         if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
@@ -4285,7 +4503,17 @@ private:
     void pollFolderPicker()
     {
         std::string path;
-        switch (fFolderPicker.poll(path))
+        const FolderPicker::Status status = fFolderPicker.poll(path);
+        if (fFolderForSamples && status != FolderPicker::Status::Idle && status != FolderPicker::Status::Open)
+        {
+            fFolderForSamples = false;
+            if (status == FolderPicker::Status::Picked)
+                setSampleLocation(path);
+            else if (status == FolderPicker::Status::Unavailable)
+                browse(BrowseTarget::SampleFolder, "Pick any file in the folder of samples", sampleStartDir());
+            return;
+        }
+        switch (status)
         {
         case FolderPicker::Status::Picked:
             fFields[fFolderField] = path;
@@ -6660,10 +6888,29 @@ private:
                      "same chooser." };
         case Hit::SamplerFile:
             return { "Sample",
-                     "Chooses the sound this Sampler plays: a WAV, AIFF, FLAC or MP3 file (the first 30 seconds of it). "
-                     "Xythos finds the note it's at, shown under the block's name, and plays it at every note you "
-                     "pick from there, at its own speed. If the note it found is wrong, correct it with Tune. "
-                     "Exported presets carry the sample with them when Export with files is on in the settings." };
+                     "Opens the sample browser, to choose the sound this Sampler plays: a WAV, AIFF, FLAC or MP3 file "
+                     "(the first 30 seconds of it). Open a folder, a zip or an MPC expansion (.xpn) in it and click "
+                     "through its samples: each one plays as you click it, and stays picked. Xythos finds the note "
+                     "it's at, shown under the block's name, and plays it at every note you pick from there, at its own "
+                     "speed. If the note it found is wrong, correct it with Tune. Exported presets carry the sample "
+                     "with them when Export with files is on in the settings." };
+        case Hit::SamplerStep:
+            return { hit.value < 0.0f ? "Previous sample" : "Next sample",
+                     hit.value < 0.0f
+                         ? "Picks the sample before this one in its folder, zip or expansion, and plays it, without "
+                           "opening the browser."
+                         : "Picks the sample after this one in its folder, zip or expansion, and plays it, without "
+                           "opening the browser." };
+        case Hit::SampleRow:
+            return {};
+        case Hit::SampleUp:
+            return { "Up", "Goes up a level: out of a folder, or out of a zip or expansion to the folder it's in." };
+        case Hit::SampleOpenFile:
+            return { "Open File",
+                     "Opens a sample file, a zip or an Akai MPC expansion (.xpn) from anywhere. A zip or expansion "
+                     "opens in the browser like a folder; a sample is picked and the browser shows the folder it's in." };
+        case Hit::SampleOpenFolder:
+            return { "Open Folder", "Opens a folder of samples from anywhere in the browser." };
         case Hit::SetDefaults:
             return { "Set as Default",
                      "Makes this block's current settings the ones new blocks of its type start with, in every "
@@ -9947,8 +10194,10 @@ private:
         if (sampler)
         {
             // the Sampler's sample (owner, 2026-12-09), lit until there's one
-            const Rect choose { buttonsX - 8.0f - 92.0f, imageButton.y, 92.0f, imageButton.h };
+            // with arrows for the sample before or after it in its folder, zip or expansion (owner, 2026-12-13)
+            const Rect choose { buttonsX - 8.0f - 3.0f - kStepArrowsWidth - 92.0f, imageButton.y, 92.0f, imageButton.h };
             drawButton(choose, "Sample…", path.empty(), theme::accent, Hit::SamplerFile, fSelected);
+            drawStepArrows(choose, Hit::SamplerStep, fSelected, !path.empty(), !path.empty());
             buttonsX = choose.x;
         }
         fontSize(16.0f);
@@ -11042,6 +11291,146 @@ private:
 
     // The user's images for the selected block (its kind's library), and its stock image: click one to show it on
     // the block; Delete asks again, and blocks that used the image show their stock one again
+    // The Sampler's sample browser
+    void drawSamplesDialog()
+    {
+        if (!samplerAt(fSampleBlock))
+        {
+            fDialog = Dialog::None;
+            return;
+        }
+        fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
+        fillRect(0, 0, fWidth, fHeight, theme::overlay);
+
+        const float w = std::min(760.0f, fWidth - 64.0f);
+        const float h = std::min(580.0f, fHeight - 48.0f);
+        const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
+        surface(x, y, w, h, 12.0f, Surface::Dialog);
+        fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
+
+        label(x + 20.0f, y + 26.0f, "Samples", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const Rect close { x + w - 40.0f, y + 10.0f, 30.0f, 30.0f };
+        label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        fHits.push_back({ close, Hit::DialogClose, 0 });
+
+        // the location: up, its name, and the buttons that open another
+        const float rowY = y + 48.0f, rowH = 30.0f;
+        const Rect folderButton { x + w - 20.0f - 124.0f, rowY, 124.0f, rowH };
+        const Rect fileButton { folderButton.x - 8.0f - 112.0f, rowY, 112.0f, rowH };
+        drawButton(folderButton, "Open Folder…", false, theme::accent, Hit::SampleOpenFolder, 0);
+        drawButton(fileButton, "Open File…", fSampleLocation.empty(), theme::accent, Hit::SampleOpenFile, 0);
+        float titleX = x + 20.0f;
+        if (!fSampleLocation.empty())
+        {
+            drawIconButton({ x + 20.0f, rowY, rowH, rowH }, Icon::Up, false, Hit::SampleUp, 0);
+            titleX += rowH + 10.0f;
+            fontSize(14.0f);
+            const std::string title = fitText(sampleLocationTitle(fSampleLocation), fileButton.x - 12.0f - titleX);
+            label(titleX, rowY + rowH / 2, title.c_str(), theme::accent, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            fontSize(11.0f);
+            // where it is: the folder, or the zip or expansion (the title says where inside it)
+            const std::optional<ArchivePath> archive = splitArchivePath(fSampleLocation);
+            const std::string where = fitText(shortenHomePath(archive ? archive->archive : fSampleLocation), w - 40.0f);
+            label(x + 20.0f, rowY + rowH + 14.0f, where.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+
+        const float listX = x + 16.0f, listY = rowY + rowH + 28.0f, listH = y + h - 64.0f - listY;
+        float listW = w - 32.0f;
+        const std::string current = fChain.blocks[static_cast<size_t>(fSampleBlock)].config.value("path", std::string());
+        const char* empty = fSampleLocation.empty() ? "Open a folder, a zip or an MPC expansion (.xpn) to browse its samples."
+                          : !fSampleListed           ? "Can't open this: it's gone, or it isn't a folder or a zip file that can be read."
+                          : fSampleItems.empty()     ? "No samples or folders here (WAV, AIFF, FLAC or MP3)."
+                                                     : nullptr;
+        if (empty)
+            label(listX + 4.0f, listY + 18.0f, empty, theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        constexpr float itemH = 34.0f;
+        const float contentH = itemH * static_cast<float>(fSampleItems.size());
+        if (fSampleScrollToCursor && fSampleCursor >= 0)
+        {
+            const float top = itemH * static_cast<float>(fSampleCursor);
+            if (top < fListScroll)
+                fListScroll = top;
+            else if (top + itemH > fListScroll + listH)
+                fListScroll = top + itemH - listH;
+        }
+        fSampleScrollToCursor = false;
+        fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
+        if (contentH > listH)
+        {
+            listW -= kListBarWidth + 4.0f;
+            drawListScrollBar(listX + listW + 4.0f, listY, listH, contentH);
+        }
+
+        save();
+        scissor(listX, listY, listW, listH);
+        const int first = std::max(0, static_cast<int>(fListScroll / itemH));
+        for (int i = first; i < static_cast<int>(fSampleItems.size()); ++i)
+        {
+            const float y0 = listY + itemH * static_cast<float>(i) - fListScroll;
+            if (y0 >= listY + listH)
+                break;
+            const SampleBrowserItem& item = fSampleItems[static_cast<size_t>(i)];
+            const Rect r { listX, y0, listW, itemH - 4.0f };
+            const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
+            const bool picked = item.kind == SampleBrowserItem::Kind::Sample && item.location == current;
+            if (picked)
+                onSurface(r, theme::accent, 6.0f);
+            else
+                surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover || i == fSampleCursor);
+            const Color iconColor = picked || hover ? theme::accent : theme::textDim;
+            if (item.kind == SampleBrowserItem::Kind::Sample)
+                drawSampleIcon(r.x + 18.0f, r.y + r.h / 2, iconColor);
+            else
+                drawFolderIcon(r.x + 6.0f, r.y + 4.0f, 26.0f, r.h - 8.0f, iconColor);
+            fontSize(13.0f);
+            const std::string name = fitText(item.name, r.w - 90.0f);
+            label(r.x + 40.0f, r.y + r.h / 2, name.c_str(), picked ? theme::accent : theme::text, 13.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+            if (item.kind == SampleBrowserItem::Kind::Archive)
+            {
+                const std::string kind = lowerCase(item.name).ends_with(".xpn") ? "Expansion" : "Zip";
+                label(r.x + r.w - 34.0f, r.y + r.h / 2, kind.c_str(), theme::textDim, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            }
+            if (item.kind != SampleBrowserItem::Kind::Sample)
+                label(r.x + r.w - 16.0f, r.y + r.h / 2, "›", theme::textDim, 18.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+            const float top = std::max(r.y, listY), bottom = std::min(r.y + r.h, listY + listH);
+            if (bottom > top)
+                fHits.push_back({ { r.x, top, r.w, bottom - top }, Hit::SampleRow, i });
+        }
+        restore();
+
+        // the sample picked, and how to use the browser
+        if (!current.empty())
+        {
+            fontSize(12.0f);
+            const std::string now = fitText("Playing: " + samplerText(current), w - 40.0f);
+            label(x + 20.0f, y + h - 42.0f, now.c_str(), theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        label(x + 20.0f, y + h - 20.0f,
+              "Click a sample to hear it and use it. Up/Down step through them, Left goes up, Esc closes.",
+              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    // A sample in the browser: a few bars of a waveform, centred on (cx, cy)
+    void drawSampleIcon(float cx, float cy, const Color& color)
+    {
+        static constexpr float heights[] = { 0.3f, 0.7f, 1.0f, 0.55f, 0.8f, 0.35f, 0.5f };
+        beginPath();
+        for (size_t k = 0; k < std::size(heights); ++k)
+        {
+            const float bx = cx - 9.0f + 3.0f * static_cast<float>(k);
+            const float bh = 7.0f * heights[k];
+            moveTo(bx, cy - bh);
+            lineTo(bx, cy + bh);
+        }
+        strokeColor(color);
+        strokeWidth(1.4f);
+        lineCap(ROUND);
+        stroke();
+        lineCap(BUTT);
+    }
+
     void drawImagesDialog()
     {
         const BlockState* block = imagesBlock();
@@ -12807,6 +13196,16 @@ private:
     int fLocateIndex = -1;
     // the Sampler blocks' samples, as the panel describes them (samplerText()), by path
     std::map<std::string, std::shared_ptr<const SamplerSample>> fSamplerSamples;
+    // the sample browser (drawSamplesDialog()): the Sampler it picks for (position in the chain), where it is, what's
+    // there, the row the keys move, and whether this opening has its undo step yet
+    int fSampleBlock = -1;
+    std::string fSampleLocation, fSampleLastLocation;
+    std::vector<SampleBrowserItem> fSampleItems;
+    bool fSampleListed = false;
+    int fSampleCursor = -1;
+    bool fSampleScrollToCursor = false;
+    bool fSampleEditOpen = false;
+    bool fFolderForSamples = false; // the folder picker is open for the browser (not a Settings folder)
     int fLearnParam = -1;
     float fLearnCcCount = 0.0f;
     std::string fLearnPreset;          // Manage Presets is learning the Program Change for this preset

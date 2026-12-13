@@ -55,6 +55,15 @@ double analyzeSample(const float* pcm, size_t frames, double sampleRate);
 // safe. The UI calls it too, for the panel's line about the sample.
 std::shared_ptr<const SamplerSample> loadSamplerSample(const std::string& path);
 
+// Auditioning (owner, 2026-12-13: clicking through samples plays each): the UI sets the config's "audition" to
+// samplerAuditionStamp() when it picks a sample, and a Sampler built from that config within kSamplerAuditionWindowMs
+// plays its sample once at its own pitch, without a note. A chain loaded later (a project, a preset, undo) carries an
+// old stamp and stays quiet.
+constexpr const char* kSamplerAuditionKey = "audition";
+constexpr long long kSamplerAuditionWindowMs = 5000;
+// Now, in milliseconds since 1970 (the stamp's clock: the UI's and the DSP's processes share it)
+long long samplerAuditionStamp();
+
 // "A2" for 110 Hz (the nearest note)
 std::string noteName(double hz);
 
