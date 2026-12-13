@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -63,7 +64,53 @@ public:
         const std::string path = config.is_object() ? config.value("path", std::string()) : std::string();
         // no sample yet (just added) or one that can't be read: the block is silent, not broken
         fSample = path.empty() ? nullptr : loadSamplerSample(path);
+        // just picked in the UI: play it once (a stamp from a few seconds ago at most, or a little ahead on a skewed
+        // clock)
+        fAuditionPending = false;
+        if (fSample && config.is_object())
+            if (const auto it = config.find(kSamplerAuditionKey); it != config.end() && it->is_number_integer())
+            {
+                const long long age = samplerAuditionStamp() - it->get<long long>();
+                fAuditionPending = age >= -1000 && age <= kSamplerAuditionWindowMs;
+            }
         return TrackedSynth::configure(config);
+    }
+
+    void process(float* const* io, uint32_t numChannels, uint32_t frames) override
+    {
+        TrackedSynth::process(io, numChannels, frames);
+        const SamplerSample* sample = fSample.get();
+        if (fAuditionPending && sample != nullptr && sample->pcm.size() >= 4)
+        {
+            fAuditionPending = false;
+            fAuditionOn = true;
+            fAuditionPos = 0.0;
+        }
+        if (!fAuditionOn)
+            return;
+        if (sample == nullptr)
+        {
+            fAuditionOn = false;
+            return;
+        }
+        // at its own pitch and speed, cut by Length, faded over its last 5 ms (30 ms when Length cuts it)
+        const double advance = sample->sampleRate / fSampleRate;
+        const double end = static_cast<double>(sample->pcm.size() - 1) * fLength;
+        const double fadeFrom = end - std::min(0.5 * end, (fLength < 1.0f ? 0.03 : 0.005) * fSampleRate * advance);
+        for (uint32_t i = 0; i < frames; ++i)
+        {
+            if (fAuditionPos >= end)
+            {
+                fAuditionOn = false;
+                break;
+            }
+            float y = readAt(sample->pcm, fAuditionPos) * kLevel;
+            if (fAuditionPos > fadeFrom && end > fadeFrom)
+                y *= static_cast<float>((end - fAuditionPos) / (end - fadeFrom));
+            for (uint32_t c = 0; c < numChannels; ++c)
+                io[c][i] += y;
+            fAuditionPos += advance;
+        }
     }
 
     void setParam(int index, float value) override
@@ -272,6 +319,8 @@ private:
     }
 
     std::shared_ptr<const SamplerSample> fSample;
+    bool fAuditionPending = false, fAuditionOn = false; // the sample just picked, played once (process())
+    double fAuditionPos = 0.0;
     float fLength = 1.0f;
     float fToneValue = 50.0f;
     int fToneMode = 0;
@@ -370,6 +419,12 @@ std::shared_ptr<const SamplerSample> loadSamplerSample(const std::string& path)
         it = it->second.expired() ? cache.erase(it) : std::next(it);
     cache[key] = sample;
     return sample;
+}
+
+long long samplerAuditionStamp()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
 
 std::string noteName(double hz)

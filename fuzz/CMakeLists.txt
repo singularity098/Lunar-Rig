@@ -7,6 +7,7 @@ set(XYTHOS_FUZZ_TARGETS
   FuzzModelFiles.cpp
   FuzzPresetFile.cpp
   FuzzPresetJson.cpp
+  FuzzSampleBrowser.cpp
   FuzzSettings.cpp
   FuzzStbImage.cpp
   FuzzText.cpp

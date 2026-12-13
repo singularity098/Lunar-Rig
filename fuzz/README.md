@@ -14,6 +14,7 @@ hands the plugin, and the audio engine under any sequence of host events.
 | `tone3000` | TONE3000's API JSON (users, tones, models, lists, tokens, errors), the browser's redirect, a block's origin from a preset | no crash; links stay http(s), downloads https; file names stay plain, inside the models folder; round trips |
 | `wav` | WAV reading (`AudioFile`) | float WAV round trip is bit exact; 24-bit and FLAC encoders take any float |
 | `sample_audio` | the Sampler's decoders (`SampleDecoder`: WAV, AIFF, FLAC, Ogg FLAC and MP3), then its pitch finder | no crash; finite mono audio within the limits of length, rate and channels |
+| `sample_archive` | the Sampler's sample browser on a zip or MPC expansion (entry names; zipped by the target), every level of it | listed items are plain names inside the archive; up and down agree |
 | `ir_wav` | an IR file loaded by the IR block (and as a Sampler's sample), then audio through it | no crash; a loaded IR outputs finite audio |
 | `nam_model` | a `.nam` file: `describeNamFile()`, then loaded by the NAM block and run | no crash |
 | `image` | the WebP decoder, the user image check | no crash; pixel buffer matches the size |
