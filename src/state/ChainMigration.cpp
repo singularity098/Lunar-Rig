@@ -5,6 +5,7 @@
 
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
+#include "engine/blocks/PitchBlocks.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
@@ -17,6 +18,11 @@ constexpr Migration kMigrations[] = {
     { &kNamBlockDescriptor, kNamToneKey, kNamParamBass, kNamParamTreble }, // NamBlock.hpp
     { &kAutoWahBlockDescriptor, kAutoWahSourceKey, kAutoWahParamType, kAutoWahParamSync }, // WahBlocks.hpp
     { &kVolumeBlockDescriptor, kVolumeAutoKey, kVolumeParamSource, kVolumeParamDirection }, // VolumeBlocks.hpp
+    { &kPitchShifterBlockDescriptor, kPitchSyncKey, kPitchParamSync, kPitchParamSync }, // PitchBlocks.hpp
+    { &kWhammyBlockDescriptor, kPitchSyncKey, kWhammyParamSync, kWhammyParamSync },
+    { &kPolyOctaveBlockDescriptor, kPitchSyncKey, kPolyOctParamSync, kPolyOctParamSync },
+    { &kDetuneBlockDescriptor, kPitchSyncKey, kDetuneParamSync, kDetuneParamSync },
+    { &kCapoBlockDescriptor, kPitchSyncKey, kCapoParamSync, kCapoParamSync },
 };
 
 } // namespace

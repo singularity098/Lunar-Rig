@@ -12,6 +12,12 @@ namespace xythos {
 // Whammy, Poly Octave, Harmonizer, Detune, Capo): spectral shifting instead (dsp/SpectralShifter.hpp), much cleaner,
 // with reported latency ("hqLatency": 25 to 150 ms, the shorter the more chords and low notes smear); the Window is
 // then unused.
+//
+// Sync (Pitch Shifter, Whammy, Poly Octave, Detune, Capo; owner, 2026-12-18): On (the default) sizes each splice to
+// the played note's or chord's period, which is smoother when the detection is right; Off always uses the Window, so
+// the sound is the same whatever is played. The shift itself never depends on detection. Blocks saved before it have
+// no kPitchSyncKey in their config and get On (ChainMigration).
+inline constexpr const char* kPitchSyncKey = "sync";
 
 // Pitch Shifter / harmonizer: two voices at fixed intervals (whole semitones) plus a shared detune, and the dry
 // signal. One voice a few cents off is a detune chorus; +4 and +7 a major-chord harmony.
@@ -26,6 +32,7 @@ enum PitchShifterParam {
     kPitchParamDry,    // %
     kPitchParamWindow, // ms
     kPitchParamTone,   // Hz, low-pass on the voices; off at the top of the range
+    kPitchParamSync,   // choice: On, Off (later: kPitchSyncKey)
     kPitchParamCount
 };
 
@@ -38,6 +45,7 @@ enum WhammyParam {
     kWhammyParamInterval, // choice: whammyIntervalSemitones()
     kWhammyParamMode,     // choice: Whammy, Harmony
     kWhammyParamWindow,   // ms
+    kWhammyParamSync,     // choice: On, Off (later: kPitchSyncKey)
     kWhammyParamCount
 };
 
@@ -97,6 +105,7 @@ enum PolyOctaveParam {
     kPolyOctParamDry,  // %
     kPolyOctParamTone, // Hz, low-pass on the octaves; off at the top of the range
     kPolyOctParamWindow, // ms
+    kPolyOctParamSync,   // choice: On, Off (later: kPitchSyncKey)
     kPolyOctParamCount
 };
 
@@ -133,6 +142,7 @@ enum DetuneParam {
     kDetuneParamWidth,  // %
     kDetuneParamMix,    // %
     kDetuneParamWindow, // ms
+    kDetuneParamSync,   // choice: On, Off (later: kPitchSyncKey)
     kDetuneParamCount
 };
 
@@ -145,6 +155,7 @@ enum CapoParam {
     kCapoParamFine,   // cents
     kCapoParamDry,    // %
     kCapoParamWindow, // ms
+    kCapoParamSync,   // choice: On, Off (later: kPitchSyncKey)
     kCapoParamCount
 };
 
