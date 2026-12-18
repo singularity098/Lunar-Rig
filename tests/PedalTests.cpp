@@ -29,6 +29,7 @@
 #include "engine/blocks/TremoloBlock.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
+#include "engine/dsp/PitchShifter.hpp"
 #include "engine/dsp/PitchTracker.hpp"
 #include "state/ChainMigration.hpp"
 
@@ -1592,6 +1593,104 @@ TEST_CASE("poly octave shifts chords cleanly too")
         }
     }
     CHECK(near / (total * total) > 0.9);
+}
+
+TEST_CASE("pitch blocks with Sync Off splice at the fixed Window, whatever is played")
+{
+    // a Capo with Sync Off is exactly a delay-line voice at the Window setting: nothing it detects changes it
+    auto block = make(kCapoBlockDescriptor); // -1 st, Dry 0
+    block->setParam(kCapoParamWindow, 50.0f);
+    block->setParam(kCapoParamSync, 1.0f);
+    std::vector<std::vector<float>> x(1, std::vector<float>(48000));
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> noise(-0.05f, 0.05f);
+    for (size_t i = 0; i < x[0].size(); ++i)
+    {
+        // a note that changes pitch halfway, with some noise
+        const double hz = i < 24000 ? 110.0 : 196.0;
+        x[0][i] = static_cast<float>(0.3 * std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kRate)) + noise(rng);
+    }
+    const auto input = x;
+    testing::runBlock(*block, x);
+
+    DelayLine line;
+    line.prepare(static_cast<size_t>(std::ceil(0.120 * kRate)) + 8);
+    const auto window = static_cast<float>(0.050 * kRate);
+    PitchVoice voice;
+    voice.reset(static_cast<float>(0.045 * kRate)); // the block's taps start at its first window, before its settings
+
+    const double ratio = std::exp2(-1.0 / 12.0);
+    double maxError = 0.0;
+    for (size_t i = 0; i < input[0].size(); ++i)
+    {
+        line.write(input[0][i]);
+        const float expected = voice.read(line, ratio, window);
+        maxError = std::max(maxError, static_cast<double>(std::abs(x[0][i] - expected)));
+    }
+    CHECK(maxError < 1e-5);
+
+    // and On differs (its splices follow the note)
+    auto synced = make(kCapoBlockDescriptor);
+    synced->setParam(kCapoParamWindow, 50.0f);
+    auto y = input;
+    testing::runBlock(*synced, y);
+    double difference = 0.0;
+    for (size_t i = 0; i < y[0].size(); ++i)
+        difference = std::max(difference, static_cast<double>(std::abs(y[0][i] - x[0][i])));
+    CHECK(difference > 1e-3);
+}
+
+TEST_CASE("pitch blocks with Sync Off still shift by their interval")
+{
+    for (const float shift : { 12.0f, -12.0f, 7.0f })
+    {
+        CAPTURE(shift);
+        auto block = make(kPitchShifterBlockDescriptor);
+        block->setParam(kPitchParamShift1, shift);
+        block->setParam(kPitchParamDry, 0.0f);
+        block->setParam(kPitchParamSync, 1.0f);
+        auto x = sine(440.0, 0.3f, 48000);
+        testing::runBlock(*block, x);
+        const double target = 440.0 * std::exp2(shift / 12.0);
+        CHECK(bandAt(x[0], target, 24000, 48000) > 4.0 * bandAt(x[0], 440.0, 24000, 48000));
+    }
+    auto octave = make(kPolyOctaveBlockDescriptor);
+    octave->setParam(kPolyOctParamDry, 0.0f);
+    octave->setParam(kPolyOctParamSub1, 100.0f);
+    octave->setParam(kPolyOctParamSync, 1.0f);
+    auto x = sine(440.0, 0.3f, 48000);
+    testing::runBlock(*octave, x);
+    CHECK(bandAt(x[0], 220.0, 24000, 48000) > 4.0 * bandAt(x[0], 440.0, 24000, 48000));
+}
+
+TEST_CASE("pitch blocks saved before Sync get it On")
+{
+    const BlockDescriptor* types[] = { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
+                                       &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor, &kCapoBlockDescriptor };
+    const int syncs[] = { kPitchParamSync, kWhammyParamSync, kPolyOctParamSync, kDetuneParamSync, kCapoParamSync };
+    for (int t = 0; t < 5; ++t)
+    {
+        CAPTURE(types[t]->typeId);
+        const ParamSpec& sync = types[t]->params[static_cast<size_t>(syncs[t])];
+        CHECK(std::string(sync.name) == "Sync");
+        CHECK(sync.def == 0.0f); // On
+        ChainState chain;
+        BlockState old;
+        old.typeId = types[t]->typeId;
+        old.slot = 0;
+        old.params[static_cast<size_t>(syncs[t])] = 1.0f; // whatever the host had in that slot
+        chain.blocks.push_back(old);
+        BlockState fresh = old;
+        fresh.slot = 1;
+        markMigrated(fresh);
+        chain.blocks.push_back(fresh);
+        const auto migrated = migrateBlocks(chain);
+        REQUIRE(migrated.size() == 1);
+        CHECK(migrated[0].slot == 0);
+        CHECK(sync.toValue(chain.blocks[0].params[static_cast<size_t>(syncs[t])]) == 0.0f);
+        CHECK(chain.blocks[0].config.contains(kPitchSyncKey));
+        CHECK(chain.blocks[1].params[static_cast<size_t>(syncs[t])] == 1.0f); // a new block's Off stays
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -650,3 +650,14 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     as a banner (`banner` in `drawSelectedPanel()`): across the panel under the header, the controls in one row below
     it (two if they won't fit at `kMinControlScale`). The chain's tiles show every slider where its control is, as
     they did for the 7-band and parametric pedals.
+40. **Sync Off on the pitch shifters** (owner, 2026-12-18: "is it possible to make them work without even tracking the
+    pitch? ... Instant and fully reliable and consistent, even if it might not sound as natural"). The delay-line
+    shifter never needed the pitch for the shift itself (a fixed ratio, chords included); detection only sized each
+    splice to the note's or chord's period (`PitchBase::track()`, the PeriodFinder and PitchTracker), smoother when
+    right and a little rougher when wrong. Pitch Shifter, Whammy, Poly Octave, Detune and Capo got a Sync control (a
+    Choice, On or Off, the last of each; On the default): Off always splices at the Window setting and skips the
+    detectors (less CPU), so the sound is the same whatever is played; switching back On clears their stale history.
+    Blocks saved before it get On (`kPitchSyncKey`, `kMigrations`). In HQ it does nothing (the spectral shifter has no
+    splices). Not on the Harmonizer, Organ, Arpeggiator or Sustainer (their sound depends on the note), nor the Laser
+    Whammy (not asked). The Octave (OC-2 style flip-flops) needs the note by its nature; Poly Octave is its
+    tracking-free counterpart. Tests: `tests/PedalTests.cpp` ("Sync Off").

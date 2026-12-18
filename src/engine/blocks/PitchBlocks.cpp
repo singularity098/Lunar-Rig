@@ -26,6 +26,9 @@ namespace {
 
 constexpr double kMaxWindowMs = 120.0;
 
+// The Sync control's choices: never reorder, add or remove one (a Choice)
+constexpr const char* kPitchSyncNames[] = { "On", "Off" };
+
 // What the pitch blocks share: a delay line per channel and N voices per channel reading it, a period finder and a
 // pitch tracker on the mono input (so windows can be pitch-synchronous), a tone filter per channel, the window.
 //
@@ -172,6 +175,19 @@ protected:
         updateWindow();
     }
 
+    // Sync (owner, 2026-12-18): On sizes each splice to the played note's period (cleaner, but only as good as the
+    // detection); Off always uses the Window setting, so the sound never depends on what the detector makes of it
+    void setSync(bool on)
+    {
+        if (on && !fSync)
+        {
+            // their history went stale while off
+            fTracker.reset();
+            fFinder.reset();
+        }
+        fSync = on;
+    }
+
     void setToneHz(float hz)
     {
         fToneHz = hz;
@@ -183,8 +199,8 @@ protected:
     // setting
     float track(float in)
     {
-        if (fHq)
-            return fWindow; // no splices to line up
+        if (fHq || !fSync)
+            return fWindow; // no splices to line up, or Sync Off: the fixed Window, whatever is played
         fTracker.process(in);
         fFinder.process(in);
         double period = fFinder.period();
@@ -219,6 +235,7 @@ private:
 
     float fWindowMs = 45.0f;
     float fWindow = 2160.0f;
+    bool fSync = true;
     float fMaxWindow = 5760.0f;
     float fToneHz = 20000.0f;
     bool fToneOn = false;
@@ -270,6 +287,7 @@ public:
         case kPitchParamDry:    fDry.setTarget(value / 100.0f); break;
         case kPitchParamWindow: setWindowMs(value); break;
         case kPitchParamTone:   setToneHz(value); break;
+        case kPitchParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -351,6 +369,7 @@ public:
             break;
         case kWhammyParamMode:   fHarmony = value >= 0.5f; break;
         case kWhammyParamWindow: setWindowMs(value); break;
+        case kWhammyParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -660,6 +679,7 @@ public:
         case kPolyOctParamDry:    fDry.setTarget(value / 100.0f); break;
         case kPolyOctParamTone:   setToneHz(value); break;
         case kPolyOctParamWindow: setWindowMs(value); break;
+        case kPolyOctParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -891,6 +911,7 @@ public:
         case kDetuneParamWidth:  fWidth = value / 100.0f; break;
         case kDetuneParamMix:    fMix.setTarget(value / 100.0f); break;
         case kDetuneParamWindow: setWindowMs(value); break;
+        case kDetuneParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -969,6 +990,7 @@ public:
         case kCapoParamFine:   fFine = value; break;
         case kCapoParamDry:    fDry.setTarget(value / 100.0f); break;
         case kCapoParamWindow: setWindowMs(value); break;
+        case kCapoParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -1516,6 +1538,7 @@ const BlockDescriptor kPitchShifterBlockDescriptor = {
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 45.0f, ParamScale::Log },
         ParamSpec { "Tone", "Hz", 1000.0f, 20000.0f, 20000.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new PitchShifterBlock()); },
     -1,
@@ -1540,6 +1563,7 @@ const BlockDescriptor kWhammyBlockDescriptor = {
                     kIntervalNames },
         ParamSpec { "Mode", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kWhammyModeNames },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new WhammyBlock()); },
     -1,
@@ -1599,6 +1623,7 @@ const BlockDescriptor kPolyOctaveBlockDescriptor = {
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 20000.0f, ParamScale::Log },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 50.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new PolyOctaveBlock()); },
     -1,
@@ -1660,6 +1685,7 @@ const BlockDescriptor kDetuneBlockDescriptor = {
         ParamSpec { "Width", "%", 0.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 30.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new DetuneBlock()); },
     -1,
@@ -1683,6 +1709,7 @@ const BlockDescriptor kCapoBlockDescriptor = {
         ParamSpec { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 50.0f, ParamScale::Log },
+        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new CapoBlock()); },
     -1,
