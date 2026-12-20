@@ -8,10 +8,9 @@
 namespace xythos {
 
 // The pitch blocks share a delay-line pitch shifter (dsp/PitchShifter.hpp): polyphonic, zero reported latency,
-// with a slight warble; a longer Window warbles less on low notes but trails more. Config: "hq" (Pitch Shifter,
-// Whammy, Poly Octave, Harmonizer, Detune): spectral shifting instead (dsp/SpectralShifter.hpp), much cleaner,
-// with reported latency ("hqLatency": 25 to 150 ms, the shorter the more chords and low notes smear); the Window is
-// then unused.
+// with a slight warble; a longer Window warbles less on low notes but trails more. (An HQ mode, spectral
+// shifting with 25 to 150 ms of latency, was removed on 2026-12-20: too much latency to play live; a saved "hq"
+// config is ignored.)
 //
 // Pitch Shifter, Whammy, Poly Octave and Detune splice at the fixed Window and run no pitch detection, so the sound is
 // the same whatever is played (owner, 2026-12-20; a Sync control chose between that and pitch-synchronous splices from
@@ -55,7 +54,6 @@ double whammyIntervalSemitones(int index);
 // pedal's position comes from the Source: your playing (Envelope: Attack, Decay, Sensitivity), an LFO (Rate, Sync,
 // Shape) or Position (Pedal: an expression pedal through MIDI learn). With Envelope and LFO, Position is where it
 // rests and the sweep goes from there to the toe; Down turns it over (it rests at the toe and playing brings it back).
-// Config: "hq" (BlockDescriptor::hq), as the Whammy.
 extern const BlockDescriptor kLaserWhammyBlockDescriptor;
 
 enum LaserWhammyParam {

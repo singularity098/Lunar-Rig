@@ -123,7 +123,6 @@ const BlockDescriptor kSynthBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 

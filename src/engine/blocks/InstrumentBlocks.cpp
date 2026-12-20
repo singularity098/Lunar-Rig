@@ -932,7 +932,6 @@ const BlockDescriptor kFartBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -963,7 +962,6 @@ const BlockDescriptor kTrumpetBlockDescriptor = {
     24.0f,
     MeterStyle::Reduction,
     true,
-    false,
     false,
     true, // poly
 };
@@ -996,7 +994,6 @@ const BlockDescriptor kViolinBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -1025,7 +1022,6 @@ const BlockDescriptor kPianoBlockDescriptor = {
     24.0f,
     MeterStyle::Reduction,
     true,
-    false,
     false,
     true, // poly
 };

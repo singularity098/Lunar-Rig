@@ -654,7 +654,6 @@ const BlockDescriptor kStrumBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -680,7 +679,6 @@ const BlockDescriptor kHardTuneBlockDescriptor = {
     24.0f,
     MeterStyle::Reduction,
     true,
-    false,
     false,
     true, // poly
 };

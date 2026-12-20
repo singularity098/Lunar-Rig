@@ -169,25 +169,6 @@ std::string lookaheadText(double ms)
     return ms > 0.0 ? std::to_string(static_cast<int>(std::lround(ms))) + " ms" : std::string("Off");
 }
 
-// The Quality button's text: Standard, or HQ and its latency in ms ("HQ 150 ms" is too wide for the button; the menu
-// says ms)
-std::string qualityText(const nlohmann::json& config)
-{
-    return hqFromConfig(config) ? "HQ " + std::to_string(hqLatencyFromConfig(config)) : std::string("Standard");
-}
-
-// Which item of the Quality button's menu a block's config is: 0 Standard, i + 1 HQ at kHqLatenciesMs[i]
-int qualityIndex(const nlohmann::json& config)
-{
-    if (!hqFromConfig(config))
-        return 0;
-    const int latency = hqLatencyFromConfig(config);
-    for (size_t i = 0; i < std::size(kHqLatenciesMs); ++i)
-        if (kHqLatenciesMs[i] == latency)
-            return static_cast<int>(i) + 1;
-    return static_cast<int>(std::size(kHqLatenciesMs));
-}
-
 // Which of kLookaheads a lookahead in ms is (the nearest)
 int lookaheadIndex(double ms)
 {
@@ -209,15 +190,6 @@ constexpr const char* kA2SizeHelp =
     "the most CPU. Lite is a slimmed-down version of it that sounds nearly the same for a fraction of the CPU; use "
     "it when you run several amps, a split or a slow computer. Click to switch. Other models ignore it. The size "
     "new blocks start with is in Settings.";
-constexpr const char* kQualityHelp =
-    "Standard or HQ pitch shifting. Standard has no delay, but a slight warble, most on low notes and chords. HQ "
-    "shifts in the frequency domain: much cleaner, especially on single notes, fifths and big intervals, but the "
-    "pedal's sound comes late, by the time you pick (25, 40, 60, 75 or 150 ms), and it uses more CPU. The shorter the "
-    "delay, the easier it is to play against live, and the more chords and low notes smear and the further notes "
-    "shifted down drift out of tune (by about 10 cents at 25-40 ms): 25-40 ms suits leads and shifts up, 60-75 ms "
-    "keeps chords and low strings nearly as clean as 150 ms. Your DAW makes up for the "
-    "delay on playback and recording. Shimmer and Pitch Delay hide the delay inside their tails and repeats, so in "
-    "them HQ adds none (Pitch Delay's shortest repeats become as long as it). Click to pick.";
 constexpr const char* kTrackingHelp =
     "How this pedal hears your notes. Mono (the default) follows single notes: it's the fastest and surest, and "
     "chords confuse it. Poly hears every note of a chord: the synths give each note its own voice (up to six), and "
@@ -268,12 +240,10 @@ enum class Hit {
                   // cap's centre stops short of the rect's top and bottom; drag up or down
     A2Size,       // index = position in the chain
     Lookahead,    // index = position in the chain: a menu of the lookaheads
-    Quality,      // index = position in the chain: a menu of Standard and the HQ latencies ("hq", "hqLatency")
     Tracking,     // index = position in the chain: toggles the "poly" config (Mono or Poly)
     Choice,       // index = host parameter; click opens a menu of the choices
     // the up/down arrows beside a dropdown (owner, 2026-12-11): `value` -1 for the item above in its menu, +1 below
     ChoiceStep,   // index = host parameter (a Choice)
-    QualityStep,  // index = position in the chain (the Quality button's menu)
     LookaheadStep, // index = position in the chain (the Lookahead button's menu)
     InClip,
     OutClip,
@@ -385,7 +355,6 @@ enum class MenuAction {
     PresetLoad,   // arg = index in fMenuPresets (the preset folder's presets)
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
-    SetQuality,   // arg = 0 for Standard, else 1 + index in kHqLatenciesMs, for the block fMenuTile
     CabImage,     // the Cab Image dialog for the IR block fMenuTile
 };
 
@@ -1944,27 +1913,6 @@ protected:
             return true;
         }
 
-        case Hit::Quality: {
-            fMenuTile = hit->index;
-            fMenuParam = kNoParam;
-            const nlohmann::json& config = fChain.blocks[hit->index].config;
-            const bool hq = hqFromConfig(config);
-            const int latency = hqLatencyFromConfig(config);
-            std::vector<MenuEntry> entries;
-            MenuEntry standard { "Standard (no delay)", MenuAction::SetQuality, 0 };
-            standard.current = !hq;
-            entries.push_back(std::move(standard));
-            for (size_t i = 0; i < std::size(kHqLatenciesMs); ++i)
-            {
-                MenuEntry item { "HQ " + std::to_string(kHqLatenciesMs[i]) + " ms", MenuAction::SetQuality,
-                                 static_cast<int>(i) + 1 };
-                item.current = hq && kHqLatenciesMs[i] == latency;
-                entries.push_back(std::move(item));
-            }
-            openMenu(hit->rect.x, hit->rect.y + hit->rect.h + 4.0f, std::move(entries), 180.0f);
-            return true;
-        }
-
         case Hit::ChoiceStep:
             if (const ParamSpec* spec = slotSpec(hit->index))
             {
@@ -1978,20 +1926,6 @@ protected:
                 }
             }
             return true;
-
-        case Hit::QualityStep: {
-            nlohmann::json& config = fChain.blocks[hit->index].config;
-            const int next = std::clamp(qualityIndex(config) + static_cast<int>(hit->value), 0,
-                                        static_cast<int>(std::size(kHqLatenciesMs)));
-            if (next == qualityIndex(config))
-                return true;
-            beginEdit();
-            config["hq"] = next > 0;
-            if (next > 0)
-                config["hqLatency"] = kHqLatenciesMs[next - 1];
-            sendChain();
-            return true;
-        }
 
         case Hit::LookaheadStep: {
             nlohmann::json& config = fChain.blocks[hit->index].config;
@@ -4599,18 +4533,6 @@ private:
                 sendChain();
             }
             break;
-        case MenuAction::SetQuality:
-            if (fMenuTile >= 0 && fMenuTile < static_cast<int>(fChain.blocks.size()) && entry.arg >= 0
-                && entry.arg <= static_cast<int>(std::size(kHqLatenciesMs)))
-            {
-                beginEdit();
-                nlohmann::json& config = fChain.blocks[fMenuTile].config;
-                config["hq"] = entry.arg > 0;
-                if (entry.arg > 0)
-                    config["hqLatency"] = kHqLatenciesMs[entry.arg - 1];
-                sendChain();
-            }
-            break;
         case MenuAction::SetChoice:
             if (const ParamSpec* spec = slotSpec(fMenuParam))
             {
@@ -7085,10 +7007,7 @@ private:
             return { "Lookahead", kLookaheadHelp };
         case Hit::A2Size:
             return { "A2 Full/Lite", kA2SizeHelp };
-        case Hit::Quality:
-            return { "Quality", kQualityHelp };
         case Hit::ChoiceStep:
-        case Hit::QualityStep:
         case Hit::LookaheadStep:
             return { hit.value < 0.0f ? "Previous" : "Next",
                      hit.value < 0.0f ? "Picks the item above the current one in the menu, without opening it."
@@ -7607,7 +7526,7 @@ private:
         drawStepArrows(button, Hit::ChoiceStep, static_cast<int>(index), current > 0, current < last);
     }
 
-    // The block panel's dropdown buttons (choices, Quality, Lookahead): `width` wide with their arrows, about cx
+    // The block panel's dropdown buttons (choices, Lookahead): `width` wide with their arrows, about cx
     static Rect dropdownButtonRect(float cx, float cy, float width)
     {
         return { cx - width / 2, cy - 14.0f, width - kStepArrowsWidth - 3.0f, 28.0f };
@@ -10335,7 +10254,7 @@ private:
             return;
 
         // The controls: one cell each, plus block-specific extras
-        enum class Cell { Param, A2Size, Lookahead, Quality, Tracking, Meter };
+        enum class Cell { Param, A2Size, Lookahead, Tracking, Meter };
         struct Control {
             Cell cell;
             int param;
@@ -10366,8 +10285,6 @@ private:
             for (int p = 0; p < type->numParams; ++p)
                 controls.push_back({ Cell::Param, p });
         }
-        if (type->hq)
-            controls.push_back({ Cell::Quality, 0 });
         if (type->poly)
             controls.push_back({ Cell::Tracking, 0 });
         if (type->lookahead)
@@ -10640,18 +10557,6 @@ private:
                 const bool lite = block.config.value("a2Size", 1.0) < 0.5;
                 drawButton({ cx - 40.0f, cy - 14.0f, 80.0f, 28.0f }, lite ? "A2: Lite" : "A2: Full", lite,
                            theme::accent, Hit::A2Size, fSelected);
-                continue;
-            }
-            if (control.cell == Cell::Quality)
-            {
-                const bool hq = hqFromConfig(block.config);
-                const std::string text = qualityText(block.config);
-                label(cx, cy - 26.0f, "Quality", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-                const Rect button = dropdownButtonRect(cx, cy, dropdownWidth);
-                drawButton(button, text.c_str(), hq, theme::accent, Hit::Quality, fSelected);
-                const int current = qualityIndex(block.config);
-                drawStepArrows(button, Hit::QualityStep, fSelected, current > 0,
-                               current < static_cast<int>(std::size(kHqLatenciesMs)));
                 continue;
             }
             if (control.cell == Cell::Tracking)

@@ -36,8 +36,8 @@
 **The chain**
 - Up to 32 blocks, left to right. Drag to reorder, middle-click to enable or bypass, double-click to replace, copy and paste. Add Block plays the block you pick in the chain before you commit to it.
 - Split the chain into two parallel paths and merge them back, with balance, level, pan and phase invert per path. Run two amps at once, or a wet/dry rig. A fine time alignment lines the paths up, Xythos warns when two amps or cabs are out of phase, and the second path can run on a second CPU core.
-- Zero latency by default: nothing in the chain adds latency unless you turn on a pitch pedal's optional HQ mode (about 150 ms, reported to your DAW).
-- Mono or stereo processing, with a global input level, bass/middle/treble, output level, meters and an output limiter.
+- Zero latency by default: nothing in the chain adds latency unless you turn on a pedal's Lookahead (a few ms, reported to your DAW).
+- Mono or stereo processing, with a global input level, a capo (semitones and cents, before the chain), bass/middle/treble, output level, meters and an output limiter.
 
 **Built-in pedals**, written from scratch, most with several types:
 
@@ -50,7 +50,7 @@
 | Modulation | Chorus (and vibrato), Flanger, Phaser, Barber Pole, Modulation Sweeper, Tremolo, Rotary, Doubler, Ring Mod, Warble, Slicer, Swarm, Chaos Mod |
 | Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
 | Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
-| Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Capo, Sustainer |
+| Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Sustainer |
 | Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Trumpet, Violin, Piano, Drum Trigger, Fart, MIDI Out |
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |
@@ -160,7 +160,6 @@ Xythos is built on:
 - [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org/) and [nlohmann/json](https://github.com/nlohmann/json)
 - [DPF](https://github.com/DISTRHO/DPF), the DISTRHO Plugin Framework (ISC), with NanoVG
 - [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [stb_image](https://github.com/nothings/stb) (public domain/MIT, decoding your own images), [dr_libs](https://github.com/mackron/dr_libs) (public domain/MIT-0: dr_wav, dr_flac, dr_mp3, reading the Sampler's samples) and [doctest](https://github.com/doctest/doctest) (MIT)
-- [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) and [Signalsmith Linear](https://github.com/Signalsmith-Audio/linear) (MIT), for the pitch pedals' HQ mode
 - The [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License)
 - Tones from [TONE3000](https://www.tone3000.com), through its API; the TONE3000 logos in `resources/tone3000/` are TONE3000's trademarks, not covered by Xythos's license
 
