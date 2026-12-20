@@ -148,6 +148,8 @@ const GlobalParamSpec kNewestParams[] = {
     { "MIDI Program Value",  "midi_pc_value",   "",    -1000.0f, 1000.0f, 0.0f, kParamFlagOutput | kParamFlagHidden },
     { "MIDI Program Count",  "midi_pc_count",   "",    0.0f,   16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
     { "Preset Program",      "preset_pc",       "",    0.0f,   16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
+    { "Learnt Export",       "learnt_export",   "",    0.0f,   8388607.0f, 0.0f, kParamFlagInteger | kParamFlagHidden },
+    { "Learnt Exported",     "learnt_exported", "",    0.0f,   16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
 };
 static_assert(sizeof(kNewestParams) / sizeof(kNewestParams[0]) == kParamCount - kParamSlotLatchEnd);
 

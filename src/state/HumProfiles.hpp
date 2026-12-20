@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 singularity098
+
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace xythos {
+
+// The Hum Eliminator's profiles (owner, 2026-12-20: "I save one and call it 'Boden 7 Neck'"): what a block has learnt
+// (Block::learnt(), the hum of one pickup) saved under a name, one file each in hum-profiles/ in the config dir, to
+// be loaded into any Hum Eliminator later. A file is
+//   { "format": "xythos-hum-profile", "version": 1, "name": "Boden 7 Neck", "learnt": { ...Block::learnt()... } }
+// The learnt part is checked by the block when it takes it (profileFromJson() in HumEliminatorBlock.cpp).
+
+std::filesystem::path humProfilesDir();
+
+struct HumProfileEntry {
+    std::string name; // the file's stem, which is the profile's name
+    std::string path; // UTF-8
+};
+
+// Every profile in `dir`, sorted by name (ignoring case)
+std::vector<HumProfileEntry> listHumProfiles(const std::filesystem::path& dir);
+
+// The file for a profile called `name` (trimmed) in `dir`; nullopt for a name that can't be a file name on Linux and
+// Windows (empty, "..", ends with a dot, or one of < > : " / \ | ? *)
+std::optional<std::filesystem::path> humProfilePath(const std::filesystem::path& dir, const std::string& name);
+
+// The file's text for `learnt` (an object) under `name`
+std::string encodeHumProfile(const std::string& name, const nlohmann::json& learnt);
+
+// What a profile file holds: its learnt part, or nullopt if it isn't a profile. Hostile until checked: only the
+// envelope is checked here (the block checks the rest).
+std::optional<nlohmann::json> decodeHumProfile(const std::string& text);
+
+// The mains frequency (50 or 60) a learnt part was learnt at, or 0 if it doesn't say
+double humProfileMains(const nlohmann::json& learnt);
+
+// Writes and deletes a profile file inside `dir` (a path elsewhere is refused)
+bool saveHumProfile(const std::filesystem::path& file, const std::string& name, const nlohmann::json& learnt);
+bool deleteHumProfile(const std::filesystem::path& dir, const std::string& path);
+
+// Where the plugin puts what a block has learnt when the UI asks for it to save a profile (Hum Profile Export)
+std::filesystem::path learntExportFile(uint32_t instanceId);
+
+// Profile files bigger than this aren't read (a profile is about 8 KB)
+constexpr size_t kMaxHumProfileBytes = 256 * 1024;
+
+} // namespace xythos

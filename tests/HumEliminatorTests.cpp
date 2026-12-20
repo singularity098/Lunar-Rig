@@ -10,8 +10,12 @@
 #include "engine/dsp/BurstSuppressor.hpp"
 #include "engine/dsp/HumCanceller.hpp"
 #include "engine/dsp/ToneCanceller.hpp"
+#include "state/HumProfiles.hpp"
+#include "state/Paths.hpp"
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <vector>
 
@@ -551,6 +555,65 @@ TEST_CASE("hum eliminator: a saved hum that doesn't check out is ignored")
     std::vector<std::vector<float>> out { std::vector<float>(static_cast<size_t>(0.2 * rate), 0.0f) };
     runBlock(*b, out, 128);
     CHECK(b->meter() < 100.0f);
+}
+
+TEST_CASE("hum profiles: saved under a name, listed, loaded into another block, deleted")
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "xythos-test-hum-profiles";
+    fs::remove_all(dir);
+
+    constexpr double rate = 48000.0;
+    std::vector<float> io = buzz(rate, 60.0, static_cast<size_t>(6.0 * rate));
+    auto learner = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    runPressing(*learner, io, rate, {});
+    const nlohmann::json learnt = learner->learnt();
+    REQUIRE(learnt.is_object());
+    CHECK(humProfileMains(learnt) == 60.0);
+
+    // names that can't be files are refused; spaces around one are trimmed
+    CHECK_FALSE(humProfilePath(dir, ""));
+    CHECK_FALSE(humProfilePath(dir, "   "));
+    CHECK_FALSE(humProfilePath(dir, "../Neck"));
+    CHECK_FALSE(humProfilePath(dir, "Neck."));
+    const std::optional<fs::path> neck = humProfilePath(dir, "  Boden 7 Neck ");
+    REQUIRE(neck);
+    CHECK(neck->filename() == "Boden 7 Neck.json");
+    REQUIRE(saveHumProfile(*neck, "Boden 7 Neck", learnt));
+    REQUIRE(saveHumProfile(*humProfilePath(dir, "bridge"), "bridge", learnt));
+    std::ofstream(dir / "notes.txt") << "not a profile";
+
+    const std::vector<HumProfileEntry> profiles = listHumProfiles(dir);
+    REQUIRE(profiles.size() == 2);
+    CHECK(profiles[0].name == "Boden 7 Neck");
+    CHECK(profiles[1].name == "bridge");
+
+    // loaded into a new block, it takes the hum away at once, with nothing to learn
+    const std::optional<std::string> text = readFile(*neck);
+    REQUIRE(text);
+    const std::optional<nlohmann::json> loaded = decodeHumProfile(*text);
+    REQUIRE(loaded);
+    CHECK(*loaded == learnt);
+    auto other = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    REQUIRE(other->configure({ { kLearntKey, *loaded }, { kProfileKey, "Boden 7 Neck" }, { kProfileStampKey, 1 } }));
+    std::vector<std::vector<float>> quiet { buzz(rate, 60.0, static_cast<size_t>(0.5 * rate), 0.01, 2) };
+    runBlock(*other, quiet, 128);
+    CHECK(other->meter() == doctest::Approx(100.0f));
+
+    // a file that isn't a profile gives nothing
+    CHECK_FALSE(decodeHumProfile("nonsense"));
+    CHECK_FALSE(decodeHumProfile(R"({"format":"xythos-hum-profile","version":2,"learnt":{}})"));
+    CHECK_FALSE(decodeHumProfile(R"({"format":"other","version":1,"learnt":{}})"));
+    CHECK_FALSE(decodeHumProfile(R"({"format":"xythos-hum-profile","version":1,"learnt":[]})"));
+    CHECK_FALSE(decodeHumProfile(std::string(kMaxHumProfileBytes + 1, ' ')));
+    CHECK(humProfileMains(nlohmann::json { { "mains", 55 } }) == 0.0);
+
+    // deleting: only profiles inside the folder
+    CHECK_FALSE(deleteHumProfile(dir, pathToUtf8(dir / "notes.txt")));
+    CHECK_FALSE(deleteHumProfile(dir / "elsewhere", pathToUtf8(*neck)));
+    CHECK(deleteHumProfile(dir, pathToUtf8(*neck)));
+    CHECK(listHumProfiles(dir).size() == 1);
+    fs::remove_all(dir);
 }
 
 TEST_CASE("hum eliminator: a power supply's whine, not the mains', is found and taken away")

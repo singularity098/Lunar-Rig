@@ -152,6 +152,12 @@ enum LaterParam : uint32_t {
     kParamMidiProgramCount,
     kParamPresetProgram,
 
+    // Hum Eliminator profiles (owner, 2026-12-20), hidden: the UI asks for what the block in a slot has learnt by
+    // bumping Learnt Export (input: counter * 32 + slot); the DSP writes it to learntExportFile() and answers in
+    // Learnt Exported (output: counter * 2 + 1 if it wrote it, counter * 2 if the block had learnt nothing)
+    kParamLearntExport,
+    kParamLearntExported,
+
     kParamCount
 };
 
