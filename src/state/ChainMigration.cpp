@@ -3,6 +3,7 @@
 
 #include "state/ChainMigration.hpp"
 
+#include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
@@ -17,6 +18,7 @@ constexpr Migration kMigrations[] = {
     { &kNamBlockDescriptor, kNamToneKey, kNamParamBass, kNamParamTreble }, // NamBlock.hpp
     { &kAutoWahBlockDescriptor, kAutoWahSourceKey, kAutoWahParamType, kAutoWahParamSync }, // WahBlocks.hpp
     { &kVolumeBlockDescriptor, kVolumeAutoKey, kVolumeParamSource, kVolumeParamDirection }, // VolumeBlocks.hpp
+    { &kHumEliminatorBlockDescriptor, kHumBurstsKey, kHumParamBursts, kHumParamBursts }, // HumEliminatorBlock.hpp
 };
 
 } // namespace
