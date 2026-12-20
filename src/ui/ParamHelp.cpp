@@ -521,7 +521,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "what it has learnt and stops learning: nothing you do between notes can change it. Use Hold once it has "
       "learnt your rig in a quiet moment (the Learnt meter at 100%), or press Learn to learn it again first. "
       "Either way, what it learnt is saved with your project, so it knows the hum the moment you open it again. "
-      "Hold also keeps a loaded profile (Profile…) exactly as it was saved." },
+      "Loading a profile (Profile…) sets Hold, so the profile stays exactly as it was saved." },
     { "humeliminator", "Learn",
       "Forgets the hum and learns it afresh: press it, then don't play for a few seconds while the Learnt meter fills "
       "to 100%. In Hold it then keeps that. Press it again after moving to another spot, another guitar or another "
