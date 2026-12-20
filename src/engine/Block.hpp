@@ -38,6 +38,7 @@ enum class ParamScale {
     Toggle,
     Choice,  // integer steps from min to max
     Momentary, // 0/1 like a toggle, but the UI shows a button that is 1 only while held (footswitch actions)
+    Stepped, // a knob in whole steps from min to max (the Capo's semitones; owner, 2026-12-20)
 };
 
 // One block parameter. The host sees every slot parameter as 0..1; the spec maps that to the real value.
@@ -70,6 +71,7 @@ struct ParamSpec {
         case ParamScale::Momentary:
             return n >= 0.5f ? 1.0f : 0.0f;
         case ParamScale::Choice:
+        case ParamScale::Stepped:
             return std::round(min + n * (max - min));
         case ParamScale::Linear:
             break;

@@ -30,11 +30,6 @@ struct BlockHelp {
     "shifted sound lags a little behind. Start around 40-50 ms."
 #define HQ_WINDOW_HELP                                                                                                \
     WINDOW_HELP " With Quality set to HQ the Window does nothing: the HQ shifter has no slices."
-#define SPLICE_SYNC_HELP                                                                                              \
-    "How the shifter joins its slices. On fits each slice to the note or chord you play, which sounds smoother "      \
-    "when the pitch is read right but can glitch now and then when it isn't. Off always uses the Window length: a "   \
-    "steady, even texture that sounds the same whatever you play. The shift itself is exact either way. With "        \
-    "Quality set to HQ, Sync does nothing."
 #define WIDTH_HELP(what)                                                                                              \
     "How wide the " what " spreads across the stereo field. 0% keeps both sides the same (centred); 100% makes "      \
     "left and right move differently for a wide, swirling sound. Only works when the plugin is in Stereo mode."
@@ -1087,7 +1082,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "Darkens the octave voices, which smooths the up octaves and makes the sub octaves rounder. All the way "
       "up it's off." },
     { "polyoctave", "Window", HQ_WINDOW_HELP },
-    { "polyoctave", "Sync", SPLICE_SYNC_HELP },
 
     // Pitch Shifter
     { "pitch", "Shift 1", "How many semitones voice 1 is shifted, up to two octaves up or down. 12 is an octave." },
@@ -1105,7 +1099,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "detune, you get a thick, chorus-like doubling." },
     { "pitch", "Dry", "The volume of your original signal. Turn it to 0% to hear only the shifted voices." },
     { "pitch", "Window", HQ_WINDOW_HELP },
-    { "pitch", "Sync", SPLICE_SYNC_HELP },
     { "pitch", "Tone",
       "Darkens the shifted voices, which smooths out any graininess and helps them sit behind your playing. All "
       "the way up it's off." },
@@ -1119,7 +1112,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "whammy", "Mode",
       "Whammy plays only the shifted sound, for bends. Harmony adds your dry signal, for a fixed harmony." },
     { "whammy", "Window", HQ_WINDOW_HELP },
-    { "whammy", "Sync", SPLICE_SYNC_HELP },
 
     // Laser Whammy
     { "laserwhammy", "Mode",
@@ -1520,7 +1512,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "detune", "Width", WIDTH_HELP("voices") " The sharp voice leans left and the flat one right." },
     { "detune", "Mix", MIX_HELP("detuned voices") },
     { "detune", "Window", HQ_WINDOW_HELP },
-    { "detune", "Sync", SPLICE_SYNC_HELP },
 
     // Capo
     { "capo", "Shift",
@@ -1532,7 +1523,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "Mixes in your unshifted sound. Keep it at 0% for a capo or a drop tuning; raise it to play along with the "
       "shifted sound as a harmony." },
     { "capo", "Window", HQ_WINDOW_HELP },
-    { "capo", "Sync", SPLICE_SYNC_HELP },
+    { "capo", "Timbre",
+      "Gives back the pick attack that retuning softens, which you hear most on palm mutes and fast picking. At "
+      "each attack it mixes in the click of your unshifted pick for a few milliseconds, too short to hear as out of "
+      "tune. 0% is the plain shifted sound; raise it until chugs bite like the dry guitar again." },
 
     // Arpeggiator
     { "arpeggiator", "Chord",

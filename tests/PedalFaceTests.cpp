@@ -37,7 +37,7 @@ TEST_CASE("pedal face knobs turn real knob parameters, with short names")
                     found = p;
             REQUIRE(found >= 0);
             const ParamScale scale = type->params[found].scale;
-            CHECK((scale == ParamScale::Linear || scale == ParamScale::Log));
+            CHECK((scale == ParamScale::Linear || scale == ParamScale::Log || scale == ParamScale::Stepped));
             CHECK(std::strlen(faceKnobLabel(param)) <= 5);
         }
         for (size_t i = 0; i < entry.params.size(); ++i)

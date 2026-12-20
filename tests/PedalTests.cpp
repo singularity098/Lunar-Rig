@@ -1524,9 +1524,11 @@ TEST_CASE("filter types, and its sweep")
     CHECK(*std::max_element(env.begin(), env.end()) > 10.0 * *std::min_element(env.begin(), env.end()));
 }
 
-TEST_CASE("pitch shifting a single note is clean (pitch-synchronous splices)")
+TEST_CASE("pitch shifting a single note puts it on the shifted harmonics")
 {
-    // a guitar-like note with six harmonics, a fifth up: nearly all the output energy is at the shifted harmonics
+    // a guitar-like note with six harmonics, a fifth up. The fixed Window's splices spread each harmonic a little
+    // (owner, 2026-12-20: that sounded more consistent than splices fitted to the note), but it lands on the shifted
+    // ones, at the input's level
     for (const double hz : { 82.4, 196.0, 329.6 })
     {
         CAPTURE(hz);
@@ -1541,22 +1543,23 @@ TEST_CASE("pitch shifting a single note is clean (pitch-synchronous splices)")
                 v += 0.15 / h * std::sin(2.0 * M_PI * hz * h * static_cast<double>(i) / kRate + h);
             x[0][i] = static_cast<float>(v);
         }
+        const double inputRms = testing::rms(x[0], 48000, 96000);
         testing::runBlock(*block, x);
-        const double total = testing::rms(x[0], 48000, 96000);
-        double shifted = 0.0;
-        for (int h = 1; h <= 6; ++h)
+        CHECK(testing::rms(x[0], 48000, 96000) == doctest::Approx(inputRms).epsilon(0.15));
+        double shifted = 0.0, original = 0.0;
+        for (int h = 1; h <= 2; ++h) // not 3: the original's third is the fifth's second
         {
-            const double a = toneAt(x[0], hz * std::exp2(7.0 / 12.0) * h, 48000, 96000);
-            shifted += a * a / 2.0;
+            shifted += bandAt(x[0], hz * std::exp2(7.0 / 12.0) * h, 48000, 96000);
+            original += bandAt(x[0], hz * h, 48000, 96000);
         }
-        CHECK(shifted / (total * total) > 0.95);
+        CHECK(shifted > 4.0 * original);
     }
 }
 
-TEST_CASE("poly octave shifts chords cleanly too")
+TEST_CASE("poly octave shifts chords too")
 {
-    // an open E chord, an octave down: nearly all the energy within 25 cents of the shifted partials, at the
-    // original level
+    // an open E chord, an octave down, at the original level: the low E's sub octave (41 Hz, nothing in the input)
+    // is there, as loud as the chord's other partials
     const double notes[] = { 82.41, 123.47, 164.81, 207.65, 246.94, 329.63 };
     auto block = make(kPolyOctaveBlockDescriptor);
     block->setParam(kPolyOctParamDry, 0.0f);
@@ -1571,36 +1574,19 @@ TEST_CASE("poly octave shifts chords cleanly too")
         x[0][i] = static_cast<float>(v);
     }
     const double inputRms = testing::rms(x[0], 48000, 96000);
+    const double inputSub = bandAt(x[0], 41.2, 48000, 96000);
     testing::runBlock(*block, x);
-    const double total = testing::rms(x[0], 48000, 96000);
-    CHECK(total == doctest::Approx(inputRms).epsilon(0.1));
-    // energy near the shifted partials: 1 Hz steps over a Hann-windowed DFT overcount a tone by 1.5
-    std::vector<bool> taken(2000, false);
-    double near = 0.0;
-    for (const double hz : notes)
-    {
-        for (int h = 1; h <= 4; ++h)
-        {
-            const double g = hz * h * 0.5;
-            for (int f = static_cast<int>(g * 0.985); f <= static_cast<int>(g * 1.015) + 1; ++f)
-            {
-                if (taken[static_cast<size_t>(f)])
-                    continue;
-                taken[static_cast<size_t>(f)] = true;
-                const double a = toneAt(x[0], f, 48000, 96000);
-                near += a * a / 2.0 / 1.5;
-            }
-        }
-    }
-    CHECK(near / (total * total) > 0.9);
+    CHECK(testing::rms(x[0], 48000, 96000) == doctest::Approx(inputRms).epsilon(0.1));
+    const double sub = bandAt(x[0], 41.2, 48000, 96000);
+    CHECK(sub > 10.0 * inputSub);
+    CHECK(sub > 0.5 * bandAt(x[0], 61.7, 48000, 96000)); // the B's sub octave
 }
 
-TEST_CASE("pitch blocks with Sync Off splice at the fixed Window, whatever is played")
+TEST_CASE("pitch blocks splice at the fixed Window, whatever is played")
 {
-    // a Capo with Sync Off is exactly a delay-line voice at the Window setting: nothing it detects changes it
+    // a Capo is exactly a delay-line voice at the Window setting: nothing it detects changes it
     auto block = make(kCapoBlockDescriptor); // -1 st, Dry 0
     block->setParam(kCapoParamWindow, 50.0f);
-    block->setParam(kCapoParamSync, 1.0f);
     std::vector<std::vector<float>> x(1, std::vector<float>(48000));
     std::mt19937 rng(7);
     std::uniform_real_distribution<float> noise(-0.05f, 0.05f);
@@ -1628,19 +1614,9 @@ TEST_CASE("pitch blocks with Sync Off splice at the fixed Window, whatever is pl
         maxError = std::max(maxError, static_cast<double>(std::abs(x[0][i] - expected)));
     }
     CHECK(maxError < 1e-5);
-
-    // and On differs (its splices follow the note)
-    auto synced = make(kCapoBlockDescriptor);
-    synced->setParam(kCapoParamWindow, 50.0f);
-    auto y = input;
-    testing::runBlock(*synced, y);
-    double difference = 0.0;
-    for (size_t i = 0; i < y[0].size(); ++i)
-        difference = std::max(difference, static_cast<double>(std::abs(y[0][i] - x[0][i])));
-    CHECK(difference > 1e-3);
 }
 
-TEST_CASE("pitch blocks with Sync Off still shift by their interval")
+TEST_CASE("pitch blocks with the fixed Window shift by their interval")
 {
     for (const float shift : { 12.0f, -12.0f, 7.0f })
     {
@@ -1648,7 +1624,6 @@ TEST_CASE("pitch blocks with Sync Off still shift by their interval")
         auto block = make(kPitchShifterBlockDescriptor);
         block->setParam(kPitchParamShift1, shift);
         block->setParam(kPitchParamDry, 0.0f);
-        block->setParam(kPitchParamSync, 1.0f);
         auto x = sine(440.0, 0.3f, 48000);
         testing::runBlock(*block, x);
         const double target = 440.0 * std::exp2(shift / 12.0);
@@ -1657,40 +1632,97 @@ TEST_CASE("pitch blocks with Sync Off still shift by their interval")
     auto octave = make(kPolyOctaveBlockDescriptor);
     octave->setParam(kPolyOctParamDry, 0.0f);
     octave->setParam(kPolyOctParamSub1, 100.0f);
-    octave->setParam(kPolyOctParamSync, 1.0f);
     auto x = sine(440.0, 0.3f, 48000);
     testing::runBlock(*octave, x);
     CHECK(bandAt(x[0], 220.0, 24000, 48000) > 4.0 * bandAt(x[0], 440.0, 24000, 48000));
 }
 
-TEST_CASE("pitch blocks saved before Sync get it On")
+TEST_CASE("capo Timbre gives back the attack and leaves the sustain alone")
 {
-    const BlockDescriptor* types[] = { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
-                                       &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor, &kCapoBlockDescriptor };
-    const int syncs[] = { kPitchParamSync, kWhammyParamSync, kPolyOctParamSync, kDetuneParamSync, kCapoParamSync };
-    for (int t = 0; t < 5; ++t)
+    // palm-muted chugs: a sharp click of noise, then a low, decaying note, every 250 ms
+    std::vector<std::vector<float>> input(1, std::vector<float>(48000));
+    std::mt19937 rng(3);
+    std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
+    const size_t period = 12000;
+    for (size_t i = 0; i < input[0].size(); ++i)
     {
-        CAPTURE(types[t]->typeId);
-        const ParamSpec& sync = types[t]->params[static_cast<size_t>(syncs[t])];
-        CHECK(std::string(sync.name) == "Sync");
-        CHECK(sync.def == 0.0f); // On
-        ChainState chain;
-        BlockState old;
-        old.typeId = types[t]->typeId;
-        old.slot = 0;
-        old.params[static_cast<size_t>(syncs[t])] = 1.0f; // whatever the host had in that slot
-        chain.blocks.push_back(old);
-        BlockState fresh = old;
-        fresh.slot = 1;
-        markMigrated(fresh);
-        chain.blocks.push_back(fresh);
-        const auto migrated = migrateBlocks(chain);
-        REQUIRE(migrated.size() == 1);
-        CHECK(migrated[0].slot == 0);
-        CHECK(sync.toValue(chain.blocks[0].params[static_cast<size_t>(syncs[t])]) == 0.0f);
-        CHECK(chain.blocks[0].config.contains(kPitchSyncKey));
-        CHECK(chain.blocks[1].params[static_cast<size_t>(syncs[t])] == 1.0f); // a new block's Off stays
+        const size_t t = i % period;
+        const double tone = 0.3 * std::exp(-static_cast<double>(t) / 4800.0)
+                          * std::sin(2.0 * M_PI * 82.4 * static_cast<double>(t) / kRate);
+        const double click = 0.4 * std::exp(-static_cast<double>(t) / 96.0) * noise(rng);
+        input[0][i] = static_cast<float>(tone + click);
     }
+    auto run = [&](float timbre) {
+        auto block = make(kCapoBlockDescriptor); // -1 st
+        block->setParam(kCapoParamTimbre, timbre);
+        auto x = input;
+        testing::runBlock(*block, x);
+        return x;
+    };
+    const auto plain = run(0.0f);
+    const auto restored = run(100.0f);
+
+    // the highs in the first 5 ms of each chug (after the first), against the input's
+    auto highs = [&](const std::vector<float>& x, size_t from, size_t to) {
+        Biquad hp;
+        hp.setHighPass(kRate, 2000.0);
+        double e = 0.0;
+        for (size_t i = 0; i < to; ++i)
+        {
+            const float h = hp.process(x[i]);
+            if (i >= from)
+                e += static_cast<double>(h) * h;
+        }
+        return e;
+    };
+    double inAttack = 0.0, plainAttack = 0.0, restoredAttack = 0.0;
+    for (size_t c = 1; c < 4; ++c)
+    {
+        const size_t from = c * period, to = from + 240;
+        inAttack += highs(input[0], from, to);
+        plainAttack += highs(plain[0], from, to);
+        restoredAttack += highs(restored[0], from, to);
+    }
+    CHECK(restoredAttack > 2.0 * plainAttack);
+    CHECK(restoredAttack > 0.4 * inAttack);
+
+    // the sustain, 50 ms into each chug and on, is the plain shifted sound
+    double sustainDiff = 0.0, sustain = 0.0;
+    for (size_t c = 1; c < 4; ++c)
+        for (size_t i = c * period + 2400; i < (c + 1) * period; ++i)
+        {
+            sustainDiff += std::pow(static_cast<double>(restored[0][i] - plain[0][i]), 2.0);
+            sustain += std::pow(static_cast<double>(plain[0][i]), 2.0);
+        }
+    CHECK(sustainDiff < 0.01 * sustain);
+}
+
+TEST_CASE("the pitch blocks have no Sync control")
+{
+    for (const BlockDescriptor* type : { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
+                                         &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor, &kCapoBlockDescriptor })
+    {
+        CAPTURE(type->typeId);
+        for (int p = 0; p < type->numParams; ++p)
+            CHECK(std::string(type->params[p].name) != "Sync");
+    }
+}
+
+TEST_CASE("capo shifts in whole semitones, Fine in cents")
+{
+    const ParamSpec& shift = kCapoBlockDescriptor.params[kCapoParamShift];
+    CHECK(shift.scale == ParamScale::Stepped);
+    CHECK(shift.toValue(shift.toNormalized(2.2f)) == 2.0f);
+    CHECK(shift.toValue(shift.toNormalized(-2.6f)) == -3.0f);
+    CHECK(shift.toValue(0.5f) == 0.0f);
+    CHECK(kCapoBlockDescriptor.params[kCapoParamFine].scale == ParamScale::Linear);
+
+    // and it still shifts: +12 st is an octave up
+    auto block = make(kCapoBlockDescriptor);
+    block->setParam(kCapoParamShift, 12.0f);
+    auto x = sine(220.0, 0.3f, 48000);
+    testing::runBlock(*block, x);
+    CHECK(bandAt(x[0], 440.0, 24000, 48000) > 4.0 * bandAt(x[0], 220.0, 24000, 48000));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
