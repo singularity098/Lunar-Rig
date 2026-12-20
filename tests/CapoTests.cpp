@@ -262,6 +262,66 @@ TEST_CASE("capo keeps stereo channels together, stays quiet for silence and does
         REQUIRE(s == 0.0f);
 }
 
+TEST_CASE("capo shifts steady low notes, down to a 5-string's low B and drop A")
+{
+    // a steady note with six harmonics: a low note's sharp edge once a period was taken for a pick (each jumping to the
+    // newest input), and 10 ms of waveform matched spots a fraction of a bass note's period away; either undid the
+    // shift, and an 82 Hz low E came out at its own pitch (2026-12-20)
+    for (const double hz : { 27.5, 30.87, 41.2, 55.0, 82.4, 110.0 })
+        for (const int semitones : { -5, -2, -1, 1, 2, 7, 12 })
+        {
+            CAPTURE(hz);
+            CAPTURE(semitones);
+            CapoShifter capo;
+            capo.prepare(kRate);
+            const double ratio = std::exp2(semitones / 12.0);
+            capo.setRatio(ratio);
+            std::vector<float> x(96000);
+            for (size_t i = 0; i < x.size(); ++i)
+            {
+                double v = 0.0;
+                for (int h = 1; h <= 6; ++h)
+                    v += 0.15 / h * std::sin(2.0 * M_PI * hz * h * static_cast<double>(i) / kRate + h);
+                x[i] = static_cast<float>(v);
+            }
+            runCapo(capo, x, 32);
+            CHECK(toneAt(x, hz * ratio, 48000, 96000) > 4.0 * toneAt(x, hz, 48000, 96000));
+        }
+}
+
+TEST_CASE("capo shifting up keeps its delay when no splice matches (a moving ratio, a broken waveform)")
+{
+    // a whammy's sweep up to an octave, starting where the sine restarts out of phase: splices forced one after another
+    // once each lost the crossfade's length, until the delay went below zero (2026-12-20)
+    for (const double toe : { 12.0, 24.0 })
+    {
+        CAPTURE(toe);
+        CapoShifter shifter;
+        shifter.prepare(kRate);
+        std::vector<float> x(96000);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = static_cast<float>(0.3 * std::sin(2.0 * M_PI * 440.0 * static_cast<double>(i % 48000) / kRate));
+        const double coeff = 1.0 - std::exp(-1.0 / (0.02 * kRate));
+        double position = 0.0;
+        double lowest = 1e9;
+        for (size_t start = 0; start < x.size(); start += 32)
+        {
+            if (start >= 48000)
+                for (int k = 0; k < 32; ++k)
+                    position += (1.0 - position) * coeff;
+            const double semitones = toe * position;
+            shifter.setRatio(std::fabs(semitones) < 0.005 ? 1.0 : std::exp2(semitones / 12.0));
+            float* io[1] = { x.data() + start };
+            shifter.process(io, 1, 32);
+            if (start >= 49000)
+                lowest = std::min(lowest, shifter.delay());
+        }
+        CHECK(lowest >= 2.0);
+        const double target = 440.0 * std::exp2(toe / 12.0);
+        CHECK(toneAt(x, target, 72000, 96000) > 10.0 * toneAt(x, 440.0, 72000, 96000));
+    }
+}
+
 TEST_CASE("capo back to 0 returns to the dry input with no delay")
 {
     CapoShifter capo;

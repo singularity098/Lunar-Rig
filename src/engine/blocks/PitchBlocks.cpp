@@ -6,6 +6,7 @@
 #include "engine/TempoSync.hpp"
 #include "engine/blocks/TrackedInput.hpp"
 #include "engine/dsp/Biquad.hpp"
+#include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
 #include "engine/dsp/OnsetDetector.hpp"
@@ -82,11 +83,6 @@ protected:
         updateWindow();
     }
 
-    // Splices always at the Window setting, with no pitch detection (Pitch Shifter, Whammy, Poly Octave, Detune; owner,
-    // 2026-12-20: they sounded more even that way, so the Sync control that chose it is gone): the sound
-    // never depends on what the detector makes of the playing. Call from the constructor.
-    void useFixedWindow() { fFixedWindow = true; }
-
     void setToneHz(float hz)
     {
         fToneHz = hz;
@@ -98,8 +94,6 @@ protected:
     // setting
     float track(float in)
     {
-        if (fFixedWindow)
-            return fWindow; // always the fixed Window, whatever is played
         fTracker.process(in);
         fFinder.process(in);
         double period = fFinder.period();
@@ -126,7 +120,6 @@ private:
 
     float fWindowMs = 45.0f;
     float fWindow = 2160.0f;
-    bool fFixedWindow = false;
     float fMaxWindow = 5760.0f;
     float fToneHz = 20000.0f;
     bool fToneOn = false;
@@ -137,22 +130,120 @@ private:
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-class PitchShifterBlock : public PitchBase<2> {
+// The capo's shifter as N voices (Pitch Shifter, Whammy, Poly Octave, Detune; owner, 2026-12-20: the delay-line
+// voices warbled, the capo's didn't). Each voice is a CapoShifter run over a copy of the block's input a chunk at a
+// time, both channels together (its splices are found from their mix, so they stay together). A voice turned off
+// (its level at zero) costs nothing and starts afresh when turned up.
+template <int N>
+class CapoVoices {
+public:
+    static constexpr uint32_t kChunk = 32;
+
+    // Non-RT
+    void prepare(double sampleRate)
+    {
+        for (CapoShifter& shifter : fShifters)
+            shifter.prepare(sampleRate);
+        reset();
+    }
+
+    // RT
+    void reset()
+    {
+        for (int v = 0; v < N; ++v)
+        {
+            fShifters[v].reset();
+            fIdle[v] = false;
+            for (auto& channel : fOut[v])
+                std::fill(std::begin(channel), std::end(channel), 0.0f);
+        }
+    }
+
+    // RT: voice v over io[..][start, start + n) (n <= kChunk) at `ratio`; out() has the result. Inactive: silence.
+    void run(int v, float* const* io, uint32_t numChannels, uint32_t start, uint32_t n, double ratio, bool active)
+    {
+        numChannels = std::min<uint32_t>(numChannels, 2);
+        if (!active)
+        {
+            for (uint32_t ch = 0; ch < numChannels; ++ch)
+                std::fill(fOut[v][ch], fOut[v][ch] + n, 0.0f);
+            fIdle[v] = true;
+            return;
+        }
+        if (fIdle[v])
+        {
+            fShifters[v].reset();
+            fIdle[v] = false;
+        }
+        float* out[2] = { fOut[v][0], fOut[v][1] };
+        for (uint32_t ch = 0; ch < numChannels; ++ch)
+            std::copy(io[ch] + start, io[ch] + start + n, out[ch]);
+        fShifters[v].setRatio(ratio);
+        fShifters[v].process(out, numChannels, n);
+    }
+
+    // RT: voice v's output for the chunk run() last did, sample k of it
+    float out(int v, uint32_t ch, uint32_t k) const { return fOut[v][ch][k]; }
+
+private:
+    CapoShifter fShifters[N];
+    float fOut[N][2][kChunk] {};
+    bool fIdle[N] {};
+};
+
+// A low-pass on shifted voices, off at the top of its range
+class VoiceTone {
+public:
+    void prepare(double sampleRate)
+    {
+        fSampleRate = sampleRate;
+        update();
+    }
+    void setHz(float hz)
+    {
+        fHz = hz;
+        update();
+    }
+    void reset()
+    {
+        for (Biquad& filter : fFilter)
+            filter.reset();
+    }
+    float process(uint32_t ch, float x) { return fOn ? fFilter[ch].process(x) : x; }
+
+private:
+    void update()
+    {
+        fOn = fHz < 19900.0f;
+        for (Biquad& filter : fFilter)
+            filter.setLowPass(fSampleRate, std::min<double>(fHz, 0.45 * fSampleRate));
+    }
+
+    double fSampleRate = 48000.0;
+    float fHz = 20000.0f;
+    bool fOn = false;
+    Biquad fFilter[2];
+};
+
+// A voice whose level is at zero (and staying there) needn't run
+inline bool voiceAudible(const Smoother& level) { return level.target() > 0.0f || level.value() > 1e-4f; }
+
+class PitchShifterBlock : public Block {
 public:
     PitchShifterBlock()
     {
-        useFixedWindow();
         fLevel[0].snap(1.0f);
         fLevel[1].snap(0.0f);
         fDry.snap(1.0f);
     }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         for (Smoother* s : { &fLevel[0], &fLevel[1], &fDry })
             s->prepare(sampleRate);
-        PitchBase::prepare(sampleRate, maxFrames);
-        fSnap = true;
+        fVoices.prepare(sampleRate);
+        fTone.prepare(sampleRate);
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -165,8 +256,7 @@ public:
         case kPitchParamLevel2: fLevel[1].setTarget(value / 100.0f); break;
         case kPitchParamDetune: fDetune = value; break;
         case kPitchParamDry:    fDry.setTarget(value / 100.0f); break;
-        case kPitchParamWindow: setWindowMs(value); break;
-        case kPitchParamTone:   setToneHz(value); break;
+        case kPitchParamTone:   fTone.setHz(value); break;
         }
     }
 
@@ -183,21 +273,16 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (uint32_t i = start; i < start + n; ++i)
+            for (int v = 0; v < 2; ++v)
+                fVoices.run(v, io, numChannels, start, n, ratios[v], voiceAudible(fLevel[v]));
+            for (uint32_t k = 0; k < n; ++k)
             {
                 const float levels[2] = { fLevel[0].next(), fLevel[1].next() };
                 const float dry = fDry.next();
-                const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
-                    const float x = dryIn(io, ch, i);
-                    float wet = 0.0f;
-                    for (int v = 0; v < 2; ++v)
-                    {
-                        const float y = voice(ch, v, ratios[v], window); // keep each voice moving
-                        wet += y * levels[v];
-                    }
-                    io[ch][i] = x * dry + tone(ch, wet);
+                    const float wet = fVoices.out(0, ch, k) * levels[0] + fVoices.out(1, ch, k) * levels[1];
+                    io[ch][start + k] = io[ch][start + k] * dry + fTone.process(ch, wet);
                 }
             }
         }
@@ -205,14 +290,19 @@ public:
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
+        fTone.reset();
         fSnap = true;
     }
 
 private:
+    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
+
     float fShift[2] = { 12.0f, 7.0f };
     float fDetune = 0.0f;
     Smoother fLevel[2], fDry;
+    CapoVoices<2> fVoices;
+    VoiceTone fTone;
     bool fSnap = true;
 };
 
@@ -224,19 +314,15 @@ constexpr double kIntervals[] = { 24.0, 12.0, 7.0, 5.0, 2.0, -2.0, -5.0, -7.0, -
 constexpr int kIntervalCount = sizeof(kIntervals) / sizeof(kIntervals[0]);
 constexpr const char* kWhammyModeNames[] = { "Whammy", "Harmony" };
 
-class WhammyBlock : public PitchBase<1> {
+class WhammyBlock : public Block {
 public:
-    WhammyBlock()
-    {
-        useFixedWindow();
-        fPosition.snap(0.0f);
-    }
+    WhammyBlock() { fPosition.snap(0.0f); }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fPosition.prepare(sampleRate, 0.02);
-        PitchBase::prepare(sampleRate, maxFrames);
-        fSnap = true;
+        fVoices.prepare(sampleRate);
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -247,8 +333,7 @@ public:
         case kWhammyParamInterval:
             fInterval = kIntervals[std::clamp(static_cast<int>(value), 0, kIntervalCount - 1)];
             break;
-        case kWhammyParamMode:   fHarmony = value >= 0.5f; break;
-        case kWhammyParamWindow: setWindowMs(value); break;
+        case kWhammyParamMode: fHarmony = value >= 0.5f; break;
         }
     }
 
@@ -262,30 +347,36 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (uint32_t i = start; i < start + n; ++i)
-            {
-                const double ratio = semitonesToRatio(fInterval * fPosition.next());
-                const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
-                for (uint32_t ch = 0; ch < numChannels; ++ch)
+            // the shift moves a chunk (0.7 ms) at a time, along the smoothed position; within half a cent of no
+            // shift it's none, so the heel passes the guitar straight through
+            float position = 0.0f;
+            for (uint32_t k = 0; k < n; ++k)
+                position = fPosition.next();
+            const double semitones = fInterval * position;
+            fVoices.run(0, io, numChannels, start, n, std::fabs(semitones) < 0.005 ? 1.0 : semitonesToRatio(semitones),
+                        true);
+            for (uint32_t ch = 0; ch < numChannels; ++ch)
+                for (uint32_t k = 0; k < n; ++k)
                 {
-                    const float x = dryIn(io, ch, i);
-                    const float wet = voice(ch, 0, ratio, window);
-                    io[ch][i] = fHarmony ? 0.7071f * (x + wet) : wet;
+                    const float x = io[ch][start + k], wet = fVoices.out(0, ch, k);
+                    io[ch][start + k] = fHarmony ? 0.7071f * (x + wet) : wet;
                 }
-            }
         }
     }
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
         fSnap = true;
     }
 
 private:
+    static constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
+
     double fInterval = 12.0;
     bool fHarmony = false;
     Smoother fPosition;
+    CapoVoices<1> fVoices;
     bool fSnap = true;
 };
 
@@ -523,11 +614,10 @@ private:
 
 constexpr double kPolyRatios[4] = { 0.25, 0.5, 2.0, 4.0 };
 
-class PolyOctaveBlock : public PitchBase<4> {
+class PolyOctaveBlock : public Block {
 public:
     PolyOctaveBlock()
     {
-        useFixedWindow();
         fLevel[0].snap(0.0f);
         fLevel[1].snap(0.7f);
         fLevel[2].snap(0.0f);
@@ -535,26 +625,26 @@ public:
         fDry.snap(1.0f);
     }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         for (Smoother& s : fLevel)
             s.prepare(sampleRate);
         fDry.prepare(sampleRate);
-        PitchBase::prepare(sampleRate, maxFrames);
-        fSnap = true;
+        fVoices.prepare(sampleRate);
+        fTone.prepare(sampleRate);
+        reset();
     }
 
     void setParam(int index, float value) override
     {
         switch (index)
         {
-        case kPolyOctParamSub2:   fLevel[0].setTarget(value / 100.0f); break;
-        case kPolyOctParamSub1:   fLevel[1].setTarget(value / 100.0f); break;
-        case kPolyOctParamUp1:    fLevel[2].setTarget(value / 100.0f); break;
-        case kPolyOctParamUp2:    fLevel[3].setTarget(value / 100.0f); break;
-        case kPolyOctParamDry:    fDry.setTarget(value / 100.0f); break;
-        case kPolyOctParamTone:   setToneHz(value); break;
-        case kPolyOctParamWindow: setWindowMs(value); break;
+        case kPolyOctParamSub2: fLevel[0].setTarget(value / 100.0f); break;
+        case kPolyOctParamSub1: fLevel[1].setTarget(value / 100.0f); break;
+        case kPolyOctParamUp1:  fLevel[2].setTarget(value / 100.0f); break;
+        case kPolyOctParamUp2:  fLevel[3].setTarget(value / 100.0f); break;
+        case kPolyOctParamDry:  fDry.setTarget(value / 100.0f); break;
+        case kPolyOctParamTone: fTone.setHz(value); break;
         }
     }
 
@@ -570,23 +660,20 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (uint32_t i = start; i < start + n; ++i)
+            for (int v = 0; v < 4; ++v)
+                fVoices.run(v, io, numChannels, start, n, kPolyRatios[v], voiceAudible(fLevel[v]));
+            for (uint32_t k = 0; k < n; ++k)
             {
                 float levels[4];
                 for (int v = 0; v < 4; ++v)
                     levels[v] = fLevel[v].next();
                 const float dry = fDry.next();
-                const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
-                    const float x = dryIn(io, ch, i);
                     float wet = 0.0f;
                     for (int v = 0; v < 4; ++v)
-                    {
-                        const float y = voice(ch, v, kPolyRatios[v], window);
-                        wet += y * levels[v];
-                    }
-                    io[ch][i] = x * dry + tone(ch, wet);
+                        wet += fVoices.out(v, ch, k) * levels[v];
+                    io[ch][start + k] = io[ch][start + k] * dry + fTone.process(ch, wet);
                 }
             }
         }
@@ -594,12 +681,17 @@ public:
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
+        fTone.reset();
         fSnap = true;
     }
 
 private:
+    static constexpr uint32_t kChunk = CapoVoices<4>::kChunk;
+
     Smoother fLevel[4], fDry;
+    CapoVoices<4> fVoices;
+    VoiceTone fTone;
     bool fSnap = true;
 };
 
@@ -736,19 +828,15 @@ private:
 
 constexpr const char* kDetuneVoiceNames[] = { "Both", "Up", "Down" };
 
-class DetuneBlock : public PitchBase<2> {
+class DetuneBlock : public Block {
 public:
-    DetuneBlock()
-    {
-        useFixedWindow();
-        fMix.snap(0.5f);
-    }
+    DetuneBlock() { fMix.snap(0.5f); }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fMix.prepare(sampleRate);
-        PitchBase::prepare(sampleRate, maxFrames);
-        fSnap = true;
+        fVoices.prepare(sampleRate);
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -759,7 +847,6 @@ public:
         case kDetuneParamVoices: fVoiceMode = std::clamp(static_cast<int>(value), 0, 2); break;
         case kDetuneParamWidth:  fWidth = value / 100.0f; break;
         case kDetuneParamMix:    fMix.setTarget(value / 100.0f); break;
-        case kDetuneParamWindow: setWindowMs(value); break;
         }
     }
 
@@ -777,16 +864,15 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (uint32_t i = start; i < start + n; ++i)
+            fVoices.run(0, io, numChannels, start, n, ratios[0], fVoiceMode != 2);
+            fVoices.run(1, io, numChannels, start, n, ratios[1], fVoiceMode != 1);
+            for (uint32_t k = 0; k < n; ++k)
             {
-                const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
                 const float mix = fMix.next();
                 const float dryGain = dryGainForMix(mix), wetGain = wetGainForMix(mix);
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
-                    const float x = dryIn(io, ch, i);
-                    const float up = voice(ch, 0, ratios[0], window);
-                    const float down = voice(ch, 1, ratios[1], window);
+                    const float up = fVoices.out(0, ch, k), down = fVoices.out(1, ch, k);
                     float wet;
                     switch (fVoiceMode)
                     {
@@ -794,7 +880,7 @@ public:
                     case 2:  wet = down; break;
                     default: wet = ch == 0 ? up * near + down * far : down * near + up * far; break;
                     }
-                    io[ch][i] = x * dryGain + wet * wetGain;
+                    io[ch][start + k] = io[ch][start + k] * dryGain + wet * wetGain;
                 }
             }
         }
@@ -802,15 +888,18 @@ public:
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
         fSnap = true;
     }
 
 private:
+    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
+
     float fCents = 10.0f;
     int fVoiceMode = 0;
     float fWidth = 0.8f;
     Smoother fMix;
+    CapoVoices<2> fVoices;
     bool fSnap = true;
 };
 
@@ -1316,7 +1405,7 @@ const BlockDescriptor kPitchShifterBlockDescriptor = {
         ParamSpec { "Level 2", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Detune", "ct", 0.0f, 50.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 45.0f, ParamScale::Log },
+        ParamSpec { "Window", "ms", 15.0f, 100.0f, 45.0f, ParamScale::Log, nullptr, true },
         ParamSpec { "Tone", "Hz", 1000.0f, 20000.0f, 20000.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new PitchShifterBlock()); },
@@ -1340,7 +1429,6 @@ const BlockDescriptor kWhammyBlockDescriptor = {
         ParamSpec { "Interval", "", 0.0f, static_cast<float>(kIntervalCount - 1), 1.0f, ParamScale::Choice,
                     kIntervalNames },
         ParamSpec { "Mode", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kWhammyModeNames },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new WhammyBlock()); },
     -1,
@@ -1397,7 +1485,6 @@ const BlockDescriptor kPolyOctaveBlockDescriptor = {
         ParamSpec { "Up 2", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 20000.0f, ParamScale::Log },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 50.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new PolyOctaveBlock()); },
     -1,
@@ -1456,7 +1543,6 @@ const BlockDescriptor kDetuneBlockDescriptor = {
         ParamSpec { "Voices", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kDetuneVoiceNames },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 30.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new DetuneBlock()); },
     -1,

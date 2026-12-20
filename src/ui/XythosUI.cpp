@@ -5357,7 +5357,8 @@ private:
         for (int p = 0; p < type->numParams && result.size() < count; ++p)
         {
             const ParamScale scale = type->params[p].scale;
-            if ((scale == ParamScale::Linear || scale == ParamScale::Log || scale == ParamScale::Stepped)
+            if (!type->params[p].retired
+                && (scale == ParamScale::Linear || scale == ParamScale::Log || scale == ParamScale::Stepped)
                 && std::find(result.begin(), result.end(), p) == result.end())
                 result.push_back(p);
         }
@@ -10283,7 +10284,8 @@ private:
         else
         {
             for (int p = 0; p < type->numParams; ++p)
-                controls.push_back({ Cell::Param, p });
+                if (!type->params[p].retired)
+                    controls.push_back({ Cell::Param, p });
         }
         if (type->poly)
             controls.push_back({ Cell::Tracking, 0 });

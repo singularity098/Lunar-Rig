@@ -715,11 +715,34 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     one's; the delay averages about 14 ms (the old one 25), with no latency reported (none can be: it follows the
     input); under 2% of a core per channel. Hypertune's and Neural DSP's methods aren't published. Tests:
     `tests/CapoTests.cpp`. The other pitch blocks keep the old shifter for now.
+    Then (same day, moving it to the pitch blocks, decisions log 43) two faults on steady low notes, which the
+    recordings' distance hid: a low note's waveform has a sharp edge once a period, which the 1 ms envelope over its
+    50 ms one took for a pick every 50 ms (the hold), each one jumping to the newest input; and 10 ms of waveform is
+    less than half a bass note's period, so spots a fraction of a period away matched (0.96 a tenth of a 41 Hz
+    period away). Either undid the shift: a steady 82 Hz low E shifted came out at its own pitch. Now a pick must also
+    be 3x the fast envelope's recent peak (rising over 5 ms, falling over 80), and the spot a splice picks must also
+    match over 35 ms (0.9, falling to 0.8 as the match threshold falls over 30 ms); jumps reach 40 ms (a 5-string's
+    low B, 32 ms, and drop A, 36). And shifting up, a forced splice must land at least fLow back once its crossfade
+    has run: each one had landed lower than the last, down to no delay at all (a whammy sweep found it). On the
+    recordings 40.7 (was 45.8), the delay averaging 18 ms (was 14: the bad splices had kept it short), 2.4% of a
+    core; test "capo shifts steady low notes, down to a 5-string's low B and drop A".
 42. **No HQ pitch shifting** (owner, 2026-12-20: "get rid of the high quality settings, since they add so much latency
     they're basically useless. I use this program for live jamming mostly"). The Quality button, the spectral
     shifter (`dsp/SpectralShifter.hpp`) and its dependencies (the vendored Signalsmith Stretch, the Signalsmith
     Linear submodule) are gone from Pitch Shifter, Whammy, Laser Whammy, Poly Octave, Harmonizer, Detune, Shimmer
     and Pitch Delay; `BlockDescriptor::hq`, `hqFromConfig()` and `kHqLatenciesMs` with them. Saved blocks' `"hq"`
     and `"hqLatency"` config keys are ignored, so a block saved in HQ plays the standard shifter and reports no
-    latency. Decisions log 21 and the notes on HQ in 4.11 are history. The capo's shifter (decisions log 41) is the
-    candidate for the other pitch blocks if they need to sound cleaner.
+    latency. Decisions log 21 and the notes on HQ in 4.11 are history.
+43. **The capo's shifter in Pitch Shifter, Whammy, Poly Octave and Detune** (owner, 2026-12-20, after the capo: "Yes,
+    please move them too"). Each voice is a `CapoShifter` (`CapoVoices<N>` in `PitchBlocks.cpp`) run over a copy of
+    the block's input 32 samples at a time, both channels together; a voice whose level is at zero isn't run (Poly
+    Octave with all four voices up is four shifters, about 10% of a core). The Whammy sets its ratio each 32 samples
+    along the smoothed treadle, and within half a cent of no shift passes the guitar straight through (the heel);
+    `CapoShifter` takes ratios from 1/8 (the Dive, three octaves down) to 4. Their Window controls went: Whammy's,
+    Poly Octave's and Detune's were their last controls and are dropped (a saved value is ignored); the Pitch
+    Shifter's sits before Tone, so it stays as a retired slot (`ParamSpec::retired`: the block ignores it, the panel
+    and the face knobs skip it, it needs no help text) and Tone keeps its host parameter. The Whammy's second face
+    knob turned Window and now turns nothing. Decisions log 40's fixed Window is history for these four (no pitch
+    detection still holds). The Laser Whammy, Harmonizer, Organ, Arpeggiator and Sustainer keep the delay-line
+    shifter. Tests: "pitch blocks shift with the capo's shifter", "the capo-shifter pitch blocks report no latency and
+    hide the Window", "whammy at the heel passes the guitar straight through, and dives three octaves at the toe".

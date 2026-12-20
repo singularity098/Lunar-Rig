@@ -59,6 +59,9 @@ struct ParamSpec {
     float def = 0.0f;
     ParamScale scale = ParamScale::Linear;
     const char* const* choices = nullptr; // Choice only: one label per step, from min to max
+    // A control a block no longer uses, kept so the ones after it keep their slots (host parameters): the block
+    // ignores it and the UI doesn't show it (the Pitch Shifter's Window, 2026-12-20)
+    bool retired = false;
 
     float toValue(float normalized) const
     {
