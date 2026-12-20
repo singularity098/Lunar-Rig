@@ -743,6 +743,25 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     Shifter's sits before Tone, so it stays as a retired slot (`ParamSpec::retired`: the block ignores it, the panel
     and the face knobs skip it, it needs no help text) and Tone keeps its host parameter. The Whammy's second face
     knob turned Window and now turns nothing. Decisions log 40's fixed Window is history for these four (no pitch
-    detection still holds). The Laser Whammy, Harmonizer, Organ, Arpeggiator and Sustainer keep the delay-line
-    shifter. Tests: "pitch blocks shift with the capo's shifter", "the capo-shifter pitch blocks report no latency and
+    detection still holds). The Laser Whammy, Harmonizer, Organ, Arpeggiator and Sustainer kept the delay-line
+    shifter until later the same day (decisions log 44). Tests: "pitch blocks shift with the capo's shifter", "the capo-shifter pitch blocks report no latency and
     hide the Window", "whammy at the heel passes the guitar straight through, and dives three octaves at the toe".
+44. **The capo's shifter in every pitch block** (owner, 2026-12-20: "The Laser Whammy, Harmonizer, Organ, Arpeggiator
+    and Sustainer still use the old shifter. Please migrate them all"). Each is now built on `CapoVoices<N>` like
+    decisions log 43's four, and `PitchBase` (the delay lines, `PitchVoice`s, period finder and pitch tracker sizing
+    the splices) is gone from `PitchBlocks.cpp`. What moves every sample still does (the Laser Whammy's pedal, ring
+    modulator, mix and level; the Organ's swell; the Arpeggiator's gate and mix; the Sustainer's held level and
+    bloom); a voice's ratio is set once per 32-sample chunk (0.7 ms), from where the pedal, the step or the glide is at
+    the chunk's end. The Laser Whammy and the Arpeggiator pass the guitar straight through within half a cent of no
+    shift (`movingRatio()`, the Whammy's rule), so a Laser mode at its heel or the Octaves chord's root is the dry
+    note, not a copy of it. The Sustainer's voice shifts the held note (the input times its gain), so it runs over a
+    chunk buffer of its own, not the block's. The Harmonizer still tracks the played note (it needs its name for the
+    scale), but only to pick the harmony; its voices glide (15 ms) and shift a chunk at a time. Voices whose level is
+    at zero aren't run (the Organ's stops, the Harmonizer's and Laser Whammy's second voice; the Sustainer's with
+    Feedback at 0). `CapoShifter` now takes ratios up to 8 (`kMaxRatio`; Zap's toe is +36), its ring sized for the
+    crossfade's travel at that ratio. Window controls: the Laser Whammy's, Organ's and Arpeggiator's were last and
+    are dropped (a saved value is ignored); the Harmonizer's sits before Track, so it's a retired slot and Track keeps
+    its host parameter. The delay-line shifter (`dsp/PitchShifter.hpp`) remains for Shimmer, Pitch Delay, Tape Stop,
+    Strum Machine, Hard Tune and the other blocks that use it directly. Tests: "pitch blocks shift with the capo's
+    shifter" (the Laser Whammy's Scream at the toe is exactly a `CapoShifter`), "the capo-shifter pitch blocks report
+    no latency and hide the Window" (all nine), "laser whammy's Zap reaches three octaves up on the capo's shifter".

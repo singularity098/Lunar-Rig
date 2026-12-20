@@ -7,14 +7,10 @@
 
 namespace xythos {
 
-// Pitch Shifter, Whammy, Poly Octave and Detune shift with the global capo's shifter (dsp/CapoShifter.hpp), one per
-// voice (owner, 2026-12-20: the old one warbled): every note of a chord shifted exactly, splices only where the
-// waveform matches, no pitch detection, zero reported latency. Their Window controls went (the Pitch Shifter's is
-// kept as a retired slot, so Tone keeps its host parameter).
-//
-// The other pitch blocks (Laser Whammy, Harmonizer, Organ, Arpeggiator, Sustainer) share a delay-line pitch shifter
-// (dsp/PitchShifter.hpp): polyphonic, zero reported latency, with a slight warble; a longer Window warbles less on low
-// notes but trails more. (An HQ mode, spectral shifting with 25 to 150 ms of latency, was removed on 2026-12-20: too
+// Every block here shifts with the global capo's shifter (dsp/CapoShifter.hpp), one per voice (owner, 2026-12-20: the
+// old delay-line one warbled): every note of a chord shifted exactly, splices only where the waveform matches, no
+// pitch detection for the shifting, zero reported latency. Their Window controls went (the Pitch Shifter's and the
+// Harmonizer's are kept as retired slots, so the controls after them keep their host parameters). (An HQ mode, spectral shifting with 25 to 150 ms of latency, was removed on 2026-12-20: too
 // much latency to play live; a saved "hq" config is ignored.) The Capo, a block until 2026-12-20, is the global capo.
 
 // Pitch Shifter / harmonizer: two voices at fixed intervals (whole semitones) plus a shared detune, and the dry
@@ -68,7 +64,6 @@ enum LaserWhammyParam {
     kLaserWhammyParamShape,       // choice: Sine, Triangle, Ramp Up, Ramp Down, Square
     kLaserWhammyParamMix,         // %
     kLaserWhammyParamLevel,       // dB
-    kLaserWhammyParamWindow,      // ms
     kLaserWhammyParamCount
 };
 
@@ -115,7 +110,7 @@ enum HarmonizerParam {
     kHarmParamVoice2, // choice
     kHarmParamLevel2, // %
     kHarmParamDry,    // %
-    kHarmParamWindow, // ms
+    kHarmParamWindow, // retired (ParamSpec::retired): the capo shifter has no window
     kHarmParamTrack,  // choice: Block In, Rig In: what the played note is found from
     kHarmParamCount
 };
@@ -149,7 +144,6 @@ enum OrganParam {
     kOrganParamAttack,  // ms
     kOrganParamTone,    // Hz, low-pass on the organ; off at the top of the range
     kOrganParamDry,     // %
-    kOrganParamWindow,  // ms
     kOrganParamCount
 };
 
@@ -166,7 +160,6 @@ enum ArpeggiatorParam {
     kArpParamGate,    // %
     kArpParamGlide,   // ms
     kArpParamMix,     // %
-    kArpParamWindow,  // ms
     kArpParamCount
 };
 
