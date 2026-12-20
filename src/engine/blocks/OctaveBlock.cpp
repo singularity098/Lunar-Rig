@@ -205,7 +205,6 @@ const BlockDescriptor kOctaveBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 

@@ -1176,7 +1176,7 @@ int droneRoot(const float weights[12])
 }
 
 #define TRACKED_SYNTH_TAIL                                                                                             \
-    -1, -1, false, nullptr, 24.0f, MeterStyle::Reduction, true, false, false, true
+    -1, -1, false, nullptr, 24.0f, MeterStyle::Reduction, true, false, true
 
 #define PICK_FILTER_AND_TRACK                                                                                          \
     ParamSpec { "Pick Filter", "ms", 0.0f, 60.0f, 0.0f, ParamScale::Linear },                                          \

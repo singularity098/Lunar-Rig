@@ -645,7 +645,6 @@ const BlockDescriptor kSuperSawBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -677,7 +676,6 @@ const BlockDescriptor kFmSynthBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -707,7 +705,6 @@ const BlockDescriptor kFoldSynthBlockDescriptor = {
     24.0f,
     MeterStyle::Reduction,
     true,
-    false,
     false,
     true, // poly
 };
@@ -740,7 +737,6 @@ const BlockDescriptor kAcidSynthBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -771,7 +767,6 @@ const BlockDescriptor kStringSynthBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    false,
     true, // poly
 };
 
@@ -800,7 +795,6 @@ const BlockDescriptor kChipSynthBlockDescriptor = {
     24.0f,
     MeterStyle::Reduction,
     true,
-    false,
     false,
     true, // poly
 };

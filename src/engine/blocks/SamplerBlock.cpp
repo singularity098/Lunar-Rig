@@ -461,7 +461,6 @@ const BlockDescriptor kSamplerBlockDescriptor = {
     MeterStyle::Reduction,
     true,  // lookahead
     false,
-    false,
     true,  // poly
 };
 

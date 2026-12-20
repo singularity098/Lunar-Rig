@@ -13,7 +13,6 @@
 #include "engine/dsp/PitchShifter.hpp"
 #include "engine/dsp/PitchTracker.hpp"
 #include "engine/dsp/Smoother.hpp"
-#include "engine/dsp/SpectralShifter.hpp"
 #include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
@@ -29,24 +28,12 @@ constexpr double kMaxWindowMs = 120.0;
 
 // What the pitch blocks share: a delay line per channel and N voices per channel reading it, a period finder and a
 // pitch tracker on the mono input (so windows can be pitch-synchronous), a tone filter per channel, the window.
-//
-// HQ mode (block config "hq": true, at the "hqLatency" step; BlockDescriptor::hq shows the panel's Quality menu): each
-// voice is a spectral shifter (dsp/SpectralShifter.hpp) instead, and the dry signal is delayed to match; the block
-// reports that latency.
-// Blocks process in chunks of kChunk samples: beginChunk() runs the HQ voices over the chunk, then per sample dryIn()
-// gives the dry sample (delayed in HQ; in the standard mode it also feeds the delay line) and voice() a voice's
-// output. In HQ a voice's ratio takes effect from the next chunk (0.7 ms later). Voices a block marks inactive
-// (setVoiceActive(): level at zero) are skipped in HQ, which saves their CPU; they start afresh when turned up.
+// Blocks process in chunks of kChunk samples (the per-chunk work some do, like the Harmonizer's notes); per sample
+// dryIn() gives the dry sample (and feeds the delay line) and voice() a voice's output.
 template <int N>
 class PitchBase : public Block {
 public:
     static constexpr uint32_t kChunk = 32;
-
-    PitchBase()
-    {
-        std::fill(std::begin(fHqActive), std::end(fHqActive), true);
-        std::fill(std::begin(fHqRatio), std::end(fHqRatio), 1.0);
-    }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
@@ -56,20 +43,10 @@ public:
         fMaxWindow = static_cast<float>(kMaxWindowMs / 1000.0 * sampleRate);
         fTracker.prepare(sampleRate);
         fFinder.prepare(sampleRate);
-        if (fHq)
-            prepareHq();
         updateWindow();
         updateTone();
         reset();
     }
-
-    bool configure(const nlohmann::json& config) override
-    {
-        configureHq(config);
-        return true;
-    }
-
-    uint32_t latency() const override { return hqLatency(); }
 
     void reset() override
     {
@@ -79,91 +56,23 @@ public:
         {
             fLines[ch].reset();
             fTone[ch].reset();
-            fHqDry[ch].reset();
             for (int v = 0; v < N; ++v)
                 fVoices[ch][v].reset(fWindow, 0.25 * v); // voices start at different points, so they don't jump together
-        }
-        for (int v = 0; v < N; ++v)
-        {
-            fHqVoices[v].reset();
-            fHqIdle[v] = false;
         }
     }
 
 protected:
-    // Non-RT: reads "hq" from a block config (prepare() has already run)
-    void configureHq(const nlohmann::json& config)
-    {
-        fHq = hqFromConfig(config);
-        fHqLatencyMs = hqLatencyFromConfig(config);
-        if (fHq)
-            prepareHq();
-        reset();
-    }
-
-    uint32_t hqLatency() const { return fHq ? fHqVoices[0].latency() : 0; }
-    // where a ratio set now takes effect, in whole chunks behind the input
-    uint32_t hqRatioDelayChunks() const { return fHq ? (fHqVoices[0].inputLatency() + kChunk / 2) / kChunk : 0; }
-    bool hq() const { return fHq; }
-
-    void setVoiceActive(int v, bool active) { fHqActive[v] = active; }
-
-    // RT: call at the start of each chunk, io[..][start, start + n), n <= kChunk
-    void beginChunk(float* const* io, uint32_t numChannels, uint32_t start, uint32_t n)
-    {
-        fChunkStart = start;
-        if (!fHq)
-            return;
-        const uint32_t delay = hqLatency() + 1; // read(1) is the sample just written
-        const float* in[2];
-        for (uint32_t ch = 0; ch < numChannels; ++ch)
-        {
-            for (uint32_t i = 0; i < n; ++i)
-            {
-                fHqIn[ch][i] = io[ch][start + i];
-                fHqDry[ch].write(fHqIn[ch][i]);
-                fHqDryOut[ch][i] = fHqDry[ch].read(delay);
-            }
-            in[ch] = fHqIn[ch];
-        }
-        for (int v = 0; v < N; ++v)
-        {
-            float* out[2] = { fHqWet[v][0], fHqWet[v][1] };
-            if (!fHqActive[v])
-            {
-                for (uint32_t ch = 0; ch < numChannels; ++ch)
-                    std::fill(out[ch], out[ch] + n, 0.0f);
-                fHqIdle[v] = true;
-                continue;
-            }
-            if (fHqIdle[v])
-            {
-                fHqVoices[v].reset();
-                fHqIdle[v] = false;
-            }
-            fHqVoices[v].setRatio(fHqRatio[v]);
-            fHqVoices[v].process(in, out, numChannels, n);
-        }
-    }
-
-    // RT: the dry sample at buffer position i (delayed by the latency in HQ); call once per channel and sample
+    // RT: the dry sample at buffer position i ; call once per channel and sample
     float dryIn(float* const* io, uint32_t ch, uint32_t i)
     {
-        if (fHq)
-            return fHqDryOut[ch][i - fChunkStart];
         const float x = io[ch][i];
         fLines[ch].write(x);
         return x;
     }
 
     // RT: voice v's output at buffer position i, at `ratio`; after dryIn() for this channel and sample
-    float voice(uint32_t ch, int v, uint32_t i, double ratio, float window)
+    float voice(uint32_t ch, int v, double ratio, float window)
     {
-        if (fHq)
-        {
-            fHqRatio[v] = ratio;
-            return fHqWet[v][ch][i - fChunkStart];
-        }
         return fVoices[ch][v].read(fLines[ch], ratio, window);
     }
 
@@ -189,8 +98,8 @@ protected:
     // setting
     float track(float in)
     {
-        if (fHq || fFixedWindow)
-            return fWindow; // no splices to line up, or always the fixed Window, whatever is played
+        if (fFixedWindow)
+            return fWindow; // always the fixed Window, whatever is played
         fTracker.process(in);
         fFinder.process(in);
         double period = fFinder.period();
@@ -206,14 +115,6 @@ protected:
     PitchVoice fVoices[2][N];
 
 private:
-    void prepareHq()
-    {
-        for (SpectralShifter& shifter : fHqVoices)
-            shifter.prepare(fSampleRate, fHqLatencyMs);
-        for (DelayLine& line : fHqDry)
-            line.prepare(fHqVoices[0].latency() + 8);
-    }
-
     void updateWindow() { fWindow = std::min(static_cast<float>(fWindowMs / 1000.0 * fSampleRate), fMaxWindow); }
 
     void updateTone()
@@ -232,18 +133,6 @@ private:
     Biquad fTone[2];
     PitchTracker fTracker;
     PeriodFinder fFinder;
-
-    bool fHq = false;
-    int fHqLatencyMs = kHqLegacyLatencyMs;
-    SpectralShifter fHqVoices[N];
-    DelayLine fHqDry[2];
-    float fHqIn[2][kChunk] {};
-    float fHqDryOut[2][kChunk] {};
-    float fHqWet[N][2][kChunk] {};
-    double fHqRatio[N] {};
-    bool fHqActive[N] {};
-    bool fHqIdle[N] {};
-    uint32_t fChunkStart = 0;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -294,9 +183,6 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (int v = 0; v < 2; ++v)
-                setVoiceActive(v, fLevel[v].target() > 0.0f || fLevel[v].value() > 1e-4f);
-            beginChunk(io, numChannels, start, n);
             for (uint32_t i = start; i < start + n; ++i)
             {
                 const float levels[2] = { fLevel[0].next(), fLevel[1].next() };
@@ -308,7 +194,7 @@ public:
                     float wet = 0.0f;
                     for (int v = 0; v < 2; ++v)
                     {
-                        const float y = voice(ch, v, i, ratios[v], window); // keep each voice moving
+                        const float y = voice(ch, v, ratios[v], window); // keep each voice moving
                         wet += y * levels[v];
                     }
                     io[ch][i] = x * dry + tone(ch, wet);
@@ -376,7 +262,6 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            beginChunk(io, numChannels, start, n);
             for (uint32_t i = start; i < start + n; ++i)
             {
                 const double ratio = semitonesToRatio(fInterval * fPosition.next());
@@ -384,7 +269,7 @@ public:
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
                     const float x = dryIn(io, ch, i);
-                    const float wet = voice(ch, 0, i, ratio, window);
+                    const float wet = voice(ch, 0, ratio, window);
                     io[ch][i] = fHarmony ? 0.7071f * (x + wet) : wet;
                 }
             }
@@ -530,9 +415,6 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            setVoiceActive(0, shifts || detuned);
-            setVoiceActive(1, detuned);
-            beginChunk(io, numChannels, start, n);
             for (uint32_t i = start; i < start + n; ++i)
             {
                 const float in = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
@@ -563,9 +445,9 @@ public:
                     float shifted = x;
                     if (shifts || detuned)
                     {
-                        shifted = voice(ch, 0, i, ratio, window);
+                        shifted = voice(ch, 0, ratio, window);
                         if (detuned)
-                            shifted = 0.7071f * (shifted + voice(ch, 1, i, ratio2, window));
+                            shifted = 0.7071f * (shifted + voice(ch, 1, ratio2, window));
                     }
                     float wet = shifted * ringGain;
                     if (mode.dry)
@@ -688,9 +570,6 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (int v = 0; v < 4; ++v)
-                setVoiceActive(v, fLevel[v].target() > 0.0f || fLevel[v].value() > 1e-4f);
-            beginChunk(io, numChannels, start, n);
             for (uint32_t i = start; i < start + n; ++i)
             {
                 float levels[4];
@@ -704,7 +583,7 @@ public:
                     float wet = 0.0f;
                     for (int v = 0; v < 4; ++v)
                     {
-                        const float y = voice(ch, v, i, kPolyRatios[v], window);
+                        const float y = voice(ch, v, kPolyRatios[v], window);
                         wet += y * levels[v];
                     }
                     io[ch][i] = x * dry + tone(ch, wet);
@@ -759,7 +638,6 @@ public:
             s.prepare(sampleRate, 0.015);
         fInput.prepare(sampleRate);
         PitchBase::prepare(sampleRate, maxFrames);
-        resizeHistory();
         fSnap = true;
     }
 
@@ -783,12 +661,10 @@ public:
     bool configure(const nlohmann::json& config) override
     {
         fInput.configure(config);
-        configureHq(config);
-        resizeHistory();
         return true;
     }
 
-    uint32_t latency() const override { return fInput.latency() + hqLatency(); }
+    uint32_t latency() const override { return fInput.latency(); }
 
     void setRigInput(const float* const* input, uint32_t numChannels) override { fInput.setRig(input, numChannels); }
 
@@ -803,8 +679,7 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            // first the played notes over the chunk (io[..][i] is delayed by the lookahead from here on), so the HQ
-            // voices get the delayed input
+            // first the played notes over the chunk (io[..][i] is delayed by the lookahead from here on)
             for (uint32_t i = start; i < start + n; ++i)
             {
                 const NoteTracker::Note& played = fInput.process(io, numChannels, i);
@@ -819,15 +694,11 @@ public:
                 for (int v = 0; v < 2; ++v)
                     fShifts[v][i - start] = fShift[v].next();
             }
-            const auto& delayed = advanceHistory(fShifts[0][n - 1], fShifts[1][n - 1]);
-            for (int v = 0; v < 2; ++v)
-                setVoiceActive(v, fLevel[v].target() > 0.0f || fLevel[v].value() > 1e-4f);
-            beginChunk(io, numChannels, start, n);
             for (uint32_t i = start; i < start + n; ++i)
             {
                 double ratios[2];
                 for (int v = 0; v < 2; ++v)
-                    ratios[v] = semitonesToRatio(hq() ? delayed[v] : fShifts[v][i - start]);
+                    ratios[v] = semitonesToRatio(fShifts[v][i - start]);
                 const float levels[2] = { fLevel[0].next(), fLevel[1].next() };
                 const float dry = fDry.next();
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
@@ -835,7 +706,7 @@ public:
                     const float x = dryIn(io, ch, i);
                     float wet = 0.0f;
                     for (int v = 0; v < 2; ++v)
-                        wet += voice(ch, v, i, ratios[v], fWindows[i - start]) * levels[v];
+                        wet += voice(ch, v, ratios[v], fWindows[i - start]) * levels[v];
                     io[ch][i] = x * dry + wet;
                 }
             }
@@ -846,32 +717,13 @@ public:
     {
         PitchBase::reset();
         fInput.reset();
-        std::fill(fShiftHistory.begin(), fShiftHistory.end(), std::array<float, 2> { 0.0f, 0.0f });
-        fHistoryPos = 0;
         fSnap = true;
     }
 
 private:
-    // Non-RT. HQ: the shifts wait until the shifter's processing point reaches the audio they were found in
-    void resizeHistory()
-    {
-        fShiftHistory.assign(hqRatioDelayChunks() + 1, { 0.0f, 0.0f });
-        fHistoryPos = 0;
-    }
-
-    // Pushes this chunk's shifts and returns those from hqRatioDelayChunks() chunks ago
-    const std::array<float, 2>& advanceHistory(float shift0, float shift1)
-    {
-        fShiftHistory[fHistoryPos] = { shift0, shift1 };
-        fHistoryPos = (fHistoryPos + 1) % fShiftHistory.size();
-        return fShiftHistory[fHistoryPos]; // the oldest
-    }
-
     TrackedInput fInput;
     float fWindows[kChunk] {};
     float fShifts[2][kChunk] {};
-    std::vector<std::array<float, 2>> fShiftHistory = std::vector<std::array<float, 2>>(1);
-    size_t fHistoryPos = 0;
     int fKey = 0;
     int fScale = 0;
     int fSteps[2] = { 2, 4 };
@@ -922,12 +774,9 @@ public:
         // stereo: the up voice leans left and the down voice right
         const float width = numChannels > 1 ? fWidth : 0.0f;
         const float near = 0.5f + 0.5f * width, far = 0.5f - 0.5f * width;
-        setVoiceActive(0, fVoiceMode != 2);
-        setVoiceActive(1, fVoiceMode != 1);
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            beginChunk(io, numChannels, start, n);
             for (uint32_t i = start; i < start + n; ++i)
             {
                 const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
@@ -936,8 +785,8 @@ public:
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
                     const float x = dryIn(io, ch, i);
-                    const float up = voice(ch, 0, i, ratios[0], window);
-                    const float down = voice(ch, 1, i, ratios[1], window);
+                    const float up = voice(ch, 0, ratios[0], window);
+                    const float down = voice(ch, 1, ratios[1], window);
                     float wet;
                     switch (fVoiceMode)
                     {
@@ -974,7 +823,6 @@ constexpr double kOrganDuckMs = 4.0;
 
 class OrganBlock : public PitchBase<4> {
 public:
-    // no HQ mode: its swell and steps follow the input as it arrives
     bool configure(const nlohmann::json& /*config*/) override { return true; }
 
     OrganBlock()
@@ -1095,7 +943,6 @@ constexpr double kArpGateMs = 3.0; // each step's edges, so they don't click
 
 class ArpeggiatorBlock : public PitchBase<1> {
 public:
-    // no HQ mode: its swell and steps follow the input as it arrives
     bool configure(const nlohmann::json& /*config*/) override { return true; }
 
     ArpeggiatorBlock() { fMix.snap(1.0f); }
@@ -1481,7 +1328,6 @@ const BlockDescriptor kPitchShifterBlockDescriptor = {
     MeterStyle::Reduction,
     false,
     false,
-    true, // hq
 };
 
 const BlockDescriptor kWhammyBlockDescriptor = {
@@ -1505,7 +1351,6 @@ const BlockDescriptor kWhammyBlockDescriptor = {
     MeterStyle::Reduction,
     false,
     false,
-    true, // hq
 };
 
 const BlockDescriptor kLaserWhammyBlockDescriptor = {
@@ -1538,7 +1383,6 @@ const BlockDescriptor kLaserWhammyBlockDescriptor = {
     MeterStyle::Reduction,
     false,
     false,
-    true, // hq
 };
 
 const BlockDescriptor kPolyOctaveBlockDescriptor = {
@@ -1564,7 +1408,6 @@ const BlockDescriptor kPolyOctaveBlockDescriptor = {
     MeterStyle::Reduction,
     false,
     false,
-    true, // hq
 };
 
 } // namespace xythos
@@ -1596,7 +1439,6 @@ const BlockDescriptor kHarmonizerBlockDescriptor = {
     MeterStyle::Reduction,
     true,
     false,
-    true, // hq
     true, // poly
 };
 
@@ -1625,7 +1467,6 @@ const BlockDescriptor kDetuneBlockDescriptor = {
     MeterStyle::Reduction,
     false,
     false,
-    true, // hq
 };
 
 const BlockDescriptor kOrganBlockDescriptor = {
