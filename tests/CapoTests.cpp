@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 singularity098
+
+#include <doctest/doctest.h>
+
+#include "TestSupport.hpp"
+#include "engine/Engine.hpp"
+#include "engine/dsp/CapoShifter.hpp"
+#include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/PitchShifter.hpp"
+#include "state/ChainMigration.hpp"
+#include "state/Preset.hpp"
+
+#include <algorithm>
+
+#include <cmath>
+#include <random>
+#include <vector>
+
+using namespace xythos;
+
+namespace {
+
+constexpr double kRate = 48000.0;
+
+// A guitar-like note: harmonics with a little inharmonicity, each decaying (a slower decay than a real string, so the
+// sustain is long enough to measure)
+std::vector<float> pluck(double hz, double seconds, double start = 0.0, double gain = 0.3, uint32_t seed = 1)
+{
+    std::mt19937 rng(seed);
+    std::uniform_real_distribution<double> phase(0.0, 2.0 * M_PI);
+    std::vector<float> x(static_cast<size_t>(seconds * kRate));
+    for (int h = 1; h <= 24 && h * hz < 12000.0; ++h)
+    {
+        const double f = h * hz * std::sqrt(1.0 + 1e-4 * h * h), a = gain / h, tau = 4.0 / (1.0 + 0.2 * h);
+        const double p = phase(rng);
+        for (size_t i = static_cast<size_t>(start * kRate); i < x.size(); ++i)
+        {
+            const double t = static_cast<double>(i) / kRate - start;
+            x[i] += static_cast<float>(a * std::exp(-t / tau) * std::min(t / 0.002, 1.0) * std::sin(2.0 * M_PI * f * t + p));
+        }
+    }
+    return x;
+}
+
+std::vector<float> chord(std::initializer_list<int> midiNotes, double seconds)
+{
+    std::vector<float> x(static_cast<size_t>(seconds * kRate));
+    uint32_t seed = 1;
+    for (const int note : midiNotes)
+    {
+        const auto n = pluck(440.0 * std::exp2((note - 69) / 12.0), seconds, 0.0, 0.12, seed++);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] += n[i];
+    }
+    return x;
+}
+
+void runCapo(CapoShifter& capo, std::vector<float>& x, uint32_t buffer = 128)
+{
+    for (size_t i = 0; i < x.size(); i += buffer)
+    {
+        float* io[1] = { x.data() + i };
+        capo.process(io, 1, static_cast<uint32_t>(std::min<size_t>(buffer, x.size() - i)));
+    }
+}
+
+// The amplitude of the component at `hz` over [from, to) (a Hann-windowed DFT bin)
+double toneAt(const std::vector<float>& x, double hz, size_t from, size_t to)
+{
+    double re = 0.0, im = 0.0;
+    const auto n = static_cast<double>(to - from);
+    for (size_t i = from; i < to; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos(2.0 * M_PI * static_cast<double>(i - from) / n);
+        const double angle = 2.0 * M_PI * hz * static_cast<double>(i) / kRate;
+        re += w * x[i] * std::cos(angle);
+        im -= w * x[i] * std::sin(angle);
+    }
+    return 4.0 * std::sqrt(re * re + im * im) / n;
+}
+
+// How much a note's level wobbles: the spread (dB) of the component at `hz` over 100 ms frames (every 50 ms) from
+// `from` to `to`, after taking out its steady decay (a straight-line fit in dB)
+double wobbleDb(const std::vector<float>& x, double hz, size_t from, size_t to)
+{
+    const size_t frame = 4800;
+    std::vector<double> db;
+    for (size_t i = from; i + frame <= to; i += frame / 2)
+        db.push_back(20.0 * std::log10(toneAt(x, hz, i, i + frame) + 1e-12));
+    const double n = static_cast<double>(db.size());
+    double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+    for (size_t k = 0; k < db.size(); ++k)
+    {
+        sx += k;
+        sy += db[k];
+        sxx += static_cast<double>(k) * k;
+        sxy += k * db[k];
+    }
+    const double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx), offset = (sy - slope * sx) / n;
+    double spread = 0.0;
+    for (size_t k = 0; k < db.size(); ++k)
+        spread += std::pow(db[k] - (offset + slope * k), 2.0);
+    return std::sqrt(spread / n);
+}
+
+double midiHz(int note)
+{
+    return 440.0 * std::exp2((note - 69) / 12.0);
+}
+
+} // namespace
+
+TEST_CASE("capo at 0 passes the input straight through, with no delay")
+{
+    CapoShifter capo;
+    capo.prepare(kRate);
+    auto x = chord({ 40, 47, 52 }, 0.5);
+    const auto input = x;
+    runCapo(capo, x);
+    for (size_t i = 0; i < x.size(); ++i)
+        REQUIRE(x[i] == input[i]);
+    CHECK_FALSE(capo.shifting());
+}
+
+TEST_CASE("capo shifts single notes and chords to the right pitch")
+{
+    for (const int semitones : { -1, -2, -5, 2, 12, -12 })
+    {
+        CAPTURE(semitones);
+        CapoShifter capo;
+        capo.prepare(kRate);
+        capo.setRatio(std::exp2(semitones / 12.0));
+        auto x = pluck(196.0, 1.5);
+        runCapo(capo, x);
+        const double target = 196.0 * std::exp2(semitones / 12.0);
+        const double shifted = toneAt(x, target, 24000, 72000), original = toneAt(x, 196.0, 24000, 72000);
+        CHECK(shifted > 0.15);
+        if (semitones != -12) // an octave down, the old fundamental is the new second harmonic
+            CHECK(shifted > 10.0 * original);
+    }
+}
+
+TEST_CASE("capo doesn't warble on low notes or chords, as the old shifter did")
+{
+    // single notes and chords, each note's fundamental (the chords' lowest three) watched for wobble
+    const std::vector<std::vector<int>> cases = {
+        { 40 }, { 33 }, { 43 }, { 48 },                                   // low E, drop A, G2, C3
+        { 40, 47, 52 }, { 33, 40, 45 }, { 42, 49, 54 }, { 48, 55, 60 },  // power chords
+        { 48, 52, 55, 60, 64 }, { 40, 47, 52, 56, 59, 64 }, { 45, 52, 57, 60, 64 }, // open C, E, A minor
+    };
+    double total = 0.0, oldTotal = 0.0;
+    for (const std::vector<int>& notes : cases)
+    {
+        std::vector<float> input;
+        if (notes.size() == 1)
+            input = pluck(midiHz(notes[0]), 2.5);
+        else
+        {
+            input.assign(static_cast<size_t>(2.5 * kRate), 0.0f);
+            uint32_t seed = 1;
+            for (const int note : notes)
+            {
+                const auto n = pluck(midiHz(note), 2.5, 0.0, 0.12, seed++);
+                for (size_t i = 0; i < input.size(); ++i)
+                    input[i] += n[i];
+            }
+        }
+        for (const int semitones : { -1, -2, 2 })
+        {
+            CAPTURE(notes[0]);
+            CAPTURE(notes.size());
+            CAPTURE(semitones);
+            const double ratio = std::exp2(semitones / 12.0);
+            CapoShifter capo;
+            capo.prepare(kRate);
+            capo.setRatio(ratio);
+            auto x = input;
+            runCapo(capo, x);
+
+            // the old Capo: a delay-line voice with its two taps half of a 50 ms window apart
+            DelayLine line;
+            line.prepare(static_cast<size_t>(0.12 * kRate) + 8);
+            PitchVoice voice;
+            const auto window = static_cast<float>(0.05 * kRate);
+            voice.reset(window);
+            auto old = input;
+            for (float& s : old)
+            {
+                line.write(s);
+                s = voice.read(line, ratio, window);
+            }
+            for (size_t k = 0; k < std::min<size_t>(3, notes.size()); ++k)
+            {
+                const double hz = midiHz(notes[k]) * ratio;
+                const double wobble = wobbleDb(x, hz, 19200, 115200), oldWobble = wobbleDb(old, hz, 19200, 115200);
+                total += wobble;
+                oldTotal += oldWobble;
+                if (notes.size() == 1)
+                    CHECK(wobble < 0.2); // a single note is a clean resampling between in-phase splices
+            }
+        }
+    }
+    MESSAGE("each note's wobble, all together: ", total, " dB (the old shifter: ", oldTotal, " dB)");
+    CHECK(total < 0.65 * oldTotal);
+}
+
+TEST_CASE("capo shifting down: a new note's attack comes through within a few milliseconds")
+{
+    // a note that rings long enough for the delay to grow, then a pause, then a new note
+    for (const int semitones : { -1, -2, -5 })
+    {
+        CAPTURE(semitones);
+        std::vector<float> x = pluck(110.0, 1.2);
+        for (size_t i = static_cast<size_t>(0.9 * kRate); i < x.size(); ++i)
+            x[i] = 0.0f;
+        const auto second = pluck(146.8, 1.6, 1.2);
+        x.resize(second.size(), 0.0f);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] += second[i];
+        CapoShifter capo;
+        capo.prepare(kRate);
+        capo.setRatio(std::exp2(semitones / 12.0));
+        runCapo(capo, x);
+        const auto attack = static_cast<size_t>(1.2 * kRate);
+        size_t heard = attack;
+        while (heard < x.size() && std::fabs(x[heard]) < 0.05f)
+            ++heard;
+        const double lateMs = static_cast<double>(heard - attack) / kRate * 1000.0;
+        CAPTURE(lateMs);
+        CHECK(lateMs < 5.0);
+    }
+}
+
+TEST_CASE("capo keeps stereo channels together, stays quiet for silence and doesn't allocate")
+{
+    CapoShifter capo;
+    capo.prepare(kRate);
+    capo.setRatio(std::exp2(-2.0 / 12.0));
+    auto left = chord({ 40, 47, 52, 56, 59, 64 }, 1.0);
+    auto right = left;
+    {
+        testing::AllocationGuard guard;
+        for (size_t i = 0; i < left.size(); i += 64)
+        {
+            float* io[2] = { left.data() + i, right.data() + i };
+            capo.process(io, 2, 64);
+        }
+        CHECK(guard.count() == 0);
+    }
+    for (size_t i = 0; i < left.size(); ++i)
+        REQUIRE(left[i] == right[i]);
+    for (const float s : left)
+        REQUIRE(std::isfinite(s));
+
+    CapoShifter quiet;
+    quiet.prepare(kRate);
+    quiet.setRatio(std::exp2(3.0 / 12.0));
+    std::vector<float> silence(48000, 0.0f);
+    runCapo(quiet, silence);
+    for (const float s : silence)
+        REQUIRE(s == 0.0f);
+}
+
+TEST_CASE("capo back to 0 returns to the dry input with no delay")
+{
+    CapoShifter capo;
+    capo.prepare(kRate);
+    capo.setRatio(std::exp2(-2.0 / 12.0));
+    auto x = pluck(110.0, 1.0);
+    runCapo(capo, x);
+    CHECK(capo.shifting());
+    capo.setRatio(1.0);
+    auto y = pluck(110.0, 0.2, 0.0, 0.3, 9);
+    const auto input = y;
+    runCapo(capo, y);
+    CHECK_FALSE(capo.shifting());
+    for (size_t i = 1000; i < y.size(); ++i) // after the crossfade
+        REQUIRE(y[i] == input[i]);
+}
+
+TEST_CASE("capo at other sample rates")
+{
+    for (const double rate : { 44100.0, 96000.0, 192000.0 })
+    {
+        CAPTURE(rate);
+        CapoShifter capo;
+        capo.prepare(rate);
+        capo.setRatio(std::exp2(-2.0 / 12.0));
+        std::vector<float> x(static_cast<size_t>(rate));
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = static_cast<float>(0.3 * std::sin(2.0 * M_PI * 220.0 * static_cast<double>(i) / rate));
+        for (size_t i = 0; i < x.size(); i += 256)
+        {
+            float* io[1] = { x.data() + i };
+            capo.process(io, 1, static_cast<uint32_t>(std::min<size_t>(256, x.size() - i)));
+        }
+        // the shifted tone, by counting zero crossings over the second half
+        size_t crossings = 0;
+        for (size_t i = x.size() / 2 + 1; i < x.size(); ++i)
+            crossings += (x[i - 1] < 0.0f) != (x[i] < 0.0f);
+        const double hz = static_cast<double>(crossings) / 2.0 / 0.5;
+        CHECK(hz == doctest::Approx(220.0 * std::exp2(-2.0 / 12.0)).epsilon(0.02));
+    }
+}
+
+TEST_CASE("the engine's capo: the chain hears the shift, the tuner the guitar")
+{
+    Engine engine { testing::testRegistry() };
+    constexpr uint32_t buffer = 256;
+    engine.prepare(kRate, buffer);
+    engine.setParameter(kParamLimiter, 0.0f);
+    engine.setParameter(kParamCapo, -12.0f);
+    engine.setParameter(kParamTuner, 1.0f);
+    engine.setParameter(kParamTunerMute, 0.0f);
+    std::vector<float> in(buffer * 188), outL(in.size()), outR(in.size());
+    for (size_t i = 0; i < in.size(); ++i)
+        in[i] = static_cast<float>(0.3 * std::sin(2.0 * M_PI * 440.0 * static_cast<double>(i) / kRate));
+    for (size_t i = 0; i < in.size(); i += buffer)
+    {
+        const float* inputs[2] = { in.data() + i, in.data() + i };
+        float* outputs[2] = { outL.data() + i, outR.data() + i };
+        engine.process(inputs, outputs, buffer);
+    }
+    CHECK(toneAt(outL, 220.0, 24000, 48000) > 10.0 * toneAt(outL, 440.0, 24000, 48000));
+    engine.analyzeTuner();
+    CHECK(engine.getParameter(kParamTunerFrequency) == doctest::Approx(440.0).epsilon(0.01));
+}
+
+TEST_CASE("Capo blocks are retired: the first one on gives the global capo its shift")
+{
+    const ParamSpec shift { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Stepped };
+    const ParamSpec fine { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear };
+    auto capoBlock = [&](int slot, float semitones, float cents, bool bypass) {
+        BlockState block;
+        block.typeId = kRetiredCapoType;
+        block.slot = slot;
+        block.bypass = bypass;
+        block.params[0] = shift.toNormalized(semitones);
+        block.params[1] = fine.toNormalized(cents);
+        return block;
+    };
+
+    ChainState chain;
+    BlockState gain;
+    gain.typeId = "test.gain";
+    gain.slot = 0;
+    chain.blocks.push_back(gain);
+    chain.blocks.push_back(capoBlock(1, -2.0f, 0.0f, true));
+    chain.blocks.push_back(capoBlock(2, -3.0f, 10.0f, false));
+    chain.blocks.push_back(capoBlock(3, 5.0f, 0.0f, false));
+    chain.midi.push_back({ 0, 20, slotParam(2, 0), false });
+    chain.midi.push_back({ 0, 21, slotParam(2, 1), false });
+    chain.midi.push_back({ 0, 22, slotParam(2, 2), false }); // its Dry: gone
+    chain.midi.push_back({ 0, 23, slotBypassParam(2), false });
+    chain.midi.push_back({ 0, 24, slotParam(0, 0), false });
+
+    const std::optional<CapoSettings> settings = retireCapos(chain);
+    REQUIRE(settings);
+    CHECK(settings->semitones == -3.0f);
+    CHECK(settings->cents == doctest::Approx(10.0f));
+    REQUIRE(chain.blocks.size() == 1);
+    CHECK(chain.blocks[0].typeId == "test.gain");
+    REQUIRE(chain.midi.size() == 3);
+    CHECK(chain.midi[0].param == kParamCapo);
+    CHECK(chain.midi[1].param == kParamCapoFine);
+    CHECK(chain.midi[2].param == slotParam(0, 0));
+    CHECK(chain.validate(testing::testRegistry()));
+
+    // a bypassed one alone gives 0, as it sounded; no Capo, nothing
+    ChainState off;
+    off.blocks.push_back(capoBlock(4, -2.0f, 0.0f, true));
+    const std::optional<CapoSettings> zero = retireCapos(off);
+    REQUIRE(zero);
+    CHECK(zero->semitones == 0.0f);
+    CHECK(off.blocks.empty());
+    ChainState none;
+    none.blocks.push_back(gain);
+    CHECK_FALSE(retireCapos(none));
+}
+
+TEST_CASE("the capo is a MIDI-mappable global, not in presets")
+{
+    CHECK(isMidiMappable(kParamCapo));
+    CHECK(isMidiMappable(kParamCapoFine));
+    CHECK(globalParamSpec(kParamCapo).def == 0.0f);
+    CHECK(globalParamSpec(kParamCapoFine).def == 0.0f);
+    CHECK(std::string(globalParamSpec(kParamCapo).symbol) == "capo");
+    const std::vector<uint32_t>& inPresets = presetGlobalParams();
+    CHECK(std::find(inPresets.begin(), inPresets.end(), kParamCapo) == inPresets.end());
+    CHECK(std::find(inPresets.begin(), inPresets.end(), kParamCapoFine) == inPresets.end());
+}

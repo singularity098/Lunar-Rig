@@ -8,6 +8,7 @@
 #include "engine/Params.hpp"
 #include "engine/ParallelWorker.hpp"
 #include "engine/SpscQueue.hpp"
+#include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Limiter.hpp"
 #include "engine/dsp/Meter.hpp"
@@ -267,6 +268,7 @@ private:
     uint32_t fJobChannelsOut = 0;              // branch B's channels after it
     ToneStack fToneStack;
     Limiter fLimiter;
+    CapoShifter fCapo; // the global capo, before the chain
     Tuner fTuner;
     Metronome fMetronome;
     // The global looper (owner, 2026-11-01): after the output level, so it records what's heard and plays on whatever

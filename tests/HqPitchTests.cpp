@@ -86,7 +86,7 @@ std::vector<std::vector<float>> harmonicNote(double hz, size_t length)
 
 const BlockDescriptor* const kHqBlocks[] = { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
                                              &kPolyOctaveBlockDescriptor,   &kHarmonizerBlockDescriptor,
-                                             &kDetuneBlockDescriptor,       &kCapoBlockDescriptor,
+                                             &kDetuneBlockDescriptor,
                                              &kShimmerBlockDescriptor,      &kPitchDelayBlockDescriptor,
                                              &kLaserWhammyBlockDescriptor };
 

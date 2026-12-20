@@ -150,6 +150,9 @@ const GlobalParamSpec kNewestParams[] = {
     { "Preset Program",      "preset_pc",       "",    0.0f,   16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
     { "Learnt Export",       "learnt_export",   "",    0.0f,   8388607.0f, 0.0f, kParamFlagInteger | kParamFlagHidden },
     { "Learnt Exported",     "learnt_exported", "",    0.0f,   16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
+    // the capo (owner, 2026-12-20; was a block)
+    { "Capo",                "capo",            "st",  -12.0f, 12.0f,  0.0f,   kParamFlagInteger },
+    { "Capo Fine",           "capo_fine",       "ct",  -50.0f, 50.0f,  0.0f,   kParamFlagNone },
 };
 static_assert(sizeof(kNewestParams) / sizeof(kNewestParams[0]) == kParamCount - kParamSlotLatchEnd);
 

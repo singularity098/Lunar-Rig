@@ -158,6 +158,11 @@ enum LaterParam : uint32_t {
     kParamLearntExport,
     kParamLearntExported,
 
+    // The capo (owner, 2026-12-20; was a block): the whole rig shifted by whole semitones plus Fine, before the chain
+    // (dsp/CapoShifter.hpp). Not in presets: like a real capo it belongs to the guitar, not the tone.
+    kParamCapo,             // semitones, whole
+    kParamCapoFine,         // cents
+
     kParamCount
 };
 
@@ -197,7 +202,8 @@ float midiCcToValue(uint32_t index, int ccValue);
 // Parameters a MIDI controller can be mapped to: the user-facing inputs (globals, slots and the looper's)
 constexpr bool isMidiMappable(uint32_t index)
 {
-    return index < kParamInPeakL || isSlotParam(index) || (index >= kParamLooperBase && index < kParamLooperEnd);
+    return index < kParamInPeakL || isSlotParam(index) || (index >= kParamLooperBase && index < kParamLooperEnd)
+        || index == kParamCapo || index == kParamCapoFine;
 }
 
 // What a learned Program Change does to a parameter: nothing (a knob has no use for one), flip a switch, or press a

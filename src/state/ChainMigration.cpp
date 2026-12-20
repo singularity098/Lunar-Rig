@@ -146,4 +146,39 @@ std::vector<int> retirePolyChips(ChainState& chain)
     return changed;
 }
 
+std::optional<CapoSettings> retireCapos(ChainState& chain)
+{
+    // the Capo's Shift and Fine as they were (its slots 0 and 1)
+    const ParamSpec shift { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Stepped };
+    const ParamSpec fine { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear };
+    std::optional<CapoSettings> settings;
+    bool fromOne = false; // settings came from a Capo that was on
+    for (int i = static_cast<int>(chain.blocks.size()) - 1; i >= 0; --i)
+    {
+        const BlockState& block = chain.blocks[static_cast<size_t>(i)];
+        if (block.typeId != kRetiredCapoType)
+            continue;
+        // the first one that's on wins (the loop goes from the last to the first)
+        if (!block.bypass)
+        {
+            settings = CapoSettings { shift.toValue(block.params[0]), fine.toValue(block.params[1]) };
+            fromOne = true;
+        }
+        else if (!fromOne)
+            settings = CapoSettings {};
+        for (size_t m = chain.midi.size(); m-- > 0;)
+        {
+            MidiMapping& mapping = chain.midi[m];
+            if (mapping.param == slotParam(block.slot, 0))
+                mapping.param = kParamCapo;
+            else if (mapping.param == slotParam(block.slot, 1))
+                mapping.param = kParamCapoFine;
+            else if (mapping.param >= slotBypassParam(block.slot) && mapping.param < slotBypassParam(block.slot) + kSlotParamCount)
+                chain.midi.erase(chain.midi.begin() + static_cast<std::ptrdiff_t>(m));
+        }
+        chain.remove(i);
+    }
+    return settings;
+}
+
 } // namespace xythos

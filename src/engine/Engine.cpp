@@ -131,6 +131,7 @@ void Engine::prepare(double sampleRate, uint32_t maxFrames)
     fToneStack.setGains(param(kParamBass), param(kParamMiddle), param(kParamTreble));
     fToneStack.prepare(fSampleRate);
     fLimiter.prepare(fSampleRate);
+    fCapo.prepare(fSampleRate);
     for (int branch = 0; branch < 2; ++branch)
     {
         for (int ch = 0; ch < 2; ++ch)
@@ -560,6 +561,15 @@ void Engine::processChunk(const float* const* inputs, float* const* outputs, uin
     fTunerOn = tunerOn;
     if (tunerOn)
         fTuner.push(fWork[0].data(), stereo ? fWork[1].data() : nullptr, frames);
+
+    // The capo, after the tuner (which tunes the guitar itself) and before everything that hears or follows the notes
+    fCapo.setRatio(std::exp2((std::round(param(kParamCapo)) + param(kParamCapoFine) / 100.0) / 12.0));
+    {
+        float* io[2] = { fWork[0].data(), fWork[1].data() };
+        fCapo.process(io, numChannels, frames);
+        if (silenceNonFinite(io, numChannels, frames))
+            fCapo.reset();
+    }
 
     // Song position for blocks that lock to the beat
     fSongPlaying = transport && transport->valid && transport->playing;

@@ -9,13 +9,14 @@ namespace xythos {
 
 // The pitch blocks share a delay-line pitch shifter (dsp/PitchShifter.hpp): polyphonic, zero reported latency,
 // with a slight warble; a longer Window warbles less on low notes but trails more. Config: "hq" (Pitch Shifter,
-// Whammy, Poly Octave, Harmonizer, Detune, Capo): spectral shifting instead (dsp/SpectralShifter.hpp), much cleaner,
+// Whammy, Poly Octave, Harmonizer, Detune): spectral shifting instead (dsp/SpectralShifter.hpp), much cleaner,
 // with reported latency ("hqLatency": 25 to 150 ms, the shorter the more chords and low notes smear); the Window is
 // then unused.
 //
-// Pitch Shifter, Whammy, Poly Octave, Detune and Capo splice at the fixed Window and run no pitch detection, so the
-// sound is the same whatever is played (owner, 2026-12-20; a Sync control chose between that and pitch-synchronous
-// splices from 2026-12-18, and was removed: fixed sounded more consistent).
+// Pitch Shifter, Whammy, Poly Octave and Detune splice at the fixed Window and run no pitch detection, so the sound is
+// the same whatever is played (owner, 2026-12-20; a Sync control chose between that and pitch-synchronous splices from
+// 2026-12-18, and was removed: fixed sounded more consistent). The Capo, a block until 2026-12-20, is the global capo
+// now, with its own shifter (dsp/CapoShifter.hpp).
 
 // Pitch Shifter / harmonizer: two voices at fixed intervals (whole semitones) plus a shared detune, and the dry
 // signal. One voice a few cents off is a detune chorus; +4 and +7 a major-chord harmony.
@@ -138,22 +139,6 @@ enum DetuneParam {
     kDetuneParamMix,    // %
     kDetuneParamWindow, // ms
     kDetuneParamCount
-};
-
-// Capo: shifts everything up or down by whole semitones (plus a fine offset), for drop tunings and capo positions
-// without retuning. Chords too. The dry signal is off by default. Timbre (owner, 2026-12-20, after Hypertune's)
-// gives back the pick attack the shifter's splices smear, palm mutes most of all: at each attack the dry input's
-// highs (above kCapoTimbreHz) are mixed in for the few milliseconds the attack lasts, and the shifted voice dips a
-// little under them. Pitch hardly registers in a pick's click, so the attack sounds like the guitar again.
-extern const BlockDescriptor kCapoBlockDescriptor;
-
-enum CapoParam {
-    kCapoParamShift,  // semitones, rounded
-    kCapoParamFine,   // cents
-    kCapoParamDry,    // %
-    kCapoParamWindow, // ms
-    kCapoParamTimbre, // %, the attack given back
-    kCapoParamCount
 };
 
 // Organ: the guitar turned into stacked organ pipes, with drawbar-like levels for the sub octave, the fundamental,

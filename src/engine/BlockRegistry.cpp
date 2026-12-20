@@ -160,7 +160,6 @@ const BlockRegistry& BlockRegistry::builtin()
         &kStrumBlockDescriptor,
         &kHardTuneBlockDescriptor,
         &kDetuneBlockDescriptor,
-        &kCapoBlockDescriptor,
         &kSustainerBlockDescriptor,
         &kArpeggiatorBlockDescriptor,
         &kOrganBlockDescriptor,
