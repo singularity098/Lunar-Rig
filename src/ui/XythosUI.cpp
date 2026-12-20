@@ -3730,6 +3730,8 @@ private:
         // a profile is for the mains it was learnt at: the block ignores one for the other
         if (const double mains = humProfileMains(*learnt); mains > 0.0)
             setNormalized(slotParam(block.slot, kHumParamMains), mains == 50.0 ? 1.0f : 0.0f, true);
+        // and kept as saved (owner, 2026-12-20): Hold, so nothing between notes changes it; Learn retrains
+        setNormalized(slotParam(block.slot, kHumParamLearning), 1.0f, true);
         sendChain();
         fFields[kFieldHumProfileName] = entry.name;
         if (fFocusedField == kFieldHumProfileName)
@@ -7125,9 +7127,9 @@ private:
             return { "Profile",
                      "Saves and loads hum profiles: what this block has learnt about one pickup's hum, kept under a "
                      "name (\"Boden 7 Neck\") in the hum-profiles folder of the settings folder. Load the one for the "
-                     "guitar and pickup you're playing and it takes the hum away at once, with nothing to learn. To "
-                     "make or retrain one: press Learn, don't play until the Learnt meter is full, then open this and "
-                     "Save under its name. Set Learning to Hold to keep a loaded profile exactly as it was saved." };
+                     "guitar and pickup you're playing and it takes the hum away at once, with nothing to learn: "
+                     "loading one sets Learning to Hold, so it stays exactly as it was saved. To make or retrain one: "
+                     "press Learn, don't play until the Learnt meter is full, then open this and Save under its name." };
         case Hit::HumProfileStep:
             return { hit.value < 0.0f ? "Previous profile" : "Next profile",
                      hit.value < 0.0f ? "Loads the hum profile before this one (by name), without opening the list."
