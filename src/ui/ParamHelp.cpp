@@ -1096,7 +1096,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "polyoctave", "Tone",
       "Darkens the octave voices, which smooths the up octaves and makes the sub octaves rounder. All the way "
       "up it's off." },
-    { "polyoctave", "Window", WINDOW_HELP },
 
     // Pitch Shifter
     { "pitch", "Shift 1", "How many semitones voice 1 is shifted, up to two octaves up or down. 12 is an octave." },
@@ -1113,7 +1112,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "Shifts voice 1 slightly up and voice 2 slightly down, in cents. With the shifts at 0 and a few cents of "
       "detune, you get a thick, chorus-like doubling." },
     { "pitch", "Dry", "The volume of your original signal. Turn it to 0% to hear only the shifted voices." },
-    { "pitch", "Window", WINDOW_HELP },
     { "pitch", "Tone",
       "Darkens the shifted voices, which smooths out any graininess and helps them sit behind your playing. All "
       "the way up it's off." },
@@ -1126,7 +1124,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "How far the pitch bends at 100% Position, from two octaves up to two octaves down. Dive drops three octaves." },
     { "whammy", "Mode",
       "Whammy plays only the shifted sound, for bends. Harmony adds your dry signal, for a fixed harmony." },
-    { "whammy", "Window", WINDOW_HELP },
 
     // Laser Whammy
     { "laserwhammy", "Mode",
@@ -1526,7 +1523,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "Which voices play: Both (one sharp and one flat, the richest), Up (sharp only) or Down (flat only)." },
     { "detune", "Width", WIDTH_HELP("voices") " The sharp voice leans left and the flat one right." },
     { "detune", "Mix", MIX_HELP("detuned voices") },
-    { "detune", "Window", WINDOW_HELP },
 
     // Arpeggiator
     { "arpeggiator", "Chord",

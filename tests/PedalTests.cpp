@@ -29,6 +29,7 @@
 #include "engine/blocks/TremoloBlock.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
+#include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/PitchShifter.hpp"
 #include "engine/dsp/PitchTracker.hpp"
 #include "state/ChainMigration.hpp"
@@ -1582,13 +1583,13 @@ TEST_CASE("poly octave shifts chords too")
     CHECK(sub > 0.5 * bandAt(x[0], 61.7, 48000, 96000)); // the B's sub octave
 }
 
-TEST_CASE("pitch blocks splice at the fixed Window, whatever is played")
+TEST_CASE("pitch blocks shift with the capo's shifter")
 {
-    // a Pitch Shifter's one voice is exactly a delay-line voice at the Window setting: nothing it detects changes it
+    // a Pitch Shifter's one voice is exactly a CapoShifter at its ratio (owner, 2026-12-20: the delay-line voices
+    // warbled); nothing it detects changes it
     auto block = make(kPitchShifterBlockDescriptor);
     block->setParam(kPitchParamShift1, -1.0f);
     block->setParam(kPitchParamDry, 0.0f);
-    block->setParam(kPitchParamWindow, 50.0f);
     std::vector<std::vector<float>> x(1, std::vector<float>(48000));
     std::mt19937 rng(7);
     std::uniform_real_distribution<float> noise(-0.05f, 0.05f);
@@ -1598,27 +1599,57 @@ TEST_CASE("pitch blocks splice at the fixed Window, whatever is played")
         const double hz = i < 24000 ? 110.0 : 196.0;
         x[0][i] = static_cast<float>(0.3 * std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kRate)) + noise(rng);
     }
-    const auto input = x;
+    std::vector<float> expected = x[0];
     testing::runBlock(*block, x);
 
-    DelayLine line;
-    line.prepare(static_cast<size_t>(std::ceil(0.120 * kRate)) + 8);
-    const auto window = static_cast<float>(0.050 * kRate);
-    PitchVoice voice;
-    voice.reset(static_cast<float>(0.045 * kRate)); // the block's taps start at its first window, before its settings
-
-    const double ratio = std::exp2(-1.0 / 12.0);
-    double maxError = 0.0;
-    for (size_t i = 0; i < input[0].size(); ++i)
+    CapoShifter shifter;
+    shifter.prepare(kRate);
+    shifter.setRatio(std::exp2(-1.0 / 12.0));
+    for (size_t start = 0; start < expected.size(); start += 32)
     {
-        line.write(input[0][i]);
-        const float expected = voice.read(line, ratio, window);
-        maxError = std::max(maxError, static_cast<double>(std::abs(x[0][i] - expected)));
+        float* io[1] = { expected.data() + start };
+        shifter.process(io, 1, static_cast<uint32_t>(std::min<size_t>(32, expected.size() - start)));
     }
+    double maxError = 0.0;
+    for (size_t i = 0; i < expected.size(); ++i)
+        maxError = std::max(maxError, static_cast<double>(std::abs(x[0][i] - expected[i])));
     CHECK(maxError < 1e-5);
 }
 
-TEST_CASE("pitch blocks with the fixed Window shift by their interval")
+TEST_CASE("the capo-shifter pitch blocks report no latency and hide the Window")
+{
+    for (const BlockDescriptor* type : { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
+                                         &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor })
+    {
+        CAPTURE(type->typeId);
+        auto block = make(*type);
+        CHECK(block->latency() == 0);
+        for (int p = 0; p < type->numParams; ++p)
+            if (std::string(type->params[p].name) == "Window")
+                CHECK(type->params[p].retired);
+    }
+    // the Pitch Shifter's Tone keeps its slot after the retired Window
+    CHECK(std::string(kPitchShifterBlockDescriptor.params[kPitchParamTone].name) == "Tone");
+}
+
+TEST_CASE("whammy at the heel passes the guitar straight through, and dives three octaves at the toe")
+{
+    auto block = make(kWhammyBlockDescriptor);
+    auto x = sine(440.0, 0.3f, 48000);
+    const auto input = x;
+    testing::runBlock(*block, x);
+    for (size_t i = 0; i < x[0].size(); ++i)
+        REQUIRE(x[0][i] == input[0][i]);
+
+    auto dive = make(kWhammyBlockDescriptor);
+    dive->setParam(kWhammyParamInterval, 10.0f); // Dive
+    dive->setParam(kWhammyParamPosition, 100.0f);
+    auto y = sine(880.0, 0.3f, 48000);
+    testing::runBlock(*dive, y);
+    CHECK(bandAt(y[0], 110.0, 24000, 48000) > 4.0 * bandAt(y[0], 880.0, 24000, 48000));
+}
+
+TEST_CASE("pitch blocks shift by their interval")
 {
     for (const float shift : { 12.0f, -12.0f, 7.0f })
     {

@@ -7,15 +7,15 @@
 
 namespace xythos {
 
-// The pitch blocks share a delay-line pitch shifter (dsp/PitchShifter.hpp): polyphonic, zero reported latency,
-// with a slight warble; a longer Window warbles less on low notes but trails more. (An HQ mode, spectral
-// shifting with 25 to 150 ms of latency, was removed on 2026-12-20: too much latency to play live; a saved "hq"
-// config is ignored.)
+// Pitch Shifter, Whammy, Poly Octave and Detune shift with the global capo's shifter (dsp/CapoShifter.hpp), one per
+// voice (owner, 2026-12-20: the old one warbled): every note of a chord shifted exactly, splices only where the
+// waveform matches, no pitch detection, zero reported latency. Their Window controls went (the Pitch Shifter's is
+// kept as a retired slot, so Tone keeps its host parameter).
 //
-// Pitch Shifter, Whammy, Poly Octave and Detune splice at the fixed Window and run no pitch detection, so the sound is
-// the same whatever is played (owner, 2026-12-20; a Sync control chose between that and pitch-synchronous splices from
-// 2026-12-18, and was removed: fixed sounded more consistent). The Capo, a block until 2026-12-20, is the global capo
-// now, with its own shifter (dsp/CapoShifter.hpp).
+// The other pitch blocks (Laser Whammy, Harmonizer, Organ, Arpeggiator, Sustainer) share a delay-line pitch shifter
+// (dsp/PitchShifter.hpp): polyphonic, zero reported latency, with a slight warble; a longer Window warbles less on low
+// notes but trails more. (An HQ mode, spectral shifting with 25 to 150 ms of latency, was removed on 2026-12-20: too
+// much latency to play live; a saved "hq" config is ignored.) The Capo, a block until 2026-12-20, is the global capo.
 
 // Pitch Shifter / harmonizer: two voices at fixed intervals (whole semitones) plus a shared detune, and the dry
 // signal. One voice a few cents off is a detune chorus; +4 and +7 a major-chord harmony.
@@ -28,7 +28,7 @@ enum PitchShifterParam {
     kPitchParamLevel2, // %
     kPitchParamDetune, // cents: voice 1 up, voice 2 down
     kPitchParamDry,    // %
-    kPitchParamWindow, // ms
+    kPitchParamWindow, // retired (ParamSpec::retired): the capo shifter has no window
     kPitchParamTone,   // Hz, low-pass on the voices; off at the top of the range
     kPitchParamCount
 };
@@ -41,7 +41,6 @@ enum WhammyParam {
     kWhammyParamPosition, // %
     kWhammyParamInterval, // choice: whammyIntervalSemitones()
     kWhammyParamMode,     // choice: Whammy, Harmony
-    kWhammyParamWindow,   // ms
     kWhammyParamCount
 };
 
@@ -99,7 +98,6 @@ enum PolyOctaveParam {
     kPolyOctParamUp2,  // %, two octaves up
     kPolyOctParamDry,  // %
     kPolyOctParamTone, // Hz, low-pass on the octaves; off at the top of the range
-    kPolyOctParamWindow, // ms
     kPolyOctParamCount
 };
 
@@ -135,7 +133,6 @@ enum DetuneParam {
     kDetuneParamVoices, // choice: Both, Up, Down
     kDetuneParamWidth,  // %
     kDetuneParamMix,    // %
-    kDetuneParamWindow, // ms
     kDetuneParamCount
 };
 

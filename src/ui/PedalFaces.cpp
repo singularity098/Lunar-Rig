@@ -100,7 +100,7 @@ const std::vector<FaceParams>& allFaceParams()
         { "volume", { "Volume" } },
         { "wah", { "Position", "Resonance" } },
         { "warble", { "Depth", "Rate", "Mix" } },
-        { "whammy", { "Position", "Window" } },
+        { "whammy", { "Position" } },
     };
     return table;
 }

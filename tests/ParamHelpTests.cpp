@@ -37,6 +37,8 @@ TEST_CASE("every block control has help")
         for (int i = 0; i < type->numParams; ++i)
         {
             const ParamSpec& spec = type->params[static_cast<size_t>(i)];
+            if (spec.retired)
+                continue; // not shown
             const char* help = blockParamHelp(type->typeId, spec.name);
             CAPTURE(std::string(type->typeId) + " / " + spec.name);
             REQUIRE(help != nullptr);

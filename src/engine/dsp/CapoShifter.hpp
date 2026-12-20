@@ -11,7 +11,8 @@
 namespace xythos {
 
 // The global capo's pitch shifter (owner, 2026-12-20: "not sounding so great ... a weird warble when hitting low
-// notes, and chords are bad"). A shift by a fixed ratio, polyphonic, with no reported latency.
+// notes, and chords are bad"), and since the same day the Pitch Shifter's, Whammy's, Poly Octave's and Detune's, one
+// per voice. A shift by a ratio, polyphonic, with no reported latency.
 //
 // One tap reads the input at a delay that moves by (1 - ratio) samples per sample: that alone is a perfect pitch shift
 // of everything played, chords included (it's resampling). Only when the delay leaves its range does it splice, jumping
@@ -20,20 +21,27 @@ namespace xythos {
 // delay-line shifter (PitchVoice) instead always mixed two taps half a window apart with sliding weights, a comb
 // filter that keeps changing: the warble.
 //
-// Splices are taken as soon as a good match (correlation 0.95, less the longer it waits) is a few milliseconds away, so
-// the delay stays about one period of the lowest note (a few ms on high notes, 10-20 on low ones); and shifting down, a
+// Splices are taken as soon as a good match (correlation 0.95, less the longer it waits) is a few milliseconds away
+// and the spot also matches over 35 ms (a bass note's whole period: 10 ms alone took spots a fraction of a period
+// away on low notes, undoing the shift), so the delay stays about one period of the lowest note; and shifting down, a
 // pick attack makes it jump straight to the newest input, so attacks arrive within about 3 ms. Shifting up, an attack
 // sets the delay to 10 ms, so the jumps back that shifting up needs don't repeat it.
 //
 // Tuned (2026-12-20) on 12 of the owner's recordings shifted -1, -2, -5 and +2 semitones, scored by the
-// energy-weighted spectral distance from Rubber Band's offline R3 engine: 46 against the old shifter's 103 (its 50 ms
-// window), at an average delay of 14 ms (the old one's averaged 25); and on synthetic notes and chords (13: low E, drop
-// A, power chords, open chords) by how much each note's level wobbles in 100 ms frames: 83 against 146.
+// energy-weighted spectral distance from Rubber Band's offline R3 engine: 40.7 against the old shifter's 103 (its 50
+// ms window), at an average delay of 18 ms (the old one's averaged 25); and on synthetic notes and chords (13: low E,
+// drop A, power chords, open chords) by how much each note's level wobbles in 100 ms frames, about half the old one's.
+// The first version (46, 14 ms) took a low note's waveform edges for picks and spliced bass notes by fractions of their
+// period; a steady low E shifted came out at its own pitch.
 class CapoShifter {
 public:
     static constexpr double kCrossfadeMs = 3.0;
     static constexpr double kSegmentMs = 10.0;   // how much recent waveform a splice compares
-    static constexpr double kMaxLagMs = 30.0;    // the longest jump (a low B on a bass is 32 ms; two periods of most)
+    static constexpr double kVerifyMs = 35.0;    // ... and then, for the spot it picked, over a low note's period:
+    static constexpr float kVerifyMatch = 0.9f;  // this much at first ...
+    static constexpr float kVerifyLow = 0.8f;    // ... and this much at the end of the ramp
+    static constexpr double kMaxLagMs = 40.0;    // the longest jump (a 5-string's low B is 32 ms, drop A 36)
+    static constexpr double kRampMs = 30.0;      // the delay over which the match it takes falls to kMatchLow
     static constexpr double kMinLagMs = 2.0;     // the shortest
     static constexpr double kCheckMs = 2.0;      // how often it looks for a splice while the delay is in range
     static constexpr double kUpOnsetMs = 10.0;   // shifting up: the delay an attack starts from
@@ -45,6 +53,13 @@ public:
     // cycle). The exact spot is then found on the plain input: a string's inharmonic highs would pull it off the
     // fundamental's period, a steady pitch error where splices are frequent (an octave: 11 cents).
     static constexpr float kEmphasis = 0.95f;
+    // A pick attack: the slope's fast envelope 3x its slow one, and kOnsetJump times the highest it has been lately
+    // (that peak falling over kOnsetPeakMs). A low note's waveform has a sharp edge once a period, which the fast
+    // envelope alone took for a pick every 50 ms: each jumped to the newest input, undoing the shift (an 82 Hz low E
+    // came out at its own pitch).
+    static constexpr float kOnsetJump = 3.0f;
+    static constexpr double kOnsetPeakMs = 80.0;
+    static constexpr double kOnsetRiseMs = 5.0;  // how fast that peak follows a rise
 
     // Non-RT
     void prepare(double sampleRate)
@@ -53,14 +68,16 @@ public:
         const double scale = sampleRate / 48000.0;
         fCrossfade = std::max(1, static_cast<int>(kCrossfadeMs * 0.001 * sampleRate));
         fSegment = std::max(8, static_cast<int>(kSegmentMs * 0.001 * sampleRate));
+        fVerify = std::max(fSegment, static_cast<int>(kVerifyMs * 0.001 * sampleRate));
         fMaxLag = static_cast<float>(kMaxLagMs * 0.001 * sampleRate);
+        fRamp = static_cast<float>(kRampMs * 0.001 * sampleRate);
         fMinLag = static_cast<float>(kMinLagMs * 0.001 * sampleRate);
         fUpOnset = static_cast<float>(kUpOnsetMs * 0.001 * sampleRate);
         fCheck = std::max(1, static_cast<int>(kCheckMs * 0.001 * sampleRate));
         fCoarse = std::max(1, static_cast<int>(std::lround(4.0 * scale)));
         fStride = std::max(1, static_cast<int>(std::lround(4.0 * scale)));
         // the deepest read: an up splice's candidates, beyond the onset delay, plus the segment before them
-        const double deepest = 2.0 * fCrossfade + 8.0 + fUpOnset + 2.0 * fMaxLag + fSegment + fCoarse + 16.0;
+        const double deepest = 2.0 * fCrossfade + 8.0 + fUpOnset + 2.0 * fMaxLag + fVerify + fCoarse + 16.0;
         size_t size = 1;
         while (size < static_cast<size_t>(deepest))
             size <<= 1;
@@ -76,6 +93,8 @@ public:
         fFastCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (0.001 * sampleRate)));
         fSlowCoeff = static_cast<float>(1.0 - std::exp(-1.0 / (0.05 * sampleRate)));
         fOnsetHold = static_cast<int>(0.05 * sampleRate);
+        fPeakDecay = static_cast<float>(std::exp(-1.0 / (kOnsetPeakMs * 0.001 * sampleRate)));
+        fPeakRise = static_cast<float>(1.0 - std::exp(-1.0 / (kOnsetRiseMs * 0.001 * sampleRate)));
         updateRange();
         reset();
     }
@@ -92,14 +111,15 @@ public:
         fFade = 0;
         fSince = 0;
         fFilled = 0;
-        fPrev = fFast = fSlow = 0.0f;
+        fPrev = fFast = fSlow = fPeak = 0.0f;
         fHold = 0;
     }
 
-    // RT. 1 passes the input straight through (after a short crossfade from the shifted sound).
+    // RT. 1 passes the input straight through (after a short crossfade from the shifted sound). From three octaves
+    // down (the Whammy's Dive) to two up.
     void setRatio(double ratio)
     {
-        fRatio = std::clamp(ratio, 0.25, 4.0);
+        fRatio = std::clamp(ratio, 0.125, 4.0);
         updateRange();
     }
 
@@ -220,10 +240,11 @@ private:
         if (fDelay <= fLow + fMinLag || (fSince < fCheck && !forced))
             return;
         fSince = 0;
-        const float frac = static_cast<float>(std::min((fDelay - fLow) / fMaxLag, 1.0));
+        const float frac = static_cast<float>(std::min((fDelay - fLow) / fRamp, 1.0));
         float match = 0.0f;
         const double to = search(fLow, fDelay - fMinLag, fLow, match);
-        if (forced || match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac)
+        if (forced || (match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac
+                       && fVerified >= kVerifyMatch - (kVerifyMatch - kVerifyLow) * frac))
             splice(to);
     }
 
@@ -241,9 +262,13 @@ private:
             return;
         fSince = 0;
         const float frac = static_cast<float>(std::clamp((rest - fDelay) / std::max<double>(fUpOnset, 1.0), 0.0, 1.0));
+        // the new tap must still be at least fLow back once the crossfade has run (it moves fCrossfade (ratio - 1)
+        // closer meanwhile); otherwise every forced splice would end lower than the last, down to no delay at all
+        const double lo = std::max(fDelay + fMinLag, fLow + fCrossfade * (fRatio - 1.0));
         float match = 0.0f;
-        const double to = search(fDelay + fMinLag, fDelay + fMaxLag, fDelay + fMinLag, match);
-        if (forced || match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac)
+        const double to = search(lo, std::max(lo, fDelay + fMaxLag), lo, match);
+        if (forced || (match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac
+                       && fVerified >= kVerifyMatch - (kVerifyMatch - kVerifyLow) * frac))
             splice(to);
     }
 
@@ -254,8 +279,8 @@ private:
         const int from = static_cast<int>(std::ceil(lo));
         const int to = static_cast<int>(std::floor(hi));
         const int current = static_cast<int>(std::lround(fDelay));
-        const int deepest = std::max(to, current) + fSegment + 1;
-        if (to < from || deepest + 1 > static_cast<int>(fFilled))
+        const int deepest = std::max(to, current) + fVerify + 1;
+        if (to < from || from < 2 || current < 2 || deepest + 1 > static_cast<int>(fFilled))
         {
             match = 0.0f;
             return std::clamp(fDelay, lo, hi);
@@ -280,7 +305,7 @@ private:
             }
             fEnergy[k][deepest + 1] = sum;
         }
-        const float span = static_cast<float>(std::max(hi - lo, 1.0));
+        const float span = static_cast<float>(std::clamp(hi - lo, 1.0, static_cast<double>(fRamp)));
         int best = from;
         float bestScore = -1e9f, bestMatch = -1.0f;
         auto consider = [&](int d, int stride) {
@@ -315,22 +340,27 @@ private:
         if ((best == from && best > 2 && correlation(current, best - 1, 1, 0) > bestPlain)
             || (best == to && best + 1 + fSegment <= deepest && correlation(current, best + 1, 1, 0) > bestPlain))
             match = 0.0f;
+        // and over a whole low note's period it must match too: 10 ms is less than half a bass note's, so a spot a
+        // fraction of a period away can match there (0.96 a tenth of a 41 Hz period away), and splices by a fraction
+        // of a period undo the shift
+        fVerified = match > 0.0f ? correlation(current, best, fStride, 1, fVerify) : 0.0f;
         return best + (fDelay - current);
     }
 
     // normalized cross-correlation of the segments before delays a and b (the product from every `stride`th sample,
     // the energies from all of them)
     // (on the plain input, `which` 0, or with its highs lifted, 1)
-    float correlation(int a, int b, int stride, int which) const
+    float correlation(int a, int b, int stride, int which, int length = 0) const
     {
+        const int segment = length > 0 ? length : fSegment;
         const float* x = fScratch[which].data() + a + 1;
         const float* y = fScratch[which].data() + b + 1;
         float xy = 0.0f;
-        for (int k = 0; k < fSegment; k += stride)
+        for (int k = 0; k < segment; k += stride)
             xy += x[k] * y[k];
         const std::vector<double>& energy = fEnergy[which];
-        const double xx = energy[a + 1 + fSegment] - energy[a + 1];
-        const double yy = energy[b + 1 + fSegment] - energy[b + 1];
+        const double xx = energy[a + 1 + segment] - energy[a + 1];
+        const double yy = energy[b + 1 + segment] - energy[b + 1];
         return static_cast<float>(xy * stride / std::sqrt(xx * yy + 1e-20));
     }
 
@@ -341,12 +371,14 @@ private:
         fPrev = x;
         fFast += (e - fFast) * fFastCoeff;
         fSlow += (e - fSlow) * fSlowCoeff;
+        const float recent = fPeak;
+        fPeak = fFast > fPeak ? fPeak + (fFast - fPeak) * fPeakRise : fPeak * fPeakDecay;
         if (fHold > 0)
         {
             --fHold;
             return false;
         }
-        if (fFast > 3.0f * fSlow && fFast > 1e-4f)
+        if (fFast > 3.0f * fSlow && fFast > kOnsetJump * recent && fFast > 1e-4f)
         {
             fHold = fOnsetHold;
             return true;
@@ -361,14 +393,16 @@ private:
     std::vector<float> fScratch[2];
     std::vector<double> fEnergy[2]; // double: differences of running sums
     size_t fMask = 0, fWrite = 0, fFilled = 0;
-    int fCrossfade = 144, fSegment = 480, fCheck = 96, fCoarse = 4, fStride = 2;
-    float fMaxLag = 1440.0f, fMinLag = 96.0f, fUpOnset = 480.0f;
+    int fCrossfade = 144, fSegment = 480, fVerify = 1440, fCheck = 96, fCoarse = 4, fStride = 2;
+    float fRamp = 1440.0f, fMaxLag = 1440.0f, fMinLag = 96.0f, fUpOnset = 480.0f;
     double fLow = 147.0;
     double fDelay = 0.0; // the tap's delay (0: straight through)
     double fOld = 0.0;   // the tap fading out during a splice
+    float fVerified = 0.0f; // the last search's match over fVerify
     int fFade = 0;
     int fSince = 0;
     float fPrev = 0.0f, fFast = 0.0f, fSlow = 0.0f, fFastCoeff = 0.0f, fSlowCoeff = 0.0f;
+    float fPeak = 0.0f, fPeakDecay = 0.0f, fPeakRise = 0.0f;
     int fHold = 0, fOnsetHold = 2400;
 };
 
