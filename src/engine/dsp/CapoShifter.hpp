@@ -36,6 +36,8 @@ namespace xythos {
 class CapoShifter {
 public:
     static constexpr double kCrossfadeMs = 3.0;
+    static constexpr double kMinRatio = 0.125;   // three octaves down (the Whammy's Dive, the Laser Whammy's Dive Bomb)
+    static constexpr double kMaxRatio = 8.0;     // three octaves up (the Laser Whammy's Zap)
     static constexpr double kSegmentMs = 10.0;   // how much recent waveform a splice compares
     static constexpr double kVerifyMs = 35.0;    // ... and then, for the spot it picked, over a low note's period:
     static constexpr float kVerifyMatch = 0.9f;  // this much at first ...
@@ -76,8 +78,10 @@ public:
         fCheck = std::max(1, static_cast<int>(kCheckMs * 0.001 * sampleRate));
         fCoarse = std::max(1, static_cast<int>(std::lround(4.0 * scale)));
         fStride = std::max(1, static_cast<int>(std::lround(4.0 * scale)));
-        // the deepest read: an up splice's candidates, beyond the onset delay, plus the segment before them
-        const double deepest = 2.0 * fCrossfade + 8.0 + fUpOnset + 2.0 * fMaxLag + fVerify + fCoarse + 16.0;
+        // the deepest read: an up splice's candidates (from fLow plus the crossfade's travel, at the highest ratio),
+        // beyond the onset delay, plus the segment before them
+        const double deepest = (2.0 * kMaxRatio - 1.0) * fCrossfade + 8.0 + fUpOnset + 2.0 * fMaxLag + fVerify + fCoarse
+                               + 16.0;
         size_t size = 1;
         while (size < static_cast<size_t>(deepest))
             size <<= 1;
@@ -115,11 +119,11 @@ public:
         fHold = 0;
     }
 
-    // RT. 1 passes the input straight through (after a short crossfade from the shifted sound). From three octaves
-    // down (the Whammy's Dive) to two up.
+    // RT. 1 passes the input straight through (after a short crossfade from the shifted sound). Three octaves either
+    // way.
     void setRatio(double ratio)
     {
-        fRatio = std::clamp(ratio, 0.125, 4.0);
+        fRatio = std::clamp(ratio, kMinRatio, kMaxRatio);
         updateRange();
     }
 

@@ -1614,12 +1614,39 @@ TEST_CASE("pitch blocks shift with the capo's shifter")
     for (size_t i = 0; i < expected.size(); ++i)
         maxError = std::max(maxError, static_cast<double>(std::abs(x[0][i] - expected[i])));
     CHECK(maxError < 1e-5);
+
+    // so is a Laser Whammy's at the toe of Scream (two octaves up, no ring modulator, no dry note), even though its
+    // pedal moves every sample: the shift follows it a chunk at a time
+    auto laser = make(kLaserWhammyBlockDescriptor);
+    laser->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream")));
+    laser->setParam(kLaserWhammyParamSource, 2.0f); // Pedal
+    laser->setParam(kLaserWhammyParamPosition, 100.0f);
+    std::vector<std::vector<float>> y(1, std::vector<float>(48000));
+    for (size_t i = 0; i < y[0].size(); ++i)
+        y[0][i] = static_cast<float>(0.3 * std::sin(2.0 * M_PI * 196.0 * static_cast<double>(i) / kRate)) + noise(rng);
+    std::vector<float> up = y[0];
+    testing::runBlock(*laser, y);
+    CapoShifter upShifter;
+    upShifter.prepare(kRate);
+    upShifter.setRatio(4.0);
+    for (size_t start = 0; start < up.size(); start += 32)
+    {
+        float* io[1] = { up.data() + start };
+        upShifter.process(io, 1, static_cast<uint32_t>(std::min<size_t>(32, up.size() - start)));
+    }
+    double laserError = 0.0;
+    for (size_t i = 0; i < up.size(); ++i)
+        laserError = std::max(laserError, static_cast<double>(std::abs(y[0][i] - up[i])));
+    CHECK(laserError < 1e-5);
 }
 
 TEST_CASE("the capo-shifter pitch blocks report no latency and hide the Window")
 {
-    for (const BlockDescriptor* type : { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
-                                         &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor })
+    // every block on the capo's shifter (the last five since 2026-12-20, decisions log 44)
+    for (const BlockDescriptor* type :
+         { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor, &kPolyOctaveBlockDescriptor,
+           &kDetuneBlockDescriptor, &kLaserWhammyBlockDescriptor, &kHarmonizerBlockDescriptor, &kOrganBlockDescriptor,
+           &kArpeggiatorBlockDescriptor, &kSustainerBlockDescriptor })
     {
         CAPTURE(type->typeId);
         auto block = make(*type);
@@ -1628,8 +1655,10 @@ TEST_CASE("the capo-shifter pitch blocks report no latency and hide the Window")
             if (std::string(type->params[p].name) == "Window")
                 CHECK(type->params[p].retired);
     }
-    // the Pitch Shifter's Tone keeps its slot after the retired Window
+    // the Pitch Shifter's Tone and the Harmonizer's Track keep their slots after the retired Window
     CHECK(std::string(kPitchShifterBlockDescriptor.params[kPitchParamTone].name) == "Tone");
+    CHECK(std::string(kHarmonizerBlockDescriptor.params[kHarmParamTrack].name) == "Track");
+    CHECK(kHarmonizerBlockDescriptor.params[kHarmParamWindow].retired);
 }
 
 TEST_CASE("whammy at the heel passes the guitar straight through, and dives three octaves at the toe")
@@ -1647,6 +1676,19 @@ TEST_CASE("whammy at the heel passes the guitar straight through, and dives thre
     auto y = sine(880.0, 0.3f, 48000);
     testing::runBlock(*dive, y);
     CHECK(bandAt(y[0], 110.0, 24000, 48000) > 4.0 * bandAt(y[0], 880.0, 24000, 48000));
+}
+
+TEST_CASE("laser whammy's Zap reaches three octaves up on the capo's shifter")
+{
+    // the capo's shifter took ratios up to 4 until the Laser Whammy moved to it (2026-12-20); Zap's toe is +36
+    auto block = make(kLaserWhammyBlockDescriptor);
+    block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Zap")));
+    block->setParam(kLaserWhammyParamSource, 2.0f); // Pedal
+    block->setParam(kLaserWhammyParamPosition, 100.0f);
+    block->setParam(kLaserWhammyParamMix, 100.0f);
+    auto x = sine(220.0, 0.3f, 48000);
+    testing::runBlock(*block, x);
+    CHECK(bandAt(x[0], 1760.0, 24000, 48000) > 4.0 * bandAt(x[0], 880.0, 24000, 48000));
 }
 
 TEST_CASE("pitch blocks shift by their interval")

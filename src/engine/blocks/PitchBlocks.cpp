@@ -7,12 +7,10 @@
 #include "engine/blocks/TrackedInput.hpp"
 #include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/CapoShifter.hpp"
-#include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/DelayLine.hpp" // dryGainForMix()
 #include "engine/dsp/Lfo.hpp"
 #include "engine/dsp/OnsetDetector.hpp"
-#include "engine/dsp/PeriodFinder.hpp"
-#include "engine/dsp/PitchShifter.hpp"
-#include "engine/dsp/PitchTracker.hpp"
+#include "engine/dsp/PitchShifter.hpp" // semitonesToRatio()
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -25,113 +23,8 @@ namespace xythos {
 
 namespace {
 
-constexpr double kMaxWindowMs = 120.0;
-
-// What the pitch blocks share: a delay line per channel and N voices per channel reading it, a period finder and a
-// pitch tracker on the mono input (so windows can be pitch-synchronous), a tone filter per channel, the window.
-// Blocks process in chunks of kChunk samples (the per-chunk work some do, like the Harmonizer's notes); per sample
-// dryIn() gives the dry sample (and feeds the delay line) and voice() a voice's output.
-template <int N>
-class PitchBase : public Block {
-public:
-    static constexpr uint32_t kChunk = 32;
-
-    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
-    {
-        fSampleRate = sampleRate;
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(std::ceil(kMaxWindowMs / 1000.0 * sampleRate)) + 8);
-        fMaxWindow = static_cast<float>(kMaxWindowMs / 1000.0 * sampleRate);
-        fTracker.prepare(sampleRate);
-        fFinder.prepare(sampleRate);
-        updateWindow();
-        updateTone();
-        reset();
-    }
-
-    void reset() override
-    {
-        fTracker.reset();
-        fFinder.reset();
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            fLines[ch].reset();
-            fTone[ch].reset();
-            for (int v = 0; v < N; ++v)
-                fVoices[ch][v].reset(fWindow, 0.25 * v); // voices start at different points, so they don't jump together
-        }
-    }
-
-protected:
-    // RT: the dry sample at buffer position i ; call once per channel and sample
-    float dryIn(float* const* io, uint32_t ch, uint32_t i)
-    {
-        const float x = io[ch][i];
-        fLines[ch].write(x);
-        return x;
-    }
-
-    // RT: voice v's output at buffer position i, at `ratio`; after dryIn() for this channel and sample
-    float voice(uint32_t ch, int v, double ratio, float window)
-    {
-        return fVoices[ch][v].read(fLines[ch], ratio, window);
-    }
-
-    void setWindowMs(float ms)
-    {
-        fWindowMs = std::min<float>(ms, kMaxWindowMs);
-        updateWindow();
-    }
-
-    void setToneHz(float hz)
-    {
-        fToneHz = hz;
-        updateTone();
-    }
-
-    // Follows the input (mono) and returns the window for this sample: a whole number of the signal's repetition
-    // period when it has a clear one (a note, or a chord's common period), else of the tracked note, else the Window
-    // setting
-    float track(float in)
-    {
-        fTracker.process(in);
-        fFinder.process(in);
-        double period = fFinder.period();
-        if (period <= 0.0 && fTracker.sounding() && fTracker.hz() > 0.0)
-            period = fSampleRate / fTracker.hz();
-        return pitchSyncWindow(fWindow, period, fMaxWindow);
-    }
-
-    float tone(uint32_t ch, float x) { return fToneOn ? fTone[ch].process(x) : x; }
-
-    double fSampleRate = 48000.0;
-    DelayLine fLines[2];
-    PitchVoice fVoices[2][N];
-
-private:
-    void updateWindow() { fWindow = std::min(static_cast<float>(fWindowMs / 1000.0 * fSampleRate), fMaxWindow); }
-
-    void updateTone()
-    {
-        fToneOn = fToneHz < 19900.0f;
-        for (Biquad& filter : fTone)
-            filter.setLowPass(fSampleRate, std::min<double>(fToneHz, 0.45 * fSampleRate));
-    }
-
-    float fWindowMs = 45.0f;
-    float fWindow = 2160.0f;
-    float fMaxWindow = 5760.0f;
-    float fToneHz = 20000.0f;
-    bool fToneOn = false;
-    Biquad fTone[2];
-    PitchTracker fTracker;
-    PeriodFinder fFinder;
-};
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-// The capo's shifter as N voices (Pitch Shifter, Whammy, Poly Octave, Detune; owner, 2026-12-20: the delay-line
-// voices warbled, the capo's didn't). Each voice is a CapoShifter run over a copy of the block's input a chunk at a
+// The capo's shifter as N voices (every pitch block here; owner, 2026-12-20: the delay-line voices warbled, the
+// capo's didn't). Each voice is a CapoShifter run over a copy of the block's input a chunk at a
 // time, both channels together (its splices are found from their mix, so they stay together). A voice turned off
 // (its level at zero) costs nothing and starts afresh when turned up.
 template <int N>
@@ -160,6 +53,7 @@ public:
     }
 
     // RT: voice v over io[..][start, start + n) (n <= kChunk) at `ratio`; out() has the result. Inactive: silence.
+    // io may be the block's buffer or a chunk of its own (the Sustainer's held note).
     void run(int v, float* const* io, uint32_t numChannels, uint32_t start, uint32_t n, double ratio, bool active)
     {
         numChannels = std::min<uint32_t>(numChannels, 2);
@@ -227,6 +121,10 @@ private:
 
 // A voice whose level is at zero (and staying there) needn't run
 inline bool voiceAudible(const Smoother& level) { return level.target() > 0.0f || level.value() > 1e-4f; }
+
+// The ratio for a shift that moves along a pedal or a glide: within half a cent of none it's none, so a voice at rest
+// passes the guitar straight through
+inline double movingRatio(double semitones) { return std::fabs(semitones) < 0.005 ? 1.0 : semitonesToRatio(semitones); }
 
 class PitchShifterBlock : public Block {
 public:
@@ -353,8 +251,7 @@ public:
             for (uint32_t k = 0; k < n; ++k)
                 position = fPosition.next();
             const double semitones = fInterval * position;
-            fVoices.run(0, io, numChannels, start, n, std::fabs(semitones) < 0.005 ? 1.0 : semitonesToRatio(semitones),
-                        true);
+            fVoices.run(0, io, numChannels, start, n, movingRatio(semitones), true);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
                 for (uint32_t k = 0; k < n; ++k)
                 {
@@ -417,7 +314,7 @@ constexpr LfoShape kLaserShapes[] = { LfoShape::Sine, LfoShape::Triangle, LfoSha
 // The envelope opens the pedal over this many dB, up to Sensitivity below full scale
 constexpr float kLaserEnvelopeRangeDb = 30.0f;
 
-class LaserWhammyBlock : public PitchBase<2> {
+class LaserWhammyBlock : public Block {
 public:
     LaserWhammyBlock()
     {
@@ -426,16 +323,17 @@ public:
         fLevel.snap(1.0f);
     }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         fPosition.prepare(sampleRate, 0.005); // a glide, so steps (the square, the pedal) don't click
         fMix.prepare(sampleRate);
         fLevel.prepare(sampleRate);
         fLfo.prepare(sampleRate);
+        fVoices.prepare(sampleRate);
         updateRate();
-        PitchBase::prepare(sampleRate, maxFrames);
         updateEnvelope();
-        fSnap = true;
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -466,7 +364,6 @@ public:
         case kLaserWhammyParamShape: fShape = kLaserShapes[std::clamp(static_cast<int>(value), 0, 4)]; break;
         case kLaserWhammyParamMix:   fMix.setTarget(value / 100.0f); break;
         case kLaserWhammyParamLevel: fLevel.setTarget(dbToGain(value)); break;
-        case kLaserWhammyParamWindow: setWindowMs(value); break;
         }
     }
 
@@ -506,19 +403,17 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
-            for (uint32_t i = start; i < start + n; ++i)
+            // the pedal, the ring modulator and the levels move every sample; the shift a chunk (0.7 ms) at a time,
+            // from where the pedal is at the chunk's end
+            float position = 0.0f;
+            for (uint32_t k = 0; k < n; ++k)
             {
+                const uint32_t i = start + k;
                 const float in = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
                 fPosition.setTarget(target(in));
-                const float position = fPosition.next();
-                fShown = position;
-                const float mix = fMix.next();
-                const float level = fLevel.next();
-                const float window = track(in);
-
-                const double semitones = mode.pitchHeel + (mode.pitchToe - mode.pitchHeel) * position;
-                const double ratio = semitonesToRatio(semitones);
-                const double ratio2 = semitonesToRatio(semitones + mode.detune / 100.0);
+                position = fPosition.next();
+                fMixes[k] = fMix.next();
+                fLevels[k] = fLevel.next();
                 float ringGain = 1.0f;
                 if (rings)
                 {
@@ -529,29 +424,35 @@ public:
                     const float carrier = static_cast<float>(M_SQRT2) * Lfo::shape(LfoShape::Sine, fRingPhase);
                     ringGain = 1.0f - mode.ring + mode.ring * carrier;
                 }
+                fRings[k] = ringGain;
+            }
+            fShown = position;
 
-                for (uint32_t ch = 0; ch < numChannels; ++ch)
+            const double semitones = mode.pitchHeel + (mode.pitchToe - mode.pitchHeel) * position;
+            fVoices.run(0, io, numChannels, start, n, movingRatio(semitones), shifts || detuned);
+            fVoices.run(1, io, numChannels, start, n, semitonesToRatio(semitones + mode.detune / 100.0), detuned);
+            for (uint32_t ch = 0; ch < numChannels; ++ch)
+                for (uint32_t k = 0; k < n; ++k)
                 {
-                    const float x = dryIn(io, ch, i);
+                    const float x = io[ch][start + k];
                     float shifted = x;
                     if (shifts || detuned)
                     {
-                        shifted = voice(ch, 0, ratio, window);
+                        shifted = fVoices.out(0, ch, k);
                         if (detuned)
-                            shifted = 0.7071f * (shifted + voice(ch, 1, ratio2, window));
+                            shifted = 0.7071f * (shifted + fVoices.out(1, ch, k));
                     }
-                    float wet = shifted * ringGain;
+                    float wet = shifted * fRings[k];
                     if (mode.dry)
                         wet = 0.7071f * (x + wet);
-                    io[ch][i] = (x + (wet - x) * mix) * level;
+                    io[ch][start + k] = (x + (wet - x) * fMixes[k]) * fLevels[k];
                 }
-            }
         }
     }
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
         fEnvelope.reset();
         fLfo.reset();
         fRingPhase = 0.0;
@@ -591,6 +492,11 @@ private:
         fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
     }
 
+    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
+
+    double fSampleRate = 48000.0;
+    CapoVoices<2> fVoices;
+    float fMixes[kChunk] {}, fLevels[kChunk] {}, fRings[kChunk] {};
     int fMode = static_cast<int>(kLaserDefaultMode);
     float fRest = 0.0f;
     int fSource = 0;
@@ -713,7 +619,7 @@ constexpr const char* kVoiceNames[] = { "-Oct", "-7th", "-6th", "-5th", "-4th", 
                                         "+2nd", "+3rd", "+4th", "+5th", "+6th", "+7th", "+Oct" };
 constexpr int kVoiceCount = 15; // steps -7 .. +7
 
-class HarmonizerBlock : public PitchBase<2> {
+class HarmonizerBlock : public Block {
 public:
     HarmonizerBlock()
     {
@@ -722,15 +628,15 @@ public:
         fDry.snap(1.0f);
     }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         for (Smoother* s : { &fLevel[0], &fLevel[1], &fDry })
             s->prepare(sampleRate);
         for (Smoother& s : fShift)
             s.prepare(sampleRate, 0.015);
         fInput.prepare(sampleRate);
-        PitchBase::prepare(sampleRate, maxFrames);
-        fSnap = true;
+        fVoices.prepare(sampleRate);
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -745,7 +651,6 @@ public:
         case kHarmParamVoice2: fSteps[1] = std::clamp(choice, 0, kVoiceCount - 1) - 7; break;
         case kHarmParamLevel2: fLevel[1].setTarget(value / 100.0f); break;
         case kHarmParamDry:    fDry.setTarget(value / 100.0f); break;
-        case kHarmParamWindow: setWindowMs(value); break;
         case kHarmParamTrack:  fInput.setTrackRig(value); break;
         }
     }
@@ -771,11 +676,11 @@ public:
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
+            float shifts[2] = { fShift[0].value(), fShift[1].value() };
             // first the played notes over the chunk (io[..][i] is delayed by the lookahead from here on)
             for (uint32_t i = start; i < start + n; ++i)
             {
                 const NoteTracker::Note& played = fInput.process(io, numChannels, i);
-                fWindows[i - start] = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
                 if (played.on)
                 {
                     // the played note, to the nearest semitone; the harmony is relative to it, so bends carry over
@@ -784,22 +689,19 @@ public:
                         fShift[v].setTarget(static_cast<float>(harmonySemitones(note, fKey, fScale, fSteps[v])));
                 }
                 for (int v = 0; v < 2; ++v)
-                    fShifts[v][i - start] = fShift[v].next();
+                    shifts[v] = fShift[v].next();
             }
-            for (uint32_t i = start; i < start + n; ++i)
+            // then the voices, each shifted over the chunk by where its glide to the harmony has got to
+            for (int v = 0; v < 2; ++v)
+                fVoices.run(v, io, numChannels, start, n, semitonesToRatio(shifts[v]), voiceAudible(fLevel[v]));
+            for (uint32_t k = 0; k < n; ++k)
             {
-                double ratios[2];
-                for (int v = 0; v < 2; ++v)
-                    ratios[v] = semitonesToRatio(fShifts[v][i - start]);
                 const float levels[2] = { fLevel[0].next(), fLevel[1].next() };
                 const float dry = fDry.next();
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
-                    const float x = dryIn(io, ch, i);
-                    float wet = 0.0f;
-                    for (int v = 0; v < 2; ++v)
-                        wet += voice(ch, v, ratios[v], fWindows[i - start]) * levels[v];
-                    io[ch][i] = x * dry + wet;
+                    const float wet = fVoices.out(0, ch, k) * levels[0] + fVoices.out(1, ch, k) * levels[1];
+                    io[ch][start + k] = io[ch][start + k] * dry + wet;
                 }
             }
         }
@@ -807,15 +709,16 @@ public:
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
         fInput.reset();
         fSnap = true;
     }
 
 private:
+    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
+
     TrackedInput fInput;
-    float fWindows[kChunk] {};
-    float fShifts[2][kChunk] {};
+    CapoVoices<2> fVoices;
     int fKey = 0;
     int fScale = 0;
     int fSteps[2] = { 2, 4 };
@@ -910,7 +813,7 @@ constexpr double kOrganRatios[4] = { 0.5, 2.0, 2.9966, 4.0 };
 constexpr float kOrganScale = 0.6f; // the stops add up; keep the defaults near the dry level
 constexpr double kOrganDuckMs = 4.0;
 
-class OrganBlock : public PitchBase<4> {
+class OrganBlock : public Block {
 public:
     bool configure(const nlohmann::json& /*config*/) override { return true; }
 
@@ -922,16 +825,18 @@ public:
         fDry.snap(0.0f);
     }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         for (Smoother& s : fLevel)
             s.prepare(sampleRate);
         fDry.prepare(sampleRate);
         fOnset.prepare(sampleRate);
+        fSampleRate = sampleRate;
         fDuckStep = static_cast<float>(1.0 / (kOrganDuckMs / 1000.0 * sampleRate));
-        PitchBase::prepare(sampleRate, maxFrames);
+        fVoices.prepare(sampleRate);
+        fTone.prepare(sampleRate);
         updateAttack();
-        fSnap = true;
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -947,9 +852,8 @@ public:
             fAttackMs = value;
             updateAttack();
             break;
-        case kOrganParamTone:   setToneHz(value); break;
-        case kOrganParamDry:    fDry.setTarget(value / 100.0f); break;
-        case kOrganParamWindow: setWindowMs(value); break;
+        case kOrganParamTone: fTone.setHz(value); break;
+        case kOrganParamDry:  fDry.setTarget(value / 100.0f); break;
         }
     }
 
@@ -962,45 +866,52 @@ public:
                 s.snap(s.target());
             fDry.snap(fDry.target());
         }
-        for (uint32_t i = 0; i < frames; ++i)
+        for (uint32_t start = 0; start < frames; start += kChunk)
         {
-            const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
-            const float window = track(mono);
-            // each new pick: duck out quickly, then swell in over Attack like a pressed key
-            if (fOnset.process(std::fabs(mono)))
-                fDucking = true;
-            if (fDucking)
+            const uint32_t n = std::min(kChunk, frames - start);
+            // the pipes: voice 0 the sub (the Sub level), voices 1..3 the octave, twelfth and two octaves (levels 2..4)
+            fVoices.run(0, io, numChannels, start, n, kOrganRatios[0], voiceAudible(fLevel[0]));
+            for (int v = 1; v < 4; ++v)
+                fVoices.run(v, io, numChannels, start, n, kOrganRatios[v], voiceAudible(fLevel[v + 1]));
+            for (uint32_t k = 0; k < n; ++k)
             {
-                fEnv = std::max(0.0f, fEnv - fDuckStep);
-                if (fEnv <= 0.0f)
-                    fDucking = false;
-            }
-            else
-            {
-                fEnv = std::min(1.0f, fEnv + fAttackStep);
-            }
-            const float swell = fEnv * fEnv * (3.0f - 2.0f * fEnv);
+                const uint32_t i = start + k;
+                const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
+                // each new pick: duck out quickly, then swell in over Attack like a pressed key
+                if (fOnset.process(std::fabs(mono)))
+                    fDucking = true;
+                if (fDucking)
+                {
+                    fEnv = std::max(0.0f, fEnv - fDuckStep);
+                    if (fEnv <= 0.0f)
+                        fDucking = false;
+                }
+                else
+                {
+                    fEnv = std::min(1.0f, fEnv + fAttackStep);
+                }
+                const float swell = fEnv * fEnv * (3.0f - 2.0f * fEnv);
 
-            float levels[5];
-            for (int k = 0; k < 5; ++k)
-                levels[k] = fLevel[k].next();
-            const float dry = fDry.next();
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
-            {
-                const float x = io[ch][i];
-                fLines[ch].write(x);
-                float organ = x * levels[1];
-                organ += fVoices[ch][0].read(fLines[ch], kOrganRatios[0], window) * levels[0];
-                for (int v = 1; v < 4; ++v)
-                    organ += fVoices[ch][v].read(fLines[ch], kOrganRatios[v], window) * levels[v + 1];
-                io[ch][i] = x * dry + tone(ch, organ * kOrganScale) * swell;
+                float levels[5];
+                for (int l = 0; l < 5; ++l)
+                    levels[l] = fLevel[l].next();
+                const float dry = fDry.next();
+                for (uint32_t ch = 0; ch < numChannels; ++ch)
+                {
+                    const float x = io[ch][i];
+                    float organ = x * levels[1] + fVoices.out(0, ch, k) * levels[0];
+                    for (int v = 1; v < 4; ++v)
+                        organ += fVoices.out(v, ch, k) * levels[v + 1];
+                    io[ch][i] = x * dry + fTone.process(ch, organ * kOrganScale) * swell;
+                }
             }
         }
     }
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
+        fTone.reset();
         fOnset.reset();
         fEnv = 0.0f;
         fDucking = false;
@@ -1010,6 +921,11 @@ public:
 private:
     void updateAttack() { fAttackStep = static_cast<float>(1.0 / (std::max(1.0f, fAttackMs) / 1000.0 * fSampleRate)); }
 
+    static constexpr uint32_t kChunk = CapoVoices<4>::kChunk;
+
+    double fSampleRate = 48000.0;
+    CapoVoices<4> fVoices;
+    VoiceTone fTone;
     Smoother fLevel[5], fDry;
     OnsetDetector fOnset;
     float fAttackMs = 40.0f;
@@ -1030,21 +946,22 @@ constexpr const char* kArpPatternNames[] = { "Up", "Down", "Up-Down", "Random" }
 constexpr const char* kArpRangeNames[] = { "1 Oct", "2 Oct" };
 constexpr double kArpGateMs = 3.0; // each step's edges, so they don't click
 
-class ArpeggiatorBlock : public PitchBase<1> {
+class ArpeggiatorBlock : public Block {
 public:
     bool configure(const nlohmann::json& /*config*/) override { return true; }
 
     ArpeggiatorBlock() { fMix.snap(1.0f); }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fMix.prepare(sampleRate);
         fGate.prepare(sampleRate, kArpGateMs / 1000.0);
         fLfo.prepare(sampleRate);
-        PitchBase::prepare(sampleRate, maxFrames);
+        fSampleRate = sampleRate;
+        fVoices.prepare(sampleRate);
         updateRate();
         updateGlide();
-        fSnap = true;
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -1067,8 +984,7 @@ public:
             fGlideMs = value;
             updateGlide();
             break;
-        case kArpParamMix:    fMix.setTarget(value / 100.0f); break;
-        case kArpParamWindow: setWindowMs(value); break;
+        case kArpParamMix: fMix.setTarget(value / 100.0f); break;
         }
     }
 
@@ -1103,34 +1019,38 @@ public:
             fMix.snap(fMix.target());
             fShift.snap(static_cast<float>(noteFor(fStep)));
         }
-        for (uint32_t i = 0; i < frames; ++i)
+        for (uint32_t start = 0; start < frames; start += kChunk)
         {
-            const double previous = fLfo.phase();
-            const double phase = fLfo.advance();
-            if (phase < previous)
-                ++fStep;
-            fShift.setTarget(static_cast<float>(noteFor(fStep)));
-            if (fGlideMs < 0.5f)
-                fShift.snap(fShift.target());
-            fGate.setTarget(phase < fGateLength ? 1.0f : 0.0f);
-
-            const double ratio = semitonesToRatio(fShift.next());
-            const float gate = fGate.next();
-            const float mix = fMix.next();
-            const float dryGain = dryGainForMix(mix), wetGain = wetGainForMix(mix) * gate;
-            const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
+            const uint32_t n = std::min(kChunk, frames - start);
+            // the steps and the gate move every sample; the shift a chunk (0.7 ms) at a time, from the step (or the
+            // glide) at the chunk's end
+            float shift = fShift.value();
+            for (uint32_t k = 0; k < n; ++k)
             {
-                const float x = io[ch][i];
-                fLines[ch].write(x);
-                io[ch][i] = x * dryGain + fVoices[ch][0].read(fLines[ch], ratio, window) * wetGain;
+                const double previous = fLfo.phase();
+                const double phase = fLfo.advance();
+                if (phase < previous)
+                    ++fStep;
+                fShift.setTarget(static_cast<float>(noteFor(fStep)));
+                if (fGlideMs < 0.5f)
+                    fShift.snap(fShift.target());
+                fGate.setTarget(phase < fGateLength ? 1.0f : 0.0f);
+                shift = fShift.next();
+                const float gate = fGate.next();
+                const float mix = fMix.next();
+                fDryGains[k] = dryGainForMix(mix);
+                fWetGains[k] = wetGainForMix(mix) * gate;
             }
+            fVoices.run(0, io, numChannels, start, n, movingRatio(shift), true);
+            for (uint32_t ch = 0; ch < numChannels; ++ch)
+                for (uint32_t k = 0; k < n; ++k)
+                    io[ch][start + k] = io[ch][start + k] * fDryGains[k] + fVoices.out(0, ch, k) * fWetGains[k];
         }
     }
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
         fLfo.reset();
         fStep = 0;
         fRandomStep = -1;
@@ -1179,6 +1099,11 @@ private:
 
     void updateGlide() { fShift.prepare(fSampleRate, std::max(0.5f, fGlideMs) / 3000.0); }
 
+    static constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
+
+    double fSampleRate = 48000.0;
+    CapoVoices<1> fVoices;
+    float fDryGains[kChunk] {}, fWetGains[kChunk] {};
     double fBpm = 120.0;
     int fChord = 1;
     int fPattern = 0;
@@ -1203,11 +1128,11 @@ constexpr double kSustainHarmonicRatios[] = { 2.0, 2.9966, 4.0, 1.4983 };
 constexpr float kSustainMaxGainDb = 36.0f;
 constexpr float kSustainFloor = 0.001f; // -60 dB: quieter than this, the note is let go
 
-class SustainerBlock : public PitchBase<1> {
+class SustainerBlock : public Block {
 public:
     SustainerBlock() { fMix.snap(1.0f); }
 
-    void prepare(double sampleRate, uint32_t maxFrames) override
+    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fMix.prepare(sampleRate);
         fEnvelope.prepare(sampleRate, 2.0, 50.0);
@@ -1215,10 +1140,12 @@ public:
         fGainDown = EnvelopeFollower::coef(sampleRate, 1.0);
         fGainUp = EnvelopeFollower::coef(sampleRate, 30.0);
         fBloomSmooth = EnvelopeFollower::coef(sampleRate, 20.0);
-        PitchBase::prepare(sampleRate, maxFrames);
+        fSampleRate = sampleRate;
+        fVoices.prepare(sampleRate);
+        fTone.prepare(sampleRate);
         updateSustain();
         updateBloom();
-        fSnap = true;
+        reset();
     }
 
     void setParam(int index, float value) override
@@ -1237,7 +1164,7 @@ public:
             fRatio = kSustainHarmonicRatios[std::clamp(static_cast<int>(value), 0, 3)];
             break;
         case kSustainParamFeedback: fFeedback = value / 100.0f; break;
-        case kSustainParamTone:     setToneHz(value); break;
+        case kSustainParamTone:     fTone.setHz(value); break;
         case kSustainParamMix:      fMix.setTarget(value / 100.0f); break;
         }
     }
@@ -1249,44 +1176,56 @@ public:
             fSnap = false;
             fMix.snap(fMix.target());
         }
-        for (uint32_t i = 0; i < frames; ++i)
+        const uint32_t channels = std::min<uint32_t>(numChannels, 2);
+        for (uint32_t start = 0; start < frames; start += kChunk)
         {
-            const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
-            const float level = std::fabs(mono);
-            const bool onset = fOnset.process(level);
-            const float env = fEnvelope.process(level);
-
-            // hold the level the note was picked at (it lets go slowly, over the Sustain time); a new pick starts again
-            fTarget = std::max(env, onset ? 0.0f : fTarget * fTargetDecay);
-            const float wanted = env > kSustainFloor ? std::min(fTarget / env, fMaxGain) : 1.0f;
-            fGain = wanted + (fGain - wanted) * (wanted < fGain ? fGainDown : fGainUp);
-
-            // the harmonic grows while the note is held
-            if (onset)
-                fBloom = 0.0f;
-            else if (env > kSustainFloor)
-                fBloom = std::min(1.0f, fBloom + fBloomStep);
-            fBloomLevel = fBloom + (fBloomLevel - fBloom) * fBloomSmooth;
-            const float harmonic = fBloomLevel * fFeedback;
-
-            const float window = track(mono);
-            const float mix = fMix.next();
-            const float dryGain = dryGainForMix(mix), wetGain = wetGainForMix(mix);
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
+            const uint32_t n = std::min(kChunk, frames - start);
+            for (uint32_t k = 0; k < n; ++k)
             {
-                const float x = io[ch][i];
-                const float held = x * fGain;
-                fLines[ch].write(held);
-                const float up = fVoices[ch][0].read(fLines[ch], fRatio, window);
-                const float y = tone(ch, held * (1.0f - 0.6f * harmonic) + up * harmonic);
-                io[ch][i] = x * dryGain + y * wetGain;
+                const uint32_t i = start + k;
+                const float mono = channels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
+                const float level = std::fabs(mono);
+                const bool onset = fOnset.process(level);
+                const float env = fEnvelope.process(level);
+
+                // hold the level the note was picked at (it lets go slowly, over the Sustain time); a new pick starts
+                // again
+                fTarget = std::max(env, onset ? 0.0f : fTarget * fTargetDecay);
+                const float wanted = env > kSustainFloor ? std::min(fTarget / env, fMaxGain) : 1.0f;
+                fGain = wanted + (fGain - wanted) * (wanted < fGain ? fGainDown : fGainUp);
+
+                // the harmonic grows while the note is held
+                if (onset)
+                    fBloom = 0.0f;
+                else if (env > kSustainFloor)
+                    fBloom = std::min(1.0f, fBloom + fBloomStep);
+                fBloomLevel = fBloom + (fBloomLevel - fBloom) * fBloomSmooth;
+                fHarmonic[k] = fBloomLevel * fFeedback;
+
+                const float mix = fMix.next();
+                fDryGains[k] = dryGainForMix(mix);
+                fWetGains[k] = wetGainForMix(mix);
+                for (uint32_t ch = 0; ch < channels; ++ch)
+                    fHeld[ch][k] = io[ch][i] * fGain;
             }
+            // the harmonic is the held note shifted
+            float* held[2] = { fHeld[0], fHeld[1] };
+            fVoices.run(0, held, channels, 0, n, fRatio, fFeedback > 0.0f);
+            for (uint32_t ch = 0; ch < channels; ++ch)
+                for (uint32_t k = 0; k < n; ++k)
+                {
+                    const float harmonic = fHarmonic[k];
+                    const float y = fTone.process(ch, fHeld[ch][k] * (1.0f - 0.6f * harmonic)
+                                                          + fVoices.out(0, ch, k) * harmonic);
+                    io[ch][start + k] = io[ch][start + k] * fDryGains[k] + y * fWetGains[k];
+                }
         }
     }
 
     void reset() override
     {
-        PitchBase::reset();
+        fVoices.reset();
+        fTone.reset();
         fEnvelope.reset();
         fOnset.reset();
         fTarget = 0.0f;
@@ -1306,6 +1245,13 @@ private:
 
     void updateBloom() { fBloomStep = static_cast<float>(1.0 / (std::max(1.0f, fBloomMs) / 1000.0 * fSampleRate)); }
 
+    static constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
+
+    double fSampleRate = 48000.0;
+    CapoVoices<1> fVoices;
+    VoiceTone fTone;
+    float fHeld[2][kChunk] {};
+    float fHarmonic[kChunk] {}, fDryGains[kChunk] {}, fWetGains[kChunk] {};
     float fSustain = 0.6f;
     float fBloomMs = 2000.0f;
     double fRatio = 2.0;
@@ -1460,7 +1406,6 @@ const BlockDescriptor kLaserWhammyBlockDescriptor = {
         ParamSpec { "Shape", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kLaserShapeNames },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new LaserWhammyBlock()); },
     kLaserWhammyParamSync,
@@ -1514,7 +1459,7 @@ const BlockDescriptor kHarmonizerBlockDescriptor = {
         ParamSpec { "Voice 2", "", 0.0f, static_cast<float>(kVoiceCount - 1), 11.0f, ParamScale::Choice, kVoiceNames },
         ParamSpec { "Level 2", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
+        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log, nullptr, true },
         ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
     },
     [] { return std::unique_ptr<Block>(new HarmonizerBlock()); },
@@ -1569,7 +1514,6 @@ const BlockDescriptor kOrganBlockDescriptor = {
         ParamSpec { "Attack", "ms", 1.0f, 1000.0f, 40.0f, ParamScale::Log },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 5000.0f, ParamScale::Log },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 45.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new OrganBlock()); },
 };
@@ -1588,7 +1532,6 @@ const BlockDescriptor kArpeggiatorBlockDescriptor = {
         ParamSpec { "Gate", "%", 10.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Glide", "ms", 0.0f, 200.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 30.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new ArpeggiatorBlock()); },
     kArpParamSync,

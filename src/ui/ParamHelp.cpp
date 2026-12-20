@@ -1159,7 +1159,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "laserwhammy", "Mix", MIX_HELP("laser") " Turned well down, the Laser mode is a shimmering doubler." },
     { "laserwhammy", "Level",
       "Output volume of the effect. 0 dB leaves it as it is; lower it if the ring modulator modes jump out." },
-    { "laserwhammy", "Window", WINDOW_HELP },
 
     // Harmonizer
     { "harmonizer", "Key",
@@ -1179,7 +1178,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "harmonizer", "Dry",
       "The volume of your original signal. Keep it at 100% to play along with the harmonies; turn it down to "
       "hear only the harmony voices." },
-    { "harmonizer", "Window", WINDOW_HELP },
 
     // Synth
     { "synth", "Wave",
@@ -1541,7 +1539,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "arpeggiator", "Glide",
       "Slides from one note to the next instead of jumping, in milliseconds. 0 jumps straight to each note." },
     { "arpeggiator", "Mix", MIX_HELP("arpeggio") " At 100% you hear only the pattern." },
-    { "arpeggiator", "Window", WINDOW_HELP },
 
     // Organ
     { "organ", "Sub",
@@ -1562,7 +1559,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "way up it's off." },
     { "organ", "Dry",
       "Mixes in your normal guitar sound under the organ, pick attack and all. 0% is organ only." },
-    { "organ", "Window", WINDOW_HELP },
 
     // Sustainer
     { "sustainer", "Sustain",
