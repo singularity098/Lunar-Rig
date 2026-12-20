@@ -143,6 +143,16 @@ public:
     // RT. Clears internal state (delay lines, tails).
     virtual void reset() {}
 
+    // RT. The block runs again after being bypassed: process() wasn't called meanwhile, however long that was, so
+    // anything it keeps in step with its input (the Hum Eliminator's phase) is out of step. Called before the
+    // process() that starts the bypass crossfade.
+    virtual void resume() {}
+
+    // Non-RT, any thread, while the audio thread runs the block. What the block has learnt from its input (the Hum
+    // Eliminator's hum), for a saved project to keep in its config under kLearntKey; null when nothing. configure()
+    // takes it back. The engine never compares it when deciding whether a block can be kept.
+    virtual nlohmann::json learnt() const { return nullptr; }
+
     // RT. The rig's input (after the input level, before the chain), called before every process() with the same
     // frame count; for blocks that listen to it, like a noise gate keyed from the guitar. numChannels is 1 or 2.
     virtual void setRigInput(const float* const* /*input*/, uint32_t /*numChannels*/) {}
@@ -163,7 +173,11 @@ public:
 enum class MeterStyle {
     Reduction, // dB, positive
     Looper,    // LooperStatus::encode()
+    Percent,   // 0..100, how far along (the Hum Eliminator's learning)
 };
+
+// The block config key for what the block learnt (Block::learnt())
+constexpr const char* kLearntKey = "learnt";
 
 struct BlockDescriptor {
     const char* typeId;      // stored in presets and plugin state; never rename

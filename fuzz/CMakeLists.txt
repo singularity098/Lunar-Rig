@@ -4,6 +4,7 @@ set(XYTHOS_FUZZ_TARGETS
   FuzzAudioFile.cpp
   FuzzChainState.cpp
   FuzzEngine.cpp
+  FuzzHumProfile.cpp
   FuzzModelFiles.cpp
   FuzzPresetFile.cpp
   FuzzPresetJson.cpp

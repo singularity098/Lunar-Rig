@@ -171,7 +171,16 @@ bool Engine::setChain(const ChainState& chain, std::string* error, std::vector<i
     {
         const BlockState& state = chain.blocks[i];
         const BlockDescriptor* type = fRegistry.find(state.typeId);
-        std::string config = state.config.dump();
+        // what a block learnt (a saved project's) is taken only by a new block: a block kept keeps its own
+        std::string config;
+        if (state.config.is_object() && state.config.contains(kLearntKey))
+        {
+            nlohmann::json bare = state.config;
+            bare.erase(kLearntKey);
+            config = bare.dump();
+        }
+        else
+            config = state.config.dump();
 
         CachedBlock& previous = fCache[state.slot];
         std::shared_ptr<Block> block;
@@ -244,6 +253,15 @@ void Engine::setNormalizeLevels(NormalizeLevels levels)
     const float ir = std::isfinite(levels.irDb) ? levels.irDb : defaults.irDb;
     fNamLevel.store(std::clamp(nam, NormalizeLevels::kNamMinDb, NormalizeLevels::kNamMaxDb), std::memory_order_relaxed);
     fIrLevel.store(std::clamp(ir, NormalizeLevels::kIrMinDb, NormalizeLevels::kIrMaxDb), std::memory_order_relaxed);
+}
+
+nlohmann::json Engine::learntOf(int slot) const
+{
+    if (slot < 0 || slot >= kMaxBlocks)
+        return nullptr;
+    const std::lock_guard<std::mutex> lock(fMutex);
+    const std::shared_ptr<Block>& block = fCache[static_cast<size_t>(slot)].block;
+    return block ? block->learnt() : nlohmann::json(nullptr);
 }
 
 void Engine::forgetBlocks()
@@ -858,6 +876,8 @@ uint32_t Engine::processNodes(const std::vector<Node>& nodes, float* const* work
         block.setClickOutput(click);
 
         const float bypassTarget = param(slotBypassParam(node.slot)) >= 0.5f ? 1.0f : 0.0f;
+        if (slot.bypassMix == 1.0f && bypassTarget == 0.0f)
+            block.resume(); // its process() wasn't called while bypassed
         if (node.bypassDelay.delay() > 0)
         {
             // a block with latency: its dry signal is delayed as much, so bypassing it doesn't shift the timing

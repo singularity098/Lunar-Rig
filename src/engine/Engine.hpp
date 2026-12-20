@@ -59,6 +59,9 @@ public:
     // Non-RT. The next setChain() creates every block anew instead of reusing unchanged ones.
     void forgetBlocks();
 
+    // Non-RT. What the block in this slot (of the last chain set) has learnt (Block::learnt()), null if nothing
+    nlohmann::json learntOf(int slot) const;
+
     // Any thread. Index from Params.hpp; slot parameters are normalized 0..1.
     void setParameter(uint32_t index, float value);
     float getParameter(uint32_t index) const;
@@ -210,7 +213,7 @@ private:
     void processLooper(float* const* work, uint32_t& numChannels, uint32_t frames);
 
     const BlockRegistry& fRegistry;
-    std::mutex fMutex; // non-RT callers only
+    mutable std::mutex fMutex; // non-RT callers only
     std::mutex fTunerMutex; // analyzeTuner() vs prepare()
 
     double fSampleRate = 48000.0;

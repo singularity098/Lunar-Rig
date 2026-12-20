@@ -114,6 +114,37 @@ TEST_CASE("unchanged blocks are reused when the chain is rebuilt")
     CHECK(testing::GainBlock::sCreated == 2);
 }
 
+TEST_CASE("what a block learnt is taken by a new block only, and never makes a new one")
+{
+    Rig rig;
+    testing::GainBlock::sCreated = 0;
+    REQUIRE(rig.engine.setChain(gainChain(0, { { kLearntKey, { { "hum", 1 } } } })));
+    rig.run(4);
+    CHECK(rig.engine.learntOf(0) == nlohmann::json { { "hum", 1 } });
+    // the UI's copy of the chain, without it or with an older one: the block is kept, with what it has
+    REQUIRE(rig.engine.setChain(gainChain(0)));
+    REQUIRE(rig.engine.setChain(gainChain(0, { { kLearntKey, { { "hum", 2 } } } })));
+    rig.run(4);
+    CHECK(testing::GainBlock::sCreated == 1);
+    CHECK(rig.engine.learntOf(0) == nlohmann::json { { "hum", 1 } });
+    CHECK(rig.engine.learntOf(1).is_null());
+}
+
+TEST_CASE("a block is told when it runs again after being bypassed")
+{
+    Rig rig;
+    testing::GainBlock::sResumed = 0;
+    REQUIRE(rig.engine.setChain(gainChain(0)));
+    rig.run(4);
+    CHECK(testing::GainBlock::sResumed == 0);
+    rig.engine.setParameter(slotBypassParam(0), 1.0f);
+    rig.run(20);
+    CHECK(testing::GainBlock::sResumed == 0);
+    rig.engine.setParameter(slotBypassParam(0), 0.0f);
+    rig.run(20);
+    CHECK(testing::GainBlock::sResumed == 1);
+}
+
 TEST_CASE("slot bypass and global bypass")
 {
     Rig rig;

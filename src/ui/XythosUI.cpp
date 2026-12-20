@@ -7422,6 +7422,21 @@ private:
         label(cx, cy + kKnobRadius + 38.0f, text, theme::text, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
     }
 
+    // A meter of how far along something is (MeterStyle::Percent: the Hum Eliminator's learning), filling upward
+    void drawBlockProgress(float cx, float cy, float percent, const char* name)
+    {
+        constexpr float w = 10.0f, h = 64.0f;
+        const float x = cx - w / 2, y = cy - h / 2 - 6.0f;
+        fillRect(x, y, w, h, theme::inset, 2.0f);
+        const float level = std::clamp(percent / 100.0f, 0.0f, 1.0f);
+        if (level > 0.0f)
+            fillRect(x, y + h * (1.0f - level), w, h * level, theme::accent, 2.0f);
+        label(cx, cy + kKnobRadius + 18.0f, name, theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        char text[24];
+        std::snprintf(text, sizeof(text), "%d%%", static_cast<int>(std::clamp(percent, 0.0f, 100.0f)));
+        label(cx, cy + kKnobRadius + 38.0f, text, theme::text, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
     static Color artColor(Category category)
     {
         switch (category)
@@ -10371,6 +10386,8 @@ private:
             {
                 if (type->meterStyle == MeterStyle::Looper)
                     drawLooperStatus(cx, cy, fParams[slotMeterParam(block.slot)], static_cast<int>(block.slot));
+                else if (type->meterStyle == MeterStyle::Percent)
+                    drawBlockProgress(cx, cy, fParams[slotMeterParam(block.slot)], type->meterName);
                 else
                     drawBlockMeter(cx, cy, fParams[slotMeterParam(block.slot)], type->meterRange, type->meterName);
                 continue;

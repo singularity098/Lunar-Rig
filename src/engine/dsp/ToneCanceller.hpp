@@ -92,8 +92,8 @@ public:
             everyBlock(learn);
         }
 
-        // find new tones in what's left
-        if (learn >= kCollectLearn && fStage == Stage::Collect)
+        // find new tones in what's left (not while holding)
+        if (learn >= kCollectLearn && fStage == Stage::Collect && !fHold)
         {
             fBuffer[static_cast<size_t>(fFill)] = { err, 0.0f };
             fInSum += double(err) * err;
@@ -135,6 +135,33 @@ public:
         fQuiet = 0;
         fScale = 1.0f;
         fEstimate = 0.0f;
+    }
+
+    // Hold: keep the tones it has (their phase and frequency are still followed while quiet), find no new ones
+    void setHold(bool hold) { fHold = hold; }
+
+    // RT. The oscillators are out of step (the block was bypassed, so update() wasn't called): learn them afresh
+    void resync()
+    {
+        for (int k = 0; k < fCount; ++k)
+        {
+            fTones[k].a = fTones[k].last = {};
+            fTones[k].learnt = 0;
+        }
+    }
+
+    // RT. Adds a tone at hz that was found at amplitude level before (a saved profile's), to be learnt while quiet
+    void addTone(double hz, float level)
+    {
+        if (fCount >= kMaxTones || !(hz >= kMinHz && hz < 0.45 * fSampleRate) || !(level > 0.0f && level < 1.0f))
+            return;
+        Tone& t = fTones[fCount++];
+        t.omega = 2.0 * M_PI * hz / fSampleRate;
+        t.w = std::polar(1.0f, static_cast<float>(t.omega));
+        t.z = { 1.0f, 0.0f };
+        t.a = t.last = {};
+        t.peak = t.found = level;
+        t.learnt = 0;
     }
 
     int toneCount() const { return fCount; }
@@ -183,8 +210,8 @@ private:
             if (learn > 0.9f && t.learnt < fMinLearn)
                 ++t.learnt;
         }
-        // drop tones that have died away, or turned out to hold little of what was found
-        if (learn > 0.9f)
+        // drop tones that have died away, or turned out to hold little of what was found (not while holding)
+        if (learn > 0.9f && !fHold)
             for (int k = 0; k < fCount;)
             {
                 const Tone& t = fTones[k];
@@ -357,6 +384,7 @@ private:
     float fEstimate = 0.0f;
     int fQuiet = 0, fFadeStart = 0, fFadeEnd = 1;
     float fScale = 1.0f, fCoef = 0.0f;
+    bool fHold = false;
 
     // the analysis
     int fN = 0, fLog2N = 0;

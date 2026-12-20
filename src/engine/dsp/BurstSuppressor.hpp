@@ -39,8 +39,12 @@ public:
 
     void setAmount(float amount) { fAmount = std::clamp(amount, 0.0f, 1.0f); }
 
-    // RT. phase: where in the mains cycle (0..1); period: its length in samples; learn: how quiet it is (0..1)
-    float process(float x, double phase, double period, float learn)
+    // Hold: keep the profile as it is
+    void setHold(bool hold) { fHold = hold; }
+
+    // RT. phase: where in the mains cycle (0..1); period: its length in samples; learn: how quiet it is (0..1);
+    // locked: whether the phase is known (while the HumCanceller searches for it, nothing is learnt or turned down)
+    float process(float x, double phase, double period, float learn, bool locked = true)
     {
         const float low = fSplit.process(x);
         const float high = x - low;
@@ -81,7 +85,7 @@ public:
         const float t = static_cast<float>(pos - i);
         i = std::clamp(i, 0, kBins - 1);
         const int j = i + 1 >= kBins ? 0 : i + 1;
-        if (learn >= 0.99f)
+        if (learn >= 0.99f && locked && !fHold)
         {
             fProfile[i] += fLearnRate * (1.0f - t) * (hp - fProfile[i]);
             fProfile[j] += fLearnRate * t * (hp - fProfile[j]);
@@ -95,7 +99,7 @@ public:
         // (only what stands kMargin above it: plain hiss, a little uneven, is left alone)
         const float signal = std::max(level - fMean, 0.0f);
         float g = 1.0f;
-        if (noise > kMargin * fBase)
+        if (locked && noise > kMargin * fBase)
             g = std::sqrt((signal + fBase) / (signal + fBase + noise - kMargin * fBase));
         g = 1.0f - fAmount * (1.0f - std::max(g, kMinGain));
         fGain = g + (fGain - g) * fGainCoef;
@@ -113,6 +117,15 @@ public:
         fMean = fBase = 0.0f;
         fGain = 1.0f;
         fLastPhase = 0.0;
+    }
+
+    // RT. The profile (kBins points of the cycle from phase 0), to save and load
+    void saveProfile(float* profile) const { std::copy(std::begin(fProfile), std::end(fProfile), profile); }
+    void loadProfile(const float* profile)
+    {
+        for (int b = 0; b < kBins; ++b)
+            fProfile[b] = std::isfinite(profile[b]) ? std::clamp(profile[b], 0.0f, 1.0f) : 0.0f;
+        measure();
     }
 
     // The noise at each point of the cycle against the quieter part's (for tests)
@@ -155,6 +168,7 @@ private:
     float fMean = 0.0f, fBase = 0.0f, fPeak = 0.0f;
     float fGain = 1.0f, fAmount = 1.0f;
     double fLastPhase = 0.0;
+    bool fHold = false;
 };
 
 } // namespace xythos
