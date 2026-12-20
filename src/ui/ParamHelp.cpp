@@ -520,11 +520,13 @@ constexpr BlockHelp kBlockHelp[] = {
       "Auto keeps learning the hum whenever you stop playing, so it follows you when you move or turn. Hold keeps "
       "what it has learnt and stops learning: nothing you do between notes can change it. Use Hold once it has "
       "learnt your rig in a quiet moment (the Learnt meter at 100%), or press Learn to learn it again first. "
-      "Either way, what it learnt is saved with your project, so it knows the hum the moment you open it again." },
+      "Either way, what it learnt is saved with your project, so it knows the hum the moment you open it again. "
+      "Hold also keeps a loaded profile (Profile…) exactly as it was saved." },
     { "humeliminator", "Learn",
       "Forgets the hum and learns it afresh: press it, then don't play for a few seconds while the Learnt meter fills "
       "to 100%. In Hold it then keeps that. Press it again after moving to another spot, another guitar or another "
-      "room, or if it ever learnt something it shouldn't have." },
+      "room, or if it ever learnt something it shouldn't have. To retrain a saved profile, press Learn, wait for the "
+      "meter, and Save it again under its name (Profile…)." },
 
     // Volume
     { "volume", "Volume",
@@ -2399,7 +2401,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "lights and subtracts those, and turns down the crackly bursts that dimmers add between notes. Put it first in "
       "the chain, before any drive or amp. Give it a few seconds of not playing to learn the hum when you start (the "
       "Learnt meter fills up); what it learnt is saved with the project. Learn makes it learn again, and Hold keeps "
-      "it from changing." },
+      "it from changing. Profile… saves what it learnt under a name, like the guitar and pickup it's for (\"Boden 7 "
+      "Neck\"), to load into any Hum Eliminator later: then it knows that pickup's hum at once." },
     { "volume",
       "A volume pedal. Map Volume to an expression pedal with MIDI learn (right-click the knob) to fade in, swell or "
       "turn down. Before drive blocks it changes how hard they're hit; after them it only changes the level. Audio "

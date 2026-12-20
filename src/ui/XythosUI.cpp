@@ -34,6 +34,8 @@
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
 #include "engine/blocks/SamplerBlock.hpp"
+#include "engine/blocks/HumEliminatorBlock.hpp"
+#include "state/HumProfiles.hpp"
 #include "state/SampleBrowser.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
@@ -325,6 +327,11 @@ enum class Hit {
     SampleUp,       // sample browser: up a level
     SampleOpenFile, // sample browser: a sample file, zip or .xpn anywhere (system dialog)
     SampleOpenFolder, // sample browser: a folder anywhere (system folder picker)
+    HumProfile,     // the Hum Eliminator's Profile… button: index = position in the chain; opens Hum Profiles
+    HumProfileStep, // the arrows beside it: index = position in the chain, `value` -1 the profile before, +1 after
+    HumProfileRow,  // Hum Profiles: index = profile in fHumProfiles, loaded into the block
+    HumProfileDelete, // index = profile in fHumProfiles: the first click asks, the second deletes
+    HumProfileSave, // Hum Profiles: saves what the block has learnt under the typed name
     ClearDefaults,  // ... and Clear Default: index = position in the chain
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
     ImageDelete,    // index = image in fImageList: the first click asks, the second deletes
@@ -405,6 +412,7 @@ enum Field {
     kFieldPresetName,   // Save Preset dialog
     kFieldPresetFolder,
     kFieldPresetRename, // Manage Presets: the name of the preset being renamed
+    kFieldHumProfileName, // Hum Profiles: the name to save the block's profile under
     // the looper page's numbers (owner, 2026-11-01: typed as well as stepped)
     kFieldLooperBpm,
     kFieldLooperBeats,
@@ -432,7 +440,7 @@ constexpr int looperFieldParam(int field)
 // heads (NAM amps)
 enum class PhotoKind { Cab, Pedal, Amp };
 
-enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples };
+enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles };
 
 // What a file picked in the file browser is for
 enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop,
@@ -836,6 +844,8 @@ protected:
             looperOutput(index, value);
         if (index == kParamLooperExported)
             finishLoopSave(static_cast<uint32_t>(value + 0.5f));
+        if (index == kParamLearntExported)
+            finishHumProfileSave(static_cast<uint32_t>(value + 0.5f));
         // automation and MIDI change values in the host; presets and undo need them too
         if (isSlotParam(index))
             syncChainValue(index, value);
@@ -1002,6 +1012,8 @@ protected:
             drawCabDialog();
         else if (fDialog == Dialog::Samples)
             drawSamplesDialog();
+        else if (fDialog == Dialog::HumProfiles)
+            drawHumProfilesDialog();
         drawHelp();
         drawTouchRing();
         drawScanlines();
@@ -1851,6 +1863,43 @@ protected:
             openSampleBrowser(hit->index);
             return true;
 
+        case Hit::HumProfile:
+            openHumProfiles(hit->index);
+            return true;
+
+        case Hit::HumProfileStep:
+            stepHumProfile(hit->index, static_cast<int>(hit->value));
+            return true;
+
+        case Hit::HumProfileRow:
+            if (hit->index >= 0 && hit->index < static_cast<int>(fHumProfiles.size()))
+            {
+                const HumProfileEntry entry = fHumProfiles[static_cast<size_t>(hit->index)];
+                loadHumProfileInto(fHumBlock, entry);
+            }
+            return true;
+
+        case Hit::HumProfileDelete:
+            if (hit->index >= 0 && hit->index < static_cast<int>(fHumProfiles.size()))
+            {
+                const HumProfileEntry entry = fHumProfiles[static_cast<size_t>(hit->index)];
+                if (fHumDeleteArmed != entry.path)
+                    fHumDeleteArmed = entry.path;
+                else
+                {
+                    fHumDeleteArmed.clear();
+                    if (!deleteHumProfile(humProfilesDir(), entry.path))
+                        showToast("Couldn't delete the hum profile " + entry.name);
+                    fHumProfiles = listHumProfiles(humProfilesDir());
+                }
+                repaint();
+            }
+            return true;
+
+        case Hit::HumProfileSave:
+            requestHumProfileSave();
+            return true;
+
         case Hit::SamplerStep:
             stepSamplerSample(hit->index, static_cast<int>(hit->value));
             return true;
@@ -2230,13 +2279,16 @@ protected:
                 edit.moveEnd(shift);
             else if (ev.key == kKeyEnter && fDialog == Dialog::SavePreset)
                 confirmSavePreset();
+            else if (ev.key == kKeyEnter && fDialog == Dialog::HumProfiles)
+                requestHumProfileSave();
             else if (fDialog == Dialog::AddBlock && (ev.key == kKeyUp || ev.key == kKeyDown))
                 movePick(0, ev.key == kKeyUp ? -1 : 1);
             else if (fDialog == Dialog::AddBlock && ev.key == kKeyEnter)
                 commitPreview();
             else if (ev.key == kKeyEnter)
                 blurField(true);
-            else if (ev.key == kKeyEscape && (fFocusedField == kFieldSearch || fDialog == Dialog::SavePreset))
+            else if (ev.key == kKeyEscape
+                     && (fFocusedField == kFieldSearch || fDialog == Dialog::SavePreset || fDialog == Dialog::HumProfiles))
                 closeDialog();
             else if (ev.key == kKeyEscape)
                 blurField(false);
@@ -2443,6 +2495,11 @@ protected:
         {
             fLooperSavePending = false;
             showToast("The loop couldn't be saved: the plugin didn't answer.");
+        }
+        if (fHumSavePending && std::chrono::steady_clock::now() - fHumSaveAt > std::chrono::seconds(5))
+        {
+            fHumSavePending = false;
+            showToast("The hum profile couldn't be saved: the plugin didn't answer.");
         }
         if (fRetiredLooper)
         {
@@ -3614,6 +3671,156 @@ private:
         fill();
         lineCap(BUTT);
         lineJoin(MITER);
+    }
+
+    // ---- Hum Eliminator profiles (owner, 2026-12-20: "I save one and call it 'Boden 7 Neck'"; state/HumProfiles.*):
+    // what a block has learnt, saved under a name in hum-profiles/ in the config dir and loaded into any Hum
+    // Eliminator. Saving asks the DSP for what the block has learnt (Learnt Export), which it writes to
+    // learntExportFile(); loading puts the profile's learnt in the block's config with a new kProfileStampKey, so the
+    // engine makes the block again and it takes the profile (and Mains is set to the profile's).
+
+    bool humAt(int index) const
+    {
+        return index >= 0 && index < static_cast<int>(fChain.blocks.size())
+            && fChain.blocks[static_cast<size_t>(index)].typeId == kHumEliminatorBlockDescriptor.typeId;
+    }
+
+    // The profile a block's hum came from (its config's kProfileKey), "" if none
+    static std::string humProfileOf(const BlockState& block)
+    {
+        if (!block.config.is_object())
+            return {};
+        const auto it = block.config.find(kProfileKey);
+        return it != block.config.end() && it->is_string() ? it->get<std::string>() : std::string();
+    }
+
+    void openHumProfiles(int index)
+    {
+        if (!humAt(index))
+            return;
+        fHumBlock = index;
+        fHumProfiles = listHumProfiles(humProfilesDir());
+        fHumDeleteArmed.clear();
+        fFields[kFieldHumProfileName] = humProfileOf(fChain.blocks[static_cast<size_t>(index)]);
+        openDialog(Dialog::HumProfiles);
+        focusField(kFieldHumProfileName);
+        fEdit.selectAll();
+    }
+
+    // A profile into the block at `index`: one undo step
+    void loadHumProfileInto(int index, const HumProfileEntry& entry)
+    {
+        if (!humAt(index))
+            return;
+        const std::optional<std::string> text = readFile(pathFromUtf8(entry.path));
+        const std::optional<nlohmann::json> learnt = text ? decodeHumProfile(*text) : std::nullopt;
+        if (!learnt)
+        {
+            showToast("Couldn't read the hum profile " + entry.name + ": it isn't a Xythos hum profile");
+            return;
+        }
+        beginEdit();
+        BlockState& block = fChain.blocks[static_cast<size_t>(index)];
+        if (!block.config.is_object())
+            block.config = nlohmann::json::object();
+        const int stamp = jsonInt<int>(block.config, kProfileStampKey, 0);
+        block.config[kLearntKey] = *learnt;
+        block.config[kProfileKey] = entry.name;
+        block.config[kProfileStampKey] = stamp >= 1000000 ? 1 : stamp + 1;
+        // a profile is for the mains it was learnt at: the block ignores one for the other
+        if (const double mains = humProfileMains(*learnt); mains > 0.0)
+            setNormalized(slotParam(block.slot, kHumParamMains), mains == 50.0 ? 1.0f : 0.0f, true);
+        sendChain();
+        fFields[kFieldHumProfileName] = entry.name;
+        if (fFocusedField == kFieldHumProfileName)
+            fEdit.setText(entry.name);
+        showToast("Loaded the hum profile " + entry.name);
+        repaint();
+    }
+
+    // The arrows beside Profile…: the profile before or after the block's, by name
+    void stepHumProfile(int index, int delta)
+    {
+        if (!humAt(index))
+            return;
+        const std::vector<HumProfileEntry> profiles = listHumProfiles(humProfilesDir());
+        if (profiles.empty())
+        {
+            showToast("No hum profiles saved yet: click Profile… to save one");
+            return;
+        }
+        const std::string current = humProfileOf(fChain.blocks[static_cast<size_t>(index)]);
+        const auto it = std::find_if(profiles.begin(), profiles.end(),
+                                     [&](const HumProfileEntry& e) { return e.name == current; });
+        const int n = static_cast<int>(profiles.size());
+        int next = delta > 0 ? 0 : n - 1;
+        if (it != profiles.end())
+            next = (static_cast<int>(it - profiles.begin()) + (delta > 0 ? 1 : -1) + n) % n;
+        loadHumProfileInto(index, profiles[static_cast<size_t>(next)]);
+    }
+
+    // Save: asks the DSP for what the block has learnt; finishHumProfileSave() writes the profile when it answers
+    void requestHumProfileSave()
+    {
+        if (!humAt(fHumBlock))
+            return;
+        const std::string name = fFields[kFieldHumProfileName];
+        if (!humProfilePath(humProfilesDir(), name))
+            return; // the dialog says what's wrong
+        if (fInstanceId == 0)
+        {
+            showToast("The hum profile couldn't be saved: the plugin hasn't reported in yet.");
+            return;
+        }
+        const BlockState& block = fChain.blocks[static_cast<size_t>(fHumBlock)];
+        fHumSaveName = name.substr(name.find_first_not_of(" \t"));
+        fHumSaveName.erase(fHumSaveName.find_last_not_of(" \t") + 1);
+        fHumSaveSlot = block.slot;
+        fHumSaveRequest = (static_cast<uint32_t>(fParams[kParamLearntExport] + 0.5f) / 32 + 1) % 262143u;
+        if (fHumSaveRequest == 0)
+            fHumSaveRequest = 1;
+        fHumSavePending = true;
+        fHumSaveAt = std::chrono::steady_clock::now();
+        setValue(kParamLearntExport, static_cast<float>(fHumSaveRequest * 32 + static_cast<uint32_t>(block.slot)));
+        closeDialog();
+    }
+
+    void finishHumProfileSave(uint32_t answer)
+    {
+        if (!fHumSavePending || answer / 2 != fHumSaveRequest)
+            return;
+        fHumSavePending = false;
+        const std::filesystem::path temp = learntExportFile(fInstanceId);
+        const std::optional<std::string> bytes = answer % 2 == 1 ? readFile(temp) : std::nullopt;
+        std::error_code error;
+        std::filesystem::remove(temp, error);
+        nlohmann::json learnt = bytes ? nlohmann::json::parse(*bytes, nullptr, false) : nlohmann::json();
+        if (!learnt.is_object())
+        {
+            showToast("No hum learnt to save yet: let it hear the pickup without playing until the Learnt meter is full, then save again.");
+            return;
+        }
+        const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fHumSaveName);
+        if (!path || !saveHumProfile(*path, fHumSaveName, learnt))
+        {
+            showToast("The hum profile " + fHumSaveName + " couldn't be saved in " + shortenHomePath(pathToUtf8(humProfilesDir())));
+            return;
+        }
+        // the block shows the profile's name now (neither key makes the engine make it again)
+        for (BlockState& block : fChain.blocks)
+        {
+            if (block.slot != fHumSaveSlot || block.typeId != kHumEliminatorBlockDescriptor.typeId)
+                continue;
+            if (!block.config.is_object())
+                block.config = nlohmann::json::object();
+            block.config[kProfileKey] = fHumSaveName;
+            block.config[kLearntKey] = std::move(learnt);
+            sendChain();
+            break;
+        }
+        fHumProfiles = listHumProfiles(humProfilesDir());
+        showToast("Saved the hum profile " + fHumSaveName);
+        repaint();
     }
 
     // ---- The Sampler's sample browser (owner, 2026-12-13): a folder, a zip or an MPC expansion (.xpn) explored a
@@ -6914,6 +7121,25 @@ private:
                            "opening the browser." };
         case Hit::SampleRow:
             return {};
+        case Hit::HumProfile:
+            return { "Profile",
+                     "Saves and loads hum profiles: what this block has learnt about one pickup's hum, kept under a "
+                     "name (\"Boden 7 Neck\") in the hum-profiles folder of the settings folder. Load the one for the "
+                     "guitar and pickup you're playing and it takes the hum away at once, with nothing to learn. To "
+                     "make or retrain one: press Learn, don't play until the Learnt meter is full, then open this and "
+                     "Save under its name. Set Learning to Hold to keep a loaded profile exactly as it was saved." };
+        case Hit::HumProfileStep:
+            return { hit.value < 0.0f ? "Previous profile" : "Next profile",
+                     hit.value < 0.0f ? "Loads the hum profile before this one (by name), without opening the list."
+                                      : "Loads the hum profile after this one (by name), without opening the list." };
+        case Hit::HumProfileRow:
+            return {};
+        case Hit::HumProfileDelete:
+            return { "Delete", "Deletes this hum profile's file. Click again to confirm. Blocks that loaded it keep "
+                               "what it held." };
+        case Hit::HumProfileSave:
+            return { "Save", "Saves what this block has learnt now under the name typed, replacing a profile with the "
+                             "same name." };
         case Hit::SampleUp:
             return { "Up", "Goes up a level: out of a folder, or out of a zip or expansion to the folder it's in." };
         case Hit::SampleOpenFile:
@@ -10226,6 +10452,15 @@ private:
             drawStepArrows(choose, Hit::SamplerStep, fSelected, !path.empty(), !path.empty());
             buttonsX = choose.x;
         }
+        const bool hum = type == &kHumEliminatorBlockDescriptor;
+        if (hum)
+        {
+            // the Hum Eliminator's profiles (owner, 2026-12-20), with arrows for the profile before or after it
+            const Rect profile { buttonsX - 8.0f - 3.0f - kStepArrowsWidth - 92.0f, imageButton.y, 92.0f, imageButton.h };
+            drawButton(profile, "Profile…", !humProfileOf(block).empty(), theme::accent, Hit::HumProfile, fSelected);
+            drawStepArrows(profile, Hit::HumProfileStep, fSelected, true, true);
+            buttonsX = profile.x;
+        }
         fontSize(16.0f);
         const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
         const std::string name = fitText(path.empty() || sampler ? type->displayName : blockFileName(block),
@@ -10238,6 +10473,13 @@ private:
                                           : slotText + std::string("  ·  ") + shortenHomePath(path);
         if (sampler)
             detail = samplerText(path) + "  ·  " + slotText;
+        if (hum)
+        {
+            const std::string profile = humProfileOf(block);
+            detail = (profile.empty() ? std::string("No profile: Profile… saves what it has learnt")
+                                      : "Profile: " + profile)
+                   + "  ·  " + slotText;
+        }
         if (type == &kNamBlockDescriptor)
         {
             const NamFileInfo& nam = namFileInfo(block);
@@ -12049,6 +12291,126 @@ private:
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
+    // Hum Profiles: the saved profiles (click one to load it into the block; Delete asks again), and a name to save
+    // what the block has learnt under
+    void drawHumProfilesDialog()
+    {
+        if (!humAt(fHumBlock))
+        {
+            fDialog = Dialog::None;
+            return;
+        }
+        const BlockState& block = fChain.blocks[static_cast<size_t>(fHumBlock)];
+        const std::string current = humProfileOf(block);
+
+        fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
+        fillRect(0, 0, fWidth, fHeight, theme::overlay);
+        const float w = std::min(600.0f, fWidth - 64.0f);
+        const float h = std::min(460.0f, fHeight - 48.0f);
+        const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
+        surface(x, y, w, h, 12.0f, Surface::Dialog);
+        fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
+
+        label(x + 20.0f, y + 26.0f, "Hum Profiles", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const Rect close { x + w - 40.0f, y + 10.0f, 30.0f, 30.0f };
+        label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        fHits.push_back({ close, Hit::DialogClose, 0 });
+        const std::string folderText = shortenHomePath(pathToUtf8(humProfilesDir()));
+        label(x + 20.0f, y + 48.0f, folderText.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // the profiles
+        constexpr float rowH = 38.0f;
+        const float listX = x + 16.0f, listY = y + 66.0f, listH = h - 66.0f - 150.0f;
+        float listW = w - 32.0f;
+        if (fHumProfiles.empty())
+            label(listX + 4.0f, listY + 16.0f, "No profiles yet. Name what this block has learnt below and Save it.",
+                  theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const float contentH = fHumProfiles.size() * rowH;
+        fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
+        if (contentH > listH)
+        {
+            listW -= kListBarWidth + 4.0f;
+            drawListScrollBar(listX + listW + 4.0f, listY, listH, contentH);
+        }
+        save();
+        scissor(listX, listY, listW, listH);
+        for (int i = 0; i < static_cast<int>(fHumProfiles.size()); ++i)
+        {
+            const HumProfileEntry& entry = fHumProfiles[static_cast<size_t>(i)];
+            const float ry = listY + i * rowH - fListScroll;
+            if (ry + rowH < listY || ry > listY + listH)
+                continue;
+            const Rect r { listX, ry, listW, rowH - 4.0f };
+            const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
+            surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Tile, hover);
+            label(r.x + 14.0f, r.y + r.h / 2, entry.name.c_str(), entry.name == current ? theme::accent : theme::text,
+                  13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            const bool armed = entry.path == fHumDeleteArmed;
+            const Rect del { r.x + r.w - 92.0f, r.y + 5.0f, 84.0f, r.h - 10.0f };
+            if (armed || hover)
+                drawButton(del, armed ? "Delete?" : "Delete", armed, theme::bad, Hit::HumProfileDelete, i);
+            const float top = std::max(r.y, listY), bottom = std::min(r.y + r.h, listY + listH);
+            if (bottom > top)
+            {
+                fHits.push_back({ { r.x, top, r.w - 100.0f, bottom - top }, Hit::HumProfileRow, i });
+                if (armed || hover)
+                    fHits.push_back({ { del.x, std::max(del.y, listY), del.w,
+                                        std::min(del.y + del.h, listY + listH) - std::max(del.y, listY) },
+                                      Hit::HumProfileDelete, i });
+            }
+        }
+        restore();
+
+        // saving: a name, and what Save will do
+        float row = y + h - 132.0f;
+        label(x + 24.0f, row + 14.0f, "Name", theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const float controlX = x + 90.0f;
+        const Rect saveButton { x + w - 24.0f - 96.0f, row, 96.0f, 28.0f };
+        drawTextField({ controlX, row, saveButton.x - 10.0f - controlX, 28.0f }, kFieldHumProfileName,
+                      "The guitar and pickup, like Boden 7 Neck", true);
+        const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fFields[kFieldHumProfileName]);
+        if (path)
+            drawButton(saveButton, "Save", true, theme::accent, Hit::HumProfileSave, 0);
+        else
+            label(saveButton.x + saveButton.w / 2, saveButton.y + saveButton.h / 2, "Save", theme::textDim, 13.0f,
+                  ALIGN_CENTER | ALIGN_MIDDLE);
+        row += 44.0f;
+        const float learnt = fParams[slotMeterParam(block.slot)];
+        const bool noName = fFields[kFieldHumProfileName].find_first_not_of(" \t") == std::string::npos;
+        std::string status;
+        Color statusColor = theme::textDim;
+        if (noName)
+            status = "Type a name for what this block has learnt: the guitar and pickup it's for.";
+        else if (!path)
+        {
+            status = "Names can't contain < > : \" / \\ | ? * or end with a dot.";
+            statusColor = theme::bad;
+        }
+        else if (learnt < 99.5f)
+        {
+            char text[160];
+            std::snprintf(text, sizeof(text), "Still learning (%d%%): don't play until the Learnt meter is full, then Save.",
+                          static_cast<int>(learnt));
+            status = text;
+            statusColor = theme::warn;
+        }
+        else if (fileExists(pathToUtf8(*path)))
+        {
+            status = "There's already a profile with this name: Save replaces it with what the block has learnt now.";
+            statusColor = theme::warn;
+        }
+        else
+            status = "Save keeps what this block has learnt now, to load into any Hum Eliminator later.";
+        fontSize(12.0f);
+        status = fitText(status, w - 48.0f);
+        label(x + 24.0f, row, status.c_str(), statusColor, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(x + 24.0f, row + 22.0f,
+              fitText("To retrain: close this, press Learn, don't play until the meter is full, and Save again.", w - 48.0f).c_str(),
+              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(x + 20.0f, y + h - 20.0f, "Click a profile to load it into this block. Delete asks again.", theme::textDim,
+              11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
     // The saved presets, by folder: click one to load it; Default marks the one new plugin instances start with
     void drawPresetsDialog()
     {
@@ -13227,6 +13589,15 @@ private:
     // the sample browser (drawSamplesDialog()): the Sampler it picks for (position in the chain), where it is, what's
     // there, the row the keys move, and whether this opening has its undo step yet
     int fSampleBlock = -1;
+    // Hum Profiles (owner, 2026-12-20)
+    int fHumBlock = -1;                       // the Hum Eliminator the dialog is for (position in the chain)
+    std::vector<HumProfileEntry> fHumProfiles; // the saved profiles, as listed when the dialog opened or changed
+    std::string fHumDeleteArmed;              // the profile whose Delete was clicked once
+    bool fHumSavePending = false;             // asked the DSP for what the block has learnt (Learnt Export)
+    uint32_t fHumSaveRequest = 0;
+    int fHumSaveSlot = -1;
+    std::string fHumSaveName;
+    std::chrono::steady_clock::time_point fHumSaveAt {};
     std::string fSampleLocation, fSampleLastLocation;
     std::vector<SampleBrowserItem> fSampleItems;
     bool fSampleListed = false;

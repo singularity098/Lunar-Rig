@@ -217,6 +217,7 @@ add_library(xythos-engine STATIC
   src/state/ChainExchange.cpp
   src/state/ChainMigration.cpp
   src/state/ChainState.cpp
+  src/state/HumProfiles.cpp
   src/state/Ink.cpp
   src/state/Library.cpp
   src/state/LibraryScanner.cpp

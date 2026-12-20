@@ -171,12 +171,14 @@ bool Engine::setChain(const ChainState& chain, std::string* error, std::vector<i
     {
         const BlockState& state = chain.blocks[i];
         const BlockDescriptor* type = fRegistry.find(state.typeId);
-        // what a block learnt (a saved project's) is taken only by a new block: a block kept keeps its own
+        // what a block learnt (a saved project's) is taken only by a new block: a block kept keeps its own (and the
+        // name of the profile it came from is only shown)
         std::string config;
-        if (state.config.is_object() && state.config.contains(kLearntKey))
+        if (state.config.is_object() && (state.config.contains(kLearntKey) || state.config.contains(kProfileKey)))
         {
             nlohmann::json bare = state.config;
             bare.erase(kLearntKey);
+            bare.erase(kProfileKey);
             config = bare.dump();
         }
         else

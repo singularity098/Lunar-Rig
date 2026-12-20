@@ -3,12 +3,14 @@
 
 // The Hum Eliminator's saved hum (its config's "learnt", from a project): taken by a new block at a few sample rates,
 // then audio through it. It must never crash, and the output must stay finite; what the block saves again must be
-// taken again.
+// taken again. The same bytes are also read as a saved profile file (state/HumProfiles.*), whose learnt part goes the
+// same way.
 
 #include "FuzzTarget.hpp"
 
 #include "engine/BlockRegistry.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
+#include "state/HumProfiles.hpp"
 
 #include <cmath>
 #include <vector>
@@ -17,7 +19,14 @@ using namespace xythos;
 
 XYTHOS_FUZZ_TARGET(hum_profile)
 {
-    const nlohmann::json learnt = nlohmann::json::parse(data, data + size, nullptr, false);
+    nlohmann::json learnt = nlohmann::json::parse(data, data + size, nullptr, false);
+    // a profile file: its learnt part (a file that isn't one gives nothing)
+    if (const std::optional<nlohmann::json> profile = decodeHumProfile(std::string(reinterpret_cast<const char*>(data), size)))
+    {
+        FUZZ_CHECK(profile->is_object());
+        (void)humProfileMains(*profile);
+        learnt = *profile;
+    }
     if (learnt.is_discarded())
         return 0;
     for (const double rate : { 48000.0, 44100.0 })

@@ -178,6 +178,11 @@ enum class MeterStyle {
 
 // The block config key for what the block learnt (Block::learnt())
 constexpr const char* kLearntKey = "learnt";
+// The name of the saved profile what it learnt came from (the Hum Eliminator's; owner, 2026-12-20). Shown by the UI
+// only: like kLearntKey, the engine never compares it when deciding whether a block can be kept. Loading a profile
+// changes kProfileStampKey too, which it does compare, so the block is made again and takes the profile's learnt.
+constexpr const char* kProfileKey = "profile";
+constexpr const char* kProfileStampKey = "profileStamp";
 
 struct BlockDescriptor {
     const char* typeId;      // stored in presets and plugin state; never rename

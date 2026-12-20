@@ -8,6 +8,7 @@
 #include "state/AudioFile.hpp"
 #include "state/ChainExchange.hpp"
 #include "state/ChainMigration.hpp"
+#include "state/HumProfiles.hpp"
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
 #include "state/Preset.hpp"
@@ -447,6 +448,7 @@ private:
     {
         uint32_t seenRevision = 0;
         uint32_t seenExport = 0;
+        uint32_t seenLearntExport = 0;
         auto lastRebuild = std::chrono::steady_clock::now() - std::chrono::seconds(10);
         auto settingsCheckedAt = lastRebuild;
         std::filesystem::file_time_type settingsTime {};
@@ -481,6 +483,17 @@ private:
                 std::filesystem::create_directories(cacheDir(), error);
                 const bool ok = !wav.empty() && writeFileAtomic(looperExportFile(fInstanceId), wav);
                 fEngine.setParameter(kParamLooperExported, static_cast<float>(exportRequest * 2 + (ok ? 1 : 0)));
+            }
+            // the UI saves a Hum Eliminator profile: what the block has learnt goes to a file the UI then keeps
+            const auto learntRequest = static_cast<uint32_t>(fEngine.getParameter(kParamLearntExport));
+            if (learntRequest != seenLearntExport)
+            {
+                seenLearntExport = learntRequest;
+                const nlohmann::json learnt = fEngine.learntOf(static_cast<int>(learntRequest % 32));
+                std::error_code error;
+                std::filesystem::create_directories(cacheDir(), error);
+                const bool ok = learnt.is_object() && writeFileAtomic(learntExportFile(fInstanceId), learnt.dump());
+                fEngine.setParameter(kParamLearntExported, static_cast<float>(learntRequest / 32 * 2 + (ok ? 1 : 0)));
             }
             // a footswitch's Program Change for a preset
             if (const int program = fPendingProgram.exchange(-1, std::memory_order_relaxed); program >= 0)

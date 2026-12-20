@@ -130,6 +130,25 @@ TEST_CASE("what a block learnt is taken by a new block only, and never makes a n
     CHECK(rig.engine.learntOf(1).is_null());
 }
 
+TEST_CASE("a profile's name never makes a new block, and loading one (a new stamp) does")
+{
+    Rig rig;
+    testing::GainBlock::sCreated = 0;
+    REQUIRE(rig.engine.setChain(gainChain(0, { { kLearntKey, { { "hum", 1 } } } })));
+    rig.run(4);
+    // saved as a profile: the block shows its name, and keeps what it has
+    REQUIRE(rig.engine.setChain(gainChain(0, { { kProfileKey, "Neck" }, { kLearntKey, { { "hum", 2 } } } })));
+    rig.run(4);
+    CHECK(testing::GainBlock::sCreated == 1);
+    CHECK(rig.engine.learntOf(0) == nlohmann::json { { "hum", 1 } });
+    // a profile loaded: made again, with the profile's
+    REQUIRE(rig.engine.setChain(gainChain(0, { { kProfileKey, "Bridge" }, { kProfileStampKey, 1 },
+                                               { kLearntKey, { { "hum", 3 } } } })));
+    rig.run(4);
+    CHECK(testing::GainBlock::sCreated == 2);
+    CHECK(rig.engine.learntOf(0) == nlohmann::json { { "hum", 3 } });
+}
+
 TEST_CASE("a block is told when it runs again after being bypassed")
 {
     Rig rig;
