@@ -2391,7 +2391,10 @@ protected:
             beginEdit();
         fScrollKnob = static_cast<int>(index);
         fScrollKnobAt = now;
-        const float step = fine ? 0.002f : 0.02f;
+        float step = fine ? 0.002f : 0.02f;
+        if (isSlot(index))
+            if (const ParamSpec* spec = slotSpec(index); spec && spec->scale == ParamScale::Stepped)
+                step = 1.0f / (spec->max - spec->min); // a whole step a notch
         setNormalized(index, std::clamp(normalized(index) + notches * step, 0.0f, 1.0f), true);
     }
 
@@ -2658,6 +2661,9 @@ private:
 
     void setNormalized(uint32_t index, float n, bool gesture)
     {
+        if (isSlot(index))
+            if (const ParamSpec* spec = slotSpec(index); spec && spec->scale == ParamScale::Stepped)
+                n = spec->toNormalized(spec->toValue(n)); // whole steps (a drag keeps its own unsnapped position)
         float value = n;
         if (!isSlot(index))
         {
@@ -2866,6 +2872,11 @@ private:
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type && type->syncedParam == param && fParams[slotParam(slot, type->syncParam)] >= 0.5f)
                 return type->syncedIsRate ? rateNoteName(rateNoteIndex(fParams[index])) : noteName(timeNoteIndex(fParams[index]));
+            if (spec->scale == ParamScale::Stepped)
+            {
+                std::snprintf(buf, sizeof(buf), "%.0f %s", v, spec->unit);
+                return buf;
+            }
             if (spec->unit[0] == ':')
             {
                 std::snprintf(buf, sizeof(buf), "%.1f%s", v, spec->unit);
@@ -5169,7 +5180,7 @@ private:
         for (int p = 0; p < type->numParams && result.size() < count; ++p)
         {
             const ParamScale scale = type->params[p].scale;
-            if ((scale == ParamScale::Linear || scale == ParamScale::Log)
+            if ((scale == ParamScale::Linear || scale == ParamScale::Log || scale == ParamScale::Stepped)
                 && std::find(result.begin(), result.end(), p) == result.end())
                 result.push_back(p);
         }

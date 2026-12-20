@@ -14,6 +14,7 @@
 #include "engine/dsp/PitchTracker.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/SpectralShifter.hpp"
+#include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,9 +26,6 @@ namespace xythos {
 namespace {
 
 constexpr double kMaxWindowMs = 120.0;
-
-// The Sync control's choices: never reorder, add or remove one (a Choice)
-constexpr const char* kPitchSyncNames[] = { "On", "Off" };
 
 // What the pitch blocks share: a delay line per channel and N voices per channel reading it, a period finder and a
 // pitch tracker on the mono input (so windows can be pitch-synchronous), a tone filter per channel, the window.
@@ -175,18 +173,10 @@ protected:
         updateWindow();
     }
 
-    // Sync (owner, 2026-12-18): On sizes each splice to the played note's period (cleaner, but only as good as the
-    // detection); Off always uses the Window setting, so the sound never depends on what the detector makes of it
-    void setSync(bool on)
-    {
-        if (on && !fSync)
-        {
-            // their history went stale while off
-            fTracker.reset();
-            fFinder.reset();
-        }
-        fSync = on;
-    }
+    // Splices always at the Window setting, with no pitch detection (Pitch Shifter, Whammy, Poly Octave, Detune,
+    // Capo; owner, 2026-12-20: they sounded more even that way, so the Sync control that chose it is gone): the sound
+    // never depends on what the detector makes of the playing. Call from the constructor.
+    void useFixedWindow() { fFixedWindow = true; }
 
     void setToneHz(float hz)
     {
@@ -199,8 +189,8 @@ protected:
     // setting
     float track(float in)
     {
-        if (fHq || !fSync)
-            return fWindow; // no splices to line up, or Sync Off: the fixed Window, whatever is played
+        if (fHq || fFixedWindow)
+            return fWindow; // no splices to line up, or always the fixed Window, whatever is played
         fTracker.process(in);
         fFinder.process(in);
         double period = fFinder.period();
@@ -235,7 +225,7 @@ private:
 
     float fWindowMs = 45.0f;
     float fWindow = 2160.0f;
-    bool fSync = true;
+    bool fFixedWindow = false;
     float fMaxWindow = 5760.0f;
     float fToneHz = 20000.0f;
     bool fToneOn = false;
@@ -262,6 +252,7 @@ class PitchShifterBlock : public PitchBase<2> {
 public:
     PitchShifterBlock()
     {
+        useFixedWindow();
         fLevel[0].snap(1.0f);
         fLevel[1].snap(0.0f);
         fDry.snap(1.0f);
@@ -287,7 +278,6 @@ public:
         case kPitchParamDry:    fDry.setTarget(value / 100.0f); break;
         case kPitchParamWindow: setWindowMs(value); break;
         case kPitchParamTone:   setToneHz(value); break;
-        case kPitchParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -350,7 +340,11 @@ constexpr const char* kWhammyModeNames[] = { "Whammy", "Harmony" };
 
 class WhammyBlock : public PitchBase<1> {
 public:
-    WhammyBlock() { fPosition.snap(0.0f); }
+    WhammyBlock()
+    {
+        useFixedWindow();
+        fPosition.snap(0.0f);
+    }
 
     void prepare(double sampleRate, uint32_t maxFrames) override
     {
@@ -369,7 +363,6 @@ public:
             break;
         case kWhammyParamMode:   fHarmony = value >= 0.5f; break;
         case kWhammyParamWindow: setWindowMs(value); break;
-        case kWhammyParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -652,6 +645,7 @@ class PolyOctaveBlock : public PitchBase<4> {
 public:
     PolyOctaveBlock()
     {
+        useFixedWindow();
         fLevel[0].snap(0.0f);
         fLevel[1].snap(0.7f);
         fLevel[2].snap(0.0f);
@@ -679,7 +673,6 @@ public:
         case kPolyOctParamDry:    fDry.setTarget(value / 100.0f); break;
         case kPolyOctParamTone:   setToneHz(value); break;
         case kPolyOctParamWindow: setWindowMs(value); break;
-        case kPolyOctParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -893,7 +886,11 @@ constexpr const char* kDetuneVoiceNames[] = { "Both", "Up", "Down" };
 
 class DetuneBlock : public PitchBase<2> {
 public:
-    DetuneBlock() { fMix.snap(0.5f); }
+    DetuneBlock()
+    {
+        useFixedWindow();
+        fMix.snap(0.5f);
+    }
 
     void prepare(double sampleRate, uint32_t maxFrames) override
     {
@@ -911,7 +908,6 @@ public:
         case kDetuneParamWidth:  fWidth = value / 100.0f; break;
         case kDetuneParamMix:    fMix.setTarget(value / 100.0f); break;
         case kDetuneParamWindow: setWindowMs(value); break;
-        case kDetuneParamSync:   setSync(value < 0.5f); break;
         }
     }
 
@@ -971,13 +967,29 @@ private:
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+// Timbre's attack detector and the band it gives back
+constexpr double kCapoTimbreHz = 1000.0;  // the dry highs mixed in at an attack, and what the detector listens to
+constexpr float kCapoTimbreDuck = 0.3f;   // how far the shifted voice dips under a full attack at 100%
+constexpr float kCapoTimbreFloor = 1e-4f; // -80 dBFS: quieter than this is no attack
+
 class CapoBlock : public PitchBase<1> {
 public:
-    CapoBlock() { fDry.snap(0.0f); }
+    CapoBlock()
+    {
+        useFixedWindow();
+        fDry.snap(0.0f);
+        fTimbre.snap(0.0f);
+    }
 
     void prepare(double sampleRate, uint32_t maxFrames) override
     {
         fDry.prepare(sampleRate);
+        fTimbre.prepare(sampleRate);
+        for (Biquad& hp : fHighs)
+            hp.setHighPass(sampleRate, kCapoTimbreHz);
+        fDetectHp.setHighPass(sampleRate, kCapoTimbreHz);
+        fFast.prepare(sampleRate, 0.3, 8.0);  // follows the attack
+        fSlow.prepare(sampleRate, 15.0, 120.0); // the level it rises from
         PitchBase::prepare(sampleRate, maxFrames);
         fSnap = true;
     }
@@ -990,7 +1002,7 @@ public:
         case kCapoParamFine:   fFine = value; break;
         case kCapoParamDry:    fDry.setTarget(value / 100.0f); break;
         case kCapoParamWindow: setWindowMs(value); break;
-        case kCapoParamSync:   setSync(value < 0.5f); break;
+        case kCapoParamTimbre: fTimbre.setTarget(value / 100.0f); break;
         }
     }
 
@@ -1000,6 +1012,7 @@ public:
         {
             fSnap = false;
             fDry.snap(fDry.target());
+            fTimbre.snap(fTimbre.target());
         }
         const double ratio = semitonesToRatio(fShift + fFine / 100.0);
         for (uint32_t start = 0; start < frames; start += kChunk)
@@ -1010,10 +1023,15 @@ public:
             {
                 const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
                 const float dry = fDry.next();
+                float x[2] = { 0.0f, 0.0f };
+                for (uint32_t ch = 0; ch < numChannels; ++ch)
+                    x[ch] = dryIn(io, ch, i); // in HQ delayed as the voice is, so the attack lines up with it
+                const float attack = fTimbre.next() * attackAmount(numChannels > 1 ? 0.5f * (x[0] + x[1]) : x[0]);
+                const float voiceGain = 1.0f - kCapoTimbreDuck * attack;
                 for (uint32_t ch = 0; ch < numChannels; ++ch)
                 {
-                    const float x = dryIn(io, ch, i);
-                    io[ch][i] = x * dry + voice(ch, 0, i, ratio, window);
+                    const float highs = fHighs[ch].process(x[ch]);
+                    io[ch][i] = x[ch] * dry + voice(ch, 0, i, ratio, window) * voiceGain + highs * attack;
                 }
             }
         }
@@ -1022,13 +1040,35 @@ public:
     void reset() override
     {
         PitchBase::reset();
+        for (Biquad& hp : fHighs)
+            hp.reset();
+        fDetectHp.reset();
+        fFast.reset();
+        fSlow.reset();
         fSnap = true;
     }
 
 private:
+    // 0..1: how much of an attack this sample is, from how far the highs' fast envelope stands over their slow one
+    // (full at 3x, about 10 dB)
+    float attackAmount(float mono)
+    {
+        const float h = fDetectHp.process(mono);
+        const float fast = fFast.process(h);
+        const float slow = fSlow.process(h);
+        if (fast < kCapoTimbreFloor)
+            return 0.0f;
+        const float rise = fast / (slow + 1e-9f);
+        return std::clamp((rise - 1.2f) / 1.8f, 0.0f, 1.0f);
+    }
+
     float fShift = -1.0f;
     float fFine = 0.0f;
     Smoother fDry;
+    Smoother fTimbre;
+    Biquad fHighs[2];
+    Biquad fDetectHp;
+    EnvelopeFollower fFast, fSlow;
     bool fSnap = true;
 };
 
@@ -1538,7 +1578,6 @@ const BlockDescriptor kPitchShifterBlockDescriptor = {
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 45.0f, ParamScale::Log },
         ParamSpec { "Tone", "Hz", 1000.0f, 20000.0f, 20000.0f, ParamScale::Log },
-        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new PitchShifterBlock()); },
     -1,
@@ -1563,7 +1602,6 @@ const BlockDescriptor kWhammyBlockDescriptor = {
                     kIntervalNames },
         ParamSpec { "Mode", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kWhammyModeNames },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
-        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new WhammyBlock()); },
     -1,
@@ -1623,7 +1661,6 @@ const BlockDescriptor kPolyOctaveBlockDescriptor = {
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 20000.0f, ParamScale::Log },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 50.0f, ParamScale::Log },
-        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new PolyOctaveBlock()); },
     -1,
@@ -1685,7 +1722,6 @@ const BlockDescriptor kDetuneBlockDescriptor = {
         ParamSpec { "Width", "%", 0.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 30.0f, ParamScale::Log },
-        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
     },
     [] { return std::unique_ptr<Block>(new DetuneBlock()); },
     -1,
@@ -1705,11 +1741,11 @@ const BlockDescriptor kCapoBlockDescriptor = {
     Category::Pitch,
     kCapoParamCount,
     {
-        ParamSpec { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Linear },
+        ParamSpec { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Stepped }, // whole semitones
         ParamSpec { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 50.0f, ParamScale::Log },
-        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kPitchSyncNames },
+        ParamSpec { "Timbre", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new CapoBlock()); },
     -1,

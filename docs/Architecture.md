@@ -661,3 +661,14 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     splices). Not on the Harmonizer, Organ, Arpeggiator or Sustainer (their sound depends on the note), nor the Laser
     Whammy (not asked). The Octave (OC-2 style flip-flops) needs the note by its nature; Poly Octave is its
     tracking-free counterpart. Tests: `tests/PedalTests.cpp` ("Sync Off").
+    Then (owner, 2026-12-20: "it sounds more consistent with it off ... make off the default everywhere and remove
+    the option") the control was removed: those five blocks always splice at the fixed Window
+    (`PitchBase::useFixedWindow()`), and `kPitchSyncKey` and its migrations went with it (a saved block's "sync" key
+    and slot value are ignored). Tests: "pitch blocks splice at the fixed Window". The same day the Capo's Shift became
+    whole semitones (`ParamScale::Stepped`, a knob in whole steps; the DSP already rounded it), Fine its cents.
+    And it got Timbre (owner, 2026-12-20, after Hypertune's knob: retuning loses the attack, palm mutes most): the
+    splices smear a pick's click, and the shifted voice's attack comes late, so at each attack the Capo mixes in the
+    dry input's highs (high-passed at `kCapoTimbreHz`, 1 kHz), scaled by how far a fast envelope of the highs stands
+    over a slow one (full at 3x), and dips the shifted voice by up to 30% under it. A click's pitch hardly registers,
+    so nothing sounds out of tune; the sustain is untouched. In HQ the dry is delayed with the voice, so they line up.
+    0% (the default) is the plain shifted sound. Test: "capo Timbre gives back the attack".
