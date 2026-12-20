@@ -398,6 +398,7 @@ if(XYTHOS_BUILD_TESTS)
     tests/BlockGlyphTests.cpp
     tests/BlockSanityTests.cpp
     tests/ChainStateTests.cpp
+    tests/CapoTests.cpp
     tests/CompPedalTests.cpp
     tests/CompressorBlockTests.cpp
     tests/DelayBlockTests.cpp

@@ -173,8 +173,8 @@ protected:
         updateWindow();
     }
 
-    // Splices always at the Window setting, with no pitch detection (Pitch Shifter, Whammy, Poly Octave, Detune,
-    // Capo; owner, 2026-12-20: they sounded more even that way, so the Sync control that chose it is gone): the sound
+    // Splices always at the Window setting, with no pitch detection (Pitch Shifter, Whammy, Poly Octave, Detune; owner,
+    // 2026-12-20: they sounded more even that way, so the Sync control that chose it is gone): the sound
     // never depends on what the detector makes of the playing. Call from the constructor.
     void useFixedWindow() { fFixedWindow = true; }
 
@@ -967,113 +967,6 @@ private:
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Timbre's attack detector and the band it gives back
-constexpr double kCapoTimbreHz = 1000.0;  // the dry highs mixed in at an attack, and what the detector listens to
-constexpr float kCapoTimbreDuck = 0.3f;   // how far the shifted voice dips under a full attack at 100%
-constexpr float kCapoTimbreFloor = 1e-4f; // -80 dBFS: quieter than this is no attack
-
-class CapoBlock : public PitchBase<1> {
-public:
-    CapoBlock()
-    {
-        useFixedWindow();
-        fDry.snap(0.0f);
-        fTimbre.snap(0.0f);
-    }
-
-    void prepare(double sampleRate, uint32_t maxFrames) override
-    {
-        fDry.prepare(sampleRate);
-        fTimbre.prepare(sampleRate);
-        for (Biquad& hp : fHighs)
-            hp.setHighPass(sampleRate, kCapoTimbreHz);
-        fDetectHp.setHighPass(sampleRate, kCapoTimbreHz);
-        fFast.prepare(sampleRate, 0.3, 8.0);  // follows the attack
-        fSlow.prepare(sampleRate, 15.0, 120.0); // the level it rises from
-        PitchBase::prepare(sampleRate, maxFrames);
-        fSnap = true;
-    }
-
-    void setParam(int index, float value) override
-    {
-        switch (index)
-        {
-        case kCapoParamShift:  fShift = std::round(value); break;
-        case kCapoParamFine:   fFine = value; break;
-        case kCapoParamDry:    fDry.setTarget(value / 100.0f); break;
-        case kCapoParamWindow: setWindowMs(value); break;
-        case kCapoParamTimbre: fTimbre.setTarget(value / 100.0f); break;
-        }
-    }
-
-    void process(float* const* io, uint32_t numChannels, uint32_t frames) override
-    {
-        if (fSnap)
-        {
-            fSnap = false;
-            fDry.snap(fDry.target());
-            fTimbre.snap(fTimbre.target());
-        }
-        const double ratio = semitonesToRatio(fShift + fFine / 100.0);
-        for (uint32_t start = 0; start < frames; start += kChunk)
-        {
-            const uint32_t n = std::min(kChunk, frames - start);
-            beginChunk(io, numChannels, start, n);
-            for (uint32_t i = start; i < start + n; ++i)
-            {
-                const float window = track(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]);
-                const float dry = fDry.next();
-                float x[2] = { 0.0f, 0.0f };
-                for (uint32_t ch = 0; ch < numChannels; ++ch)
-                    x[ch] = dryIn(io, ch, i); // in HQ delayed as the voice is, so the attack lines up with it
-                const float attack = fTimbre.next() * attackAmount(numChannels > 1 ? 0.5f * (x[0] + x[1]) : x[0]);
-                const float voiceGain = 1.0f - kCapoTimbreDuck * attack;
-                for (uint32_t ch = 0; ch < numChannels; ++ch)
-                {
-                    const float highs = fHighs[ch].process(x[ch]);
-                    io[ch][i] = x[ch] * dry + voice(ch, 0, i, ratio, window) * voiceGain + highs * attack;
-                }
-            }
-        }
-    }
-
-    void reset() override
-    {
-        PitchBase::reset();
-        for (Biquad& hp : fHighs)
-            hp.reset();
-        fDetectHp.reset();
-        fFast.reset();
-        fSlow.reset();
-        fSnap = true;
-    }
-
-private:
-    // 0..1: how much of an attack this sample is, from how far the highs' fast envelope stands over their slow one
-    // (full at 3x, about 10 dB)
-    float attackAmount(float mono)
-    {
-        const float h = fDetectHp.process(mono);
-        const float fast = fFast.process(h);
-        const float slow = fSlow.process(h);
-        if (fast < kCapoTimbreFloor)
-            return 0.0f;
-        const float rise = fast / (slow + 1e-9f);
-        return std::clamp((rise - 1.2f) / 1.8f, 0.0f, 1.0f);
-    }
-
-    float fShift = -1.0f;
-    float fFine = 0.0f;
-    Smoother fDry;
-    Smoother fTimbre;
-    Biquad fHighs[2];
-    Biquad fDetectHp;
-    EnvelopeFollower fFast, fSlow;
-    bool fSnap = true;
-};
-
-// ---------------------------------------------------------------------------------------------------------------------
-
 // sub, octave, twelfth, two octaves (the fundamental is the input itself)
 constexpr double kOrganRatios[4] = { 0.5, 2.0, 2.9966, 4.0 };
 constexpr float kOrganScale = 0.6f; // the stops add up; keep the defaults near the dry level
@@ -1724,30 +1617,6 @@ const BlockDescriptor kDetuneBlockDescriptor = {
         ParamSpec { "Window", "ms", 15.0f, 100.0f, 30.0f, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new DetuneBlock()); },
-    -1,
-    -1,
-    false,
-    nullptr,
-    24.0f,
-    MeterStyle::Reduction,
-    false,
-    false,
-    true, // hq
-};
-
-const BlockDescriptor kCapoBlockDescriptor = {
-    "capo",
-    "Capo",
-    Category::Pitch,
-    kCapoParamCount,
-    {
-        ParamSpec { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Stepped }, // whole semitones
-        ParamSpec { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Dry", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 50.0f, ParamScale::Log },
-        ParamSpec { "Timbre", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
-    },
-    [] { return std::unique_ptr<Block>(new CapoBlock()); },
     -1,
     -1,
     false,

@@ -1584,9 +1584,11 @@ TEST_CASE("poly octave shifts chords too")
 
 TEST_CASE("pitch blocks splice at the fixed Window, whatever is played")
 {
-    // a Capo is exactly a delay-line voice at the Window setting: nothing it detects changes it
-    auto block = make(kCapoBlockDescriptor); // -1 st, Dry 0
-    block->setParam(kCapoParamWindow, 50.0f);
+    // a Pitch Shifter's one voice is exactly a delay-line voice at the Window setting: nothing it detects changes it
+    auto block = make(kPitchShifterBlockDescriptor);
+    block->setParam(kPitchParamShift1, -1.0f);
+    block->setParam(kPitchParamDry, 0.0f);
+    block->setParam(kPitchParamWindow, 50.0f);
     std::vector<std::vector<float>> x(1, std::vector<float>(48000));
     std::mt19937 rng(7);
     std::uniform_real_distribution<float> noise(-0.05f, 0.05f);
@@ -1637,92 +1639,15 @@ TEST_CASE("pitch blocks with the fixed Window shift by their interval")
     CHECK(bandAt(x[0], 220.0, 24000, 48000) > 4.0 * bandAt(x[0], 440.0, 24000, 48000));
 }
 
-TEST_CASE("capo Timbre gives back the attack and leaves the sustain alone")
-{
-    // palm-muted chugs: a sharp click of noise, then a low, decaying note, every 250 ms
-    std::vector<std::vector<float>> input(1, std::vector<float>(48000));
-    std::mt19937 rng(3);
-    std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
-    const size_t period = 12000;
-    for (size_t i = 0; i < input[0].size(); ++i)
-    {
-        const size_t t = i % period;
-        const double tone = 0.3 * std::exp(-static_cast<double>(t) / 4800.0)
-                          * std::sin(2.0 * M_PI * 82.4 * static_cast<double>(t) / kRate);
-        const double click = 0.4 * std::exp(-static_cast<double>(t) / 96.0) * noise(rng);
-        input[0][i] = static_cast<float>(tone + click);
-    }
-    auto run = [&](float timbre) {
-        auto block = make(kCapoBlockDescriptor); // -1 st
-        block->setParam(kCapoParamTimbre, timbre);
-        auto x = input;
-        testing::runBlock(*block, x);
-        return x;
-    };
-    const auto plain = run(0.0f);
-    const auto restored = run(100.0f);
-
-    // the highs in the first 5 ms of each chug (after the first), against the input's
-    auto highs = [&](const std::vector<float>& x, size_t from, size_t to) {
-        Biquad hp;
-        hp.setHighPass(kRate, 2000.0);
-        double e = 0.0;
-        for (size_t i = 0; i < to; ++i)
-        {
-            const float h = hp.process(x[i]);
-            if (i >= from)
-                e += static_cast<double>(h) * h;
-        }
-        return e;
-    };
-    double inAttack = 0.0, plainAttack = 0.0, restoredAttack = 0.0;
-    for (size_t c = 1; c < 4; ++c)
-    {
-        const size_t from = c * period, to = from + 240;
-        inAttack += highs(input[0], from, to);
-        plainAttack += highs(plain[0], from, to);
-        restoredAttack += highs(restored[0], from, to);
-    }
-    CHECK(restoredAttack > 2.0 * plainAttack);
-    CHECK(restoredAttack > 0.4 * inAttack);
-
-    // the sustain, 50 ms into each chug and on, is the plain shifted sound
-    double sustainDiff = 0.0, sustain = 0.0;
-    for (size_t c = 1; c < 4; ++c)
-        for (size_t i = c * period + 2400; i < (c + 1) * period; ++i)
-        {
-            sustainDiff += std::pow(static_cast<double>(restored[0][i] - plain[0][i]), 2.0);
-            sustain += std::pow(static_cast<double>(plain[0][i]), 2.0);
-        }
-    CHECK(sustainDiff < 0.01 * sustain);
-}
-
 TEST_CASE("the pitch blocks have no Sync control")
 {
     for (const BlockDescriptor* type : { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor,
-                                         &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor, &kCapoBlockDescriptor })
+                                         &kPolyOctaveBlockDescriptor, &kDetuneBlockDescriptor })
     {
         CAPTURE(type->typeId);
         for (int p = 0; p < type->numParams; ++p)
             CHECK(std::string(type->params[p].name) != "Sync");
     }
-}
-
-TEST_CASE("capo shifts in whole semitones, Fine in cents")
-{
-    const ParamSpec& shift = kCapoBlockDescriptor.params[kCapoParamShift];
-    CHECK(shift.scale == ParamScale::Stepped);
-    CHECK(shift.toValue(shift.toNormalized(2.2f)) == 2.0f);
-    CHECK(shift.toValue(shift.toNormalized(-2.6f)) == -3.0f);
-    CHECK(shift.toValue(0.5f) == 0.0f);
-    CHECK(kCapoBlockDescriptor.params[kCapoParamFine].scale == ParamScale::Linear);
-
-    // and it still shifts: +12 st is an octave up
-    auto block = make(kCapoBlockDescriptor);
-    block->setParam(kCapoParamShift, 12.0f);
-    auto x = sine(220.0, 0.3f, 48000);
-    testing::runBlock(*block, x);
-    CHECK(bandAt(x[0], 440.0, 24000, 48000) > 4.0 * bandAt(x[0], 220.0, 24000, 48000));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

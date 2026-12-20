@@ -1530,21 +1530,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "detune", "Mix", MIX_HELP("detuned voices") },
     { "detune", "Window", HQ_WINDOW_HELP },
 
-    // Capo
-    { "capo", "Shift",
-      "How many semitones everything is shifted. -1 is half-step-down tuning, -2 a whole step down, +2 like a "
-      "capo at the second fret. Chords shift too." },
-    { "capo", "Fine",
-      "A small extra shift in cents, to match a recording or an instrument that isn't at concert pitch." },
-    { "capo", "Dry",
-      "Mixes in your unshifted sound. Keep it at 0% for a capo or a drop tuning; raise it to play along with the "
-      "shifted sound as a harmony." },
-    { "capo", "Window", HQ_WINDOW_HELP },
-    { "capo", "Timbre",
-      "Gives back the pick attack that retuning softens, which you hear most on palm mutes and fast picking. At "
-      "each attack it mixes in the click of your unshifted pick for a few milliseconds, too short to hear as out of "
-      "tune. 0% is the plain shifted sound; raise it until chugs bite like the dry guitar again." },
-
     // Arpeggiator
     { "arpeggiator", "Chord",
       "The notes the pattern steps through, built on the note you play: octaves, or the notes of a major, minor, "
@@ -2585,10 +2570,6 @@ constexpr TypeHelp kTypeHelp[] = {
     { "detune",
       "A micro-pitch doubler: one or two voices a few cents sharp and flat, spread across the stereo field, for a "
       "thick, wide, double-tracked sound without a chorus's sweep. Put it after the amp, or after drive." },
-    { "capo",
-      "A virtual capo and drop tuner: shifts everything you play (chords too) up or down by whole semitones, so you "
-      "can play in Eb, drop D shapes or capo positions without retuning. Put it first in the chain, before any "
-      "drive." },
     { "arpeggiator",
       "Turns a held note or chord into a moving arpeggio, stepping through the notes of a chord in a pattern, in "
       "time with your DAW when synced. Use it for synth-like sequences and rhythmic textures. Put it before drive, "
@@ -2749,6 +2730,15 @@ constexpr GlobalHelp kGlobalHelp[] = {
     { "treble", "A global EQ at the end of the chain: boosts or cuts the highs, for brightness and clarity." },
     { "output",
       "The final volume of the plugin. Use it to set the level for your DAW without changing the sound." },
+    { "capo",
+      "A virtual capo and drop tuner for the whole rig: shifts everything you play, chords too, up or down by whole "
+      "semitones before the chain, so you can play in Eb, drop D shapes or capo positions without retuning, in every "
+      "preset. -1 is half-step-down tuning, -2 a whole step down, +2 like a capo at the second fret; 0 is off. It "
+      "adds no latency to report; shifting down, each note's attack comes through at once. The tuner still shows "
+      "your guitar's own pitch." },
+    { "capo_fine",
+      "A small extra shift for the capo, in cents (hundredths of a semitone), to match a recording or an "
+      "instrument that isn't at concert pitch. 0 for a plain capo or drop tuning." },
     { "bypass",
       "Turns the whole plugin off: your guitar passes through unprocessed, and the tuner and metronome go quiet." },
     { "limiter",

@@ -59,4 +59,17 @@ std::vector<int> retirePolyChips(ChainState& chain);
 // The removed Poly Chip's typeId
 inline constexpr const char* kRetiredPolyChipType = "polychip";
 
+// The Capo block was removed on 2026-12-20 (owner: the capo is a global control now, before the chain, "always
+// available regardless of profile"). Its blocks are taken out of a chain and the first one that's on gives the global
+// capo its Shift and Fine (one that's bypassed gives 0, as it sounded); its Dry, Window and Timbre go. MIDI mappings to
+// Shift and Fine move to the global Capo and Capo Fine, the rest go. Nothing (nullopt) when the chain had none.
+struct CapoSettings {
+    float semitones = 0.0f;
+    float cents = 0.0f;
+};
+std::optional<CapoSettings> retireCapos(ChainState& chain);
+
+// The removed Capo's typeId
+inline constexpr const char* kRetiredCapoType = "capo";
+
 } // namespace xythos

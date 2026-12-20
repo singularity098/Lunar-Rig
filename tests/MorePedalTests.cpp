@@ -556,17 +556,6 @@ TEST_CASE("detune voices sit a few cents off, spread left and right")
     CHECK(toneAt(x[1], down, 48000, 96000) > 4.0 * toneAt(x[1], up, 48000, 96000));
 }
 
-TEST_CASE("capo shifts by whole semitones with no dry signal")
-{
-    auto block = make(kCapoBlockDescriptor);
-    block->setParam(kCapoParamShift, -2.0f);
-    auto x = sine(440.0, 0.3f, 48000);
-    testing::runBlock(*block, x);
-    const double target = 440.0 * std::exp2(-2.0 / 12.0);
-    CHECK(bandAt(x[0], target, 24000, 48000) > 10.0 * toneAt(x[0], 440.0, 24000, 48000));
-    CHECK(testing::rms(x[0], 24000, 48000) == doctest::Approx(0.3 / std::sqrt(2.0)).epsilon(0.1));
-}
-
 TEST_CASE("organ stacks its stops, and swells each note in")
 {
     auto block = make(kOrganBlockDescriptor);

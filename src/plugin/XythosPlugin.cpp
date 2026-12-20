@@ -310,7 +310,14 @@ private:
                 for (int p = 0; p < kParamsPerSlot; ++p)
                     setLoadedValue(slotParam(block.slot, p), block.params[static_cast<size_t>(p)]);
             }
-            if (!slots.empty())
+            // and its Capo blocks (removed) give the global capo their shift
+            const std::optional<CapoSettings> capo = retireCapos(*chain);
+            if (capo)
+            {
+                setLoadedValue(kParamCapo, capo->semitones);
+                setLoadedValue(kParamCapoFine, capo->cents);
+            }
+            if (!slots.empty() || capo)
             {
                 converted = chain->toJson();
                 fNotifyPending.store(true, std::memory_order_release);
@@ -410,12 +417,21 @@ private:
             }
             return std::string();
         }, &error);
+        std::optional<CapoSettings> capo;
         if (loaded)
+        {
             retirePolyChips(loaded->preset.chain);
+            capo = retireCapos(loaded->preset.chain); // a preset from before the global capo, with a Capo block
+        }
         if (!loaded || !loaded->preset.chain.validate(BlockRegistry::builtin(), &error))
         {
             d_stderr2("Xythos: couldn't load the preset for program %d: %s", program, error.c_str());
             return;
+        }
+        if (capo)
+        {
+            setLoadedValue(kParamCapo, capo->semitones);
+            setLoadedValue(kParamCapoFine, capo->cents);
         }
 
         ChainState chain = std::move(loaded->preset.chain);

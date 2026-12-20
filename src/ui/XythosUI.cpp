@@ -888,6 +888,7 @@ protected:
             fChain = std::move(*chain);
             retireLoopersFromHost();
             retirePolyChipsFromHost();
+            retireCaposFromHost();
             fMigratedSlots = migrateBlocks(fChain);
             fSavedChain = fChain; // the host's state: nothing to mark as modified, nothing to undo
             fUndo.clear();
@@ -2447,6 +2448,8 @@ protected:
         if (isSlot(index))
             if (const ParamSpec* spec = slotSpec(index); spec && spec->scale == ParamScale::Stepped)
                 step = 1.0f / (spec->max - spec->min); // a whole step a notch
+        if (index == kParamCapo)
+            step = 1.0f / 24.0f; // a semitone a notch
         setNormalized(index, std::clamp(normalized(index) + notches * step, 0.0f, 1.0f), true);
     }
 
@@ -2510,6 +2513,15 @@ protected:
                     setValue(looperParam(p), settings[static_cast<size_t>(p)]);
             sendChain();
             showToast("The looper has moved to the top bar (∞); this project's Looper block settings went with it.");
+        }
+        if (fRetiredCapo)
+        {
+            // a project's Capo block: the global capo takes its shift and the chain goes without it
+            const CapoSettings settings = *std::exchange(fRetiredCapo, std::nullopt);
+            setValue(kParamCapo, settings.semitones);
+            setValue(kParamCapoFine, settings.cents);
+            sendChain();
+            showToast("The Capo is a global control now (bottom bar); this project's Capo block setting went with it.");
         }
         if (!fRetiredPolyChips.empty())
         {
@@ -2726,8 +2738,8 @@ private:
         {
             const GlobalParamSpec& spec = globalParamSpec(index);
             value = spec.min + n * (spec.max - spec.min);
-            if (index == looperParam(kLooperParamBpm))
-                value = std::round(value); // the looper's tempo is whole BPM (its slider too)
+            if (index == looperParam(kLooperParamBpm) || index == kParamCapo)
+                value = std::round(value); // the looper's tempo is whole BPM (its slider too); the capo whole semitones
         }
         watchLooperTap(index, value);
         if (gesture)
@@ -2978,6 +2990,19 @@ private:
             std::snprintf(buf, sizeof(buf), v < 0 ? "A +%.2f ms" : "B +%.2f ms", std::fabs(v));
             return buf;
         }
+        if (index == kParamCapo)
+        {
+            const int semitones = static_cast<int>(std::lround(v));
+            if (semitones == 0)
+                return "Off";
+            std::snprintf(buf, sizeof(buf), "%+d st", semitones);
+            return buf;
+        }
+        if (index == kParamCapoFine)
+        {
+            std::snprintf(buf, sizeof(buf), "%+.0f ct", v);
+            return buf;
+        }
         const GlobalParamSpec& spec = globalParamSpec(index);
         std::snprintf(buf, sizeof(buf), "%+.1f %s", v, spec.unit);
         return buf;
@@ -3207,6 +3232,17 @@ private:
         }
     }
 
+    // A chain from the host had Capo blocks (removed): the global capo takes the first one's shift, in the idle
+    // callback, and the DSP gets the chain without them
+    void retireCaposFromHost()
+    {
+        if (std::optional<CapoSettings> settings = retireCapos(fChain))
+        {
+            fRetiredCapo = settings;
+            fSavedChain = fChain;
+        }
+    }
+
     // A chain from the host had Poly Chip blocks (removed): they're Chip Synths in Poly now, and the host gets their
     // controls and the DSP the chain in the idle callback
     void retirePolyChipsFromHost()
@@ -3224,6 +3260,7 @@ private:
     {
         retireLoopers(chain);
         retirePolyChips(chain);
+        retireCapos(chain); // a preset's Capo: openPreset() has given its shift to the global capo
         migrateBlocks(chain);
         fChain = std::move(chain);
         for (const BlockState& block : fChain.blocks)
@@ -3439,8 +3476,12 @@ private:
             }
             return std::string();
         }, &error);
+        std::optional<CapoSettings> capo;
         if (loaded)
+        {
             retirePolyChips(loaded->preset.chain);
+            capo = retireCapos(loaded->preset.chain); // a preset from before the global capo, with a Capo block
+        }
         if (!loaded || !loaded->preset.chain.validate(BlockRegistry::builtin(), &error))
         {
             showToast("Couldn't open the preset: " + error);
@@ -3448,6 +3489,11 @@ private:
         }
 
         beginEdit();
+        if (capo)
+        {
+            setValue(kParamCapo, capo->semitones);
+            setValue(kParamCapoFine, capo->cents);
+        }
         for (uint32_t index : presetGlobalParams())
         {
             // values a preset doesn't have (older presets have no merge settings) go back to their defaults
@@ -6380,6 +6426,7 @@ private:
             fChain = std::move(*chain);
             retireLoopersFromHost();
             retirePolyChipsFromHost();
+            retireCaposFromHost();
             fMigratedSlots = migrateBlocks(fChain);
             fSavedChain = fChain;
             fUndo.clear();
@@ -7483,14 +7530,15 @@ private:
     }
 
     // A small knob with its name above its value to its right (the bottom bar; owner, 2026-10-31). Returns its width.
-    float drawSideKnob(float x, float cy, uint32_t index, const char* name)
+    // Compact (a narrow bottom bar): a smaller dial and text.
+    float drawSideKnob(float x, float cy, uint32_t index, const char* name, bool compact = false)
     {
-        constexpr float r = 14.0f;
+        const float r = compact ? 11.0f : 14.0f, gap = compact ? 9.0f : 14.0f, size = compact ? 10.0f : 12.0f;
         drawKnobDial(x + r + 4.0f, cy, r, index);
-        const float tx = x + 2 * r + 14.0f;
-        label(tx, cy - 8.0f, name, theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(tx, cy + 9.0f, valueText(index).c_str(), theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        constexpr float width = 2 * r + 14.0f + 62.0f;
+        const float tx = x + 2 * r + gap;
+        label(tx, cy - 8.0f, name, theme::textDim, size, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(tx, cy + 9.0f, valueText(index).c_str(), theme::text, size, ALIGN_LEFT | ALIGN_MIDDLE);
+        const float width = 2 * r + gap + (compact ? 46.0f : 62.0f);
         fHits.push_back({ { x - 2.0f, cy - r - 8.0f, width + 4.0f, 2 * r + 16.0f }, Hit::Knob, static_cast<int>(index) });
         return width;
     }
@@ -13473,8 +13521,9 @@ private:
         }
     }
 
-    // The global controls in one row (owner, 2026-10-31: idea A of the mockups): Mono/Stereo, the input meter, the five
-    // knobs with their names and values beside them, the output meter, Limiter (and its gain reduction)
+    // The global controls in one row (owner, 2026-10-31: idea A of the mockups): Mono/Stereo, the input meter, the
+    // knobs with their names and values beside them (Input, the capo and its Fine (owner, 2026-12-20), Bass, Middle,
+    // Treble, Output: in the order the signal meets them), the output meter, Limiter (and its gain reduction)
     void drawBottomBar()
     {
         const float top = fHeight - kBottomBarHeight;
@@ -13484,19 +13533,24 @@ private:
         const bool stereo = fParams[kParamInputMode] >= 0.5f;
         drawButton({ 20.0f, cy - 14.0f, 80.0f, 28.0f }, stereo ? "Stereo" : "Mono", stereo, theme::accent,
                    Hit::Toggle, kParamInputMode);
-        // narrower meters and knob slots in a narrow window (900 px at the least)
-        const float meterW = std::clamp(70.0f + (fWidth - 900.0f) * 0.4f, 70.0f, 110.0f), limiterW = 80.0f;
-        const float knobW = fWidth < 1000.0f ? 94.0f : 104.0f;
+        // narrower meters and smaller knobs in a narrow window (900 px at the least)
+        const float meterW = std::clamp(58.0f + (fWidth - 900.0f) * 0.4f, 58.0f, 110.0f), limiterW = 80.0f;
         drawMeterH(116.0f, cy, meterW, kParamInPeakL, kParamInPeakR, fInClipLatched, Hit::InClip, "IN");
 
         // the knobs share what's between the meters, evenly
         const float limiterX = fWidth - 20.0f - limiterW;
         const float outX = limiterX - 16.0f - meterW;
         const float knobsLeft = 116.0f + meterW + 16.0f, knobsRight = outX - 16.0f;
-        const float gap = std::max(4.0f, (knobsRight - knobsLeft - 5 * knobW) / 5.0f);
-        const uint32_t knobs[] = { kParamInput, kParamBass, kParamMiddle, kParamTreble, kParamOutput };
-        for (int i = 0; i < 5; ++i)
-            drawSideKnob(knobsLeft + gap / 2 + i * (knobW + gap), cy, knobs[i], globalParamSpec(knobs[i]).name);
+        static constexpr std::pair<uint32_t, const char*> knobs[] = {
+            { kParamInput, "Input" }, { kParamCapo, "Capo" },     { kParamCapoFine, "Fine" }, { kParamBass, "Bass" },
+            { kParamMiddle, "Middle" }, { kParamTreble, "Treble" }, { kParamOutput, "Output" },
+        };
+        constexpr int count = static_cast<int>(sizeof(knobs) / sizeof(knobs[0]));
+        const float slot = (knobsRight - knobsLeft) / count;
+        const bool compact = slot < 100.0f;
+        for (int i = 0; i < count; ++i)
+            drawSideKnob(knobsLeft + i * slot + std::max(0.0f, (slot - 104.0f) / 2), cy, knobs[i].first, knobs[i].second,
+                         compact);
 
         drawMeterH(outX, cy, meterW, kParamOutPeakL, kParamOutPeakR, fOutClipLatched, Hit::OutClip, "OUT");
 
@@ -13704,6 +13758,7 @@ private:
     std::chrono::steady_clock::time_point fLooperSaveAt {};
     std::vector<int> fRetiredPolyChips; // slots of a project's Poly Chips, now Chip Synths: their controls go to the host
     std::optional<LooperSettings> fRetiredLooper; // a project's Looper block's settings, for the global looper
+    std::optional<CapoSettings> fRetiredCapo;     // a project's Capo block's shift, for the global capo
     // the loop's waveform as the DSP streams it (looperOutput()): a lane per pass, of the loop of generation
     // fLooperGeneration (-1 before the state arrives)
     uint8_t fLooperWave[kLooperWaveLanes][kLooperWaveColumns] {};
