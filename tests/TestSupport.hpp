@@ -46,6 +46,7 @@ public:
     bool configure(const nlohmann::json& config) override
     {
         fLatency = config.value("latency", 0u);
+        fLearnt = config.contains(xythos::kLearntKey) ? config[xythos::kLearntKey] : nlohmann::json(nullptr);
         fDelay.assign(fLatency + 1, 0.0f);
         return !config.value("fail", false);
     }
@@ -80,8 +81,13 @@ public:
     void setTempo(double bpm) override { fTempo = bpm; }
     void setSongPosition(double beats) override { sLastSongBeat = beats; }
     float meter() const override { return static_cast<float>(fTempo); }
+    void resume() override { ++sResumed; }
+    nlohmann::json learnt() const override { return fLearnt; }
+
+    static inline int sResumed = 0;
 
 private:
+    nlohmann::json fLearnt;
     double fTempo = 0.0;
     float fGain = 1.0f;
     float fState = 0.0f;

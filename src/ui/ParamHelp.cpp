@@ -516,6 +516,15 @@ constexpr BlockHelp kBlockHelp[] = {
       "the same points of every mains cycle and can't be subtracted like the hum. Only the highs, only at those "
       "moments, and only as far as your playing leaves them audible: between notes and as notes fade. Under a note "
       "it does nothing. 100% brings them down to the hiss around them; 0% leaves them." },
+    { "humeliminator", "Learning",
+      "Auto keeps learning the hum whenever you stop playing, so it follows you when you move or turn. Hold keeps "
+      "what it has learnt and stops learning: nothing you do between notes can change it. Use Hold once it has "
+      "learnt your rig in a quiet moment (the Learnt meter at 100%), or press Learn to learn it again first. "
+      "Either way, what it learnt is saved with your project, so it knows the hum the moment you open it again." },
+    { "humeliminator", "Learn",
+      "Forgets the hum and learns it afresh: press it, then don't play for a few seconds while the Learnt meter fills "
+      "to 100%. In Hold it then keeps that. Press it again after moving to another spot, another guitar or another "
+      "room, or if it ever learnt something it shouldn't have." },
 
     // Volume
     { "volume", "Volume",
@@ -2388,7 +2397,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "without filtering your guitar: it learns the hum's exact waveform whenever you stop playing, follows its timing, "
       "and subtracts it, so your tone stays exactly as it was. It also finds steady whines from power supplies and "
       "lights and subtracts those, and turns down the crackly bursts that dimmers add between notes. Put it first in "
-      "the chain, before any drive or amp. Give it a second or two of not playing to learn the hum when you start." },
+      "the chain, before any drive or amp. Give it a few seconds of not playing to learn the hum when you start (the "
+      "Learnt meter fills up); what it learnt is saved with the project. Learn makes it learn again, and Hold keeps "
+      "it from changing." },
     { "volume",
       "A volume pedal. Map Volume to an expression pedal with MIDI learn (right-click the knob) to fade in, swell or "
       "turn down. Before drive blocks it changes how hard they're hit; after them it only changes the level. Audio "

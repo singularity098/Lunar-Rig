@@ -329,8 +329,8 @@ private:
         writeChainExchange(fInstanceId, kept);
     }
 
-    // Non-RT. The chain with the footswitches latched now, which only the blocks know (Block::latched()), so a
-    // saved project keeps them
+    // Non-RT. The chain with the footswitches latched now, which only the blocks know (Block::latched()), and what
+    // they have learnt (Block::learnt()), so a saved project keeps them
     std::string withLiveLatches(const std::string& json) const
     {
         if (json.empty())
@@ -341,8 +341,12 @@ private:
         chain->restoreLatches = false;
         for (BlockState& block : chain->blocks)
         {
-            if (block.slot >= 0 && block.slot < kMaxBlocks)
-                block.latched = static_cast<uint32_t>(fEngine.getParameter(slotLatchParam(block.slot)));
+            if (block.slot < 0 || block.slot >= kMaxBlocks)
+                continue;
+            block.latched = static_cast<uint32_t>(fEngine.getParameter(slotLatchParam(block.slot)));
+            // and what blocks have learnt (the Hum Eliminator's hum), which only they know too
+            if (nlohmann::json learnt = fEngine.learntOf(block.slot); !learnt.is_null() && block.config.is_object())
+                block.config[kLearntKey] = std::move(learnt);
         }
         return chain->toJson();
     }

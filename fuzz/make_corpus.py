@@ -8,6 +8,7 @@ Run from the repository root after changing a format (needs Pillow for the image
     python3 fuzz/make_corpus.py
 """
 
+import base64
 import io
 import json
 import math
@@ -122,6 +123,14 @@ def main():
         "dismissedUpdate": "1.0.0", "cabImages": {HASH: "4x12-1"}, "pedalImages": {}, "ampImages": {HASH: "amp-3"},
         "blockDefaults": {"delay": {"Time": 350.0, "Mix": 30.0}}}))
     put("settings", "empty.json", "{}")
+
+    # the Hum Eliminator's saved hum (a project's "learnt" config): a buzz's template, a burst profile, two whines
+    table = b"".join(struct.pack("<h", int(32767 * math.sin(2 * math.pi * 7 * k / 1024) ** 3)) for k in range(1024))
+    profile = b"".join(struct.pack("<f", 1e-9 * (1 + 20 * (k in (38, 102)))) for k in range(128))
+    channel = {"hz": 60.002, "peak": 0.0004, "template": base64.b64encode(table).decode(),
+               "bursts": base64.b64encode(profile).decode(), "tones": [[3846.3, 2.4e-5], [3966.3, 2.6e-5]]}
+    put("hum_profile", "one.json", json.dumps({"version": 1, "mains": 60, "channels": [channel]}))
+    put("hum_profile", "two.json", json.dumps({"version": 1, "mains": 60, "channels": [channel, dict(channel, tones=[])]}))
 
     put("update_check", "release.json", json.dumps({"tag_name": "v1.2.3", "draft": False, "prerelease": False,
                                                     "html_url": "https://example.com"}))

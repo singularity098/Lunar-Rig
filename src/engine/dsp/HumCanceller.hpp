@@ -48,11 +48,13 @@ public:
         fRaw.assign(fHistory.size() + 4, 0.0f);
         fRawHigh.assign(fRaw.size(), 0.0f);
         fRelockIndex.assign(fTable.size(), 0);
+        fScratch.assign(fTable.size(), 0.0f);
         fFloorRise = static_cast<float>(std::pow(10.0, kFloorRiseDbPerSec / 10.0 / sampleRate));
         fPowerCoef = static_cast<float>(std::exp(-1.0 / (0.02 * sampleRate)));
         fFastCoef = static_cast<float>(std::exp(-1.0 / (0.0005 * sampleRate)));
         fWeightCoef = static_cast<float>(std::exp(-1.0 / (0.01 * sampleRate)));
         fInvSampleRate = static_cast<float>(1.0 / sampleRate);
+        fSearchPerSample = kSearchShiftsPerSample;
         fFloorRiseFast = static_cast<float>(std::pow(10.0, kFloorRiseFastDbPerSec / 10.0 / sampleRate));
         fKp = 2.0 * M_PI * kLoopHz / sampleRate;
         fKi = std::pow(2.0 * M_PI * kOffsetHz / sampleRate, 2.0);
@@ -164,19 +166,26 @@ public:
         // after a long note the phase may have drifted by many cycles of the high harmonics, too far for the loop
         // to say which way: once a full period has been quiet, find it by correlation, before learning again
         fQuietRun = learnTarget >= 0.99f ? std::min(fQuietRun + 1, fSize) : 0;
-        if (fHeld > fRelockAfter && fQuietRun >= fSize)
+        if (fHeld > fRelockAfter && fQuietRun >= fSize && !fSearching)
         {
-            relock(fRaw, fTable, 2);
-            fHeld = 0;
-            fSinceRelock = 0;
+            if (fWide)
+                startSearch(); // the phase could be anywhere: search the whole period, a few shifts a sample
+            else
+            {
+                relock(fRaw, fTable, 2);
+                fHeld = 0;
+                fSinceRelock = 0;
+            }
         }
+        if (fSearching)
+            search();
         // or, still under the note, once the buzz is a good part of the band above kHighBandHz for a full period:
         // find it there (where the guitar's highs have died away first), so the subtraction comes back
         fHighQuietRun = fHighHumPower > 0.0f && fHighInPower < kHighRelockRatio * fHighHumPower && !highOnset
             ? std::min(fHighQuietRun + 1, fSize) : 0;
         if (fSinceHighRelock < fCooldown)
             ++fSinceHighRelock;
-        if (fHeld > fRelockAfter && fHighQuietRun >= fSize && fSinceHighRelock >= fCooldown / 8)
+        if (fHeld > fRelockAfter && !fWide && fHighQuietRun >= fSize && fSinceHighRelock >= fCooldown / 8)
         {
             fSinceHighRelock = 0;
             if (relock(fRawHigh, fHighTable, 1) > kHighRelockMatch * fSize * fHighHumPower)
@@ -186,7 +195,7 @@ public:
                 fTrackHigh = 1.0f;
             }
         }
-        const float learn = fHeld > fRelockAfter ? 0.0f : fLearn;
+        const float learn = fHeld > fRelockAfter || fHold ? 0.0f : fLearn;
 
         // the template at the current phase: Catmull-Rom weights for points i-1, i, i+1, i+2, and their slopes
         const double pos = fPhase * fSize;
@@ -246,14 +255,14 @@ public:
         else if (fTrack < 0.1f && fHumPower > 0.0f && fHeld < fCooldown * 4)
             ++fHeld;
         // in quiet, taking the template away should leave less than came in; if it leaves more for a whole period,
-        // it's out of step (the block was bypassed a while, say): search for the phase again (at most once a second,
-        // so a hum that has gone away is unlearnt instead)
+        // it's out of step (the block was bypassed a while, say): search the whole period for the phase again (at most
+        // once a second, so a hum that has gone away is unlearnt instead)
         fMisfit = learnTarget >= 0.99f && mature > 0.5f && fErrPower > 1.25f * fInPower ? std::min(fMisfit + 1, fCooldown)
                                                                                         : 0;
         if (fSinceRelock < fCooldown)
             ++fSinceRelock;
         else if (fMisfit > fSize)
-            fHeld = fRelockAfter + 1;
+            searchWide(false); // (it may only be a note's tail: go on taking the hum away meanwhile)
         if (++fRawPos >= static_cast<int>(fRaw.size()))
             fRawPos = 0;
 
@@ -312,6 +321,7 @@ public:
         fHighQuietRun = 0;
         fSinceHighRelock = 0;
         fQuietRun = fHeld = fMisfit = fSinceRelock = 0;
+        fWide = fSearching = false;
         fLagHighPass.reset();
         fLagLowPass.reset();
         fPeriod = fSampleRate / fMains;
@@ -345,6 +355,40 @@ public:
     double period() const { return 1.0 / (1.0 / fPeriod + fOffset); }
     // The mains frequency it has found
     double frequency() const { return fSampleRate / fPeriod + fOffset * fSampleRate; }
+    // Whether the phase is where the template says (not lost after a long note, nor being searched for)
+    bool locked() const { return fHeld <= fRelockAfter; }
+    // Whether it holds a template
+    bool learnt() const { return fHumPower > 0.0f; }
+
+    // Hold: keep the template as it is (the phase and the mains frequency are still followed)
+    void setHold(bool hold) { fHold = hold; }
+
+    // RT. The phase may be anywhere (the block was bypassed, so process() wasn't called, or the template was just
+    // loaded): stop taking the hum away, and search the whole period for it once a full period is quiet
+    void resync() { searchWide(true); }
+
+    static constexpr int kProfilePoints = 1024;
+
+    // RT. The template as kProfilePoints points over one period from phase 0, and the mains frequency (Hz)
+    double saveTemplate(float* points) const
+    {
+        for (int k = 0; k < kProfilePoints; ++k)
+            points[k] = readTable(fTable.data(), fSize, static_cast<double>(k) * fSize / kProfilePoints);
+        return frequency();
+    }
+
+    // RT. Takes a template saved by saveTemplate() (at any sample rate), then searches for its phase
+    void loadTemplate(const float* points, double hz)
+    {
+        if (!(std::abs(hz - fMains) < kMaxDeviationHz))
+            return;
+        for (int k = 0; k < fSize; ++k)
+            fTable[k] = readTable(points, kProfilePoints, static_cast<double>(k) * kProfilePoints / fSize);
+        fPeriod = std::clamp(fSampleRate / hz, fMinPeriod, fMaxPeriod);
+        fOffset = 0.0;
+        measureTemplate();
+        resync();
+    }
 
 private:
     static constexpr double kLoopHz = 10.0;         // how fast the phase follows the template
@@ -357,6 +401,8 @@ private:
     static constexpr double kMaxOffsetHz = 0.05;   // and how big it may be
     static constexpr double kRelockAfter = 0.25;   // seconds without tracking after which the phase is searched for
     static constexpr double kRelockRange = 0.12;   // how far, in periods, either way
+    static constexpr int kSearchShiftsPerSample = 4; // the whole period's search: shifts tried a sample (every other)
+    static constexpr int kSearchStride = 4;          // and every how many samples of the period each is scored on
     static constexpr double kLagTime = 0.25;       // seconds the period estimate averages over
     static constexpr double kMaxDeviationHz = 1.0; // how far from 50/60 Hz the mains may be
     static constexpr double kFloorRiseDbPerSec = 1.0;
@@ -472,6 +518,97 @@ private:
         return bestScore;
     }
 
+    // The phase is to be searched for over the whole period, once a full period is quiet; stop: taking the hum away
+    // meanwhile (it's surely out of step)
+    void searchWide(bool stop)
+    {
+        if (fHumPower <= 0.0f)
+            return;
+        fWide = true;
+        fSearching = false;
+        fHeld = std::max(fHeld, stop ? fCooldown * 4 : fRelockAfter + 1);
+        fTrack = fTrackHigh = 0.0f;
+        if (stop)
+            fScale = 0.0f;
+        fQuietRun = fMisfit = fSinceRelock = 0;
+    }
+
+    // A circular table of n points at position pos, through Catmull-Rom
+    static float readTable(const float* table, int n, double pos)
+    {
+        int i = static_cast<int>(pos);
+        const float t = static_cast<float>(pos - i);
+        i %= n;
+        float c[4], d[4];
+        catmullRom(t, c, d);
+        const int i0 = i == 0 ? n - 1 : i - 1;
+        const int i2 = i + 1 >= n ? i + 1 - n : i + 1;
+        const int i3 = i + 2 >= n ? i + 2 - n : i + 2;
+        return c[0] * table[i0] + c[1] * table[i] + c[2] * table[i2] + c[3] * table[i3];
+    }
+
+    // The whole period's search (resync()): the last period of input is kept, then each sample scores a few shifts
+    // of the template against it (on every kSearchStride-th sample), and once all have been, the best is refined on
+    // every sample and the phase moved by it (the phase has moved on meanwhile, by as much as the input)
+    void startSearch()
+    {
+        const int size = static_cast<int>(fRaw.size());
+        const double now = fPhase * fSize;
+        const double perSample = fSize / fPeriod;
+        int r = fRawPos;
+        for (int m = 0; m < fSize; ++m)
+        {
+            const int k = static_cast<int>(std::floor(now - m * perSample + 0.5)) % fSize;
+            fRelockIndex[m] = k < 0 ? k + fSize : k;
+            fScratch[m] = fRaw[r];
+            if (--r < 0)
+                r = size - 1;
+        }
+        fSearching = true;
+        fSearchShift = -fSize / 2;
+        fSearchBest = 0;
+        fSearchBestScore = -1e300;
+    }
+
+    double searchScore(int shift, int stride) const
+    {
+        const float* T = fTable.data();
+        double acc = 0.0;
+        for (int m = 0; m < fSize; m += stride)
+        {
+            int k = fRelockIndex[m] + shift;
+            k = k >= fSize ? k - fSize : (k < 0 ? k + fSize : k);
+            acc += double(fScratch[m]) * T[k];
+        }
+        return acc;
+    }
+
+    void search()
+    {
+        const int end = fSize - fSize / 2;
+        for (int n = 0; n < fSearchPerSample && fSearchShift < end; ++n, fSearchShift += 2)
+            if (const double sc = searchScore(fSearchShift, kSearchStride); sc > fSearchBestScore)
+            {
+                fSearchBestScore = sc;
+                fSearchBest = fSearchShift;
+            }
+        if (fSearchShift < end)
+            return;
+        const int coarse = fSearchBest;
+        double best = -1e300;
+        for (int j = coarse - kSearchStride; j <= coarse + kSearchStride; ++j)
+            if (const double sc = searchScore(j, 1); sc > best)
+            {
+                best = sc;
+                fSearchBest = j;
+            }
+        fPhase += static_cast<double>(fSearchBest) / fSize;
+        fPhase -= std::floor(fPhase);
+        fSearching = fWide = false;
+        fHeld = 0;
+        fSinceRelock = 0;
+    }
+
     // once per period: whether the input's level has held within 3 dB for the last kSteadyPeriods periods
     void measureSteadiness()
     {
@@ -531,6 +668,10 @@ private:
     int fRawPos = 0;
     double fWindowSum = 0.0;
     std::vector<int> fRelockIndex;
+    std::vector<float> fScratch; // the period the whole period's search scores against
+    bool fWide = false, fSearching = false, fHold = false;
+    int fSearchShift = 0, fSearchBest = 0, fSearchPerSample = 4;
+    double fSearchBestScore = 0.0;
     int fQuietRun = 0, fHeld = 0, fRelockAfter = 24000;
     int fMisfit = 0, fSinceRelock = 0, fCooldown = 48000, fSettle = 9600;
     std::vector<float> fHistory;
