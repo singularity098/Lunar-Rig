@@ -343,6 +343,7 @@ dpf_add_plugin(xythos
     src/ui/KnobImages.cpp
     src/ui/LedImages.cpp
     src/ui/LogoImage.cpp
+    src/ui/LunarMagma.cpp
     src/ui/OpenUrl.cpp
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
