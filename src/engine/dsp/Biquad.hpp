@@ -75,6 +75,15 @@ public:
 
     void reset() { fZ1 = fZ2 = 0.0; }
 
+    // Any analog second-order section, (b2 s^2 + b1 s + b0) / (a2 s^2 + a1 s + a0) with s in rad/s, through the
+    // bilinear transform with s = c (1 - z^-1) / (1 + z^-1); c = 2 * sampleRate, or prewarped by the caller
+    void setAnalog(double c, double b2, double b1, double b0, double a2, double a1, double a0)
+    {
+        const double c2 = c * c;
+        set(b2 * c2 + b1 * c + b0, 2.0 * (b0 - b2 * c2), b2 * c2 - b1 * c + b0,
+            a2 * c2 + a1 * c + a0, 2.0 * (a0 - a2 * c2), a2 * c2 - a1 * c + a0);
+    }
+
 private:
     void set(double b0, double b1, double b2, double a0, double a1, double a2)
     {

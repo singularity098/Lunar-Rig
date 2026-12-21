@@ -21,6 +21,7 @@
 #include "engine/blocks/ModSweeperBlock.hpp"
 #include "engine/blocks/OctaveBlock.hpp"
 #include "engine/blocks/PhaserBlock.hpp"
+#include "engine/blocks/PickupSwapBlock.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
 #include "engine/blocks/RingModBlock.hpp"
 #include "engine/blocks/RotaryBlock.hpp"
@@ -203,6 +204,97 @@ TEST_CASE("parametric EQ: mid band, cuts off at the ends of their ranges, and cu
     CHECK(sineGainDb(*block, 50.0) < -25.0);
     block->setParam(kParEqParamHighCut, 3000.0f);
     CHECK(sineGainDb(*block, 15000.0) < -25.0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Single Coil
+
+namespace {
+
+// The analog model the block follows: a single coil's resonance over a humbucker's, in dB
+double pickupSwapDb(const PickupPair& pair, double hz)
+{
+    auto lowpassDb = [hz](double f0, double q) {
+        const double r = hz / f0;
+        return -10.0 * std::log10((1.0 - r * r) * (1.0 - r * r) + (r / q) * (r / q));
+    };
+    return lowpassDb(pair.singleFreq, pair.singleQ) - lowpassDb(pair.humFreq, pair.humQ);
+}
+
+} // namespace
+
+TEST_CASE("single coil: flat at Amount 0, the humbucker's resonance swapped for a single coil's at 100%")
+{
+    auto block = make(kPickupSwapBlockDescriptor);
+    // the default Output keeps a single coil's lower level
+    CHECK(sineGainDb(*block, 100.0) == doctest::Approx(-6.0).epsilon(0.02));
+    block->setParam(kPickupSwapParamOutput, 0.0f);
+    // the bilinear transform runs up to about 0.8 dB hot between the resonances' prewarped frequencies at 48 kHz
+    for (const double hz : { 100.0, 1000.0, 3000.0, 6000.0, 9000.0 })
+    {
+        CAPTURE(hz);
+        CHECK(std::fabs(sineGainDb(*block, hz) - pickupSwapDb(kPickupPairs[0], hz)) < 1.0);
+    }
+    // the single coil's treble: well up around its resonance, a little down where the humbucker's was
+    CHECK(sineGainDb(*block, 7000.0) > 8.0);
+    CHECK(sineGainDb(*block, 2500.0) < 0.0);
+
+    block->setParam(kPickupSwapParamPickup, 1.0f); // Neck
+    CHECK(std::fabs(sineGainDb(*block, 6000.0) - pickupSwapDb(kPickupPairs[1], 6000.0)) < 1.0);
+
+    block->setParam(kPickupSwapParamAmount, 0.0f);
+    for (const double hz : { 100.0, 1000.0, 3000.0, 6000.0, 12000.0 })
+    {
+        CAPTURE(hz);
+        CHECK(std::fabs(sineGainDb(*block, hz)) < 0.05);
+    }
+}
+
+TEST_CASE("single coil: Bite moves the peak, Glass sharpens it, Body works on the low mids")
+{
+    auto block = make(kPickupSwapBlockDescriptor);
+    block->setParam(kPickupSwapParamOutput, 0.0f);
+    const double plain4k = sineGainDb(*block, 4000.0), plain10k = sineGainDb(*block, 10000.0);
+    // the treble above the peak goes with it: 12 dB an octave of its move
+    block->setParam(kPickupSwapParamBite, -100.0f);
+    CHECK(sineGainDb(*block, 10000.0) < plain10k - 5.0);
+    block->setParam(kPickupSwapParamBite, 100.0f);
+    CHECK(sineGainDb(*block, 10000.0) > plain10k + 4.0);
+    block->setParam(kPickupSwapParamBite, 0.0f);
+
+    const double peak = sineGainDb(*block, kPickupPairs[0].singleFreq);
+    block->setParam(kPickupSwapParamGlass, 100.0f);
+    CHECK(sineGainDb(*block, kPickupPairs[0].singleFreq) > peak + 3.0);
+    block->setParam(kPickupSwapParamGlass, 0.0f);
+    CHECK(sineGainDb(*block, 10000.0) == doctest::Approx(plain10k).epsilon(0.01).scale(1.0));
+
+    block->setParam(kPickupSwapParamBody, -6.0f);
+    CHECK(sineGainDb(*block, 250.0) == doctest::Approx(-6.0).epsilon(0.03));
+    CHECK(std::fabs(sineGainDb(*block, 4000.0) - plain4k) < 0.5);
+}
+
+TEST_CASE("single coil: steady at 44.1 and 96 kHz and allocates nothing")
+{
+    for (const double rate : { 44100.0, 96000.0 })
+    {
+        CAPTURE(rate);
+        auto block = testing::createWithDefaults(kPickupSwapBlockDescriptor, rate);
+        block->setParam(kPickupSwapParamBite, 100.0f);
+        block->setParam(kPickupSwapParamGlass, 100.0f);
+        std::vector<std::vector<float>> x(2, std::vector<float>(8192));
+        std::mt19937 rng(7);
+        std::uniform_real_distribution<float> noise(-0.5f, 0.5f);
+        for (auto& ch : x)
+            for (float& v : ch)
+                v = noise(rng);
+        int allocations = 0;
+        testing::runBlock(*block, x, 128, &allocations);
+        CHECK(allocations == 0);
+        for (const auto& ch : x)
+            for (const float v : ch)
+                CHECK_MESSAGE(std::isfinite(v), "non-finite");
+        CHECK(testing::rms(x[0], 0, x[0].size()) < 4.0); // white noise (0.29 RMS) gets the whole treble lift
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

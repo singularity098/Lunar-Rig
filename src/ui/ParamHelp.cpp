@@ -670,6 +670,26 @@ constexpr BlockHelp kBlockHelp[] = {
     { "eq.parametric", "Level",
       "Overall volume after the EQ. Use it to match the level with bypass after boosting or cutting." },
 
+    // Single Coil
+    { "singlecoil", "Pickup",
+      "Which pickup you're playing: Bridge or Neck. Each was fitted to a humbucker and its single-coil sound recorded "
+      "on the same guitar, so pick the one you're on; the other is a slightly different flavour to try." },
+    { "singlecoil", "Amount",
+      "How far towards a single coil. 0% leaves the humbucker as it is, 100% is the full single-coil sound; in "
+      "between is a milder version, like a pickup that's partly split." },
+    { "singlecoil", "Bite",
+      "Moves the single coil's treble peak up or down (up to half an octave). Up is brighter and spankier, like a "
+      "bridge single coil; down is warmer and rounder, like a neck one." },
+    { "singlecoil", "Glass",
+      "How sharp the single coil's treble peak is. Up gives a glassier, more pronounced chime; down a smoother, "
+      "flatter top end." },
+    { "singlecoil", "Body",
+      "Boosts or cuts the low mids around 250 Hz. Cut a little for the thinner, scooped feel of a single coil; boost "
+      "if it gets too thin." },
+    { "singlecoil", "Output",
+      "Volume after the pedal. Single coils are about 6-8 dB quieter than humbuckers, and the default -6 dB keeps "
+      "that, so an amp after it breaks up less, as it would. Set it near 0 dB to keep your level." },
+
     // Chorus
     { "chorus", "Rate",
       "How fast the chorus sweeps. Slow rates (0.3-1 Hz) are lush and gentle; fast rates become a wobbly vibrato or "
@@ -2416,6 +2436,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "A precise studio EQ: low and high shelves, a sweepable mid band with adjustable width (Q), and low and high "
       "cuts. Use it after the cab to fix problems, like cutting a boomy low end, taming harsh highs or boosting "
       "the mids so a solo cuts through." },
+    { "singlecoil",
+      "Makes a humbucker sound like a single coil pickup: brighter, glassier and quieter, with the humbucker's "
+      "treble peak swapped for a single coil's higher one. Put it first in the chain, before any drive or amp, "
+      "where your guitar's own sound comes in. Bridge and Neck match those pickups." },
     { "chorus",
       "Chorus thickens your sound by adding slightly detuned, moving copies of it, for shimmering cleans and lush "
       "80s tones. Classic is the familiar pedal, Dimension is a subtle, wide studio thickener, Tri is three voices "

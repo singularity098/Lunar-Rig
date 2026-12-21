@@ -236,4 +236,6 @@ PEDALS = [
     # (owner, 2026-12-11: the 10- and 15-band EQs; alien only, sliders: gear_alien.SLIDERS)
     P("eq.graphic10", "STRATA", "wide", "1a1a1e", "metallic", "speed", 3, "e8e8e8", "2aff4a", "grid"),
     P("eq.graphic15", "STRATA", "wide", "1a1a1e", "metallic", "speed", 3, "e8e8e8", "2aff4a", "grid"),
+    # (owner, 2026-12-21: Single Coil, a humbucker made to sound like a single coil)
+    P("singlecoil", "STRATA", "compact", "e9dfc6", "gloss", "soft", 3, "141414", "ffa21a", None),
 ]

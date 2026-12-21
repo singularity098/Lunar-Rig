@@ -161,6 +161,7 @@ add_library(xythos-engine STATIC
   src/engine/blocks/DriveBlocks.cpp
   src/engine/blocks/EchoBlocks.cpp
   src/engine/blocks/EqBlocks.cpp
+  src/engine/blocks/PickupSwapBlock.cpp
   src/engine/blocks/FilterBlock.cpp
   src/engine/blocks/FlangerBlock.cpp
   src/engine/blocks/GateBlock.cpp
