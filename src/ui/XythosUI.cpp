@@ -993,8 +993,8 @@ protected:
             drawHumProfilesDialog();
         else if (fDialog == Dialog::Pedal)
             drawPedalPopup();
-        drawHumLearning();
         drawHelp();
+        drawHumLearning(); // over the tooltip its button shows (owner, 2026-12-21)
         drawTouchRing();
         drawScanlines();
         if (fShowFps)
@@ -7761,15 +7761,16 @@ private:
 
     // A small knob with its name above its value to its right (the bottom bar; owner, 2026-10-31). Returns its width.
     // Compact (a narrow bottom bar): a smaller dial and text.
-    // (`value` instead of the knob's value, `textW` for a longer name than the usual room)
+    // (`value` instead of the knob's value, in `valueColor` when given; `textW` for a longer name than the usual room)
     float drawSideKnob(float x, float cy, uint32_t index, const char* name, bool compact = false,
-                       const char* value = nullptr, float textW = 0.0f)
+                       const char* value = nullptr, float textW = 0.0f, std::optional<Color> valueColor = std::nullopt)
     {
         const float r = compact ? 11.0f : 14.0f, gap = compact ? 9.0f : 14.0f, size = compact ? 10.0f : 12.0f;
         drawKnobDial(x + r + 4.0f, cy, r, index);
         const float tx = x + 2 * r + gap;
         label(tx, cy - 8.0f, name, theme::textDim, size, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(tx, cy + 9.0f, value ? value : valueText(index).c_str(), theme::text, size, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(tx, cy + 9.0f, value ? value : valueText(index).c_str(), valueColor.value_or(theme::text), size,
+              ALIGN_LEFT | ALIGN_MIDDLE);
         const float width = 2 * r + gap + std::max(textW, compact ? 46.0f : 62.0f);
         fHits.push_back({ { x - 2.0f, cy - r - 8.0f, width + 4.0f, 2 * r + 16.0f }, Hit::Knob, static_cast<int>(index) });
         return width;
@@ -13480,8 +13481,8 @@ private:
         const bool compact = right - left < 640.0f;
         const float knobW = compact ? 77.0f : 104.0f; // drawSideKnob()'s width
         // the global pedals (owner, 2026-12-21: made alike): a knob with the pedal's name over its value, and a button
-        // with its icon and a chevron. The Hum Eliminator's knob is its Amount and shows On/Off (its value while
-        // turned), its button split: the icon switches it on and off (on, it learns afresh), the chevron opens its
+        // with its icon and a chevron. The Hum Eliminator's knob is its Amount ("Not learned yet" until it has
+        // learned the hum), its button split: the icon switches it on and off (on, it learns afresh), the chevron opens its
         // popup. Retune's button opens its popup, lit while it shifts.
         constexpr float kRetuneButtonW = 46.0f, kHumButtonW = 56.0f, kHumIconW = 30.0f;
         const char* const humName = "Hum Eliminator";
@@ -13489,7 +13490,8 @@ private:
         {
             fontSize(compact ? 10.0f : 12.0f);
             Rectangle<float> bounds;
-            humTextW = textBounds(0, 0, humName, nullptr, bounds) + 6.0f;
+            humTextW = std::max(textBounds(0, 0, humName, nullptr, bounds), textBounds(0, 0, "Not learned yet", nullptr, bounds))
+                       + 6.0f;
         }
         const float humKnobW = (compact ? 2 * 11.0f + 9.0f : 2 * 14.0f + 14.0f)
                                + std::max(humTextW, compact ? 46.0f : 62.0f);
@@ -13513,11 +13515,13 @@ private:
         const int hum = pedalSlot(kHumPedal);
         const bool humOn = fParams[slotBypassParam(hum)] < 0.5f;
         const uint32_t humAmount = slotParam(hum, kHumParamAmount);
-        const std::string humValue = fDragParam == static_cast<int>(humAmount) ? valueText(humAmount)
-                                                                               : std::string(humOn ? "On" : "Off");
-        fDimControls = !humOn;
-        drawSideKnob(x, cy, humAmount, humName, compact, humValue.c_str(), humTextW);
-        fDimControls = false;
+        // its Amount (owner, 2026-12-21: was On/Off, the whole group dimmed while off), or, until it has learned the
+        // hum, "Not learned yet" in gray; its button shows whether it's on
+        const bool humLearned = fParams[slotMeterParam(hum)] >= 99.5f;
+        const bool showAmount = humLearned || fDragParam == static_cast<int>(humAmount);
+        const std::string humValue = showAmount ? valueText(humAmount) : std::string("Not learned yet");
+        drawSideKnob(x, cy, humAmount, humName, compact, humValue.c_str(), humTextW,
+                     showAmount ? theme::text : theme::textDim);
         const Rect humButton { x + humKnobW + 3.0f, cy - 14.0f, kHumButtonW, 28.0f };
         drawSplitButton(humButton, kHumIconW, Icon::Hum, humOn, fDialog == Dialog::Pedal && fPedalPopup == kHumPedal,
                         Hit::PedalPower, kHumPedal, Hit::PedalPopup, kHumPedal);

@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include "TestSupport.hpp"
+#include "engine/Engine.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/dsp/BurstSuppressor.hpp"
 #include "engine/dsp/HumCanceller.hpp"
@@ -393,6 +394,40 @@ TEST_CASE("hum eliminator: switched on, it learns from a clean slate; with Hold 
         CHECK(block->meter() == doctest::Approx(100.0f)); // and learned again by the end
         CHECK(db(rmsOf(io, hiss, rate, 13.0, 16.0) / rmsOf(hum, {}, rate, 13.0, 16.0)) < -15.0);
     }
+}
+
+TEST_CASE("the engine's Hum Eliminator: switched off and on, it learns the hum again")
+{
+    // (owner, 2026-12-21: the global pedal's on/off, as the bottom bar's button sets it)
+    constexpr double rate = 48000.0;
+    constexpr uint32_t buffer = 256;
+    Engine engine { testing::testRegistry() };
+    engine.prepare(rate, buffer);
+    engine.setParameter(kParamLimiter, 0.0f);
+    const int pedal = pedalSlot(kHumPedal);
+    const uint32_t meter = slotMeterParam(pedal);
+    const size_t length = static_cast<size_t>(14.0 * rate);
+    const std::vector<float> hum = buzz(rate, 60.0, length);
+    const std::vector<float> hiss = noise(length, 3e-5);
+    const std::vector<float> in = sum({ &hum, &hiss });
+    std::vector<float> outL(buffer), outR(buffer);
+    float before = 0.0f, after = 100.0f;
+    engine.setParameter(slotBypassParam(pedal), 0.0f);
+    for (size_t i = 0; i + buffer <= length; i += buffer)
+    {
+        const double t = static_cast<double>(i) / rate;
+        engine.setParameter(slotBypassParam(pedal), t >= 7.0 && t < 7.5 ? 1.0f : 0.0f);
+        const float* inputs[2] = { in.data() + i, in.data() + i };
+        float* outputs[2] = { outL.data(), outR.data() };
+        engine.process(inputs, outputs, buffer);
+        if (t < 7.0)
+            before = engine.getParameter(meter);
+        else if (t >= 7.5 && t < 7.6)
+            after = std::min(after, engine.getParameter(meter));
+    }
+    CHECK(before == doctest::Approx(100.0f));
+    CHECK(after < 5.0f); // starting over
+    CHECK(engine.getParameter(meter) == doctest::Approx(100.0f)); // and learned again
 }
 
 TEST_CASE("hum eliminator: switched off and on in the chain, it takes the hum away again at once")
