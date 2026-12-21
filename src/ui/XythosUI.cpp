@@ -2496,7 +2496,7 @@ protected:
         if (fInstanceId != 0 && (fParams[kParamCapo] != 0.0f || fParams[kParamCapoFine] != 0.0f))
         {
             // a project from when the capo was two global knobs (2026-12-20): Retune takes them
-            const CapoSettings settings { fParams[kParamCapo], fParams[kParamCapoFine], 0.0f };
+            const CapoSettings settings { fParams[kParamCapo], fParams[kParamCapoFine] }; // Timbre at its default
             for (const HostValue& value : retuneValues(settings))
                 setHostParameter(value.param, value.value);
             setHostParameter(kParamCapo, 0.0f);

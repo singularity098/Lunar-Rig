@@ -151,7 +151,7 @@ const BlockDescriptor kRetuneBlockDescriptor = {
     {
         ParamSpec { "Shift", "st", -12.0f, 12.0f, 0.0f, ParamScale::Stepped }, // whole semitones
         ParamSpec { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Timbre", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Timbre", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new RetuneBlock()); },
 };

@@ -1554,7 +1554,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "retune", "Timbre",
       "Gives back the pick attack that retuning softens, which you hear most on palm mutes and fast picking. At "
       "each attack it mixes in the click of your unshifted pick for a few milliseconds, too short to hear as out of "
-      "tune. 0% is the plain shifted sound; raise it until chugs bite like the dry guitar again." },
+      "tune. 0% is the plain shifted sound; 100%, the default, gives the attack back in full." },
 
     // Arpeggiator
     { "arpeggiator", "Chord",

@@ -68,7 +68,7 @@ inline constexpr const char* kRetiredPolyChipType = "polychip";
 struct CapoSettings {
     float semitones = 0.0f;
     float cents = 0.0f;
-    float timbre = 0.0f; // %
+    float timbre = 100.0f; // %: Retune's default (owner, 2026-12-21)
 };
 std::optional<CapoSettings> retireCapos(ChainState& chain);
 
