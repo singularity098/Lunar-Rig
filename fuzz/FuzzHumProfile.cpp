@@ -4,7 +4,7 @@
 // The Hum Eliminator's saved hum (its config's "learnt", from a project): taken by a new block at a few sample rates,
 // then audio through it. It must never crash, and the output must stay finite; what the block saves again must be
 // taken again. The same bytes are also read as a saved profile file (state/HumProfiles.*), whose learnt part goes the
-// same way.
+// same way, and is stacked onto itself (stackHumLearnt()).
 
 #include "FuzzTarget.hpp"
 
@@ -29,6 +29,15 @@ XYTHOS_FUZZ_TARGET(hum_profile)
     }
     if (learnt.is_discarded())
         return 0;
+    (void)humProfileLayers(learnt);
+    // stacked onto itself (every layer the same pickup's: replaced, never added)
+    {
+        const int layers = humLearntLayers(learnt);
+        const HumStack stack = stackHumLearnt(learnt, learnt);
+        FUZZ_CHECK((layers == 0) == (stack.error == HumStack::Error::Invalid));
+        if (stack.error == HumStack::Error::None)
+            FUZZ_CHECK(humLearntLayers(stack.learnt) == stack.layers && stack.layers <= kHumMaxLayers);
+    }
     for (const double rate : { 48000.0, 44100.0 })
     {
         std::unique_ptr<Block> block = kHumEliminatorBlockDescriptor.create();

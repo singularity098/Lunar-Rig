@@ -825,3 +825,200 @@ TEST_CASE("the global pedals' configs travel with the chain state")
     CHECK(back.pedals[kHumPedal]["profile"] == "Boden 7 Neck");
     CHECK((back.pedals[kRetunePedal].is_null() || back.pedals[kRetunePedal].empty()));
 }
+
+namespace {
+
+// What a block learns from `seconds` of a hum (a pickup's), with hiss
+nlohmann::json learnHum(const std::vector<float>& hum, double rate, double seconds = 6.0)
+{
+    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    const std::vector<float> hiss = noise(hum.size(), 3e-5, 11);
+    std::vector<float> io = sum({ &hum, &hiss });
+    io.resize(static_cast<size_t>(seconds * rate));
+    runPressing(*block, io, rate, {});
+    return nlohmann::json::parse(block->learnt().dump()); // as a file keeps it
+}
+
+} // namespace
+
+TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
+{
+    constexpr double rate = 48000.0;
+    const size_t length = static_cast<size_t>(6.0 * rate);
+    const nlohmann::json neck = learnHum(buzz(rate, 60.0, length, 0.01, 1), rate);
+    const nlohmann::json bridge = learnHum(buzz(rate, 60.0, length, 0.01, 7), rate);
+    REQUIRE(neck.is_object());
+    REQUIRE(bridge.is_object());
+    CHECK(humLearntLayers(neck) == 1);
+    CHECK(humProfileLayers(neck) == 1);
+
+    const HumStack both = stackHumLearnt(neck, bridge);
+    REQUIRE(both.error == HumStack::Error::None);
+    CHECK(both.layers == 2);
+    CHECK(both.added == 1);
+    CHECK(both.replaced == 0);
+    CHECK(humLearntLayers(both.learnt) == 2);
+    CHECK(humProfileLayers(both.learnt) == 2);
+    CHECK(humProfileMains(both.learnt) == 60.0);
+    // the first layer stays where a single profile's hum is, so older builds still take the neck's
+    CHECK(both.learnt["channels"] == neck["channels"]);
+
+    // the same pickup learnt again replaces its layer instead of adding one (the hum wanders a little between learnings)
+    const nlohmann::json neckAgain = learnHum(buzz(rate, 60.0, length, 0.01, 1), rate, 5.0);
+    const HumStack again = stackHumLearnt(both.learnt, neckAgain);
+    REQUIRE(again.error == HumStack::Error::None);
+    CHECK(again.layers == 2);
+    CHECK(again.added == 0);
+    CHECK(again.replaced == 1);
+    // a stacked profile onto another: each of its layers
+    const nlohmann::json middle = learnHum(buzz(rate, 60.0, length, 0.01, 13), rate);
+    const HumStack three = stackHumLearnt(middle, both.learnt);
+    REQUIRE(three.error == HumStack::Error::None);
+    CHECK(three.layers == 3);
+    CHECK(three.added == 2);
+
+    // a profile holds at most kHumMaxLayers
+    nlohmann::json full = neck;
+    for (unsigned seed = 20; humLearntLayers(full) < kHumMaxLayers; ++seed)
+    {
+        const HumStack more = stackHumLearnt(full, learnHum(buzz(rate, 60.0, length, 0.01, seed), rate, 5.0));
+        REQUIRE(more.error == HumStack::Error::None);
+        full = more.learnt;
+    }
+    CHECK(stackHumLearnt(full, middle).error == HumStack::Error::Full);
+    // and a block takes them all, and saves them all again
+    {
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        REQUIRE(block->configure({ { kLearntKey, full } }));
+        CHECK(humLearntLayers(block->learnt()) == kHumMaxLayers);
+    }
+
+    // a 50 Hz hum onto a 60 Hz one: refused
+    nlohmann::json fiftyLearnt;
+    {
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        block->setParam(kHumParamMains, 1.0f);
+        std::vector<float> io = buzz(rate, 50.0, length, 0.01, 3);
+        runPressing(*block, io, rate, {});
+        fiftyLearnt = block->learnt();
+    }
+    REQUIRE(humProfileMains(fiftyLearnt) == 50.0);
+    CHECK(stackHumLearnt(neck, fiftyLearnt).error == HumStack::Error::Mains);
+
+    // anything that doesn't check out
+    CHECK(stackHumLearnt(neck, nlohmann::json::object()).error == HumStack::Error::Invalid);
+    CHECK(stackHumLearnt("nonsense", neck).error == HumStack::Error::Invalid);
+    nlohmann::json badStack = both.learnt;
+    badStack["stack"][0]["channels"][0]["template"] = "AAAA";
+    CHECK(humLearntLayers(badStack) == 0);
+    CHECK(stackHumLearnt(badStack, neck).error == HumStack::Error::Invalid);
+    nlohmann::json tooMany = full;
+    tooMany["stack"].push_back(tooMany["stack"][0]);
+    CHECK(humLearntLayers(tooMany) == 0);
+    {
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        block->configure({ { kLearntKey, badStack } });
+        CHECK(block->learnt().is_null());
+    }
+}
+
+TEST_CASE("hum eliminator: a stacked profile takes away whichever pickup's hum it hears")
+{
+    constexpr double rate = 48000.0;
+    const size_t learnLength = static_cast<size_t>(6.0 * rate);
+    const nlohmann::json neck = learnHum(buzz(rate, 60.0, learnLength, 0.01, 1), rate);
+    const nlohmann::json bridge = learnHum(buzz(rate, 60.0, learnLength, 0.01, 7), rate);
+    const HumStack both = stackHumLearnt(neck, bridge);
+    REQUIRE(both.error == HumStack::Error::None);
+
+    // the pickup switched: neck, bridge, neck again, with notes between
+    const size_t length = static_cast<size_t>(18.0 * rate);
+    const std::vector<float> neckHum = buzz(rate, 60.0, length, 0.01, 1);
+    const std::vector<float> bridgeHum = buzz(rate, 60.0, length, 0.01, 7);
+    std::vector<float> hum(length);
+    for (size_t i = 0; i < length; ++i)
+    {
+        const double t = static_cast<double>(i) / rate;
+        hum[i] = t >= 6.0 && t < 12.0 ? bridgeHum[i] : neckHum[i];
+    }
+    const std::vector<float> hiss = noise(length, 3e-5);
+    const std::vector<float> notes = guitar(rate, length, { { 3.0, 1.5, 110.0 }, { 9.0, 1.5, 196.0 }, { 15.0, 1.5, 147.0 } });
+    const std::vector<float> in = sum({ &hum, &hiss, &notes });
+
+    auto run = [&](const nlohmann::json& learnt) {
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        REQUIRE(block->configure({ { kLearntKey, learnt } }));
+        block->setParam(kHumParamLearning, 1.0f); // as loading a profile sets it
+        std::vector<std::vector<float>> io { in };
+        int allocations = 0;
+        runBlock(*block, io, 128, &allocations);
+        CHECK(allocations == 0);
+        // (learning never changes a stacked profile)
+        CHECK(humLearntLayers(block->learnt()) == humLearntLayers(learnt));
+        return io[0];
+    };
+    const std::vector<float> stacked = run(both.learnt);
+    const std::vector<float> single = run(neck);
+    // the hum left, against the hum that came in, in quiet stretches a second or so after each switch
+    auto left = [&](const std::vector<float>& out, double from, double to) {
+        return db(rmsOf(out, hiss, rate, from, to) / rmsOf(hum, {}, rate, from, to));
+    };
+    for (const auto& [from, to] : { std::pair { 1.0, 3.0 }, std::pair { 7.0, 9.0 }, std::pair { 10.8, 12.0 },
+                                    std::pair { 13.0, 15.0 }, std::pair { 17.0, 18.0 } })
+    {
+        CAPTURE(from);
+        CHECK(left(stacked, from, to) < -15.0);
+    }
+    // the neck's profile alone does nothing for the bridge
+    CHECK(left(single, 7.0, 9.0) > -6.0);
+    CHECK(left(single, 1.0, 3.0) < -15.0);
+    // and the notes come through as they were
+    CHECK(db(rmsOf(stacked, sum({ &hiss, &notes }), rate, 3.0, 4.5) / rmsOf(notes, {}, rate, 3.0, 4.5)) < -20.0);
+}
+
+TEST_CASE("hum eliminator: a stacked profile doesn't keep a loud pickup's hum on a much quieter one")
+{
+    constexpr double rate = 48000.0;
+    const size_t learnLength = static_cast<size_t>(6.0 * rate);
+    // the second position's coils mostly cancel the hum: 20 dB quieter, about the hiss's level
+    auto quieter = [](std::vector<float> v) {
+        for (float& s : v)
+            s *= 0.1f;
+        return v;
+    };
+    const nlohmann::json loud = learnHum(buzz(rate, 60.0, learnLength, 0.01, 1), rate);
+    const nlohmann::json quiet = learnHum(quieter(buzz(rate, 60.0, learnLength, 0.01, 7)), rate);
+    const HumStack both = stackHumLearnt(loud, quiet);
+    REQUIRE(both.error == HumStack::Error::None);
+    REQUIRE(both.layers == 2);
+
+    const size_t length = static_cast<size_t>(10.0 * rate);
+    const std::vector<float> loudHum = buzz(rate, 60.0, length, 0.01, 1);
+    const std::vector<float> quietHum = quieter(buzz(rate, 60.0, length, 0.01, 7));
+    std::vector<float> hum(length);
+    for (size_t i = 0; i < length; ++i)
+        hum[i] = static_cast<double>(i) / rate < 4.0 ? loudHum[i] : quietHum[i];
+    const std::vector<float> hiss = noise(length, 3e-5);
+    const std::vector<float> in = sum({ &hum, &hiss });
+    auto run = [&](const nlohmann::json& learnt) {
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        REQUIRE(block->configure({ { kLearntKey, learnt } }));
+        block->setParam(kHumParamLearning, 1.0f);
+        std::vector<std::vector<float>> io { in };
+        runBlock(*block, io, 128);
+        return io[0];
+    };
+    const std::vector<float> stacked = run(both.learnt);
+    const std::vector<float> loudOnly = run(loud);
+    const std::vector<float> quietOnly = run(quiet);
+    auto left = [&](const std::vector<float>& out, double from, double to) {
+        return db(rmsOf(out, hiss, rate, from, to) / rmsOf(hum, {}, rate, from, to));
+    };
+    // the loud pickup's hum taken away
+    CHECK(left(stacked, 2.0, 4.0) < -15.0);
+    // on the quiet one, the loud pickup's template doesn't stay to add its hum (as the loud profile alone does): it does
+    // as well as the quiet pickup's own profile (whose hum, at the hiss's level, is hardly found at all)
+    CHECK(left(loudOnly, 5.0, 10.0) > 6.0);
+    CHECK(left(stacked, 5.0, 10.0) < 1.0);
+    CHECK(left(stacked, 5.0, 10.0) < left(quietOnly, 5.0, 10.0) + 1.5);
+}
