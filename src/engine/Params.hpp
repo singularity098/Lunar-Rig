@@ -11,12 +11,32 @@ constexpr int kMaxBlocks = 32;
 constexpr int kParamsPerSlot = 16;
 constexpr int kSlotParamCount = 1 + kParamsPerSlot; // bypass + block parameters
 
+// The global pedals (owner, 2026-12-21): blocks that run before the chain, whatever the preset, with controls in the
+// bottom bar and the whole pedal in a popup: the Hum Eliminator, then Retune (the tuner between them). Each has a
+// slot of its own past the chain's, kMaxBlocks + pedal, whose host parameters come after the others (kParamPedalBase):
+// slotParam() and the rest take those slots too. Neither is ever in presets.
+enum GlobalPedal : int {
+    kHumPedal,
+    kRetunePedal,
+    kPedalCount
+};
+
+constexpr int pedalSlot(int pedal)
+{
+    return kMaxBlocks + pedal;
+}
+
+constexpr bool isPedalSlot(int slot)
+{
+    return slot >= kMaxBlocks && slot < kMaxBlocks + kPedalCount;
+}
+
 // Host parameter indices. These are the DAW's automation IDs, so existing indices must never move:
 // parameters added in later milestones go after the slots (see kFirstLaterParam).
 enum GlobalParam : uint32_t {
     kParamInputMode,        // 0 = mono, 1 = stereo
     kParamInput,            // dB
-    kParamBass,             // dB
+    kParamBass,             // dB; hidden and unused since 2026-12-21 (owner: redundant), as are Middle and Treble
     kParamMiddle,           // dB
     kParamTreble,           // dB
     kParamOutput,           // dB
@@ -36,6 +56,10 @@ enum GlobalParam : uint32_t {
 };
 
 constexpr uint32_t kSlotParamBase = kGlobalParamCount;
+
+// Learnt Export's slot part (see kParamLearntExport): the chain's slots and the global pedals'
+constexpr uint32_t kLearntExportSlots = 64;
+static_assert(kMaxBlocks + kPedalCount <= static_cast<int>(kLearntExportSlots));
 constexpr uint32_t kFirstLaterParam = kSlotParamBase + kMaxBlocks * kSlotParamCount;
 
 // Parameters added after the slot block. Append only.
@@ -153,22 +177,33 @@ enum LaterParam : uint32_t {
     kParamPresetProgram,
 
     // Hum Eliminator profiles (owner, 2026-12-20), hidden: the UI asks for what the block in a slot has learnt by
-    // bumping Learnt Export (input: counter * 32 + slot); the DSP writes it to learntExportFile() and answers in
-    // Learnt Exported (output: counter * 2 + 1 if it wrote it, counter * 2 if the block had learnt nothing)
+    // bumping Learnt Export (input: counter * kLearntExportSlots + slot, a global pedal's slot included); the DSP
+    // writes it to learntExportFile() and answers in Learnt Exported (output: counter * 2 + 1 if it wrote it,
+    // counter * 2 if the block had learnt nothing)
     kParamLearntExport,
     kParamLearntExported,
 
     // The capo (owner, 2026-12-20; was a block): the whole rig shifted by whole semitones plus Fine, before the chain
-    // (dsp/CapoShifter.hpp). Not in presets: like a real capo it belongs to the guitar, not the tone.
+    // (dsp/CapoShifter.hpp). Not in presets: like a real capo it belongs to the guitar, not the tone. Hidden and
+    // unused since 2026-12-21: Retune, a global pedal, took its place (the UI moves a project's values over).
     kParamCapo,             // semitones, whole
     kParamCapoFine,         // cents
 
-    kParamCount
+    // The global pedals (owner, 2026-12-21; GlobalPedal): each a slot's worth, bypass then 16 controls, normalized
+    // like a slot's; then their meters (outputs)
+    kParamPedalBase,
+    kParamPedalEnd = kParamPedalBase + kPedalCount * kSlotParamCount,
+    kParamPedalMeterBase = kParamPedalEnd,
+    kParamPedalMeterEnd = kParamPedalMeterBase + kPedalCount,
+
+    kParamCount = kParamPedalMeterEnd
 };
 
+// (a global pedal's slot, isPedalSlot(), gives its parameters after the others)
 constexpr uint32_t slotBypassParam(int slot)
 {
-    return kSlotParamBase + static_cast<uint32_t>(slot * kSlotParamCount);
+    return slot >= kMaxBlocks ? kParamPedalBase + static_cast<uint32_t>((slot - kMaxBlocks) * kSlotParamCount)
+                              : kSlotParamBase + static_cast<uint32_t>(slot * kSlotParamCount);
 }
 
 constexpr uint32_t slotParam(int slot, int param)
@@ -178,7 +213,8 @@ constexpr uint32_t slotParam(int slot, int param)
 
 constexpr uint32_t slotMeterParam(int slot)
 {
-    return kParamSlotMeterBase + static_cast<uint32_t>(slot);
+    return slot >= kMaxBlocks ? kParamPedalMeterBase + static_cast<uint32_t>(slot - kMaxBlocks)
+                              : kParamSlotMeterBase + static_cast<uint32_t>(slot);
 }
 
 constexpr uint32_t slotLatchParam(int slot)
@@ -191,9 +227,38 @@ constexpr uint32_t looperParam(int param)
     return kParamLooperBase + static_cast<uint32_t>(param);
 }
 
+// A chain slot's parameter (not a global pedal's)
 constexpr bool isSlotParam(uint32_t index)
 {
     return index >= kSlotParamBase && index < kFirstLaterParam;
+}
+
+// A global pedal's parameter (its bypass or a control)
+constexpr bool isPedalParam(uint32_t index)
+{
+    return index >= kParamPedalBase && index < kParamPedalEnd;
+}
+
+// The slot whose bypass or control a parameter is (a global pedal's slot for theirs), -1 for others; `param` gets the
+// control (-1 for the bypass)
+constexpr int slotOfParam(uint32_t index, int& param)
+{
+    uint32_t offset = 0;
+    int base = 0;
+    if (isSlotParam(index))
+        offset = index - kSlotParamBase;
+    else if (isPedalParam(index))
+    {
+        offset = index - kParamPedalBase;
+        base = kMaxBlocks;
+    }
+    else
+    {
+        param = -1;
+        return -1;
+    }
+    param = static_cast<int>(offset % kSlotParamCount) - 1;
+    return base + static_cast<int>(offset / kSlotParamCount);
 }
 
 // The value (as the host sees it) a CC value 0..127 sets a mapped parameter to
@@ -202,8 +267,8 @@ float midiCcToValue(uint32_t index, int ccValue);
 // Parameters a MIDI controller can be mapped to: the user-facing inputs (globals, slots and the looper's)
 constexpr bool isMidiMappable(uint32_t index)
 {
-    return index < kParamInPeakL || isSlotParam(index) || (index >= kParamLooperBase && index < kParamLooperEnd)
-        || index == kParamCapo || index == kParamCapoFine;
+    return (index < kParamInPeakL && (index < kParamBass || index > kParamTreble)) || isSlotParam(index) || (index >= kParamLooperBase && index < kParamLooperEnd)
+        || isPedalParam(index);
 }
 
 // What a learned Program Change does to a parameter: nothing (a knob has no use for one), flip a switch, or press a

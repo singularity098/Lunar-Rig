@@ -619,6 +619,11 @@ const std::map<std::string, Draw>& drawings()
              b.line(72, 76);
              b.polyline({ { 62, 105 }, { 62, 122 } });
          } },
+        { "retune", [](Builder& b) { // a capo on the neck (the Capo block's, 2026-12-20)
+             b.polyline({ { 28, 91 }, { 96, 91 } });
+             b.polyline({ { 28, 105 }, { 96, 105 } });
+             b.rect(55, 76, 69, 120);
+         } },
         { "arpeggiator", [](Builder& b) { // a rising run of notes
              for (int k = 0; k < 4; ++k)
              {

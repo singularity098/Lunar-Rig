@@ -63,11 +63,32 @@ inline constexpr const char* kRetiredPolyChipType = "polychip";
 // available regardless of profile"). Its blocks are taken out of a chain and the first one that's on gives the global
 // capo its Shift and Fine (one that's bypassed gives 0, as it sounded); its Dry, Window and Timbre go. MIDI mappings to
 // Shift and Fine move to the global Capo and Capo Fine, the rest go. Nothing (nullopt) when the chain had none.
+// (Since 2026-12-21 the global capo is Retune, a global pedal: the mappings go to its Shift, Fine and Timbre, and the
+// caller gives it the settings, retuneValues().)
 struct CapoSettings {
     float semitones = 0.0f;
     float cents = 0.0f;
+    float timbre = 0.0f; // %
 };
 std::optional<CapoSettings> retireCapos(ChainState& chain);
+
+// A host parameter and the value it's set to
+struct HostValue {
+    uint32_t param = 0;
+    float value = 0.0f;
+};
+
+// Retune's host values for a capo's settings: on, with that Shift, Fine and Timbre
+std::vector<HostValue> retuneValues(const CapoSettings& capo);
+
+// The Hum Eliminator became a global pedal on 2026-12-21 (owner: before Retune, whatever the preset). Its blocks are
+// taken out of a chain, and the first one that's on (else the first) gives the global Hum Eliminator its settings and
+// what it learnt; MIDI mappings to its controls move to the global pedal's. Nothing (nullopt) when the chain had none.
+struct RetiredPedal {
+    std::vector<HostValue> values; // the global pedal's bypass and controls, for the host
+    nlohmann::json config;         // its config (the learnt hum, the profile), for ChainState::pedals
+};
+std::optional<RetiredPedal> retireHumEliminators(ChainState& chain);
 
 // The removed Capo's typeId
 inline constexpr const char* kRetiredCapoType = "capo";

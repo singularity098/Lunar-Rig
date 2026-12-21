@@ -500,11 +500,11 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Hum Eliminator
     { "humeliminator", "Amount",
-      "How much of the hum it has learnt is taken away, and of the steady whines it has found (a power supply's or "
+      "How much of the hum it has learned is taken away, and of the steady whines it has found (a power supply's or "
       "a light's, which aren't the mains' own). 100% removes all of it; lower it only if you want some of it back. "
       "Your guitar's sound isn't touched at any setting: only the hum and whines are subtracted." },
     { "humeliminator", "Adapt",
-      "How fast the learnt hum follows changes, while you're not playing. Short (0.2 s) catches up quickly when you "
+      "How fast the learned hum follows changes, while you're not playing. Short (0.2 s) catches up quickly when you "
       "turn or move and the hum changes; long (1-2 s) takes away more of a steady hum. 0.5 s suits most rooms." },
     { "humeliminator", "Mains",
       "Your mains power's frequency: 60 Hz in North America and parts of South America and Asia, 50 Hz in Europe, "
@@ -516,14 +516,14 @@ constexpr BlockHelp kBlockHelp[] = {
       "it does nothing. 100% brings them down to the hiss around them; 0% leaves them." },
     { "humeliminator", "Learning",
       "Auto keeps learning the hum whenever you stop playing, so it follows you when you move or turn. Hold keeps "
-      "what it has learnt and stops learning: nothing you do between notes can change it. Use Hold once it has "
-      "learnt your rig in a quiet moment (the Learnt meter at 100%), or press Learn to learn it again first. "
-      "Either way, what it learnt is saved with your project, so it knows the hum the moment you open it again. "
+      "what it has learned and stops learning: nothing you do between notes can change it. Use Hold once it has "
+      "learned your rig in a quiet moment (the Learned meter at 100%), or press Learn to learn it again first. "
+      "Either way, what it learned is saved with your project, so it knows the hum the moment you open it again. "
       "Loading a profile (Profile…) sets Hold, so the profile stays exactly as it was saved." },
     { "humeliminator", "Learn",
-      "Forgets the hum and learns it afresh: press it, then don't play for a few seconds while the Learnt meter fills "
+      "Forgets the hum and learns it afresh: press it, then don't play for a few seconds while the Learned meter fills "
       "to 100%. In Hold it then keeps that. Press it again after moving to another spot, another guitar or another "
-      "room, or if it ever learnt something it shouldn't have. To retrain a saved profile, press Learn, wait for the "
+      "room, or if it ever learned something it shouldn't have. To retrain a saved profile, press Learn, wait for the "
       "meter, and Save it again under its name (Profile…)." },
 
     // Volume
@@ -1522,6 +1522,19 @@ constexpr BlockHelp kBlockHelp[] = {
     { "detune", "Width", WIDTH_HELP("voices") " The sharp voice leans left and the flat one right." },
     { "detune", "Mix", MIX_HELP("detuned voices") },
 
+    // Retune (a global pedal: Retune in the bottom bar, the rest in its popup)
+    { "retune", "Shift",
+      "Retune: how many semitones everything you play is shifted, chords too, before the chain and in every preset. "
+      "-1 is half-step-down tuning, -2 a whole step down, +2 like a capo at the second fret; 0 is off. The tuner "
+      "still shows your guitar's own pitch." },
+    { "retune", "Fine",
+      "A small extra shift in cents (hundredths of a semitone), to match a recording or an instrument that isn't at "
+      "concert pitch. 0 for a plain capo or drop tuning." },
+    { "retune", "Timbre",
+      "Gives back the pick attack that retuning softens, which you hear most on palm mutes and fast picking. At "
+      "each attack it mixes in the click of your unshifted pick for a few milliseconds, too short to hear as out of "
+      "tune. 0% is the plain shifted sound; raise it until chugs bite like the dry guitar again." },
+
     // Arpeggiator
     { "arpeggiator", "Chord",
       "The notes the pattern steps through, built on the note you play: octaves, or the notes of a major, minor, "
@@ -2375,8 +2388,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "and subtracts it, so your tone stays exactly as it was. It also finds steady whines from power supplies and "
       "lights and subtracts those, and turns down the crackly bursts that dimmers add between notes. Put it first in "
       "the chain, before any drive or amp. Give it a few seconds of not playing to learn the hum when you start (the "
-      "Learnt meter fills up); what it learnt is saved with the project. Learn makes it learn again, and Hold keeps "
-      "it from changing. Profile… saves what it learnt under a name, like the guitar and pickup it's for (\"Boden 7 "
+      "Learned meter fills up); what it learned is saved with the project. Learn makes it learn again, and Hold keeps "
+      "it from changing. Profile… saves what it learned under a name, like the guitar and pickup it's for (\"Boden 7 "
       "Neck\"), to load into any Hum Eliminator later: then it knows that pickup's hum at once." },
     { "volume",
       "A volume pedal. Map Volume to an expression pedal with MIDI learn (right-click the knob) to fade in, swell or "
@@ -2560,6 +2573,11 @@ constexpr TypeHelp kTypeHelp[] = {
     { "detune",
       "A micro-pitch doubler: one or two voices a few cents sharp and flat, spread across the stereo field, for a "
       "thick, wide, double-tracked sound without a chorus's sweep. Put it after the amp, or after drive." },
+    { "retune",
+      "A virtual capo and drop tuner for the whole rig, always there whatever the preset: shifts everything you play, "
+      "chords too, up or down by whole semitones before the chain, so you can play in Eb, drop D shapes or capo "
+      "positions without retuning. Set Retune in the bottom bar; its button opens the pedal, with Fine and Timbre. "
+      "It runs after the Hum Eliminator and the tuner, and adds no latency to report." },
     { "arpeggiator",
       "Turns a held note or chord into a moving arpeggio, stepping through the notes of a chord in a pattern, in "
       "time with your DAW when synced. Use it for synth-like sequences and rhythmic textures. Put it before drive, "

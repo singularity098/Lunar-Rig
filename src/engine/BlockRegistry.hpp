@@ -30,4 +30,10 @@ private:
     std::vector<const BlockDescriptor*> fTypes;
 };
 
+// The global pedals' types (Params.hpp, GlobalPedal): the Hum Eliminator and Retune. Both are registered too (old
+// chains with a Hum Eliminator block still read), but Add Block offers neither.
+const BlockDescriptor& globalPedalType(int pedal);
+// The pedal whose type this is, -1 if none
+int globalPedalOf(const BlockDescriptor* type);
+
 } // namespace xythos

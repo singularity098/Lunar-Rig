@@ -176,6 +176,7 @@ add_library(xythos-engine STATIC
   src/engine/blocks/OctaveBlock.cpp
   src/engine/blocks/PhaserBlock.cpp
   src/engine/blocks/PitchBlocks.cpp
+  src/engine/blocks/RetuneBlock.cpp
   src/engine/blocks/PlayedBlocks.cpp
   src/engine/blocks/ResonatorBlocks.cpp
   src/engine/blocks/ReverbBlock.cpp

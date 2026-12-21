@@ -5,6 +5,7 @@
 
 #include "TestSupport.hpp"
 #include "engine/Engine.hpp"
+#include "engine/blocks/RetuneBlock.hpp"
 #include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/PitchShifter.hpp"
@@ -364,13 +365,16 @@ TEST_CASE("capo at other sample rates")
     }
 }
 
-TEST_CASE("the engine's capo: the chain hears the shift, the tuner the guitar")
+TEST_CASE("the engine's Retune: the chain hears the shift, the tuner the guitar")
 {
     Engine engine { testing::testRegistry() };
     constexpr uint32_t buffer = 256;
     engine.prepare(kRate, buffer);
     engine.setParameter(kParamLimiter, 0.0f);
-    engine.setParameter(kParamCapo, -12.0f);
+    const int retune = pedalSlot(kRetunePedal);
+    engine.setParameter(slotBypassParam(retune), 0.0f);
+    engine.setParameter(slotParam(retune, kRetuneParamShift),
+                        kRetuneBlockDescriptor.params[kRetuneParamShift].toNormalized(-12.0f));
     engine.setParameter(kParamTuner, 1.0f);
     engine.setParameter(kParamTunerMute, 0.0f);
     std::vector<float> in(buffer * 188), outL(in.size()), outR(in.size());
@@ -387,7 +391,7 @@ TEST_CASE("the engine's capo: the chain hears the shift, the tuner the guitar")
     CHECK(engine.getParameter(kParamTunerFrequency) == doctest::Approx(440.0).epsilon(0.01));
 }
 
-TEST_CASE("Capo blocks are retired: the first one on gives the global capo its shift")
+TEST_CASE("Capo blocks are retired: the first one on gives Retune its shift")
 {
     const ParamSpec shift { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Stepped };
     const ParamSpec fine { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear };
@@ -422,8 +426,8 @@ TEST_CASE("Capo blocks are retired: the first one on gives the global capo its s
     REQUIRE(chain.blocks.size() == 1);
     CHECK(chain.blocks[0].typeId == "test.gain");
     REQUIRE(chain.midi.size() == 3);
-    CHECK(chain.midi[0].param == kParamCapo);
-    CHECK(chain.midi[1].param == kParamCapoFine);
+    CHECK(chain.midi[0].param == slotParam(pedalSlot(kRetunePedal), kRetuneParamShift));
+    CHECK(chain.midi[1].param == slotParam(pedalSlot(kRetunePedal), kRetuneParamFine));
     CHECK(chain.midi[2].param == slotParam(0, 0));
     CHECK(chain.validate(testing::testRegistry()));
 
@@ -439,14 +443,19 @@ TEST_CASE("Capo blocks are retired: the first one on gives the global capo its s
     CHECK_FALSE(retireCapos(none));
 }
 
-TEST_CASE("the capo is a MIDI-mappable global, not in presets")
+TEST_CASE("Retune is a MIDI-mappable global pedal, not in presets")
 {
-    CHECK(isMidiMappable(kParamCapo));
-    CHECK(isMidiMappable(kParamCapoFine));
-    CHECK(globalParamSpec(kParamCapo).def == 0.0f);
-    CHECK(globalParamSpec(kParamCapoFine).def == 0.0f);
-    CHECK(std::string(globalParamSpec(kParamCapo).symbol) == "capo");
+    const int retune = pedalSlot(kRetunePedal);
+    const uint32_t shift = slotParam(retune, kRetuneParamShift);
+    const uint32_t fine = slotParam(retune, kRetuneParamFine);
+    CHECK(isMidiMappable(shift));
+    CHECK(isMidiMappable(fine));
+    CHECK(isMidiMappable(slotBypassParam(retune)));
+    CHECK_FALSE(isMidiMappable(kParamCapo)); // the old capo's, hidden and unused
+    CHECK(std::string(globalParamSpec(shift).name) == "Retune");
+    CHECK(globalParamSpec(shift).def
+          == doctest::Approx(kRetuneBlockDescriptor.params[kRetuneParamShift].toNormalized(0.0f)));
     const std::vector<uint32_t>& inPresets = presetGlobalParams();
-    CHECK(std::find(inPresets.begin(), inPresets.end(), kParamCapo) == inPresets.end());
-    CHECK(std::find(inPresets.begin(), inPresets.end(), kParamCapoFine) == inPresets.end());
+    for (uint32_t param = kParamPedalBase; param < kParamCount; ++param)
+        CHECK(std::find(inPresets.begin(), inPresets.end(), param) == inPresets.end());
 }

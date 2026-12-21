@@ -8,7 +8,6 @@
 #include "engine/Params.hpp"
 #include "engine/ParallelWorker.hpp"
 #include "engine/SpscQueue.hpp"
-#include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Limiter.hpp"
 #include "engine/dsp/Meter.hpp"
@@ -28,7 +27,7 @@
 
 namespace xythos {
 
-// The audio engine: input stage, signal chain (with an optional split), tone stack, output stage, looper, metronome,
+// The audio engine: input stage, signal chain (with an optional split), output stage, looper, metronome,
 // limiter and meters, and the tuner's input.
 //
 // Threads: process() runs on the audio thread and never allocates, locks or frees. setChain() and prepare()
@@ -60,7 +59,8 @@ public:
     // Non-RT. The next setChain() creates every block anew instead of reusing unchanged ones.
     void forgetBlocks();
 
-    // Non-RT. What the block in this slot (of the last chain set) has learnt (Block::learnt()), null if nothing
+    // Non-RT. What the block in this slot (of the last chain set; a global pedal's slot for the pedal) has learnt
+    // (Block::learnt()), null if nothing
     nlohmann::json learntOf(int slot) const;
 
     // Any thread. Index from Params.hpp; slot parameters are normalized 0..1.
@@ -160,6 +160,9 @@ private:
         // channel * 128 + program -> host parameter (-1 if unmapped) and what the Program Change does to it
         std::array<int16_t, 16 * 128> programMap;
         std::array<ProgramAction, 16 * 128> programActions {};
+        // the global pedals (Params.hpp, GlobalPedal), run before the chain, one node each: the same blocks from
+        // graph to graph unless their config changes
+        std::array<std::vector<Node>, kPedalCount> pedals;
 
         Graph()
         {
@@ -212,6 +215,10 @@ private:
     static bool silenceNonFinite(float* const* io, uint32_t numChannels, uint32_t frames);
     float param(uint32_t index) const { return fParams[index].load(std::memory_order_relaxed); }
     void processLooper(float* const* work, uint32_t& numChannels, uint32_t frames);
+    // RT. A global pedal of the active graph on fWork, and its meter published
+    void processPedal(int pedal, uint32_t numChannels, uint32_t frames);
+    // Non-RT, under fMutex. The pedal block for this config: the one kept if its config is the same, else a new one
+    Node pedalNode(int pedal, const nlohmann::json& config);
 
     const BlockRegistry& fRegistry;
     mutable std::mutex fMutex; // non-RT callers only
@@ -224,6 +231,7 @@ private:
 
     // non-RT side
     std::array<CachedBlock, kMaxBlocks> fCache;
+    std::array<CachedBlock, kPedalCount> fPedalCache;
 
     // handover
     std::atomic<Graph*> fPending { nullptr };
@@ -258,7 +266,7 @@ private:
     int fPressed = -1; // a footswitch control a Program Change pressed: back to 0 after this process() call
     float fTunerMuteMix = 0.0f; // 1 = guitar muted by the tuner
     bool fTunerOn = false;
-    std::array<SlotState, kMaxBlocks> fSlots {};
+    std::array<SlotState, kMaxBlocks + kPedalCount> fSlots {}; // the chain's slots, then the global pedals'
 
     Smoother fInputGain, fOutputGain;
     Smoother fMergeGain[2][2]; // [branch][channel]
@@ -266,9 +274,7 @@ private:
     DelayLine fAlignLines[2][2]; // [branch][channel]
     uint32_t fJobChannels = 0, fJobFrames = 0; // branch B job, for the worker
     uint32_t fJobChannelsOut = 0;              // branch B's channels after it
-    ToneStack fToneStack;
     Limiter fLimiter;
-    CapoShifter fCapo; // the global capo, before the chain
     Tuner fTuner;
     Metronome fMetronome;
     // The global looper (owner, 2026-11-01): after the output level, so it records what's heard and plays on whatever

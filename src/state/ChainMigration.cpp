@@ -6,6 +6,7 @@
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
+#include "engine/blocks/RetuneBlock.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
@@ -151,6 +152,8 @@ std::optional<CapoSettings> retireCapos(ChainState& chain)
     // the Capo's Shift and Fine as they were (its slots 0 and 1)
     const ParamSpec shift { "Shift", "st", -12.0f, 12.0f, -1.0f, ParamScale::Stepped };
     const ParamSpec fine { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear };
+    const ParamSpec timbre { "Timbre", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear };
+    const int retune = pedalSlot(kRetunePedal);
     std::optional<CapoSettings> settings;
     bool fromOne = false; // settings came from a Capo that was on
     for (int i = static_cast<int>(chain.blocks.size()) - 1; i >= 0; --i)
@@ -161,7 +164,8 @@ std::optional<CapoSettings> retireCapos(ChainState& chain)
         // the first one that's on wins (the loop goes from the last to the first)
         if (!block.bypass)
         {
-            settings = CapoSettings { shift.toValue(block.params[0]), fine.toValue(block.params[1]) };
+            settings = CapoSettings { shift.toValue(block.params[0]), fine.toValue(block.params[1]),
+                                      timbre.toValue(block.params[4]) };
             fromOne = true;
         }
         else if (!fromOne)
@@ -170,15 +174,81 @@ std::optional<CapoSettings> retireCapos(ChainState& chain)
         {
             MidiMapping& mapping = chain.midi[m];
             if (mapping.param == slotParam(block.slot, 0))
-                mapping.param = kParamCapo;
+                mapping.param = slotParam(retune, kRetuneParamShift);
             else if (mapping.param == slotParam(block.slot, 1))
-                mapping.param = kParamCapoFine;
+                mapping.param = slotParam(retune, kRetuneParamFine);
+            else if (mapping.param == slotParam(block.slot, 4))
+                mapping.param = slotParam(retune, kRetuneParamTimbre);
             else if (mapping.param >= slotBypassParam(block.slot) && mapping.param < slotBypassParam(block.slot) + kSlotParamCount)
                 chain.midi.erase(chain.midi.begin() + static_cast<std::ptrdiff_t>(m));
         }
         chain.remove(i);
     }
     return settings;
+}
+
+std::vector<HostValue> retuneValues(const CapoSettings& capo)
+{
+    const int slot = pedalSlot(kRetunePedal);
+    const auto& params = kRetuneBlockDescriptor.params;
+    return {
+        { slotBypassParam(slot), 0.0f },
+        { slotParam(slot, kRetuneParamShift), params[kRetuneParamShift].toNormalized(std::round(capo.semitones)) },
+        { slotParam(slot, kRetuneParamFine), params[kRetuneParamFine].toNormalized(capo.cents) },
+        { slotParam(slot, kRetuneParamTimbre), params[kRetuneParamTimbre].toNormalized(capo.timbre) },
+    };
+}
+
+std::optional<RetiredPedal> retireHumEliminators(ChainState& chain)
+{
+    const BlockDescriptor& type = kHumEliminatorBlockDescriptor;
+    const int pedal = pedalSlot(kHumPedal);
+    std::optional<RetiredPedal> retired;
+    bool fromOne = false; // from one that was on
+    for (int i = static_cast<int>(chain.blocks.size()) - 1; i >= 0; --i)
+    {
+        const BlockState& block = chain.blocks[static_cast<size_t>(i)];
+        if (block.typeId != type.typeId)
+            continue;
+        // the first one that's on wins (the loop goes from the last to the first)
+        if (!block.bypass || !fromOne)
+        {
+            fromOne = !block.bypass;
+            RetiredPedal settings;
+            settings.config = block.config.is_object() ? block.config : nlohmann::json::object();
+            std::array<float, kParamsPerSlot> params = block.params;
+            // a block saved before Bursts had 0 in its slot: its default, as the DSP ran it (ChainMigration's rule)
+            if (!settings.config.contains(kHumBurstsKey))
+            {
+                params[kHumParamBursts] = type.params[kHumParamBursts].toNormalized(type.params[kHumParamBursts].def);
+                settings.config[kHumBurstsKey] = true;
+            }
+            params[kHumParamLearn] = 0.0f;
+            settings.values.push_back({ slotBypassParam(pedal), block.bypass ? 1.0f : 0.0f });
+            for (int p = 0; p < type.numParams; ++p)
+                settings.values.push_back({ slotParam(pedal, p), params[static_cast<size_t>(p)] });
+            retired = std::move(settings);
+        }
+        for (MidiMapping& mapping : chain.midi)
+        {
+            if (mapping.param >= slotBypassParam(block.slot) && mapping.param < slotBypassParam(block.slot) + kSlotParamCount)
+                mapping.param = slotBypassParam(pedal) + (mapping.param - slotBypassParam(block.slot));
+        }
+        chain.remove(i);
+    }
+    // (two blocks mapped alike now map the same control: one mapping each is kept)
+    for (size_t m = chain.midi.size(); m-- > 0;)
+    {
+        for (size_t k = 0; k < m; ++k)
+        {
+            if (chain.midi[k].param == chain.midi[m].param)
+            {
+                chain.midi.erase(chain.midi.begin() + static_cast<std::ptrdiff_t>(m));
+                break;
+            }
+        }
+    }
+    return retired;
 }
 
 } // namespace xythos

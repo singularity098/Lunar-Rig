@@ -53,12 +53,12 @@ docs/
 ## 3. Signal flow
 
 ```
-in ─► Input level ─┬─► Capo ─► Chain (up to 32 blocks, optional split A/B → merge) ─► Bass/Mid/Treble ─► Output level ─► (+ metronome) ─► Limiter ─► meters ─► out
-                   │
-                   └─► boost ─► Tuner analysis (dry input)
+in ─► Input level ─► Hum Eliminator ─┬─► Retune ─► Chain (up to 32 blocks, optional split A/B → merge) ─► Output level ─► (+ metronome) ─► Limiter ─► meters ─► out
+                                     │
+                                     └─► boost ─► Tuner analysis (dry input)
 ```
 
-- **Capo** (global since 2026-12-20; decisions log 41) shifts the whole rig's input before the chain by Capo semitones plus Capo Fine cents (`dsp/CapoShifter.hpp`; 0 passes straight through). The tuner reads the unshifted input, and so does global bypass.
+- **Global pedals** (decisions log 45): the **Hum Eliminator** (first, since retuning would hide the hum's mains period) and **Retune** (the capo until 2026-12-21, decisions log 41: Shift in semitones, Fine in cents, Timbre; `blocks/RetuneBlock.*`, `dsp/CapoShifter.hpp`; 0 passes straight through) are blocks outside the chain, in every preset. The tuner reads the input after the Hum Eliminator and before Retune, and global bypass passes the input untouched. The global Bass/Middle/Treble tone stack is gone (2026-12-21).
 - **Global bypass** passes the input straight to the output (meters keep running).
 - **Tuner mute** silences the guitar path only; the metronome stays audible.
 - **Metronome** is mixed in before the limiter, so clicks cannot clip the output.
@@ -765,3 +765,39 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     Strum Machine, Hard Tune and the other blocks that use it directly. Tests: "pitch blocks shift with the capo's
     shifter" (the Laser Whammy's Scream at the toe is exactly a `CapoShifter`), "the capo-shifter pitch blocks report
     no latency and hide the Window" (all nine), "laser whammy's Zap reaches three octaves up on the capo's shifter".
+45. **Global pedals: the Hum Eliminator and Retune** (owner, 2026-12-21: the capo "should be called Retune", one knob
+    in semitones in the bottom bar with a popup like the metronome's for Fine and Timbre ("we definitely want that");
+    the Hum Eliminator "rolled in as a global control", before Retune since retuning hurts hum removal, the bar
+    showing only its on/off, Learn and a popup button; the popups "the full pedal controls ... including the photo of
+    the 3d pedal ... basically just globally available pedals"; the Bass/Middle/Treble knobs gone, as EQ is
+    available elsewhere; small dividers between the bar's groups). The two pedals are virtual slots 32 and 33
+    (`pedalSlot()`, `GlobalPedal` in `Params.hpp`): their bypass and 16 controls are host parameters appended after
+    the old Capo ones (`kParamPedalBase`, 2 x 17, then two meters, `kParamPedalMeterBase`), so `slotParam()`,
+    `slotBypassParam()` and `slotMeterParam()` work for them as for chain slots and automation, MIDI learn and
+    Program Change follow. The Hum Eliminator starts bypassed, Retune on at 0 (which passes straight through). Their
+    configs (the learned hum, the profile) travel in the chain state's `pedals` (`ChainState::pedals`, keyed by
+    pedal), which the UI attaches only when sending the chain: never in presets, undo or the modified mark. The
+    engine keeps each pedal's block across chain swaps (`pedalNode()`, cached on its config without the learned
+    hum), runs the Hum Eliminator after the input level, then the tuner's tap, then Retune. Old chains: Capo blocks
+    give Retune their Shift, Fine and Timbre (`retireCapos()`, `retuneValues()`), Hum Eliminator blocks give the
+    global one their settings and learned hum, the first that's on winning (`retireHumEliminators()`); their MIDI
+    mappings move with them; a project's nonzero old Capo/Capo Fine host values move into Retune. The old
+    `kParamCapo`, `kParamCapoFine`, `kParamBass`, `kParamMiddle`, `kParamTreble` stay (automation IDs), hidden and
+    unused; presets no longer store the tone controls. Add Block offers neither type (`globalPedalOf()`). The Retune
+    block's Timbre is the old Capo's (the dry highs above 1 kHz mixed back at each attack, read at the shifter's
+    delay). The Learn button opens a bar over it that fills with the Learned meter and goes away 1.2 s after 100%
+    (`drawHumLearning()`). Tests: `tests/CapoTests.cpp` (Retune in the engine, the retirement), 
+    `tests/HumEliminatorTests.cpp` (the Hum Eliminator's retirement, the pedals' round trip).
+    Also on 2026-12-21: **Retune breaking up when shifting up** (owner: "the signal breaks up and crackles ... as if
+    the killswitch pedal is there"). Not the sound: buffers overran. `CapoShifter::spliceUp()` searched for a splice
+    on every sample once the read head neared the write head's floor, up to 6 ms of CPU for a 128-sample buffer
+    (1000 to 1800 buffers over 0.8 ms in each 45 s recording). It now searches when forced (below the floor), close
+    to it every sixth of the check interval, or at the check interval; on the recordings 0 to 1 slow buffers, the
+    forced splices it makes mostly at -76 dB. **A preset's amp selected** on loading (owner: "the selected item in the
+    signal chain automatically be whatever amplifier is being used", `selectAmp()`: the first NAM amp or amp + cab,
+    else the first NAM block). **Toasts** under the top bar, and none for the default preset a new instance loads
+    (owner: at startup it hid the knobs below it). **Glacier** bluer (owner: "when the highlight color is literally
+    white it doesn't look like a theme"). **"Learned"** in the UI rather than "learnt" (owner); file keys unchanged.
+    **OpenShifter** (github.com/flint-hub/openshifter, owner asked to evaluate it as a replacement shifter) was not
+    used: its core is marked MIT but is a port of a decompiled commercial plugin (Ghidra function names and
+    addresses, struct offsets, "literal port of FUN_180045880"), so the licence can't be relied on.

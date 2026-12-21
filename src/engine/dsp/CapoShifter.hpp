@@ -261,8 +261,12 @@ private:
             splice(rest);
             return;
         }
+        // close to the end of its range it looks more often (every sixth of kCheckMs), but never at every sample:
+        // that searched up to 48 times in a row and took 6 ms for a 128-sample buffer (2.7 ms of audio), so pitching
+        // up broke up and crackled in a host (owner, 2026-12-21: "a strobing glitch"); now 0.4 ms at worst
         const bool forced = fDelay < fLow;
-        if (!(fDelay < fLow + 0.5 * fMinLag || (fSince >= fCheck && fDelay < rest)))
+        const bool closeToEnd = fDelay < fLow + 0.5 * fMinLag && fSince >= std::max(1, fCheck / 6);
+        if (!(forced || closeToEnd || (fSince >= fCheck && fDelay < rest)))
             return;
         fSince = 0;
         const float frac = static_cast<float>(std::clamp((rest - fDelay) / std::max<double>(fUpOnset, 1.0), 0.0, 1.0));

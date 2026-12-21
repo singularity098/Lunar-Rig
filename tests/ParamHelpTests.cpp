@@ -51,7 +51,8 @@ TEST_CASE("every global control has help")
 {
     for (uint32_t index = 0; index < kParamCount; ++index)
     {
-        if (isSlotParam(index))
+        // (a global pedal's controls are its block type's, which the block tests cover)
+        if (isSlotParam(index) || isPedalParam(index))
             continue;
         const GlobalParamSpec& spec = globalParamSpec(index);
         // outputs and internal parameters aren't controls

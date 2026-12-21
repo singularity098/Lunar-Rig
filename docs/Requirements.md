@@ -112,7 +112,7 @@
 - At the bottom of the application, we have:
     - Input mode toggle (mono/stereo). Stereo processes both channels (double CPU) and allows stereo effects such as stereo delay
     - Input (level) knob
-    - Bass, Middle and Treble knobs: a global EQ at the end of the chain
+    - Bass, Middle and Treble knobs: a global EQ at the end of the chain (removed 2026-12-21, owner: EQ is available elsewhere)
     - Output (level) knob
     - Input and output meters, with a clip indicator
     - Output limiter
@@ -163,6 +163,12 @@ v1 is not rushed: before the v1 release, build a wide set of built-in pedals, fr
 - Capo, global (owner, 2026-12-20: the pedal warbled on low notes and chords; "remove the capo as a pedal, and roll it into the main application control panel, defaulted to 0 ... always available regardless of profile"; "only 2 knobs"): Capo (semitones) and Capo Fine (cents) in the bottom bar, shifting the input before the chain with a new shifter (single tap, correlation-matched splices; Architecture decisions log 41). Not saved in presets; old Capo blocks hand their settings to it. Status: built
 - Pitch Shifter, Whammy, Poly Octave and Detune on the capo's shifter (owner, 2026-12-20: "Yes, please move them too"), their Window controls gone. Status: built (Architecture decisions log 43)
 - Laser Whammy, Harmonizer, Organ, Arpeggiator and Sustainer on the capo's shifter too (owner, 2026-12-20: "Please migrate them all"), their Window controls gone. Status: built (Architecture decisions log 44)
+- Retune (owner, 2026-12-21: the capo renamed): one knob in semitones in the bottom bar, and a button beside it opening a popup with the whole pedal, its photo, Fine and Timbre. Status: built (Architecture decisions log 45)
+- Hum Eliminator global (owner, 2026-12-21): before Retune, in every preset; the bottom bar has its on/off, Learn (a progress bar pops up, fills to 100% and goes) and a popup with the whole pedal and its photo; dividers between the bar's groups. Status: built (Architecture decisions log 45)
+- Retune shifting up broke up and crackled (owner, 2026-12-21): CPU overruns in the shifter's splice search, fixed. Status: built
+- A preset's amp is selected when it loads (owner, 2026-12-21). Status: built
+- "Learned", not "learnt" (owner, 2026-12-21). Status: built
+- Glacier's pale blues bluer (owner, 2026-12-21). Status: built
 - HQ pitch shifting (removed 2026-12-20: "they add so much latency they're basically useless. I use this program for live jamming mostly"; Architecture decisions log 42) (owner, 2026-11-07): an optional high-quality mode (spectral shifting, Signalsmith Stretch) for Pitch Shifter, Whammy, Poly Octave, Harmonizer, Detune, Capo, Shimmer and Pitch Delay: a Quality button on the block panel, Standard (zero latency, as before) by default. HQ is much cleaner but adds latency, reported to the host, in the shifting blocks; Shimmer and Pitch Delay hide it in their tails and repeats. Latency steps (owner, 2026-12-07: "150ms is very high... I would like it to be playable... allow the user to adjust the quality with more granularity for the full range"): the Quality button opens a menu of Standard and HQ at 25, 40, 60, 75 or 150 ms (the original); the shorter, the more chords and low notes smear and notes shifted down drift out of tune (Architecture 4.11, "HQ pitch shifting"). Status: built
 - Pedal options with text values (Choice controls, and Lookahead) open a dropdown to pick from instead of stepping through the values (owner, 2026-10-24). Status: built
 - Middle-clicking a block removes it (owner, 2026-10-24; was enable/bypass). Status: built; then back to enabling or bypassing it (owner, 2026-10-30), see below

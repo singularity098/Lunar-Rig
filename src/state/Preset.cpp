@@ -132,7 +132,7 @@ std::string imageEntry(ImageKind kind, const std::string& id)
 const std::vector<uint32_t>& presetGlobalParams()
 {
     static const std::vector<uint32_t> params = {
-        kParamInputMode, kParamInput, kParamBass, kParamMiddle, kParamTreble, kParamOutput, kParamLimiter,
+        kParamInputMode, kParamInput, kParamOutput, kParamLimiter, // the global tone controls went on 2026-12-21
         kParamMergeBalance, kParamMergeLevelA, kParamMergeLevelB, kParamMergePanA, kParamMergePanB,
         kParamMergeInvertA, kParamMergeInvertB, kParamMergeAlign,
     };

@@ -134,7 +134,7 @@ PEDALS = [
       art_color="a08a60", knob_r=0.9),
     P("hardtune", "TERRA", "compact", "e85a9a", "metallic", "soft", 3, "101010", "ff2a1a", None),
     P("detune", "BARROW", "barrow", "1a7a7a", "sparkle", "davies", 3, "f4f4f4", "ff2a1a", None),
-    P("capo", "MINIMO", "mini", "f08a1c", "satin", "soft", 2, "101010", "ff2a1a", None),
+    P("retune", "MINIMO", "mini", "f08a1c", "satin", "soft", 2, "101010", "ff2a1a", None),
     P("sustainer", "ARATA", "screamer", "5a2a8a", "gloss", "line", 3, "f4f4f4", "ff2a1a", None),
     # ---- synths
     P("arpeggiator", "SORA", "wide", "c8ccd2", "satin", "soft", 4, "e8641c", "ff2a1a", "grid", art_color="9a9ea6"),
