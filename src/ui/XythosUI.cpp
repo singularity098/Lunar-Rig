@@ -1983,9 +1983,6 @@ protected:
 
         case Hit::SetValue:
             setValue(static_cast<uint32_t>(hit->index), hit->value);
-            // the tuner's views: Runes is over Arc/Aurora (Tuner Strobe)
-            if (hit->index == static_cast<int>(kParamTunerStrobe))
-                setValue(kParamTunerRunes, 0.0f);
             return true;
 
         case Hit::Slider:
@@ -2583,15 +2580,13 @@ protected:
         if (fLooperPanel || looperReport().state != LooperState::Empty)
             repaint();
 
-        // the tuner animates (needle easing, strobe)
+        // the tuner animates (needle easing)
         const float dt = std::min(0.1f, std::chrono::duration<float>(now - fLastIdle).count());
         fLastIdle = now;
         if (fParams[kParamTuner] >= 0.5f)
         {
             const float target = tunerActive() ? fTunerCents : 0.0f;
             fNeedleCents += (target - fNeedleCents) * std::min(1.0f, dt * 12.0f);
-            for (int row = 0; row < 3; ++row)
-                fStrobePhase[row] += target * 5.0f * static_cast<float>(1 << row) * dt;
             repaint();
         }
 
@@ -8893,20 +8888,12 @@ private:
         const Color stateColor = !active ? theme::textDim : inTune ? theme::good
                                                           : std::fabs(cents) <= 10.0f ? theme::warn : theme::accent;
 
-        // header: view, mute, reference pitch
+        // header: mute, reference pitch
         const float hy = panel.y + 16.0f;
         label(panel.x + 16.0f, hy + 14.0f, "Tuner", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        // the view: the Arc needle (the default), Runes, or the Aurora strobe (owner, 2026-11-02: Arc and Aurora
-        // replaced the Vernier and Chevrons). Runes is a parameter of its own, over Tuner Strobe (Arc or Aurora);
-        // choosing a view sets the other (onMouse(), SetValue). Tuner Chevrons is unused since Hive was removed.
-        const bool runes = fParams[kParamTunerRunes] >= 0.5f;
-        const bool strobe = !runes && fParams[kParamTunerStrobe] >= 0.5f;
-        drawValueButton({ panel.x + 96.0f, hy, 84.0f, 28.0f }, "Arc", !runes && !strobe, Hit::SetValue,
-                        kParamTunerStrobe, 0);
-        drawValueButton({ panel.x + 184.0f, hy, 84.0f, 28.0f }, "Runes", runes, Hit::SetValue, kParamTunerRunes, 1);
-        drawValueButton({ panel.x + 272.0f, hy, 84.0f, 28.0f }, "Aurora", strobe, Hit::SetValue, kParamTunerStrobe,
-                        1);
-        drawButton({ panel.x + 376.0f, hy, 76.0f, 28.0f }, "Mute", fParams[kParamTunerMute] >= 0.5f, theme::accent,
+        // one view, the Arc needle (owner, 2026-12-21: Runes and Aurora removed; their hidden parameters, Tuner Runes
+        // and Tuner Strobe, and the older Tuner Chevrons stay, unused)
+        drawButton({ panel.x + 96.0f, hy, 76.0f, 28.0f }, "Mute", fParams[kParamTunerMute] >= 0.5f, theme::accent,
                    Hit::Toggle, kParamTunerMute);
 
         char ref[32];
@@ -8917,24 +8904,7 @@ private:
         drawValueButton({ rx - 168.0f, hy, 28.0f, 28.0f }, "−", false, Hit::Step, kParamTunerReference, -1.0f);
         fHits.push_back({ { rx - 136.0f, hy, 104.0f, 28.0f }, Hit::Knob, static_cast<int>(kParamTunerReference) });
 
-        // the Arc and Aurora place the note themselves; Runes has it above
-        const Rect view { panel.x + 16.0f, panel.y + 56.0f, panel.w - 32.0f, panel.h - 72.0f };
-        if (!runes)
-        {
-            if (strobe)
-                drawAurora(view, active, inTune, stateColor);
-            else
-                drawArc(view, active, inTune, stateColor);
-            return;
-        }
-        const float cx = panel.x + panel.w / 2;
-        const float noteY = panel.y + 56.0f + (panel.h - 56.0f) * 0.28f;
-        drawTunerReadout(cx, noteY, 84.0f, active, inTune, stateColor);
-
-        const float viewTop = noteY + 104.0f;
-        const float viewHeight = panel.y + panel.h - 16.0f - viewTop;
-        if (viewHeight >= 40.0f)
-            drawRunes({ panel.x + 16.0f, viewTop, panel.w - 32.0f, viewHeight }, active, inTune, stateColor);
+        drawArc({ panel.x + 16.0f, panel.y + 56.0f, panel.w - 32.0f, panel.h - 72.0f }, active, inTune, stateColor);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -9615,25 +9585,6 @@ private:
               ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
-    // The note, the cents and frequency under it, and the guidance under those, from `noteY` down; everything
-    // scales with the note's size
-    void drawTunerReadout(float cx, float noteY, float size, bool active, bool inTune, const Color& stateColor)
-    {
-        const float k = size / 84.0f;
-        const float cents = active ? fTunerCents : 0.0f;
-        drawTunerNote(cx, noteY, size, active, stateColor);
-        if (fTunerNote >= 0)
-        {
-            char info[64];
-            std::snprintf(info, sizeof(info), "%s%.1f ¢     %.2f Hz", cents >= 0 ? "+" : "−", std::fabs(cents),
-                          fTunerFrequency);
-            label(cx, noteY + std::max(58.0f * k, 40.0f), info, theme::text, std::max(15.0f * k, 12.0f),
-                  ALIGN_CENTER | ALIGN_MIDDLE);
-        }
-        label(cx, noteY + std::max(82.0f * k, 60.0f), tunerStatus(active, inTune), stateColor,
-              std::max(14.0f * k, 12.0f), ALIGN_CENTER | ALIGN_MIDDLE);
-    }
-
     // Additive blending, for glows: what's drawn adds light to what's under it (the window's alpha stays)
     void beginAdditive() { nvgGlobalCompositeBlendFuncSeparate(getContext(), NVG_ONE, NVG_ONE, NVG_ZERO, NVG_ONE); }
     void endAdditive() { nvgGlobalCompositeOperation(getContext(), NVG_SOURCE_OVER); }
@@ -9718,238 +9669,6 @@ private:
             label(ix, py - 30.0f, info, theme::text, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         }
         label(ix, py - 6.0f, tunerStatus(active, inTune), color, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-    }
-
-    // Runes (owner, 2026-10-31; concept 8 of the tuner mockups): a row of 21 crystal glyphs, 5 cents each over ±50,
-    // taller toward the centre, each with its own notches. The glyphs from the centre out to the pitch light up in the
-    // highlight, the one at the pitch in the state colour; in tune only the centre one is lit, green. Nothing moves
-    // but the pitch.
-    void drawRunes(const Rect& r, bool active, bool inTune, const Color& color)
-    {
-        constexpr int kGlyphs = 21, kCentre = kGlyphs / 2;
-        constexpr float kLabels = 24.0f; // the −50 … +50 labels under the row
-        const float scale = std::clamp((r.h - kLabels - 8.0f) / 150.0f, 0.35f, 1.0f);
-        const float pitch = std::min(32.0f, r.w / kGlyphs);
-        const float half = std::min(11.0f, pitch * 0.34f); // half a glyph's width
-        const float cy = r.y + 4.0f + 75.0f * scale;
-        const float x0 = r.x + r.w / 2 - kCentre * pitch;
-        const int at = active ? std::clamp(static_cast<int>(std::lround(fNeedleCents / 5.0f)) + kCentre, 0, kGlyphs - 1)
-                              : -1;
-        const Color unlit(1.0f, 1.0f, 1.0f, 0.16f);
-
-        auto glyph = [&](int i) {
-            const float x = x0 + i * pitch;
-            const float h = (150.0f - std::abs(i - kCentre) * 7.0f) * scale;
-            const float tip = std::min(10.0f * scale, half);
-            const float y0 = cy - h / 2, y1 = cy + h / 2;
-            beginPath();
-            moveTo(x - half, y0 + tip);
-            lineTo(x, y0);
-            lineTo(x + half, y0 + tip);
-            lineTo(x + half, y1 - tip);
-            lineTo(x, y1);
-            lineTo(x - half, y1 - tip);
-            closePath();
-        };
-        for (int i = 0; i < kGlyphs; ++i)
-        {
-            const bool trail = at >= 0 && i != at && (at > kCentre ? i >= kCentre && i < at : i <= kCentre && i > at);
-            glyph(i);
-            if (i == at)
-            {
-                fillColor(inTune ? theme::good : color);
-                fill();
-                strokeColor(inTune ? theme::good : color);
-            }
-            else if (trail)
-            {
-                fillColor(theme::accent.withAlpha(0.28f));
-                fill();
-                strokeColor(theme::accent);
-            }
-            else
-                strokeColor(i == kCentre ? theme::good.withAlpha(0.45f) : unlit); // the in-tune glyph
-            strokeWidth(1.0f);
-            stroke();
-
-            // the glyph's notches: two cuts from opposite sides, placed by its index, so each has its own pattern
-            const float x = x0 + i * pitch;
-            const float n1 = cy + static_cast<float>((i * 37) % 5 - 2) * 14.0f * scale;
-            const float n2 = cy - (static_cast<float>((i * 23) % 4) - 1.5f) * 22.0f * scale;
-            beginPath();
-            moveTo(x - half, n1);
-            lineTo(x + half * 0.27f, n1);
-            moveTo(x - half * 0.27f, n2);
-            lineTo(x + half, n2);
-            strokeColor(Color(0.0f, 0.0f, 0.0f, 0.85f));
-            strokeWidth(2.5f);
-            stroke();
-        }
-
-        // markers above and below the centre glyph, and the scale's labels
-        const float top = cy - 75.0f * scale - 4.0f, bottom = cy + 75.0f * scale + 4.0f;
-        const float mid = x0 + kCentre * pitch;
-        beginPath();
-        moveTo(mid - 7.0f, top - 9.0f);
-        lineTo(mid + 7.0f, top - 9.0f);
-        lineTo(mid, top - 1.0f);
-        closePath();
-        moveTo(mid - 7.0f, bottom + 9.0f);
-        lineTo(mid + 7.0f, bottom + 9.0f);
-        lineTo(mid, bottom + 1.0f);
-        closePath();
-        fillColor(Color(1.0f, 1.0f, 1.0f, 0.5f));
-        fill();
-        const float ly = bottom + 9.0f + kLabels / 2;
-        for (const auto& [i, text] : { std::pair { 0, "−50" }, { 5, "−25" }, { 15, "+25" }, { 20, "+50" } })
-            label(x0 + i * pitch, ly, text, theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-    }
-
-    // Strobe: Aurora (owner, 2026-11-02; strobe concept 6 of the third round of tuner mockups). Three curtains of
-    // light over a horizon, the fundamental and two octaves (fStrobePhase), drift right when sharp and left when flat,
-    // faster the further off; in tune they hang still and turn green. Each ray takes the highlight's colour where it
-    // stands (the window's gradient), drawn additively. The note is under the horizon.
-    void drawAurora(const Rect& r, bool active, bool inTune, const Color& stateColor)
-    {
-        const float horizon = r.y + std::max(120.0f, r.h * 0.6f);
-        const float sx = std::max(r.w, 200.0f) / 520.0f, sy = (horizon - r.y) / 238.0f;
-        const float x0 = r.x, x1 = r.x + r.w, fade = 60.0f * sx;
-        constexpr float kTau = 2.0f * static_cast<float>(M_PI);
-        struct Layer { float alpha, wave, amp; };
-        constexpr Layer kLayers[3] = { { 0.9f, 150.0f, 26.0f }, { 0.7f, 92.0f, 18.0f }, { 0.5f, 58.0f, 12.0f } };
-        // where curtain k's lower edge is at x
-        auto curtainBottom = [&](int k, float x) {
-            const float kf = static_cast<float>(k);
-            const float ph = fStrobePhase[k] * 0.22f * sx, wave = kLayers[k].wave * sx, amp = kLayers[k].amp * sy;
-            const float base = horizon - (32.0f + 14.0f * kf) * sy;
-            return base + std::sin((x - ph) / wave * kTau) * amp
-                   + std::sin((x - ph * 0.6f) / (wave * 2.3f) * kTau + kf) * amp * 0.6f;
-        };
-
-        // The rays are rendered into an image at the screen's own resolution, in float, and dithered down to 8 bits:
-        // NanoVG's gradients, faint and dark, came out in visible bands (owner, 2026-11-14), and drawing a ray per few
-        // pixels left stripes where neighbouring rays differed.
-        const float scale = static_cast<float>(uiScale());
-        const float top = r.y, height = horizon - r.y;
-        const int W = std::clamp(static_cast<int>(std::ceil(r.w * scale)), 1, 4096);
-        const int H = std::clamp(static_cast<int>(std::ceil(height * scale)), 1, 2048);
-        if (fAuroraW != W || fAuroraH != H)
-        {
-            fAuroraW = W;
-            fAuroraH = H;
-            fAuroraLight.assign(static_cast<size_t>(W) * H * 3, 0.0f);
-            fAuroraPixels.assign(static_cast<size_t>(W) * H * 4, 255);
-            fAuroraImage.reset();
-        }
-        else
-            std::fill(fAuroraLight.begin(), fAuroraLight.end(), 0.0f);
-        const float pxW = r.w / static_cast<float>(W), pxH = height / static_cast<float>(H);
-
-        for (int k = 0; k < 3; ++k)
-        {
-            const Layer& L = kLayers[k];
-            const float kf = static_cast<float>(k);
-            const float ph = fStrobePhase[k] * 0.22f * sx, wave = L.wave * sx;
-            auto bottom = [&](float x) { return curtainBottom(k, x); };
-            for (int i = 0; i < W; ++i)
-            {
-                const float x = x0 + (static_cast<float>(i) + 0.5f) * pxW;
-                const float edge = std::clamp(std::min(x - x0, x1 - x) / fade, 0.0f, 1.0f);
-                if (edge <= 0.0f)
-                    continue;
-                const float y = bottom(x);
-                const float h = (70.0f + 50.0f * (0.5f + 0.5f * std::sin((x - ph) / (wave * 1.7f) * kTau + 2.0f + kf))) * sy;
-                const float fold = 0.35f + 0.65f * std::pow(0.5f + 0.5f * std::sin((x - ph * 1.3f) / (9.0f * sx) + kf * 2.0f), 3.0f);
-                const Color c = !active ? Color(0.33f, 0.33f, 0.36f) : inTune ? theme::good : highlightAt(x, y - h * 0.3f);
-                const float gain = 0.45f * L.alpha * edge * fold;
-                const float cr = c.red * gain, cg = c.green * gain, cb = c.blue * gain;
-                // the ray fades from its foot (yb, in pixels) up to nothing hh pixels higher
-                const float yb = (y - top) / pxH, hh = std::max(1.0f, h / pxH);
-                const int j0 = std::max(0, static_cast<int>(std::floor(yb - hh)));
-                const int j1 = std::min(H - 1, static_cast<int>(std::floor(yb)));
-                float* column = &fAuroraLight[static_cast<size_t>(i) * 3];
-                for (int j = j0; j <= j1; ++j)
-                {
-                    const float centre = static_cast<float>(j) + 0.5f;
-                    const float cover = std::min(1.0f, yb - static_cast<float>(j)); // the foot's pixel, partly
-                    const float v = std::max(0.0f, 1.0f - std::max(0.0f, yb - centre) / hh) * cover;
-                    float* px = column + static_cast<size_t>(j) * W * 3;
-                    px[0] += cr * v;
-                    px[1] += cg * v;
-                    px[2] += cb * v;
-                }
-            }
-        }
-        // to 8 bits with a fixed noise of under one step added first, so the steps dissolve instead of banding
-        static const auto dither = [] {
-            std::array<float, 64 * 64> table {};
-            for (uint32_t n = 0; n < table.size(); ++n)
-            {
-                uint32_t h = n * 0x9E3779B1u + 0x7F4A7C15u;
-                h ^= h >> 15;
-                h *= 0x2C1B3C6Du;
-                h ^= h >> 12;
-                h *= 0x297A2D39u;
-                h ^= h >> 15;
-                table[n] = static_cast<float>(h >> 8) / 16777216.0f;
-            }
-            return table;
-        }();
-        for (int j = 0; j < H; ++j)
-        {
-            const float* light = &fAuroraLight[static_cast<size_t>(j) * W * 3];
-            uint8_t* out = &fAuroraPixels[static_cast<size_t>(j) * W * 4];
-            const float* noise = &dither[static_cast<size_t>(j & 63) * 64];
-            for (int i = 0; i < W; ++i)
-            {
-                const float d = noise[i & 63];
-                for (int ch = 0; ch < 3; ++ch)
-                    out[i * 4 + ch] = static_cast<uint8_t>(std::min(255.0f, light[i * 3 + ch] * 255.0f + d));
-            }
-        }
-        if (fAuroraImage == nullptr)
-            fAuroraImage = std::make_unique<NanoImage>(createImageFromRGBA(W, H, fAuroraPixels.data(), 0));
-        else
-            fAuroraImage->update(fAuroraPixels.data());
-
-        scissor(r.x, r.y, r.w, horizon - r.y + 1.0f);
-        beginAdditive();
-        beginPath();
-        rect(x0, top, r.w, height);
-        fillPaint(imagePattern(x0, top, r.w, height, 0.0f, *fAuroraImage, 1.0f));
-        fill();
-        for (int k = 0; k < 3; ++k)
-        {
-            const Layer& L = kLayers[k];
-            auto bottom = [&](float x) { return curtainBottom(k, x); };
-            // the curtain's lower edge
-            beginPath();
-            for (float x = x0; x <= x1; x += 4.0f)
-            {
-                if (x == x0)
-                    moveTo(x, bottom(x));
-                else
-                    lineTo(x, bottom(x));
-            }
-            const Color edgeColor = !active ? Color(0.33f, 0.33f, 0.36f) : inTune ? theme::good : theme::accent;
-            strokeColor(edgeColor.withAlpha(0.5f * L.alpha));
-            strokeWidth(1.0f);
-            stroke();
-        }
-        endAdditive();
-        resetScissor();
-
-        beginPath();
-        moveTo(x0 + fade * 0.5f, horizon);
-        lineTo(x1 - fade * 0.5f, horizon);
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.18f));
-        strokeWidth(1.0f);
-        stroke();
-
-        // the note under the horizon, as big as the room below allows
-        const float room = r.y + r.h - horizon;
-        const float size = std::clamp((room - 24.0f) / 1.5f, 40.0f, 84.0f);
-        drawTunerReadout(r.x + r.w / 2, horizon + 14.0f + size / 2, size, active, inTune, stateColor);
     }
 
     void layoutChain()
@@ -14194,11 +13913,6 @@ private:
     float fTunerFrequency = 0.0f;
     float fTunerCents = 0.0f;
     float fNeedleCents = 0.0f;
-    float fStrobePhase[3] {};
-    std::unique_ptr<NanoImage> fAuroraImage; // the Aurora's rays, rendered each frame (drawAurora())
-    std::vector<float> fAuroraLight;         // their light in float, RGB
-    std::vector<uint8_t> fAuroraPixels;      // and dithered to RGBA
-    int fAuroraW = 0, fAuroraH = 0;
     int fTunerNote = -1; // MIDI note
     std::chrono::steady_clock::time_point fTunerSeenAt;
     std::chrono::steady_clock::time_point fLastIdle = std::chrono::steady_clock::now();
