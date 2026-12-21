@@ -44,6 +44,9 @@ Engine::Engine(const BlockRegistry& registry)
     }
 
     fActive = new Graph();
+    // the global pedals run from the start, before any chain is set
+    for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        fActive->pedals[static_cast<size_t>(pedal)] = { pedalNode(pedal, nlohmann::json::object()) };
     prepare(fSampleRate, kDefaultMaxFrames);
 }
 
@@ -83,10 +86,15 @@ void Engine::prepare(double sampleRate, uint32_t maxFrames)
 
     std::unordered_set<Block*> blocks;
     fActive->forEachNode([&](const Node& node) { blocks.insert(node.block.get()); });
-    for (const CachedBlock& cached : fCache)
+    for (const std::vector<Node>& nodes : fActive->pedals)
+        for (const Node& node : nodes)
+            blocks.insert(node.block.get());
+    for (const auto* cache : { fCache.data(), fPedalCache.data() })
     {
-        if (cached.block)
-            blocks.insert(cached.block.get());
+        const size_t count = cache == fCache.data() ? fCache.size() : fPedalCache.size();
+        for (size_t i = 0; i < count; ++i)
+            if (cache[i].block)
+                blocks.insert(cache[i].block.get());
     }
     for (Block* block : blocks)
     {
@@ -103,12 +111,16 @@ void Engine::prepare(double sampleRate, uint32_t maxFrames)
     fLatency.store(fActive->latency, std::memory_order_relaxed);
     for (SlotState& slot : fSlots)
         slot = SlotState {};
-    fActive->forEachNode([this](const Node& node) {
-        SlotState& slot = fSlots[node.slot];
+    auto start = [this](const Node& node) {
+        SlotState& slot = fSlots[static_cast<size_t>(node.slot)];
         slot.block = node.block.get();
         slot.applyAll = true;
         slot.bypassMix = param(slotBypassParam(node.slot)) >= 0.5f ? 1.0f : 0.0f;
-    });
+    };
+    fActive->forEachNode(start);
+    for (const std::vector<Node>& nodes : fActive->pedals)
+        for (const Node& node : nodes)
+            start(node);
 
     fFadeStep = static_cast<float>(1.0 / (kSwapFadeSeconds * fSampleRate));
     fRampStep = static_cast<float>(1.0 / (kBypassRampSeconds * fSampleRate));
@@ -128,10 +140,7 @@ void Engine::prepare(double sampleRate, uint32_t maxFrames)
     fInputGain.snap(dbToGain(param(kParamInput)));
     fOutputGain.prepare(fSampleRate);
     fOutputGain.snap(dbToGain(param(kParamOutput)));
-    fToneStack.setGains(param(kParamBass), param(kParamMiddle), param(kParamTreble));
-    fToneStack.prepare(fSampleRate);
     fLimiter.prepare(fSampleRate);
-    fCapo.prepare(fSampleRate);
     for (int branch = 0; branch < 2; ++branch)
     {
         for (int ch = 0; ch < 2; ++ch)
@@ -220,6 +229,8 @@ bool Engine::setChain(const ChainState& chain, std::string* error, std::vector<i
     }
 
     fCache = std::move(cache);
+    for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        graph->pedals[static_cast<size_t>(pedal)] = { pedalNode(pedal, chain.pedals[static_cast<size_t>(pedal)]) };
     for (const MidiMapping& mapping : chain.midi)
     {
         const int key = mapping.channel * 128 + mapping.cc;
@@ -260,17 +271,54 @@ void Engine::setNormalizeLevels(NormalizeLevels levels)
 
 nlohmann::json Engine::learntOf(int slot) const
 {
-    if (slot < 0 || slot >= kMaxBlocks)
+    if (slot < 0 || slot >= kMaxBlocks + kPedalCount)
         return nullptr;
     const std::lock_guard<std::mutex> lock(fMutex);
-    const std::shared_ptr<Block>& block = fCache[static_cast<size_t>(slot)].block;
+    const std::shared_ptr<Block>& block = isPedalSlot(slot) ? fPedalCache[static_cast<size_t>(slot - kMaxBlocks)].block
+                                                            : fCache[static_cast<size_t>(slot)].block;
     return block ? block->learnt() : nlohmann::json(nullptr);
+}
+
+Engine::Node Engine::pedalNode(int pedal, const nlohmann::json& config)
+{
+    // as for the chain's blocks: what it learnt and the profile's name are taken only by a new block
+    const nlohmann::json object = config.is_object() ? config : nlohmann::json::object();
+    nlohmann::json bare = object;
+    bare.erase(kLearntKey);
+    bare.erase(kProfileKey);
+    const std::string key = bare.dump();
+    const BlockDescriptor& type = globalPedalType(pedal);
+    CachedBlock& cached = fPedalCache[static_cast<size_t>(pedal)];
+    if (!cached.block || cached.config != key)
+    {
+        std::shared_ptr<Block> block = type.create();
+        block->prepare(fSampleRate, fMaxFrames);
+        if (!block->configure(object))
+        {
+            block = type.create(); // a config it won't take (from outside): it starts afresh
+            block->prepare(fSampleRate, fMaxFrames);
+        }
+        cached = { std::move(block), type.typeId, key };
+    }
+    return Node { cached.block, &type, pedalSlot(pedal), AlignmentDelay {}, 0, -1 };
+}
+
+void Engine::processPedal(int pedal, uint32_t numChannels, uint32_t frames)
+{
+    const std::vector<Node>& nodes = fActive->pedals[static_cast<size_t>(pedal)];
+    if (nodes.empty())
+        return;
+    float* work[2] = { fWork[0].data(), fWork[1].data() };
+    float* scratch[2] = { fScratch[0].data(), fScratch[1].data() };
+    processNodes(nodes, work, scratch, numChannels, frames, fMidiOut[0], nullptr);
+    fParams[slotMeterParam(nodes.front().slot)].store(nodes.front().block->meter(), std::memory_order_relaxed);
 }
 
 void Engine::forgetBlocks()
 {
     const std::lock_guard<std::mutex> lock(fMutex);
     fCache = {};
+    fPedalCache = {};
 }
 
 bool Engine::silenceNonFinite(float* const* io, uint32_t numChannels, uint32_t frames)
@@ -554,6 +602,10 @@ void Engine::processChunk(const float* const* inputs, float* const* outputs, uin
     fInMeters[0].process(fWork[0].data(), frames);
     fInMeters[1].process(fWork[stereo ? 1 : 0].data(), frames);
 
+    // The Hum Eliminator, a global pedal, first (owner, 2026-12-21: before Retune, which would otherwise shift the
+    // hum it learnt)
+    processPedal(kHumPedal, numChannels, frames);
+
     // The tuner reads the input before the chain
     const bool tunerOn = param(kParamTuner) >= 0.5f;
     if (tunerOn && !fTunerOn)
@@ -562,14 +614,9 @@ void Engine::processChunk(const float* const* inputs, float* const* outputs, uin
     if (tunerOn)
         fTuner.push(fWork[0].data(), stereo ? fWork[1].data() : nullptr, frames);
 
-    // The capo, after the tuner (which tunes the guitar itself) and before everything that hears or follows the notes
-    fCapo.setRatio(std::exp2((std::round(param(kParamCapo)) + param(kParamCapoFine) / 100.0) / 12.0));
-    {
-        float* io[2] = { fWork[0].data(), fWork[1].data() };
-        fCapo.process(io, numChannels, frames);
-        if (silenceNonFinite(io, numChannels, frames))
-            fCapo.reset();
-    }
+    // Retune, a global pedal, after the tuner (which tunes the guitar itself) and before everything that hears or follows
+    // the notes
+    processPedal(kRetunePedal, numChannels, frames);
 
     // Song position for blocks that lock to the beat
     fSongPlaying = transport && transport->valid && transport->playing;
@@ -641,8 +688,8 @@ void Engine::processChunk(const float* const* inputs, float* const* outputs, uin
     // and have the chain rebuilt with fresh blocks
     if (silenceNonFinite(work, outChannels, frames))
         fChainFault.store(true, std::memory_order_release);
-    fToneStack.setGains(param(kParamBass), param(kParamMiddle), param(kParamTreble));
-    fToneStack.process(work, outChannels, frames);
+    // (the global Bass, Middle and Treble were removed on 2026-12-21, owner: redundant with the blocks' EQ; their
+    // parameters stay, hidden and unused, since their indices are DAW automation IDs)
 
     // Output level, and the tuner's mute (which only silences the guitar, not the metronome)
     fOutputGain.setTarget(dbToGain(param(kParamOutput)));
@@ -681,7 +728,6 @@ void Engine::processChunk(const float* const* inputs, float* const* outputs, uin
     // the output stage can't make a NaN from finite input, but if it ever did it must not stay in its filters
     if (silenceNonFinite(work, outChannels, frames))
     {
-        fToneStack.reset();
         fLimiter.reset();
     }
 
@@ -883,7 +929,8 @@ uint32_t Engine::processNodes(const std::vector<Node>& nodes, float* const* work
             block.setSongPosition(fSongBeat);
         const float* rig[2] = { fRigInput[0].data(), fRigInput[1].data() };
         block.setRigInput(rig, numChannels);
-        midi.setNode(fChunkTime + node.midiDelay, node.slot, &fMidiSounding);
+        // (the global pedals send no MIDI, and have no notes to end)
+        midi.setNode(fChunkTime + node.midiDelay, node.slot, isPedalSlot(node.slot) ? nullptr : &fMidiSounding);
         block.setMidiOutput(&midi);
         block.setClickOutput(click);
 
@@ -969,6 +1016,20 @@ void Engine::swapGraph()
             slot.bypassMix = param(slotBypassParam(node.slot)) >= 0.5f ? 1.0f : 0.0f;
         }
     });
+
+    for (const std::vector<Node>& nodes : fActive->pedals)
+    {
+        for (const Node& node : nodes)
+        {
+            SlotState& slot = fSlots[static_cast<size_t>(node.slot)];
+            if (slot.block != node.block.get())
+            {
+                slot.block = node.block.get();
+                slot.applyAll = true;
+                slot.bypassMix = param(slotBypassParam(node.slot)) >= 0.5f ? 1.0f : 0.0f;
+            }
+        }
+    }
 
     fLatency.store(fActive->latency, std::memory_order_relaxed);
 

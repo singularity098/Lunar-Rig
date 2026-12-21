@@ -26,6 +26,7 @@
 #include "Tone3000Platform.hpp"
 #include "Vsync.hpp"
 #include "engine/BlockRegistry.hpp"
+#include "engine/blocks/RetuneBlock.hpp"
 #include "engine/Params.hpp"
 #include "engine/PhaseCheck.hpp"
 #include "engine/TapTempo.hpp"
@@ -227,6 +228,8 @@ enum class Hit {
     Step,         // index = host parameter, add `value` (real units), clamped
     Slider,       // index = host parameter; horizontal drag over the rect
     MetroPanel,   // open/close the metronome panel
+    PedalPopup,   // index = global pedal (GlobalPedal): open its popup
+    PedalPower,   // index = global pedal: turn it on or off
     LooperPanel,  // open/close the looper page
     LooperSave,   // save the loop to a file; index 0 WAV, 1 FLAC
     LooperSeek,   // the looper's timeline: a click sets where Play starts the loop; a right-click puts it back
@@ -409,7 +412,7 @@ constexpr int looperFieldParam(int field)
 // heads (NAM amps)
 enum class PhotoKind { Cab, Pedal, Amp };
 
-enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles };
+enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal };
 
 // What a file picked in the file browser is for
 enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop,
@@ -683,8 +686,9 @@ std::vector<AddItem> addItems(Category category)
     for (const BlockDescriptor* type : BlockRegistry::builtin().types())
     {
         // the Looper block is retired (owner, 2026-11-01: the looper is global, in the top bar); the type stays only
-        // so chains saved with one still build
-        if (type->category == category && type != &kLooperBlockDescriptor)
+        // so chains saved with one still build; the Hum Eliminator and Retune are global pedals in the bottom bar
+        // (owner, 2026-12-21), never in the chain
+        if (type->category == category && type != &kLooperBlockDescriptor && globalPedalOf(type) < 0)
             items.push_back({ type->displayName, type });
     }
     return items;
@@ -855,6 +859,7 @@ protected:
             // an empty state is a new instance's (it may still get the default preset); a saved chain is never empty
             fGotChainState = value[0] != '\0';
             fChain = std::move(*chain);
+            takePedals();
             retireLoopersFromHost();
             retirePolyChipsFromHost();
             retireCaposFromHost();
@@ -984,6 +989,9 @@ protected:
             drawSamplesDialog();
         else if (fDialog == Dialog::HumProfiles)
             drawHumProfilesDialog();
+        else if (fDialog == Dialog::Pedal)
+            drawPedalPopup();
+        drawHumLearning();
         drawHelp();
         drawTouchRing();
         drawScanlines();
@@ -1117,7 +1125,7 @@ protected:
         switch (hit->kind)
         {
         case Hit::Knob:
-            if (isSlot(hit->index))
+            if (isSlotParam(hit->index))
                 beginEdit(); // one undo step per gesture
             if (doubleClick)
             {
@@ -1132,7 +1140,7 @@ protected:
             return true;
 
         case Hit::FaceSlider: {
-            if (isSlot(hit->index))
+            if (isSlotParam(hit->index))
                 beginEdit(); // one undo step per gesture
             if (doubleClick)
             {
@@ -1171,7 +1179,7 @@ protected:
         case Hit::Toggle:
             if (hit->index == static_cast<int>(kParamTuner))
                 fLooperPanel = false;
-            if (isSlot(hit->index))
+            if (isSlotParam(hit->index))
                 beginEdit();
             setNormalized(hit->index, normalized(hit->index) >= 0.5f ? 0.0f : 1.0f, true);
             syncBypassToChain(hit->index);
@@ -1202,7 +1210,7 @@ protected:
         case Hit::Treadle: {
             // rocked by dragging up (toe down) or down (heel down); double-click: back to its default
             const uint32_t param = static_cast<uint32_t>(hit->value);
-            if (isSlot(static_cast<int>(param)))
+            if (isSlotParam(param))
                 beginEdit();
             if (doubleClick)
             {
@@ -1834,18 +1842,18 @@ protected:
             return true;
 
         case Hit::HumProfile:
-            openHumProfiles(hit->index);
+            openHumProfiles();
             return true;
 
         case Hit::HumProfileStep:
-            stepHumProfile(hit->index, static_cast<int>(hit->value));
+            stepHumProfile(static_cast<int>(hit->value));
             return true;
 
         case Hit::HumProfileRow:
             if (hit->index >= 0 && hit->index < static_cast<int>(fHumProfiles.size()))
             {
                 const HumProfileEntry entry = fHumProfiles[static_cast<size_t>(hit->index)];
-                loadHumProfileInto(fHumBlock, entry);
+                loadHumProfile(entry);
             }
             return true;
 
@@ -1976,6 +1984,15 @@ protected:
             editParameter(static_cast<uint32_t>(hit->index), true);
             setNormalized(static_cast<uint32_t>(hit->index), std::clamp((x - hit->rect.x) / hit->rect.w, 0.0f, 1.0f),
                           false);
+            return true;
+
+        case Hit::PedalPopup:
+            fPedalPopup = std::clamp(hit->index, 0, kPedalCount - 1);
+            openDialog(Dialog::Pedal);
+            return true;
+
+        case Hit::PedalPower:
+            toggleBlockBypass(kPedalIndexBase + std::clamp(hit->index, 0, kPedalCount - 1));
             return true;
 
         case Hit::MetroPanel:
@@ -2374,7 +2391,7 @@ protected:
     void scrollKnob(uint32_t index, float notches, bool fine)
     {
         const auto now = std::chrono::steady_clock::now();
-        if (isSlot(index) && (static_cast<int>(index) != fScrollKnob || now - fScrollKnobAt > std::chrono::seconds(1)))
+        if (isSlotParam(index) && (static_cast<int>(index) != fScrollKnob || now - fScrollKnobAt > std::chrono::seconds(1)))
             beginEdit();
         fScrollKnob = static_cast<int>(index);
         fScrollKnobAt = now;
@@ -2382,8 +2399,6 @@ protected:
         if (isSlot(index))
             if (const ParamSpec* spec = slotSpec(index); spec && spec->scale == ParamScale::Stepped)
                 step = 1.0f / (spec->max - spec->min); // a whole step a notch
-        if (index == kParamCapo)
-            step = 1.0f / 24.0f; // a semitone a notch
         setNormalized(index, std::clamp(normalized(index) + notches * step, 0.0f, 1.0f), true);
     }
 
@@ -2450,12 +2465,30 @@ protected:
         }
         if (fRetiredCapo)
         {
-            // a project's Capo block: the global capo takes its shift and the chain goes without it
+            // a project's Capo block: Retune takes its shift and the chain goes without it
             const CapoSettings settings = *std::exchange(fRetiredCapo, std::nullopt);
-            setValue(kParamCapo, settings.semitones);
-            setValue(kParamCapoFine, settings.cents);
+            for (const HostValue& value : retuneValues(settings))
+                setHostParameter(value.param, value.value);
             sendChain();
-            showToast("The Capo is a global control now (bottom bar); this project's Capo block setting went with it.");
+            showToast("The Capo is Retune now, in the bottom bar; this project's Capo block setting went with it.");
+        }
+        if (fRetiredHum)
+        {
+            // a project's Hum Eliminator block: the global one takes its settings and hum, and the chain goes without it
+            const RetiredPedal hum = *std::exchange(fRetiredHum, std::nullopt);
+            for (const HostValue& value : hum.values)
+                setHostParameter(value.param, value.value);
+            sendChain();
+            showToast("The Hum Eliminator is in the bottom bar now, for every preset; this project's went with it.");
+        }
+        if (fInstanceId != 0 && (fParams[kParamCapo] != 0.0f || fParams[kParamCapoFine] != 0.0f))
+        {
+            // a project from when the capo was two global knobs (2026-12-20): Retune takes them
+            const CapoSettings settings { fParams[kParamCapo], fParams[kParamCapoFine], 0.0f };
+            for (const HostValue& value : retuneValues(settings))
+                setHostParameter(value.param, value.value);
+            setHostParameter(kParamCapo, 0.0f);
+            setHostParameter(kParamCapoFine, 0.0f);
         }
         if (!fRetiredPolyChips.empty())
         {
@@ -2565,10 +2598,14 @@ private:
     // ---------------------------------------------------------------------------------------------------------------
     // Parameters
 
-    bool isSlot(uint32_t index) const { return isSlotParam(index); }
+    // A block's parameter, normalized: a chain slot's or a global pedal's (isSlotParam() alone is the chain's)
+    bool isSlot(uint32_t index) const { return isSlotParam(index) || isPedalParam(index); }
 
+    // The block in a slot: the chain's, or for a global pedal's slot the pedal (fPedalBlocks)
     const BlockState* blockInSlot(int slot) const
     {
+        if (isPedalSlot(slot))
+            return &fPedalBlocks[static_cast<size_t>(slot - kMaxBlocks)];
         for (const BlockState& block : fChain.blocks)
         {
             if (block.slot == slot)
@@ -2579,18 +2616,14 @@ private:
 
     const ParamSpec* slotSpec(uint32_t index) const
     {
-        const uint32_t offset = index - kSlotParamBase;
-        const int slot = static_cast<int>(offset / kSlotParamCount);
-        const int param = static_cast<int>(offset % kSlotParamCount) - 1;
+        int param = -1;
+        const int slot = slotOfParam(index, param);
         if (param < 0)
             return nullptr;
-        for (const BlockState& block : fChain.blocks)
+        if (const BlockState* block = blockInSlot(slot))
         {
-            if (block.slot == slot)
-            {
-                const BlockDescriptor* type = BlockRegistry::builtin().find(block.typeId);
-                return type && param < type->numParams ? &type->params[param] : nullptr;
-            }
+            const BlockDescriptor* type = BlockRegistry::builtin().find(block->typeId);
+            return type && param < type->numParams ? &type->params[param] : nullptr;
         }
         return nullptr;
     }
@@ -2605,12 +2638,13 @@ private:
 
     float defaultNormalized(uint32_t index) const
     {
+        if (isPedalParam(index))
+            return globalParamSpec(index).def; // a global pedal's: its type's
         if (isSlot(index))
         {
             // the user's own default for the block's type (Set as Default), else the type's
-            const uint32_t offset = index - kSlotParamBase;
-            const int param = static_cast<int>(offset % kSlotParamCount) - 1;
-            const int block = indexOfSlot(static_cast<int>(offset / kSlotParamCount));
+            int param = -1;
+            const int block = indexOfSlot(slotOfParam(index, param));
             if (param >= 0 && block >= 0)
                 if (const BlockDescriptor* type = BlockRegistry::builtin().find(fChain.blocks[block].typeId);
                     type && param < type->numParams)
@@ -2672,8 +2706,8 @@ private:
         {
             const GlobalParamSpec& spec = globalParamSpec(index);
             value = spec.min + n * (spec.max - spec.min);
-            if (index == looperParam(kLooperParamBpm) || index == kParamCapo)
-                value = std::round(value); // the looper's tempo is whole BPM (its slider too); the capo whole semitones
+            if (index == looperParam(kLooperParamBpm))
+                value = std::round(value); // the looper's tempo is whole BPM (its slider too)
         }
         watchLooperTap(index, value);
         if (gesture)
@@ -2682,7 +2716,7 @@ private:
         if (gesture)
             editParameter(index, false);
 
-        if (isSlot(index))
+        if (isSlotParam(index))
             syncChainValue(index, n);
         repaint();
     }
@@ -2868,9 +2902,17 @@ private:
                 return v >= 0.5f ? "On" : "Off";
             if (spec->scale == ParamScale::Choice && spec->choices)
                 return spec->choices[static_cast<int>(v - spec->min)];
-            const uint32_t offset = index - kSlotParamBase;
-            const int slot = static_cast<int>(offset / kSlotParamCount);
-            const int param = static_cast<int>(offset % kSlotParamCount) - 1;
+            int param = -1;
+            const int slot = slotOfParam(index, param);
+            if (slot == pedalSlot(kRetunePedal) && param == kRetuneParamShift)
+            {
+                // Retune: off at 0
+                const int semitones = static_cast<int>(std::lround(v));
+                if (semitones == 0)
+                    return "Off";
+                std::snprintf(buf, sizeof(buf), "%+d st", semitones);
+                return buf;
+            }
             const BlockState* block = blockInSlot(slot);
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type && type->syncedParam == param && fParams[slotParam(slot, type->syncParam)] >= 0.5f)
@@ -2924,19 +2966,6 @@ private:
             std::snprintf(buf, sizeof(buf), v < 0 ? "A +%.2f ms" : "B +%.2f ms", std::fabs(v));
             return buf;
         }
-        if (index == kParamCapo)
-        {
-            const int semitones = static_cast<int>(std::lround(v));
-            if (semitones == 0)
-                return "Off";
-            std::snprintf(buf, sizeof(buf), "%+d st", semitones);
-            return buf;
-        }
-        if (index == kParamCapoFine)
-        {
-            std::snprintf(buf, sizeof(buf), "%+.0f ct", v);
-            return buf;
-        }
         const GlobalParamSpec& spec = globalParamSpec(index);
         std::snprintf(buf, sizeof(buf), "%+.1f %s", v, spec.unit);
         return buf;
@@ -2950,6 +2979,13 @@ private:
 
     void toggleBlockBypass(int block)
     {
+        if (block >= kPedalIndexBase)
+        {
+            // a global pedal's footswitch (not an undo step: the pedals aren't in undo)
+            const uint32_t index = slotBypassParam(pedalSlot(block - kPedalIndexBase));
+            setNormalized(index, normalized(index) >= 0.5f ? 0.0f : 1.0f, true);
+            return;
+        }
         beginEdit();
         const uint32_t index = slotBypassParam(fChain.blocks[block].slot);
         setNormalized(index, normalized(index) >= 0.5f ? 0.0f : 1.0f, true);
@@ -3166,14 +3202,32 @@ private:
         }
     }
 
-    // A chain from the host had Capo blocks (removed): the global capo takes the first one's shift, in the idle
-    // callback, and the DSP gets the chain without them
+    // A chain from the host had Capo blocks (removed): Retune takes the first one's shift, in the idle callback, and
+    // the DSP gets the chain without them. The same for Hum Eliminator blocks (the global one takes the first one's
+    // settings and hum).
     void retireCaposFromHost()
     {
         if (std::optional<CapoSettings> settings = retireCapos(fChain))
         {
             fRetiredCapo = settings;
             fSavedChain = fChain;
+        }
+        if (std::optional<RetiredPedal> hum = retireHumEliminators(fChain))
+        {
+            fPedalBlocks[kHumPedal].config = hum->config;
+            fRetiredHum = std::move(hum);
+            fSavedChain = fChain;
+        }
+    }
+
+    // A chain from the DSP (the host's, or the exchange file's): the global pedals' configs are kept apart from fChain
+    void takePedals()
+    {
+        for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        {
+            nlohmann::json& config = fChain.pedals[static_cast<size_t>(pedal)];
+            fPedalBlocks[static_cast<size_t>(pedal)].config = config.is_object() ? config : nlohmann::json::object();
+            config = nullptr;
         }
     }
 
@@ -3194,9 +3248,12 @@ private:
     {
         retireLoopers(chain);
         retirePolyChips(chain);
-        retireCapos(chain); // a preset's Capo: openPreset() has given its shift to the global capo
+        retireCapos(chain); // a preset's Capo: openPreset() has given its shift to Retune
+        retireHumEliminators(chain); // ... and its Hum Eliminator its settings to the global one
         migrateBlocks(chain);
         fChain = std::move(chain);
+        for (nlohmann::json& config : fChain.pedals)
+            config = nullptr; // the global pedals stay as they are
         for (const BlockState& block : fChain.blocks)
         {
             setHostParameter(slotBypassParam(block.slot), block.bypass ? 1.0f : 0.0f);
@@ -3392,11 +3449,12 @@ private:
         if (path.empty() || fGotChainState || !fChain.blocks.empty() || fChain.split || !fileExists(path)
             || (exchange && !exchange->empty()))
             return;
-        openPreset(path);
+        openPreset(path, false);
         fUndo.clear(); // the starting point, not an edit
     }
 
-    void openPreset(const std::string& path)
+    // (quiet: no "Opened" toast, for the default preset a new instance starts with; owner, 2026-12-21: it hid knobs)
+    void openPreset(const std::string& path, bool announce = true)
     {
         std::string error;
         std::optional<LoadedPreset> loaded = loadPresetFile(path, [this](const std::string& hash) {
@@ -3411,10 +3469,12 @@ private:
             return std::string();
         }, &error);
         std::optional<CapoSettings> capo;
+        std::optional<RetiredPedal> hum;
         if (loaded)
         {
             retirePolyChips(loaded->preset.chain);
             capo = retireCapos(loaded->preset.chain); // a preset from before the global capo, with a Capo block
+            hum = retireHumEliminators(loaded->preset.chain); // ... or before the global Hum Eliminator, with one
         }
         if (!loaded || !loaded->preset.chain.validate(BlockRegistry::builtin(), &error))
         {
@@ -3424,9 +3484,13 @@ private:
 
         beginEdit();
         if (capo)
+            for (const HostValue& value : retuneValues(*capo))
+                setHostParameter(value.param, value.value);
+        if (hum)
         {
-            setValue(kParamCapo, capo->semitones);
-            setValue(kParamCapoFine, capo->cents);
+            for (const HostValue& value : hum->values)
+                setHostParameter(value.param, value.value);
+            fPedalBlocks[kHumPedal].config = hum->config;
         }
         for (uint32_t index : presetGlobalParams())
         {
@@ -3438,6 +3502,7 @@ private:
         fSelected = loaded->preset.chain.blocks.empty() ? -1 : 0;
         fMergeSelected = false;
         applyChain(loaded->preset.chain, true);
+        selectAmp();
         fSavedChain = fChain;
         updateSettings([&path](Settings& settings) { settings.addRecentPreset(path); });
 
@@ -3445,8 +3510,32 @@ private:
         if (missing > 0)
             showToast(std::to_string(missing) + (missing == 1 ? " file is" : " files are")
                       + " missing. Select the grayed-out block to locate it.");
-        else
+        else if (announce)
             showToast("Opened " + presetName());
+    }
+
+    // A preset opened: its amp is selected (owner, 2026-12-21: the most defining part of a preset, so it's in
+    // front), the first NAM block that captures an amp (with or without its cab), else the first NAM block, else the
+    // first block
+    void selectAmp()
+    {
+        int firstNam = -1;
+        for (int i = 0; i < static_cast<int>(fChain.blocks.size()); ++i)
+        {
+            const BlockState& block = fChain.blocks[static_cast<size_t>(i)];
+            if (block.typeId != kNamBlockDescriptor.typeId)
+                continue;
+            const NamGear gear = namGear(namFileInfo(block).gearType, block.config.value("path", std::string()));
+            if (gear == NamGear::Amp || gear == NamGear::AmpCab)
+            {
+                fSelected = i;
+                return;
+            }
+            if (firstNam < 0)
+                firstNam = i;
+        }
+        if (firstNam >= 0)
+            fSelected = firstNam;
     }
 
     void newPreset()
@@ -3659,39 +3748,38 @@ private:
     // learntExportFile(); loading puts the profile's learnt in the block's config with a new kProfileStampKey, so the
     // engine makes the block again and it takes the profile (and Mains is set to the profile's).
 
-    bool humAt(int index) const
+    // (owner, 2026-12-21: the Hum Eliminator is a global pedal, so its profiles are the global one's)
+    nlohmann::json& humConfig()
     {
-        return index >= 0 && index < static_cast<int>(fChain.blocks.size())
-            && fChain.blocks[static_cast<size_t>(index)].typeId == kHumEliminatorBlockDescriptor.typeId;
+        nlohmann::json& config = fPedalBlocks[kHumPedal].config;
+        if (!config.is_object())
+            config = nlohmann::json::object();
+        return config;
     }
 
-    // The profile a block's hum came from (its config's kProfileKey), "" if none
-    static std::string humProfileOf(const BlockState& block)
+    // The profile the global Hum Eliminator's hum came from (its config's kProfileKey), "" if none
+    std::string humProfile() const
     {
-        if (!block.config.is_object())
+        const nlohmann::json& config = fPedalBlocks[kHumPedal].config;
+        if (!config.is_object())
             return {};
-        const auto it = block.config.find(kProfileKey);
-        return it != block.config.end() && it->is_string() ? it->get<std::string>() : std::string();
+        const auto it = config.find(kProfileKey);
+        return it != config.end() && it->is_string() ? it->get<std::string>() : std::string();
     }
 
-    void openHumProfiles(int index)
+    void openHumProfiles()
     {
-        if (!humAt(index))
-            return;
-        fHumBlock = index;
         fHumProfiles = listHumProfiles(humProfilesDir());
         fHumDeleteArmed.clear();
-        fFields[kFieldHumProfileName] = humProfileOf(fChain.blocks[static_cast<size_t>(index)]);
+        fFields[kFieldHumProfileName] = humProfile();
         openDialog(Dialog::HumProfiles);
         focusField(kFieldHumProfileName);
         fEdit.selectAll();
     }
 
-    // A profile into the block at `index`: one undo step
-    void loadHumProfileInto(int index, const HumProfileEntry& entry)
+    // A profile into the global Hum Eliminator (not an undo step: the global pedals aren't in undo)
+    void loadHumProfile(const HumProfileEntry& entry)
     {
-        if (!humAt(index))
-            return;
         const std::optional<std::string> text = readFile(pathFromUtf8(entry.path));
         const std::optional<nlohmann::json> learnt = text ? decodeHumProfile(*text) : std::nullopt;
         if (!learnt)
@@ -3699,19 +3787,17 @@ private:
             showToast("Couldn't read the hum profile " + entry.name + ": it isn't a Xythos hum profile");
             return;
         }
-        beginEdit();
-        BlockState& block = fChain.blocks[static_cast<size_t>(index)];
-        if (!block.config.is_object())
-            block.config = nlohmann::json::object();
-        const int stamp = jsonInt<int>(block.config, kProfileStampKey, 0);
-        block.config[kLearntKey] = *learnt;
-        block.config[kProfileKey] = entry.name;
-        block.config[kProfileStampKey] = stamp >= 1000000 ? 1 : stamp + 1;
-        // a profile is for the mains it was learnt at: the block ignores one for the other
+        nlohmann::json& config = humConfig();
+        const int stamp = jsonInt<int>(config, kProfileStampKey, 0);
+        config[kLearntKey] = *learnt;
+        config[kProfileKey] = entry.name;
+        config[kProfileStampKey] = stamp >= 1000000 ? 1 : stamp + 1;
+        const int slot = pedalSlot(kHumPedal);
+        // a profile is for the mains it was learned at: the block ignores one for the other
         if (const double mains = humProfileMains(*learnt); mains > 0.0)
-            setNormalized(slotParam(block.slot, kHumParamMains), mains == 50.0 ? 1.0f : 0.0f, true);
+            setNormalized(slotParam(slot, kHumParamMains), mains == 50.0 ? 1.0f : 0.0f, true);
         // and kept as saved (owner, 2026-12-20): Hold, so nothing between notes changes it; Learn retrains
-        setNormalized(slotParam(block.slot, kHumParamLearning), 1.0f, true);
+        setNormalized(slotParam(slot, kHumParamLearning), 1.0f, true);
         sendChain();
         fFields[kFieldHumProfileName] = entry.name;
         if (fFocusedField == kFieldHumProfileName)
@@ -3720,32 +3806,29 @@ private:
         repaint();
     }
 
-    // The arrows beside Profile…: the profile before or after the block's, by name
-    void stepHumProfile(int index, int delta)
+    // The arrows beside Profile…: the profile before or after the current one, by name
+    void stepHumProfile(int delta)
     {
-        if (!humAt(index))
-            return;
         const std::vector<HumProfileEntry> profiles = listHumProfiles(humProfilesDir());
         if (profiles.empty())
         {
             showToast("No hum profiles saved yet: click Profile… to save one");
             return;
         }
-        const std::string current = humProfileOf(fChain.blocks[static_cast<size_t>(index)]);
+        const std::string current = humProfile();
         const auto it = std::find_if(profiles.begin(), profiles.end(),
                                      [&](const HumProfileEntry& e) { return e.name == current; });
         const int n = static_cast<int>(profiles.size());
         int next = delta > 0 ? 0 : n - 1;
         if (it != profiles.end())
             next = (static_cast<int>(it - profiles.begin()) + (delta > 0 ? 1 : -1) + n) % n;
-        loadHumProfileInto(index, profiles[static_cast<size_t>(next)]);
+        loadHumProfile(profiles[static_cast<size_t>(next)]);
     }
 
-    // Save: asks the DSP for what the block has learnt; finishHumProfileSave() writes the profile when it answers
+    // Save: asks the DSP for what the Hum Eliminator has learned; finishHumProfileSave() writes the profile when it
+    // answers
     void requestHumProfileSave()
     {
-        if (!humAt(fHumBlock))
-            return;
         const std::string name = fFields[kFieldHumProfileName];
         if (!humProfilePath(humProfilesDir(), name))
             return; // the dialog says what's wrong
@@ -3754,16 +3837,15 @@ private:
             showToast("The hum profile couldn't be saved: the plugin hasn't reported in yet.");
             return;
         }
-        const BlockState& block = fChain.blocks[static_cast<size_t>(fHumBlock)];
         fHumSaveName = name.substr(name.find_first_not_of(" \t"));
         fHumSaveName.erase(fHumSaveName.find_last_not_of(" \t") + 1);
-        fHumSaveSlot = block.slot;
-        fHumSaveRequest = (static_cast<uint32_t>(fParams[kParamLearntExport] + 0.5f) / 32 + 1) % 262143u;
+        fHumSaveRequest = (static_cast<uint32_t>(fParams[kParamLearntExport] + 0.5f) / kLearntExportSlots + 1) % 131071u;
         if (fHumSaveRequest == 0)
             fHumSaveRequest = 1;
         fHumSavePending = true;
         fHumSaveAt = std::chrono::steady_clock::now();
-        setValue(kParamLearntExport, static_cast<float>(fHumSaveRequest * 32 + static_cast<uint32_t>(block.slot)));
+        setValue(kParamLearntExport, static_cast<float>(fHumSaveRequest * kLearntExportSlots
+                                                        + static_cast<uint32_t>(pedalSlot(kHumPedal))));
         closeDialog();
     }
 
@@ -3779,7 +3861,7 @@ private:
         nlohmann::json learnt = bytes ? nlohmann::json::parse(*bytes, nullptr, false) : nlohmann::json();
         if (!learnt.is_object())
         {
-            showToast("No hum learnt to save yet: let it hear the pickup without playing until the Learnt meter is full, then save again.");
+            showToast("No hum learned to save yet: let it hear the pickup without playing until the Learned meter is full, then save again.");
             return;
         }
         const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fHumSaveName);
@@ -3788,18 +3870,11 @@ private:
             showToast("The hum profile " + fHumSaveName + " couldn't be saved in " + shortenHomePath(pathToUtf8(humProfilesDir())));
             return;
         }
-        // the block shows the profile's name now (neither key makes the engine make it again)
-        for (BlockState& block : fChain.blocks)
-        {
-            if (block.slot != fHumSaveSlot || block.typeId != kHumEliminatorBlockDescriptor.typeId)
-                continue;
-            if (!block.config.is_object())
-                block.config = nlohmann::json::object();
-            block.config[kProfileKey] = fHumSaveName;
-            block.config[kLearntKey] = std::move(learnt);
-            sendChain();
-            break;
-        }
+        // the pedal shows the profile's name now (neither key makes the engine make it again)
+        nlohmann::json& config = humConfig();
+        config[kProfileKey] = fHumSaveName;
+        config[kLearntKey] = std::move(learnt);
+        sendChain();
         fHumProfiles = listHumProfiles(humProfilesDir());
         showToast("Saved the hum profile " + fHumSaveName);
         repaint();
@@ -4034,7 +4109,7 @@ private:
                 const float value = midiCcToValue(mapping.param, static_cast<int>(fParams[kParamMidiLastValue]));
                 watchLooperTap(mapping.param, value);
                 setHostParameter(mapping.param, value);
-                if (isSlot(mapping.param))
+                if (isSlotParam(mapping.param))
                     syncChainValue(mapping.param, value);
                 repaint();
                 return;
@@ -4098,7 +4173,7 @@ private:
                 return; // a footswitch press: the DSP let it go again by itself
             const float value = fParams[kParamMidiProgramValue];
             setHostParameter(mapping.param, value);
-            if (isSlot(mapping.param))
+            if (isSlotParam(mapping.param))
                 syncChainValue(mapping.param, value);
             repaint();
             return;
@@ -4164,6 +4239,7 @@ private:
         }
         chain->restoreLatches = false;
         fChain = std::move(*chain);
+        takePedals();
         for (const BlockState& block : fChain.blocks)
         {
             setHostParameter(slotBypassParam(block.slot), block.bypass ? 1.0f : 0.0f);
@@ -4172,6 +4248,7 @@ private:
         }
         fSavedChain = fChain;
         fSelected = fChain.blocks.empty() ? -1 : 0;
+        selectAmp();
         fMergeSelected = false;
         chainChanged();
         showToast("Opened " + presetName() + " (Program Change "
@@ -4183,10 +4260,8 @@ private:
     {
         if (!isSlot(index))
             return globalParamSpec(index).name;
-        const uint32_t offset = index - kSlotParamBase;
-        const int slot = static_cast<int>(offset / kSlotParamCount);
-        const int param = static_cast<int>(offset % kSlotParamCount) - 1;
-        const BlockState* block = blockInSlot(slot);
+        int param = -1;
+        const BlockState* block = blockInSlot(slotOfParam(index, param));
         const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
         std::string name = type ? type->displayName : "Slot";
         if (block && !block->config.value("path", std::string()).empty())
@@ -4448,7 +4523,7 @@ private:
             sendChain();
             break;
         case MenuAction::ResetParam:
-            if (isSlot(fMenuParam))
+            if (isSlotParam(fMenuParam))
                 beginEdit();
             setNormalized(fMenuParam, defaultNormalized(fMenuParam), true);
             break;
@@ -4683,6 +4758,14 @@ private:
             repaint();
             return;
         }
+        if (fDialog == Dialog::HumProfiles && fPedalPopup >= 0)
+        {
+            // back to the pedal's popup it was opened from
+            fDialog = Dialog::Pedal;
+            repaint();
+            return;
+        }
+        fPedalPopup = -1;
         fDialog = Dialog::None;
         repaint();
     }
@@ -6323,6 +6406,8 @@ private:
     {
         ChainState chain = restoreLatches ? fChain : withLiveLatches(fChain);
         chain.restoreLatches = restoreLatches;
+        for (int pedal = 0; pedal < kPedalCount; ++pedal)
+            chain.pedals[static_cast<size_t>(pedal)] = fPedalBlocks[static_cast<size_t>(pedal)].config;
         const std::string json = chain.toJson();
 #ifndef XYTHOS_TEST_NO_STATE_MESSAGE // test builds only: behave like a host that drops state messages
         setState("chain", json.c_str());
@@ -6347,6 +6432,7 @@ private:
         if (std::optional<ChainState> chain = ChainState::fromJson(*json))
         {
             fChain = std::move(*chain);
+            takePedals();
             retireLoopersFromHost();
             retirePolyChipsFromHost();
             retireCaposFromHost();
@@ -6993,9 +7079,8 @@ private:
             const uint32_t index = static_cast<uint32_t>(hit.index);
             if (!isSlot(index))
                 return { globalParamSpec(index).name, globalParamHelp(index) };
-            const uint32_t offset = index - kSlotParamBase;
-            const int param = static_cast<int>(offset % kSlotParamCount) - 1;
-            const BlockState* block = blockInSlot(static_cast<int>(offset / kSlotParamCount));
+            int param = -1;
+            const BlockState* block = blockInSlot(slotOfParam(index, param));
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type == nullptr || param < 0 || param >= type->numParams)
                 return {};
@@ -7092,11 +7177,11 @@ private:
             return {};
         case Hit::HumProfile:
             return { "Profile",
-                     "Saves and loads hum profiles: what this block has learnt about one pickup's hum, kept under a "
+                     "Saves and loads hum profiles: what the Hum Eliminator has learned about one pickup's hum, kept under a "
                      "name (\"Boden 7 Neck\") in the hum-profiles folder of the settings folder. Load the one for the "
                      "guitar and pickup you're playing and it takes the hum away at once, with nothing to learn: "
                      "loading one sets Learning to Hold, so it stays exactly as it was saved. To make or retrain one: "
-                     "press Learn, don't play until the Learnt meter is full, then open this and Save under its name." };
+                     "press Learn, don't play until the Learned meter is full, then open this and Save under its name." };
         case Hit::HumProfileStep:
             return { hit.value < 0.0f ? "Previous profile" : "Next profile",
                      hit.value < 0.0f ? "Loads the hum profile before this one (by name), without opening the list."
@@ -7107,7 +7192,7 @@ private:
             return { "Delete", "Deletes this hum profile's file. Click again to confirm. Blocks that loaded it keep "
                                "what it held." };
         case Hit::HumProfileSave:
-            return { "Save", "Saves what this block has learnt now under the name typed, replacing a profile with the "
+            return { "Save", "Saves what the Hum Eliminator has learned now under the name typed, replacing a profile with the "
                              "same name." };
         case Hit::SampleUp:
             return { "Up", "Goes up a level: out of a folder, or out of a zip or expansion to the folder it's in." };
@@ -7288,6 +7373,20 @@ private:
                      "over it with another. The dot on this button shows its state while the page is closed: red "
                      "recording, amber overdubbing, green playing. Map footswitches to its buttons with MIDI learn "
                      "(right-click a button)." };
+        case Hit::PedalPopup:
+            return hit.index == kHumPedal
+                       ? HelpText { "Hum Eliminator",
+                                    "Opens the whole Hum Eliminator pedal: Amount, Adapt, Mains, Bursts, Learning, Learn, "
+                                    "how much it has learned, and its profiles (Profile…), to save what it learned "
+                                    "about a pickup under a name and load it again later." }
+                       : HelpText { "Retune",
+                                    "Opens the whole Retune pedal: the shift in semitones, Fine (cents) and Timbre, "
+                                    "which gives back the pick attack retuning softens." };
+        case Hit::PedalPower:
+            return { "Hum Eliminator On/Off",
+                     "Turns the Hum Eliminator on or off. It takes a single coil's mains hum, buzz and whines away "
+                     "before everything else, Retune and the tuner included, whatever the preset. When it starts it "
+                     "learns your rig's hum from a few seconds of not playing; Learn makes it learn again." };
         case Hit::MetroPanel:
             return { "Metronome Settings",
                      "Opens the metronome panel: tempo, time signature, accents, beat grouping, subdivisions, "
@@ -10421,15 +10520,6 @@ private:
             drawStepArrows(choose, Hit::SamplerStep, fSelected, !path.empty(), !path.empty());
             buttonsX = choose.x;
         }
-        const bool hum = type == &kHumEliminatorBlockDescriptor;
-        if (hum)
-        {
-            // the Hum Eliminator's profiles (owner, 2026-12-20), with arrows for the profile before or after it
-            const Rect profile { buttonsX - 8.0f - 3.0f - kStepArrowsWidth - 92.0f, imageButton.y, 92.0f, imageButton.h };
-            drawButton(profile, "Profile…", !humProfileOf(block).empty(), theme::accent, Hit::HumProfile, fSelected);
-            drawStepArrows(profile, Hit::HumProfileStep, fSelected, true, true);
-            buttonsX = profile.x;
-        }
         fontSize(16.0f);
         const std::optional<t3k::BlockOrigin> origin = t3kOrigin(block);
         const std::string name = fitText(path.empty() || sampler ? type->displayName : blockFileName(block),
@@ -10442,13 +10532,6 @@ private:
                                           : slotText + std::string("  ·  ") + shortenHomePath(path);
         if (sampler)
             detail = samplerText(path) + "  ·  " + slotText;
-        if (hum)
-        {
-            const std::string profile = humProfileOf(block);
-            detail = (profile.empty() ? std::string("No profile: Profile… saves what it has learnt")
-                                      : "Profile: " + profile)
-                   + "  ·  " + slotText;
-        }
         if (type == &kNamBlockDescriptor)
         {
             const NamFileInfo& nam = namFileInfo(block);
@@ -11410,7 +11493,8 @@ private:
         fontSize(13.0f);
         Rectangle<float> bounds;
         const float w = textBounds(0, 0, fToast.c_str(), nullptr, bounds) + 32.0f;
-        const float x = (fWidth - w) / 2, y = fHeight - kBottomBarHeight - 52.0f;
+        // just under the top bar, over the chain's row (owner, 2026-12-21: over the block panel it hid its knobs)
+        const float x = (fWidth - w) / 2, y = kTopBarHeight + 8.0f;
         fillRect(x, y, w, 32.0f, theme::popupFill, 8.0f);
         beginPath();
         roundedRect(x, y, w, 32.0f, 8.0f);
@@ -12252,13 +12336,7 @@ private:
     // what the block has learnt under
     void drawHumProfilesDialog()
     {
-        if (!humAt(fHumBlock))
-        {
-            fDialog = Dialog::None;
-            return;
-        }
-        const BlockState& block = fChain.blocks[static_cast<size_t>(fHumBlock)];
-        const std::string current = humProfileOf(block);
+        const std::string current = humProfile();
 
         fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
@@ -12280,7 +12358,7 @@ private:
         const float listX = x + 16.0f, listY = y + 66.0f, listH = h - 66.0f - 150.0f;
         float listW = w - 32.0f;
         if (fHumProfiles.empty())
-            label(listX + 4.0f, listY + 16.0f, "No profiles yet. Name what this block has learnt below and Save it.",
+            label(listX + 4.0f, listY + 16.0f, "No profiles yet. Name what the Hum Eliminator has learned below and Save it.",
                   theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         const float contentH = fHumProfiles.size() * rowH;
         fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
@@ -12332,12 +12410,12 @@ private:
             label(saveButton.x + saveButton.w / 2, saveButton.y + saveButton.h / 2, "Save", theme::textDim, 13.0f,
                   ALIGN_CENTER | ALIGN_MIDDLE);
         row += 44.0f;
-        const float learnt = fParams[slotMeterParam(block.slot)];
+        const float learnt = fParams[slotMeterParam(pedalSlot(kHumPedal))];
         const bool noName = fFields[kFieldHumProfileName].find_first_not_of(" \t") == std::string::npos;
         std::string status;
         Color statusColor = theme::textDim;
         if (noName)
-            status = "Type a name for what this block has learnt: the guitar and pickup it's for.";
+            status = "Type a name for what the Hum Eliminator has learned: the guitar and pickup it's for.";
         else if (!path)
         {
             status = "Names can't contain < > : \" / \\ | ? * or end with a dot.";
@@ -12346,25 +12424,25 @@ private:
         else if (learnt < 99.5f)
         {
             char text[160];
-            std::snprintf(text, sizeof(text), "Still learning (%d%%): don't play until the Learnt meter is full, then Save.",
+            std::snprintf(text, sizeof(text), "Still learning (%d%%): don't play until the Learned meter is full, then Save.",
                           static_cast<int>(learnt));
             status = text;
             statusColor = theme::warn;
         }
         else if (fileExists(pathToUtf8(*path)))
         {
-            status = "There's already a profile with this name: Save replaces it with what the block has learnt now.";
+            status = "There's already a profile with this name: Save replaces it with what it has learned now.";
             statusColor = theme::warn;
         }
         else
-            status = "Save keeps what this block has learnt now, to load into any Hum Eliminator later.";
+            status = "Save keeps what the Hum Eliminator has learned now, to load again later (on another computer too, from the hum-profiles folder).";
         fontSize(12.0f);
         status = fitText(status, w - 48.0f);
         label(x + 24.0f, row, status.c_str(), statusColor, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         label(x + 24.0f, row + 22.0f,
               fitText("To retrain: close this, press Learn, don't play until the meter is full, and Save again.", w - 48.0f).c_str(),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(x + 20.0f, y + h - 20.0f, "Click a profile to load it into this block. Delete asks again.", theme::textDim,
+        label(x + 20.0f, y + h - 20.0f, "Click a profile to load it into the Hum Eliminator. Delete asks again.", theme::textDim,
               11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
@@ -13428,9 +13506,10 @@ private:
         }
     }
 
-    // The global controls in one row (owner, 2026-10-31: idea A of the mockups): Mono/Stereo, the input meter, the
-    // knobs with their names and values beside them (Input, the capo and its Fine (owner, 2026-12-20), Bass, Middle,
-    // Treble, Output: in the order the signal meets them), the output meter, Limiter (and its gain reduction)
+    // The global controls in one row (owner, 2026-10-31: idea A of the mockups): Mono/Stereo, the input meter, then
+    // in the order the signal meets them, each group with a divider between (owner, 2026-12-21): Input; the Hum
+    // Eliminator (on/off, Learn and its popup); Retune (its knob and popup); Output; then the output meter and Limiter
+    // (and its gain reduction). The global Bass, Middle and Treble went on 2026-12-21 (owner: redundant).
     void drawBottomBar()
     {
         const float top = fHeight - kBottomBarHeight;
@@ -13444,20 +13523,52 @@ private:
         const float meterW = std::clamp(58.0f + (fWidth - 900.0f) * 0.4f, 58.0f, 110.0f), limiterW = 80.0f;
         drawMeterH(116.0f, cy, meterW, kParamInPeakL, kParamInPeakR, fInClipLatched, Hit::InClip, "IN");
 
-        // the knobs share what's between the meters, evenly
+        // the groups share what's between the meters, evenly, with a divider halfway between each two
         const float limiterX = fWidth - 20.0f - limiterW;
         const float outX = limiterX - 16.0f - meterW;
-        const float knobsLeft = 116.0f + meterW + 16.0f, knobsRight = outX - 16.0f;
-        static constexpr std::pair<uint32_t, const char*> knobs[] = {
-            { kParamInput, "Input" }, { kParamCapo, "Capo" },     { kParamCapoFine, "Fine" }, { kParamBass, "Bass" },
-            { kParamMiddle, "Middle" }, { kParamTreble, "Treble" }, { kParamOutput, "Output" },
+        const float left = 116.0f + meterW + 16.0f, right = outX - 16.0f;
+        const bool compact = right - left < 640.0f;
+        const float knobW = compact ? 77.0f : 104.0f; // drawSideKnob()'s width
+        constexpr float kChevronW = 22.0f, kHumW = 60.0f + 4.0f + 58.0f + 3.0f + kChevronW;
+        const float widths[4] = { knobW, kHumW, knobW + 3.0f + kChevronW, knobW };
+        const float space = std::max(0.0f, (right - left - (widths[0] + widths[1] + widths[2] + widths[3])) / 4);
+        float x = left + space / 2;
+        auto divider = [&](int group) {
+            const float dx = std::round(x + widths[group] + space / 2) + 0.5f;
+            beginPath();
+            moveTo(dx, cy - 18.0f);
+            lineTo(dx, cy + 18.0f);
+            strokeColor(Color(1.0f, 1.0f, 1.0f, 0.16f));
+            strokeWidth(1.0f);
+            stroke();
+            x += widths[group] + space;
         };
-        constexpr int count = static_cast<int>(sizeof(knobs) / sizeof(knobs[0]));
-        const float slot = (knobsRight - knobsLeft) / count;
-        const bool compact = slot < 100.0f;
-        for (int i = 0; i < count; ++i)
-            drawSideKnob(knobsLeft + i * slot + std::max(0.0f, (slot - 104.0f) / 2), cy, knobs[i].first, knobs[i].second,
-                         compact);
+
+        drawSideKnob(x, cy, kParamInput, "Input", compact);
+        divider(0);
+
+        // the Hum Eliminator: on/off, Learn, and its popup
+        const int hum = pedalSlot(kHumPedal);
+        const bool humOn = fParams[slotBypassParam(hum)] < 0.5f;
+        drawButton({ x, cy - 14.0f, 60.0f, 28.0f }, "Hum", humOn, theme::accent, Hit::PedalPower, kHumPedal);
+        const uint32_t learn = slotParam(hum, kHumParamLearn);
+        fDimControls = !humOn;
+        const Rect learnButton { x + 64.0f, cy - 14.0f, 58.0f, 28.0f };
+        drawButton(learnButton, "Learn", fParams[learn] >= 0.5f, theme::accent, Hit::Momentary, static_cast<int>(learn));
+        fDimControls = false;
+        fHumLearnAnchor = learnButton;
+        drawPedalChevron({ x + 64.0f + 58.0f + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kHumPedal);
+        divider(1);
+
+        // Retune: its knob, and its popup
+        const int retune = pedalSlot(kRetunePedal);
+        fDimControls = fParams[slotBypassParam(retune)] >= 0.5f;
+        drawSideKnob(x, cy, slotParam(retune, kRetuneParamShift), "Retune", compact);
+        fDimControls = false;
+        drawPedalChevron({ x + knobW + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kRetunePedal);
+        divider(2);
+
+        drawSideKnob(x, cy, kParamOutput, "Output", compact);
 
         drawMeterH(outX, cy, meterW, kParamOutPeakL, kParamOutPeakR, fOutClipLatched, Hit::OutClip, "OUT");
 
@@ -13470,6 +13581,166 @@ private:
             std::snprintf(gr, sizeof(gr), "-%.1f dB", fParams[kParamLimiterReduction]);
             label(limiterX + limiterW / 2, cy + 22.0f, gr, theme::warn, 10.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         }
+    }
+
+    // The button beside a global pedal's controls that opens its popup (like the metronome's)
+    void drawPedalChevron(const Rect& r, int pedal)
+    {
+        const bool open = fDialog == Dialog::Pedal && fPedalPopup == pedal;
+        drawButton(r, "", open, theme::accent, Hit::PedalPopup, pedal);
+        drawChevron(r.x + r.w / 2, r.y + r.h / 2, open ? theme::accent : theme::text);
+    }
+
+    // The Hum Eliminator learning (owner, 2026-12-21): a bar that pops up over Learn while it learns, fills to 100%,
+    // and goes a moment after
+    void drawHumLearning()
+    {
+        const int hum = pedalSlot(kHumPedal);
+        const bool on = fParams[slotBypassParam(hum)] < 0.5f;
+        const float percent = std::clamp(fParams[slotMeterParam(hum)], 0.0f, 100.0f);
+        const auto now = std::chrono::steady_clock::now();
+        if (on && percent < 99.5f)
+            fHumLearning = true;
+        else if (fHumLearning)
+        {
+            fHumLearning = false;
+            fHumLearnedAt = on ? now : std::chrono::steady_clock::time_point {};
+        }
+        const bool lingering = fHumLearnedAt != std::chrono::steady_clock::time_point {}
+                               && now - fHumLearnedAt < kHumLearnedLinger;
+        if (!fHumLearning && !lingering)
+            return;
+        const float w = 190.0f, h = 40.0f;
+        const float x = std::clamp(fHumLearnAnchor.x + fHumLearnAnchor.w / 2 - w / 2, 8.0f, fWidth - w - 8.0f);
+        const float y = fHeight - kBottomBarHeight - h - 8.0f;
+        surface(x, y, w, h, 8.0f, Surface::Popup);
+        const float shown = fHumLearning ? percent : 100.0f;
+        char text[48];
+        if (fHumLearning)
+            std::snprintf(text, sizeof(text), "Learning the hum… %.0f%%", shown);
+        else
+            std::snprintf(text, sizeof(text), "Hum learned");
+        label(x + 12.0f, y + 13.0f, text, theme::text, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const Rect bar { x + 12.0f, y + 25.0f, w - 24.0f, 6.0f };
+        fillRect(bar.x, bar.y, bar.w, bar.h, Color(1.0f, 1.0f, 1.0f, 0.10f), 3.0f);
+        fillRect(bar.x, bar.y, bar.w * shown / 100.0f, bar.h, theme::accent, 3.0f);
+    }
+
+    // A global pedal's popup (owner, 2026-12-21): the whole pedal, its rendered image (whose knobs and footswitch
+    // work) and every control, like the block panel's
+    void drawPedalPopup()
+    {
+        if (fPedalPopup < 0 || fPedalPopup >= kPedalCount)
+        {
+            fDialog = Dialog::None;
+            return;
+        }
+        const int pedal = fPedalPopup;
+        const BlockState& block = fPedalBlocks[static_cast<size_t>(pedal)];
+        const BlockDescriptor& type = globalPedalType(pedal);
+        const int slot = block.slot;
+        const bool bypassed = fParams[slotBypassParam(slot)] >= 0.5f;
+
+        fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
+        fillRect(0, 0, fWidth, fHeight, theme::overlay);
+        const float w = std::min(860.0f, fWidth - 64.0f);
+        const float h = std::min(440.0f, fHeight - kBottomBarHeight - 40.0f);
+        const float x = (fWidth - w) / 2, y = std::max(16.0f, (fHeight - kBottomBarHeight - h) / 2);
+        surface(x, y, w, h, 12.0f, Surface::Dialog);
+        fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
+        const Rect close { x + w - 40.0f, y + 10.0f, 30.0f, 30.0f };
+        label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        fHits.push_back({ close, Hit::DialogClose, 0 });
+
+        // the pedal, on the left
+        const float imageH = h - 32.0f;
+        NanoImage* const img = blockImage(block);
+        float aspect = 0.5f;
+        if (img && img->getSize().getHeight() > 0)
+            aspect = std::clamp(static_cast<float>(img->getSize().getWidth()) / img->getSize().getHeight(), 0.3f, 1.2f);
+        const float imageW = std::min(imageH * aspect + 16.0f, w * 0.4f);
+        const float imageX = x + 16.0f, imageY = y + 16.0f;
+        surface(imageX, imageY, imageW, imageH, 8.0f, Surface::Inset);
+        globalAlpha(bypassed ? 0.35f : 1.0f);
+        const Led led = bypassed ? Led::Off : Led::On;
+        if (img)
+            drawBlockImage(*img, &type, slot, imageX + 8.0f, imageY + 8.0f, imageW - 16.0f, imageH - 16.0f, 6.0f, true,
+                           led, kPedalIndexBase + pedal, imageTitle(block));
+        else
+            drawBlockArt(&type, imageX + imageW * 0.1f, imageY + imageH * 0.1f, imageW * 0.8f, imageH * 0.8f, true,
+                         std::string(), led);
+        globalAlpha(1.0f);
+
+        // the header: its name, on/off, and for the Hum Eliminator its profiles
+        const float textX = imageX + imageW + 20.0f, textRight = x + w - 52.0f;
+        label(textX, y + 28.0f, type.displayName, theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        std::string detail = pedal == kHumPedal
+                                 ? "Before everything else, in every preset"
+                                 : "After the Hum Eliminator and the tuner, before the chain, in every preset";
+        float buttonsX = textRight;
+        const Rect power { buttonsX - 64.0f, y + 14.0f, 64.0f, 28.0f };
+        drawButton(power, bypassed ? "Off" : "On", !bypassed, theme::accent, Hit::PedalPower, pedal);
+        buttonsX = power.x;
+        if (pedal == kHumPedal)
+        {
+            const std::string profile = humProfile();
+            const Rect button { buttonsX - 8.0f - 3.0f - kStepArrowsWidth - 92.0f, y + 14.0f, 92.0f, 28.0f };
+            drawButton(button, "Profile…", !profile.empty(), theme::accent, Hit::HumProfile, 0);
+            drawStepArrows(button, Hit::HumProfileStep, 0, true, true);
+            buttonsX = button.x;
+            detail = (profile.empty() ? std::string("No profile: Profile… saves what it has learned")
+                                      : "Profile: " + profile)
+                   + "  ·  " + detail;
+        }
+        fontSize(11.0f);
+        detail = fitText(detail, std::max(0.0f, textRight - textX));
+        label(textX, y + 54.0f, detail.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // the controls, in a grid to the right of the pedal
+        struct Control {
+            int param; // -1: the meter
+        };
+        std::vector<Control> controls;
+        for (int p = 0; p < type.numParams; ++p)
+            if (!type.params[static_cast<size_t>(p)].retired)
+                controls.push_back({ p });
+        if (type.meterName)
+            controls.push_back({ -1 });
+        const int count = static_cast<int>(controls.size());
+        const int columns = std::max(1, std::min(count, count > 4 ? (count + 1) / 2 : count));
+        const int rows = (count + columns - 1) / columns;
+        const float gridTop = y + 76.0f, gridBottom = y + h - 16.0f;
+        const float cellW = std::min(kCellWidth * 1.3f, (textRight + 36.0f - textX) / columns);
+        const float rowH = std::min(kCellHeight * 1.2f, (gridBottom - gridTop) / rows);
+        const float gridMid = (textX + x + w - 16.0f) / 2;
+        fDimControls = bypassed;
+        const float dropdownWidth = std::min(104.0f, cellW - 6.0f);
+        for (int i = 0; i < count; ++i)
+        {
+            const int row = i / columns, col = i % columns;
+            const int inRow = row == rows - 1 ? count - row * columns : columns;
+            const float cx = gridMid + (col - (inRow - 1) / 2.0f) * cellW;
+            const float cy = gridTop + row * rowH + rowH / 2;
+            if (controls[static_cast<size_t>(i)].param < 0)
+            {
+                drawBlockProgress(cx, cy, fParams[slotMeterParam(slot)], type.meterName);
+                continue;
+            }
+            const int param = controls[static_cast<size_t>(i)].param;
+            const ParamSpec& spec = type.params[static_cast<size_t>(param)];
+            const uint32_t index = slotParam(slot, param);
+            if (spec.scale == ParamScale::Toggle)
+                drawButton({ cx - 40.0f, cy - 14.0f, 80.0f, 28.0f }, spec.name, fParams[index] >= 0.5f, theme::accent,
+                           Hit::Toggle, static_cast<int>(index));
+            else if (spec.scale == ParamScale::Momentary)
+                drawButton({ cx - 40.0f, cy - 22.0f, 80.0f, 44.0f }, spec.name, fParams[index] >= 0.5f, theme::accent,
+                           Hit::Momentary, static_cast<int>(index));
+            else if (spec.scale == ParamScale::Choice)
+                drawChoice(cx, cy, index, spec.name, dropdownWidth);
+            else
+                drawKnob(cx, cy, index, spec.name);
+        }
+        fDimControls = false;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -13533,6 +13804,8 @@ private:
     bool fDraggingTile = false;
 
     static constexpr uint32_t kNoParam = 0xffffffffu;
+    // a global pedal as a block index for hits (its footswitch): kPedalIndexBase + pedal
+    static constexpr int kPedalIndexBase = 1000;
 
     Dialog fDialog = Dialog::None;
     std::vector<MenuEntry> fMenu;
@@ -13552,13 +13825,30 @@ private:
     // the sample browser (drawSamplesDialog()): the Sampler it picks for (position in the chain), where it is, what's
     // there, the row the keys move, and whether this opening has its undo step yet
     int fSampleBlock = -1;
+    // The global pedals (owner, 2026-12-21; Params.hpp, GlobalPedal): their type, slot and config (the Hum
+    // Eliminator's learnt hum and profile), kept apart from fChain (never in presets or undo) and put on the chain
+    // sent to the DSP (ChainState::pedals); their values are host parameters like a slot's. fPedalPopup: the pedal
+    // whose popup is open (Dialog::Pedal), and the pedal a dialog opened from it returns to.
+    std::array<BlockState, kPedalCount> fPedalBlocks = [] {
+        std::array<BlockState, kPedalCount> blocks;
+        for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        {
+            blocks[static_cast<size_t>(pedal)].typeId = globalPedalType(pedal).typeId;
+            blocks[static_cast<size_t>(pedal)].slot = pedalSlot(pedal);
+        }
+        return blocks;
+    }();
+    int fPedalPopup = -1;
+    // the Hum Eliminator's learning bar (drawHumLearning()): shown while it learns, then for a moment after
+    bool fHumLearning = false;
+    std::chrono::steady_clock::time_point fHumLearnedAt {};
+    static constexpr std::chrono::milliseconds kHumLearnedLinger { 1200 };
+    Rect fHumLearnAnchor {}; // the Learn button, as last drawn
     // Hum Profiles (owner, 2026-12-20)
-    int fHumBlock = -1;                       // the Hum Eliminator the dialog is for (position in the chain)
     std::vector<HumProfileEntry> fHumProfiles; // the saved profiles, as listed when the dialog opened or changed
     std::string fHumDeleteArmed;              // the profile whose Delete was clicked once
     bool fHumSavePending = false;             // asked the DSP for what the block has learnt (Learnt Export)
     uint32_t fHumSaveRequest = 0;
-    int fHumSaveSlot = -1;
     std::string fHumSaveName;
     std::chrono::steady_clock::time_point fHumSaveAt {};
     std::string fSampleLocation, fSampleLastLocation;
@@ -13665,7 +13955,8 @@ private:
     std::chrono::steady_clock::time_point fLooperSaveAt {};
     std::vector<int> fRetiredPolyChips; // slots of a project's Poly Chips, now Chip Synths: their controls go to the host
     std::optional<LooperSettings> fRetiredLooper; // a project's Looper block's settings, for the global looper
-    std::optional<CapoSettings> fRetiredCapo;     // a project's Capo block's shift, for the global capo
+    std::optional<CapoSettings> fRetiredCapo;     // a project's Capo block's shift, for Retune
+    std::optional<RetiredPedal> fRetiredHum;      // a project's Hum Eliminator block's settings, for the global one
     // the loop's waveform as the DSP streams it (looperOutput()): a lane per pass, of the loop of generation
     // fLooperGeneration (-1 before the state arrives)
     uint8_t fLooperWave[kLooperWaveLanes][kLooperWaveColumns] {};

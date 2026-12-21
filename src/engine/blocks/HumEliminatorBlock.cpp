@@ -513,7 +513,7 @@ const BlockDescriptor kHumEliminatorBlockDescriptor = {
     -1,
     -1,
     false,
-    "Learnt",
+    "Learned",
     100.0f,
     MeterStyle::Percent,
 };

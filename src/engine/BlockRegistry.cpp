@@ -36,6 +36,7 @@
 #include "engine/blocks/PlayedBlocks.hpp"
 #include "engine/blocks/ResonatorBlocks.hpp"
 #include "engine/blocks/ReverbBlock.hpp"
+#include "engine/blocks/RetuneBlock.hpp"
 #include "engine/blocks/RhythmBlocks.hpp"
 #include "engine/blocks/RingModBlock.hpp"
 #include "engine/blocks/RotaryBlock.hpp"
@@ -160,6 +161,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kStrumBlockDescriptor,
         &kHardTuneBlockDescriptor,
         &kDetuneBlockDescriptor,
+        &kRetuneBlockDescriptor,
         &kSustainerBlockDescriptor,
         &kArpeggiatorBlockDescriptor,
         &kOrganBlockDescriptor,
@@ -202,6 +204,19 @@ const BlockDescriptor* BlockRegistry::find(std::string_view typeId) const
             return type;
     }
     return nullptr;
+}
+
+const BlockDescriptor& globalPedalType(int pedal)
+{
+    return pedal == kRetunePedal ? kRetuneBlockDescriptor : kHumEliminatorBlockDescriptor;
+}
+
+int globalPedalOf(const BlockDescriptor* type)
+{
+    for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        if (type == &globalPedalType(pedal))
+            return pedal;
+    return -1;
 }
 
 } // namespace xythos

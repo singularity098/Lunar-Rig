@@ -46,6 +46,12 @@ std::string ChainState::toJson() const
         root["restoreLatches"] = true;
     if (split)
         root["split"] = { { "begin", split->begin }, { "end", split->end } };
+    json pedalsJson = json::object();
+    for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        if (const json& config = pedals[static_cast<size_t>(pedal)]; config.is_object())
+            pedalsJson[globalPedalType(pedal).typeId] = config;
+    if (!pedalsJson.empty())
+        root["pedals"] = pedalsJson;
     return root.dump();
 }
 
@@ -96,6 +102,13 @@ std::optional<ChainState> ChainState::fromJson(std::string_view text, std::strin
         state.restoreLatches = root.value("restoreLatches", false);
         if (const auto split = root.find("split"); split != root.end())
             state.split = SplitState { jsonInt<int>(split->at("begin")), jsonInt<int>(split->at("end")) };
+        if (const auto pedals = root.find("pedals"); pedals != root.end() && pedals->is_object())
+        {
+            for (int pedal = 0; pedal < kPedalCount; ++pedal)
+                if (const auto config = pedals->find(globalPedalType(pedal).typeId);
+                    config != pedals->end() && config->is_object())
+                    state.pedals[static_cast<size_t>(pedal)] = *config;
+        }
         return state;
     }
     catch (const json::exception& e)

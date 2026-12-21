@@ -10,6 +10,8 @@
 #include "engine/dsp/BurstSuppressor.hpp"
 #include "engine/dsp/HumCanceller.hpp"
 #include "engine/dsp/ToneCanceller.hpp"
+#include "state/ChainMigration.hpp"
+#include "state/ChainState.hpp"
 #include "state/HumProfiles.hpp"
 #include "state/Paths.hpp"
 
@@ -752,4 +754,74 @@ TEST_CASE("tone canceller: tracks a whine's frequency to within a hundredth of a
     REQUIRE(tones.toneCount() == 1);
     CHECK(tones.toneFrequency(0) == doctest::Approx(hz).epsilon(0.01 / hz));
     CHECK(tones.toneLevel(0) == doctest::Approx(1e-4).epsilon(0.05));
+}
+
+TEST_CASE("Hum Eliminator blocks are retired: the first one on gives the global pedal its settings")
+{
+    using namespace xythos;
+    const BlockDescriptor& type = kHumEliminatorBlockDescriptor;
+    auto humBlock = [&](int slot, float amount, bool bypass, const char* profile) {
+        BlockState block;
+        block.typeId = type.typeId;
+        block.slot = slot;
+        block.bypass = bypass;
+        for (int p = 0; p < type.numParams; ++p)
+            block.params[static_cast<size_t>(p)] = type.params[p].toNormalized(type.params[p].def);
+        block.params[kHumParamAmount] = type.params[kHumParamAmount].toNormalized(amount);
+        block.config = { { "profile", profile } };
+        return block;
+    };
+    ChainState chain;
+    BlockState gain;
+    gain.typeId = "test.gain";
+    gain.slot = 0;
+    chain.blocks.push_back(gain);
+    chain.blocks.push_back(humBlock(1, 40.0f, true, "off"));
+    chain.blocks.push_back(humBlock(2, 70.0f, false, "first on"));
+    chain.blocks.push_back(humBlock(3, 90.0f, false, "second on"));
+    chain.midi.push_back({ 0, 20, slotBypassParam(2), false });
+    chain.midi.push_back({ 0, 21, slotBypassParam(3), false }); // the same control once moved: dropped
+    chain.midi.push_back({ 0, 22, slotParam(0, 0), false });
+
+    const std::optional<RetiredPedal> retired = retireHumEliminators(chain);
+    REQUIRE(retired);
+    CHECK(retired->config["profile"] == "first on");
+    const int pedal = pedalSlot(kHumPedal);
+    bool sawBypass = false, sawAmount = false;
+    for (const HostValue& v : retired->values)
+    {
+        if (v.param == slotBypassParam(pedal))
+        {
+            sawBypass = true;
+            CHECK(v.value == 0.0f);
+        }
+        if (v.param == slotParam(pedal, kHumParamAmount))
+        {
+            sawAmount = true;
+            CHECK(type.params[kHumParamAmount].toValue(v.value) == doctest::Approx(70.0f).epsilon(0.01));
+        }
+    }
+    CHECK(sawBypass);
+    CHECK(sawAmount);
+    REQUIRE(chain.blocks.size() == 1);
+    CHECK(chain.blocks[0].typeId == "test.gain");
+    REQUIRE(chain.midi.size() == 2);
+    CHECK(chain.midi[0].param == slotBypassParam(pedal));
+    CHECK(chain.midi[1].param == slotParam(0, 0));
+
+    ChainState none;
+    none.blocks.push_back(gain);
+    CHECK_FALSE(retireHumEliminators(none));
+}
+
+TEST_CASE("the global pedals' configs travel with the chain state")
+{
+    using namespace xythos;
+    ChainState chain;
+    chain.pedals[kHumPedal] = { { "profile", "Boden 7 Neck" } };
+    const std::optional<ChainState> parsed = ChainState::fromJson(chain.toJson());
+    REQUIRE(parsed);
+    const ChainState& back = *parsed;
+    CHECK(back.pedals[kHumPedal]["profile"] == "Boden 7 Neck");
+    CHECK((back.pedals[kRetunePedal].is_null() || back.pedals[kRetunePedal].empty()));
 }

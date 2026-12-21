@@ -310,14 +310,20 @@ private:
                 for (int p = 0; p < kParamsPerSlot; ++p)
                     setLoadedValue(slotParam(block.slot, p), block.params[static_cast<size_t>(p)]);
             }
-            // and its Capo blocks (removed) give the global capo their shift
+            // and its Capo blocks (removed) give Retune their shift, and its Hum Eliminator blocks give the global one
+            // their settings and hum
             const std::optional<CapoSettings> capo = retireCapos(*chain);
             if (capo)
+                for (const HostValue& value : retuneValues(*capo))
+                    setLoadedValue(value.param, value.value);
+            const std::optional<RetiredPedal> hum = retireHumEliminators(*chain);
+            if (hum)
             {
-                setLoadedValue(kParamCapo, capo->semitones);
-                setLoadedValue(kParamCapoFine, capo->cents);
+                for (const HostValue& value : hum->values)
+                    setLoadedValue(value.param, value.value);
+                chain->pedals[kHumPedal] = hum->config;
             }
-            if (!slots.empty() || capo)
+            if (!slots.empty() || capo || hum)
             {
                 converted = chain->toJson();
                 fNotifyPending.store(true, std::memory_order_release);
@@ -355,6 +361,17 @@ private:
             // and what blocks have learnt (the Hum Eliminator's hum), which only they know too
             if (nlohmann::json learnt = fEngine.learntOf(block.slot); !learnt.is_null() && block.config.is_object())
                 block.config[kLearntKey] = std::move(learnt);
+        }
+        // the global pedals' too
+        for (int pedal = 0; pedal < kPedalCount; ++pedal)
+        {
+            if (nlohmann::json learnt = fEngine.learntOf(pedalSlot(pedal)); !learnt.is_null())
+            {
+                nlohmann::json& config = chain->pedals[static_cast<size_t>(pedal)];
+                if (!config.is_object())
+                    config = nlohmann::json::object();
+                config[kLearntKey] = std::move(learnt);
+            }
         }
         return chain->toJson();
     }
@@ -418,10 +435,12 @@ private:
             return std::string();
         }, &error);
         std::optional<CapoSettings> capo;
+        std::optional<RetiredPedal> hum;
         if (loaded)
         {
             retirePolyChips(loaded->preset.chain);
             capo = retireCapos(loaded->preset.chain); // a preset from before the global capo, with a Capo block
+            hum = retireHumEliminators(loaded->preset.chain); // ... or before the global Hum Eliminator, with one
         }
         if (!loaded || !loaded->preset.chain.validate(BlockRegistry::builtin(), &error))
         {
@@ -429,12 +448,27 @@ private:
             return;
         }
         if (capo)
-        {
-            setLoadedValue(kParamCapo, capo->semitones);
-            setLoadedValue(kParamCapoFine, capo->cents);
-        }
+            for (const HostValue& value : retuneValues(*capo))
+                setLoadedValue(value.param, value.value);
 
         ChainState chain = std::move(loaded->preset.chain);
+        // the global pedals stay as they are (a preset never has them), with what they have learnt; one from an old
+        // preset's Hum Eliminator block takes its place
+        {
+            std::string json;
+            {
+                const std::lock_guard<std::mutex> lock(fChainMutex);
+                json = fChainJson;
+            }
+            if (const std::optional<ChainState> current = ChainState::fromJson(withLiveLatches(json)))
+                chain.pedals = current->pedals;
+        }
+        if (hum)
+        {
+            for (const HostValue& value : hum->values)
+                setLoadedValue(value.param, value.value);
+            chain.pedals[kHumPedal] = hum->config;
+        }
         retireLoopers(chain); // a preset's Looper block: the global looper keeps its own settings
         migrateBlocks(chain);
         for (uint32_t index : presetGlobalParams())
@@ -505,11 +539,11 @@ private:
             if (learntRequest != seenLearntExport)
             {
                 seenLearntExport = learntRequest;
-                const nlohmann::json learnt = fEngine.learntOf(static_cast<int>(learntRequest % 32));
+                const nlohmann::json learnt = fEngine.learntOf(static_cast<int>(learntRequest % kLearntExportSlots));
                 std::error_code error;
                 std::filesystem::create_directories(cacheDir(), error);
                 const bool ok = learnt.is_object() && writeFileAtomic(learntExportFile(fInstanceId), learnt.dump());
-                fEngine.setParameter(kParamLearntExported, static_cast<float>(learntRequest / 32 * 2 + (ok ? 1 : 0)));
+                fEngine.setParameter(kParamLearntExported, static_cast<float>(learntRequest / kLearntExportSlots * 2 + (ok ? 1 : 0)));
             }
             // a footswitch's Program Change for a preset
             if (const int program = fPendingProgram.exchange(-1, std::memory_order_relaxed); program >= 0)

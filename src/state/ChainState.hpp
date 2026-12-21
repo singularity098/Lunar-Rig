@@ -114,6 +114,10 @@ struct ChainState {
     std::optional<SplitState> split;
     std::vector<MidiMapping> midi;  // at most one mapping per CC and channel
     std::string preset;             // file of the preset this came from (UTF-8), empty if none
+    // The global pedals' configs (Params.hpp, GlobalPedal; owner, 2026-12-21), null for none: they go to the DSP with
+    // the chain and are saved with the project (the Hum Eliminator's learnt hum, its profile), but never in presets
+    // or undo. The UI keeps them apart from its chain and puts them on the copy it sends.
+    std::array<nlohmann::json, kPedalCount> pedals {};
     // Set when the chain is a preset being loaded: blocks the DSP keeps take its `latched` too, not only new ones.
     // Never saved: the UI sets it on the copy it sends.
     bool restoreLatches = false;
