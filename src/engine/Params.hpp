@@ -97,7 +97,7 @@ enum LaterParam : uint32_t {
     kParamTuner,            // on/off
     kParamTunerMute,        // mute the guitar while the tuner is on
     kParamTunerReference,   // A4 in Hz
-    kParamTunerStrobe,      // hidden, UI only: the strobe view (Aurora) instead of the needle (Arc)
+    kParamTunerStrobe,      // hidden, unused: picked the Aurora strobe over the Arc needle, until Aurora was removed (owner, 2026-12-21)
     kParamTunerFrequency,   // output: detected frequency in Hz, 0 when there's no clear note
     kParamTunerClarity,     // output: 0..1
 
@@ -137,7 +137,7 @@ enum LaterParam : uint32_t {
     kParamSlotLatchEnd = kParamSlotLatchBase + kMaxBlocks,
 
     // added after the latches (each new one goes last: the indices are DAW automation IDs)
-    kParamTunerRunes = kParamSlotLatchEnd, // hidden, UI only: the Runes view (owner, 2026-10-31); over Tuner Strobe
+    kParamTunerRunes = kParamSlotLatchEnd, // hidden, unused: the Runes view (owner, 2026-10-31), until it was removed (owner, 2026-12-21)
     kParamTunerChevrons,    // hidden, unused: picked Chevrons over Hive, until Hive was removed (owner, 2026-11-01)
 
     // The global looper (owner, 2026-11-01; was a block): its 16 controls in LooperParam order, real values. The

@@ -2814,15 +2814,11 @@ constexpr GlobalHelp kGlobalHelp[] = {
       "The pitch of A4 that the tuner tunes to. 440 Hz is standard; change it only to play along with something "
       "tuned differently." },
     { "tuner_strobe",
-      "Arc: a needle from the bottom up to a scale of 50 cents either way, left when you're flat and right when "
-      "you're sharp; in tune it points at the centre mark and turns green. Aurora: a strobe of three curtains of light, the note "
-      "and the two octaves above it, drifting right when you're sharp and left when you're flat, faster the further "
-      "out you are. In tune they hang still and turn green." },
+      "No longer used: it picked the tuner's Aurora strobe over its needle, and only the needle is left." },
     { "tuner_chevrons",
       "No longer used: it picked between the tuner's two strobe views, and only one is left." },
     { "tuner_runes",
-      "The runes view: a row of 21 glyphs, 5 cents each. Glyphs light up from the centre toward the side you're "
-      "off, left when you're flat and right when you're sharp; tune until only the centre one is lit, in green." },
+      "No longer used: it picked the tuner's Runes view, which was removed, and only the needle is left." },
     // the global looper (owner, 2026-11-01)
     { "looper_rec",
       "Press to record. Press again to close the loop and play it back. While it plays, press to overdub another "
