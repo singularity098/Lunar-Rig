@@ -352,6 +352,49 @@ TEST_CASE("hum eliminator: starts from silence, and finds the phase again after 
         }
 }
 
+TEST_CASE("hum eliminator: switched on, it learns from a clean slate; with Hold it keeps what it has")
+{
+    // (owner, 2026-12-21: each time it's switched on it learns afresh)
+    constexpr double rate = 48000.0;
+    const size_t length = static_cast<size_t>(16.0 * rate);
+    const std::vector<float> hum = buzz(rate, 60.0, length);
+    const std::vector<float> hiss = noise(length, 3e-5);
+    for (const bool hold : { false, true })
+    {
+        CAPTURE(hold);
+        std::vector<float> io = sum({ &hum, &hiss });
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        float meterBefore = 0.0f, meterAfter = 0.0f;
+        bool was = false;
+        for (size_t i = 0; i + 128 <= length; i += 128)
+        {
+            const double t = static_cast<double>(i) / rate;
+            if (hold && t >= 6.0 && t < 6.01)
+                block->setParam(kHumParamLearning, 1.0f); // learned by now: Hold it
+            const bool bypassed = t >= 7.0 && t < 8.0;
+            if (t >= 6.9 && t < 6.91)
+                meterBefore = block->meter();
+            if (!bypassed)
+            {
+                if (was)
+                    block->resume(); // as the engine does
+                float* p[1] = { io.data() + i };
+                block->process(p, 1, 128);
+                if (was)
+                    meterAfter = block->meter();
+            }
+            was = bypassed;
+        }
+        CHECK(meterBefore == doctest::Approx(100.0f));
+        if (hold)
+            CHECK(meterAfter == doctest::Approx(100.0f));
+        else
+            CHECK(meterAfter < 5.0f); // starting over
+        CHECK(block->meter() == doctest::Approx(100.0f)); // and learned again by the end
+        CHECK(db(rmsOf(io, hiss, rate, 13.0, 16.0) / rmsOf(hum, {}, rate, 13.0, 16.0)) < -15.0);
+    }
+}
+
 TEST_CASE("hum eliminator: switched off and on in the chain, it takes the hum away again at once")
 {
     constexpr double rate = 48000.0;

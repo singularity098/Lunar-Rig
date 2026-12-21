@@ -459,6 +459,10 @@ public:
 
     void resume() override
     {
+        // Switched on (owner, 2026-12-21): it learns from a clean slate, every time; Hold (a loaded profile) keeps
+        // what it has
+        if (!fHoldMode)
+            fLearnRequest = true;
         // process() wasn't called while bypassed: the hum's phase, and the whines', are out of step
         for (Channel& channel : fChannels)
         {

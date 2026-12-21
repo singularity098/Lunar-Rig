@@ -17,15 +17,18 @@ namespace {
 
 constexpr float kHysteresis = 0.25f; // of the signal's envelope: how far past zero it must swing to arm a toggle
 constexpr float kGateLevel = 0.002f; // below this envelope the octaves fade out (no toggling on noise)
+constexpr float kSubDrive = 3.0f;     // how square the sub octaves are (owner, 2026-12-21: too weak to hear)
+const float kSubDriveNorm = 1.0f / std::tanh(kSubDrive);
+constexpr float kSubGain = 2.0f;
 
 class OctaveBlock : public Block {
 public:
     OctaveBlock()
     {
-        fSub1.snap(0.7f);
+        fSub1.snap(1.0f);
         fSub2.snap(0.0f);
         fUp.snap(0.0f);
-        fDry.snap(0.7f);
+        fDry.snap(0.5f);
     }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
@@ -116,8 +119,11 @@ public:
             const float gate = fGate.next();
             const float sub1 = fSub1.next(), sub2 = fSub2.next(), up = fUp.next(), dry = fDry.next();
 
-            // the octaves are made from the tracked (low-passed) signal, as in the original
-            float octaves = (tracked * fDiv1 * sub1 + tracked * fDiv2 * sub2) * 1.6f;
+            // the octaves are made from the tracked (low-passed) signal, rounded toward a square wave at the
+            // envelope's level, so the sub carries odd harmonics an amp and cab can play (the plain low-passed signal
+            // made a near-sine an octave under the note, 41 Hz for a low E: as loud as the guitar, but hardly heard)
+            const float shaped = env > 1e-9f ? env * std::tanh(kSubDrive * tracked / env) * kSubDriveNorm : 0.0f;
+            float octaves = (shaped * fDiv1 * sub1 + shaped * fDiv2 * sub2) * kSubGain;
             octaves += fUpHighPass.highPass(std::fabs(tracked)) * up * 2.5f;
             octaves = fToneFilter[1].process(fToneFilter[0].process(octaves)) * gate;
 
@@ -188,10 +194,10 @@ const BlockDescriptor kOctaveBlockDescriptor = {
     Category::Pitch,
     kOctParamCount,
     {
-        ParamSpec { "Sub 1", "%", 0.0f, 100.0f, 70.0f, ParamScale::Linear },
+        ParamSpec { "Sub 1", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear }, // (owner, 2026-12-21: was 70, and Dry 70)
         ParamSpec { "Sub 2", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Up", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Dry", "%", 0.0f, 100.0f, 70.0f, ParamScale::Linear },
+        ParamSpec { "Dry", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 200.0f, 8000.0f, 1500.0f, ParamScale::Log },
         ParamSpec { "Tracking", "Hz", 200.0f, 2000.0f, 700.0f, ParamScale::Log },
         ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
