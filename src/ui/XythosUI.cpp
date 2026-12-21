@@ -2366,16 +2366,16 @@ protected:
                 }
             }
         }
-        if (fDialog != Dialog::None)
+        const float x = static_cast<float>(ev.pos.getX() / uiScale());
+        const float y = static_cast<float>(ev.pos.getY() / uiScale());
+        if (fDialog != Dialog::None && fDialog != Dialog::Pedal)
         {
             fListScroll = std::max(0.0f, fListScroll - static_cast<float>(ev.delta.getY()) * 40.0f);
             repaint();
             return true;
         }
-        const float x = static_cast<float>(ev.pos.getX() / uiScale());
-        const float y = static_cast<float>(ev.pos.getY() / uiScale());
-        // the wheel turns knobs (the panel's and the image's), moves sliders (vertical on a pedal's face, horizontal
-        // on the pages) and rocks treadles (up: toe down)
+        // the wheel turns knobs (the panel's, the image's and a global pedal's popup's), moves sliders (vertical on a
+        // pedal's face, horizontal on the pages) and rocks treadles (up: toe down)
         if (const HitArea* hit = hitAt(x, y); hit && ev.delta.getY() != 0.0)
         {
             int param = -1;
@@ -2389,6 +2389,8 @@ protected:
                 return true;
             }
         }
+        if (fDialog != Dialog::None) // a global pedal's popup: nothing under it scrolls
+            return true;
         if (y < kChainTop || y > kChainTop + fLayout.height)
             return false;
         const float delta = static_cast<float>(ev.delta.getY() != 0.0 ? ev.delta.getY() : ev.delta.getX());
@@ -7511,10 +7513,16 @@ private:
                                     "Opens the whole Retune pedal: the shift in semitones, Fine (cents) and Timbre, "
                                     "which gives back the pick attack retuning softens." };
         case Hit::PedalPower:
-            return { "Hum Eliminator On/Off",
-                     "Turns the Hum Eliminator on or off. It takes a single coil's mains hum, buzz and whines away "
-                     "before everything else, Retune and the tuner included, whatever the preset. When it starts it "
-                     "learns your rig's hum from a few seconds of not playing; Learn makes it learn again." };
+            return hit.index == kHumPedal
+                       ? HelpText { "Hum Eliminator On/Off",
+                                    "Turns the Hum Eliminator on or off. It takes a single coil's mains hum, buzz and "
+                                    "whines away before everything else, Retune and the tuner included, whatever the "
+                                    "preset. Each time you switch it on it learns your rig's hum afresh: don't play for "
+                                    "a few seconds while the bar above fills (with Learning on Hold, as a loaded profile "
+                                    "sets it, it keeps what it has instead). Learn, in its popup, makes it learn again." }
+                       : HelpText { "Retune On/Off",
+                                    "Turns Retune on or off: it shifts everything after the Hum Eliminator and the "
+                                    "tuner, whatever the preset." };
         case Hit::MetroPanel:
             return { "Metronome Settings",
                      "Opens the metronome panel: tempo, time signature, accents, beat grouping, subdivisions, "
@@ -13671,7 +13679,7 @@ private:
         const float left = 116.0f + meterW + 16.0f, right = outX - 16.0f;
         const bool compact = right - left < 640.0f;
         const float knobW = compact ? 77.0f : 104.0f; // drawSideKnob()'s width
-        constexpr float kChevronW = 22.0f, kHumW = 60.0f + 4.0f + 58.0f + 3.0f + kChevronW;
+        constexpr float kChevronW = 22.0f, kHumButtonW = 124.0f, kHumW = kHumButtonW + 3.0f + kChevronW;
         const float widths[4] = { knobW, kHumW, knobW + 3.0f + kChevronW, knobW };
         const float space = std::max(0.0f, (right - left - (widths[0] + widths[1] + widths[2] + widths[3])) / 4);
         float x = left + space / 2;
@@ -13689,17 +13697,14 @@ private:
         drawSideKnob(x, cy, kParamInput, "Input", compact);
         divider(0);
 
-        // the Hum Eliminator: on/off, Learn, and its popup
+        // the Hum Eliminator: on/off (switching it on learns the hum afresh), and its popup, which has Learn
+        // (owner, 2026-12-21)
         const int hum = pedalSlot(kHumPedal);
         const bool humOn = fParams[slotBypassParam(hum)] < 0.5f;
-        drawButton({ x, cy - 14.0f, 60.0f, 28.0f }, "Hum", humOn, theme::accent, Hit::PedalPower, kHumPedal);
-        const uint32_t learn = slotParam(hum, kHumParamLearn);
-        fDimControls = !humOn;
-        const Rect learnButton { x + 64.0f, cy - 14.0f, 58.0f, 28.0f };
-        drawButton(learnButton, "Learn", fParams[learn] >= 0.5f, theme::accent, Hit::Momentary, static_cast<int>(learn));
-        fDimControls = false;
-        fHumLearnAnchor = learnButton;
-        drawPedalChevron({ x + 64.0f + 58.0f + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kHumPedal);
+        const Rect humButton { x, cy - 14.0f, kHumButtonW, 28.0f };
+        drawButton(humButton, "Hum Eliminator", humOn, theme::accent, Hit::PedalPower, kHumPedal);
+        fHumLearnAnchor = humButton;
+        drawPedalChevron({ x + kHumButtonW + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kHumPedal);
         divider(1);
 
         // Retune: its knob, and its popup
@@ -13733,7 +13738,7 @@ private:
         drawChevron(r.x + r.w / 2, r.y + r.h / 2, open ? theme::accent : theme::text);
     }
 
-    // The Hum Eliminator learning (owner, 2026-12-21): a bar that pops up over Learn while it learns, fills to 100%,
+    // The Hum Eliminator learning (owner, 2026-12-21): a bar that pops up over its bottom bar button while it learns, fills to 100%,
     // and goes a moment after
     void drawHumLearning()
     {
@@ -13987,7 +13992,7 @@ private:
     bool fHumLearning = false;
     std::chrono::steady_clock::time_point fHumLearnedAt {};
     static constexpr std::chrono::milliseconds kHumLearnedLinger { 1200 };
-    Rect fHumLearnAnchor {}; // the Learn button, as last drawn
+    Rect fHumLearnAnchor {}; // the bottom bar's Hum Eliminator button, as last drawn
     // Hum Profiles (owner, 2026-12-20)
     std::vector<HumProfileEntry> fHumProfiles; // the saved profiles, as listed when the dialog opened or changed
     std::string fHumDeleteArmed;              // the profile whose Delete was clicked once

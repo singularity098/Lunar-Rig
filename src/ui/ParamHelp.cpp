@@ -515,9 +515,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "moments, and only as far as your playing leaves them audible: between notes and as notes fade. Under a note "
       "it does nothing. 100% brings them down to the hiss around them; 0% leaves them." },
     { "humeliminator", "Learning",
-      "Auto keeps learning the hum whenever you stop playing, so it follows you when you move or turn. Hold keeps "
-      "what it has learned and stops learning: nothing you do between notes can change it. Use Hold once it has "
-      "learned your rig in a quiet moment (the Learned meter at 100%), or press Learn to learn it again first. "
+      "Auto keeps learning the hum whenever you stop playing, so it follows you when you move or turn, and learns it "
+      "afresh each time you switch the pedal on. Hold keeps what it has learned and stops learning: nothing you do "
+      "between notes, nor switching it off and on, can change it. Use Hold once it has learned your rig in a quiet "
+      "moment (the Learned meter at 100%), or press Learn to learn it again first. "
       "Either way, what it learned is saved with your project, so it knows the hum the moment you open it again. "
       "Loading a profile (Profile…) sets Hold, so the profile stays exactly as it was saved." },
     { "humeliminator", "Learn",
@@ -2507,8 +2508,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "Map the buttons to MIDI footswitches with MIDI learn. Keeps one loop of up to a minute." },
     { "octave",
       "Adds notes one and two octaves below, and one above, what you play, for bass-like riffs and big, organ-like "
-      "sounds. It tracks single notes; play cleanly and put it before any drive for the best tracking. Raise "
-      "Sub 1 for a bass line under your riff." },
+      "sounds, like the classic analog octave pedals: the octaves are the note you play, divided down (a thick, "
+      "square-ish tone with no warble). It tracks single notes; play cleanly and put it before any drive for the best "
+      "tracking. Raise Sub 1 for a bass line under your riff. For chords, or an octave down that keeps your guitar's "
+      "own sound, use the Poly Octave." },
     { "polyoctave",
       "An octave pedal that works on chords too: adds copies one or two octaves below and above everything you "
       "play. Use the subs for huge, organ-like chords or a bass under your riffs, and the octaves up for 12-string "
