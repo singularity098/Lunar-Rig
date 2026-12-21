@@ -67,6 +67,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <optional>
 #include <thread>
 #include <tuple>
 #include <memory>
@@ -7014,7 +7015,7 @@ private:
         fHits.push_back({ r, kind, index });
     }
 
-    enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder };
+    enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Hum, Retune };
 
     // A square button with an icon instead of a label
     void drawIconButton(const Rect& r, Icon icon, bool on, Hit kind, int index)
@@ -7086,29 +7087,86 @@ private:
         }
 
         case Icon::TuningFork:
-            // two prongs joined by a U, on a stem
+            // the tuner (owner, 2026-12-21, T1 of ten): two prongs joined by a U, on a stem, ringing
             beginPath();
-            moveTo(cx - 3.5f, cy - 8.0f);
+            moveTo(cx - 3.5f, cy - 8.5f);
             lineTo(cx - 3.5f, cy - 1.0f);
             arc(cx, cy - 1.0f, 3.5f, pi, 0.0f, CCW);
-            lineTo(cx + 3.5f, cy - 8.0f);
+            lineTo(cx + 3.5f, cy - 8.5f);
             moveTo(cx, cy + 2.5f);
-            lineTo(cx, cy + 8.5f);
+            lineTo(cx, cy + 8.8f);
+            stroke();
+            beginPath();
+            arc(cx, cy - 5.0f, 7.2f, pi * 160 / 180, pi * 200 / 180, CW);
+            stroke();
+            beginPath();
+            arc(cx, cy - 5.0f, 7.2f, -pi * 20 / 180, pi * 20 / 180, CW);
             stroke();
             break;
 
         case Icon::Metronome:
-            // a tapered case with a swinging arm
+            // the metronome (owner, 2026-12-21, M5 of ten): four beats, the first one accented
             beginPath();
-            moveTo(cx - 2.0f, cy - 8.0f);
-            lineTo(cx + 2.0f, cy - 8.0f);
-            lineTo(cx + 6.5f, cy + 8.0f);
-            lineTo(cx - 6.5f, cy + 8.0f);
-            closePath();
-            moveTo(cx - 5.0f, cy + 3.5f);
-            lineTo(cx + 5.0f, cy + 3.5f);
-            moveTo(cx, cy + 3.5f);
-            lineTo(cx + 5.5f, cy - 6.5f);
+            circle(cx - 7.0f, cy, 2.3f);
+            fillColor(color);
+            fill();
+            beginPath();
+            circle(cx - 2.3f, cy, 1.5f);
+            circle(cx + 2.3f, cy, 1.5f);
+            circle(cx + 7.0f, cy, 1.5f);
+            moveTo(cx - 9.0f, cy + 5.5f);
+            lineTo(cx - 5.0f, cy + 5.5f);
+            stroke();
+            break;
+
+        case Icon::Hum:
+        {
+            // the Hum Eliminator (owner, 2026-12-21, H5 of ten): the hum and, dashed, its inverse that cancels it
+            auto wave = [&](float dy, float phase, bool dashed) {
+                constexpr int n = 72;
+                constexpr float dash = 1.6f, gap = 1.8f;
+                float run = 0.0f, px = 0.0f, py = 0.0f;
+                bool drawing = false;
+                beginPath();
+                for (int i = 0; i <= n; ++i)
+                {
+                    const float t = static_cast<float>(i) / n;
+                    const float x = cx - 9.0f + 18.0f * t;
+                    const float y = cy + dy - 4.2f * std::sin(phase + t * 3.0f * pi);
+                    if (i > 0)
+                        run += std::hypot(x - px, y - py);
+                    const bool on = !dashed || std::fmod(run, dash + gap) < dash;
+                    if (on && !drawing)
+                        moveTo(i > 0 ? px : x, i > 0 ? py : y);
+                    if (on && i > 0)
+                        lineTo(x, y);
+                    drawing = on;
+                    px = x;
+                    py = y;
+                }
+                stroke();
+            };
+            wave(-0.2f, 0.0f, false);
+            strokeColor(Color(color.red, color.green, color.blue, color.alpha * 0.75f));
+            wave(0.2f, pi, true);
+            strokeColor(color);
+            break;
+        }
+
+        case Icon::Retune:
+            // Retune (owner, 2026-12-21, R3 of ten): semitone steps going down, as it's mostly used to tune down
+            beginPath();
+            moveTo(cx - 9.0f, cy - 7.0f);
+            lineTo(cx - 5.0f, cy - 7.0f);
+            lineTo(cx - 5.0f, cy - 3.0f);
+            lineTo(cx - 1.0f, cy - 3.0f);
+            lineTo(cx - 1.0f, cy + 1.0f);
+            lineTo(cx + 3.0f, cy + 1.0f);
+            lineTo(cx + 3.0f, cy + 5.0f);
+            lineTo(cx + 7.5f, cy + 5.0f);
+            moveTo(cx + 5.25f, cy + 3.7f);
+            lineTo(cx + 7.5f, cy + 5.0f);
+            lineTo(cx + 5.25f, cy + 6.3f);
             stroke();
             break;
 
@@ -13679,8 +13737,10 @@ private:
         const float left = 116.0f + meterW + 16.0f, right = outX - 16.0f;
         const bool compact = right - left < 640.0f;
         const float knobW = compact ? 77.0f : 104.0f; // drawSideKnob()'s width
-        constexpr float kChevronW = 22.0f, kHumButtonW = 124.0f, kHumW = kHumButtonW + 3.0f + kChevronW;
-        const float widths[4] = { knobW, kHumW, knobW + 3.0f + kChevronW, knobW };
+        // the global pedals' buttons carry their icons (owner, 2026-12-21)
+        constexpr float kChevronW = 22.0f, kHumButtonW = 150.0f, kHumW = kHumButtonW + 3.0f + kChevronW;
+        constexpr float kRetuneButtonW = 46.0f;
+        const float widths[4] = { knobW, kHumW, knobW + 3.0f + kRetuneButtonW, knobW };
         const float space = std::max(0.0f, (right - left - (widths[0] + widths[1] + widths[2] + widths[3])) / 4);
         float x = left + space / 2;
         auto divider = [&](int group) {
@@ -13702,7 +13762,10 @@ private:
         const int hum = pedalSlot(kHumPedal);
         const bool humOn = fParams[slotBypassParam(hum)] < 0.5f;
         const Rect humButton { x, cy - 14.0f, kHumButtonW, 28.0f };
-        drawButton(humButton, "Hum Eliminator", humOn, theme::accent, Hit::PedalPower, kHumPedal);
+        drawButton(humButton, "", humOn, theme::accent, Hit::PedalPower, kHumPedal);
+        const Color humInk = humOn ? theme::accent : theme::text;
+        drawIcon(Icon::Hum, humButton.x + 19.0f, cy, humInk);
+        label(humButton.x + 34.0f, cy, "Hum Eliminator", humInk, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         fHumLearnAnchor = humButton;
         drawPedalChevron({ x + kHumButtonW + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kHumPedal);
         divider(1);
@@ -13712,7 +13775,7 @@ private:
         fDimControls = fParams[slotBypassParam(retune)] >= 0.5f;
         drawSideKnob(x, cy, slotParam(retune, kRetuneParamShift), "Retune", compact);
         fDimControls = false;
-        drawPedalChevron({ x + knobW + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kRetunePedal);
+        drawPedalChevron({ x + knobW + 3.0f, cy - 14.0f, kRetuneButtonW, 28.0f }, kRetunePedal, Icon::Retune);
         divider(2);
 
         drawSideKnob(x, cy, kParamOutput, "Output", compact);
@@ -13731,11 +13794,19 @@ private:
     }
 
     // The button beside a global pedal's controls that opens its popup (like the metronome's)
-    void drawPedalChevron(const Rect& r, int pedal)
+    // (with an icon before the chevron when given one: Retune's)
+    void drawPedalChevron(const Rect& r, int pedal, std::optional<Icon> icon = std::nullopt)
     {
         const bool open = fDialog == Dialog::Pedal && fPedalPopup == pedal;
+        const Color ink = open ? theme::accent : theme::text;
         drawButton(r, "", open, theme::accent, Hit::PedalPopup, pedal);
-        drawChevron(r.x + r.w / 2, r.y + r.h / 2, open ? theme::accent : theme::text);
+        if (icon)
+        {
+            drawIcon(*icon, r.x + 16.0f, r.y + r.h / 2, ink);
+            drawChevron(r.x + r.w - 11.0f, r.y + r.h / 2, ink);
+        }
+        else
+            drawChevron(r.x + r.w / 2, r.y + r.h / 2, ink);
     }
 
     // The Hum Eliminator learning (owner, 2026-12-21): a bar that pops up over its bottom bar button while it learns, fills to 100%,
