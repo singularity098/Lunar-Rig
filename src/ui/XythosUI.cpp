@@ -7024,6 +7024,29 @@ private:
         fHits.push_back({ r, kind, index });
     }
 
+    // One button split in two by a divider (owner, 2026-12-21): the icon on the left (an on/off: lit while `on`), a
+    // chevron on the right that opens a panel (in the highlight while `open`)
+    void drawSplitButton(const Rect& r, float leftW, Icon icon, bool on, bool open, Hit leftKind, int leftIndex,
+                         Hit rightKind, int rightIndex)
+    {
+        const bool hover = r.contains(fMouseX, fMouseY);
+        if (on)
+            onSurface(r, theme::accent, 6.0f);
+        else
+            surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Button, hover);
+        const float dx = std::round(r.x + leftW) + 0.5f;
+        beginPath();
+        moveTo(dx, r.y + 5.0f);
+        lineTo(dx, r.y + r.h - 5.0f);
+        strokeColor(on ? theme::accent.withAlpha(0.5f) : Color(1.0f, 1.0f, 1.0f, 0.16f));
+        strokeWidth(1.0f);
+        stroke();
+        drawIcon(icon, r.x + leftW / 2, r.y + r.h / 2, on ? theme::accent : theme::text);
+        drawChevron(r.x + leftW + (r.w - leftW) / 2, r.y + r.h / 2, on || open ? theme::accent : theme::text);
+        fHits.push_back({ { r.x, r.y, leftW, r.h }, leftKind, leftIndex });
+        fHits.push_back({ { r.x + leftW, r.y, r.w - leftW, r.h }, rightKind, rightIndex });
+    }
+
     // A small hairline "v", for buttons that open a menu or panel
     void drawChevron(float cx, float cy, const Color& color)
     {
@@ -7100,17 +7123,16 @@ private:
             break;
 
         case Icon::Metronome:
-            // the metronome (owner, 2026-12-21, M5 of ten): four beats, the first one accented
+            // the metronome (owner, 2026-12-21, N20 of the second round): four beat lights in a row like a drum
+            // machine's, the downbeat lit
             beginPath();
-            circle(cx - 7.0f, cy, 2.3f);
+            roundedRect(cx - 9.6f, cy - 2.4f, 3.8f, 4.8f, 1.0f);
             fillColor(color);
             fill();
             beginPath();
-            circle(cx - 2.3f, cy, 1.5f);
-            circle(cx + 2.3f, cy, 1.5f);
-            circle(cx + 7.0f, cy, 1.5f);
-            moveTo(cx - 9.0f, cy + 5.5f);
-            lineTo(cx - 5.0f, cy + 5.5f);
+            roundedRect(cx - 4.5f, cy - 2.4f, 3.8f, 4.8f, 1.0f);
+            roundedRect(cx + 0.7f, cy - 2.4f, 3.8f, 4.8f, 1.0f);
+            roundedRect(cx + 5.8f, cy - 2.4f, 3.8f, 4.8f, 1.0f);
             stroke();
             break;
 
@@ -7739,14 +7761,16 @@ private:
 
     // A small knob with its name above its value to its right (the bottom bar; owner, 2026-10-31). Returns its width.
     // Compact (a narrow bottom bar): a smaller dial and text.
-    float drawSideKnob(float x, float cy, uint32_t index, const char* name, bool compact = false)
+    // (`value` instead of the knob's value, `textW` for a longer name than the usual room)
+    float drawSideKnob(float x, float cy, uint32_t index, const char* name, bool compact = false,
+                       const char* value = nullptr, float textW = 0.0f)
     {
         const float r = compact ? 11.0f : 14.0f, gap = compact ? 9.0f : 14.0f, size = compact ? 10.0f : 12.0f;
         drawKnobDial(x + r + 4.0f, cy, r, index);
         const float tx = x + 2 * r + gap;
         label(tx, cy - 8.0f, name, theme::textDim, size, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(tx, cy + 9.0f, valueText(index).c_str(), theme::text, size, ALIGN_LEFT | ALIGN_MIDDLE);
-        const float width = 2 * r + gap + (compact ? 46.0f : 62.0f);
+        label(tx, cy + 9.0f, value ? value : valueText(index).c_str(), theme::text, size, ALIGN_LEFT | ALIGN_MIDDLE);
+        const float width = 2 * r + gap + std::max(textW, compact ? 46.0f : 62.0f);
         fHits.push_back({ { x - 2.0f, cy - r - 8.0f, width + 4.0f, 2 * r + 16.0f }, Hit::Knob, static_cast<int>(index) });
         return width;
     }
@@ -8531,15 +8555,14 @@ private:
 
         // Metronome: on/off, flashing on every beat, and ▾ for its panel
         const bool running = fParams[kParamMetronome] >= 0.5f;
-        const Rect metro { anchor.x - 4 * step - 30.0f, by, iw, bh };
-        drawIconButton(metro, Icon::Metronome, running, Hit::Toggle, kParamMetronome);
+        // (owner, 2026-12-21: one button split in two, on/off on the left, the panel on the right; lit like the
+        // tuner's and looper's, its beat a faint flash of the highlight, no longer a bright white one)
+        const Rect metro { anchor.x - 4 * step - 30.0f, by, iw + 28.0f, bh };
+        drawSplitButton(metro, iw, Icon::Metronome, running, fMetroPanel, Hit::Toggle, kParamMetronome,
+                        Hit::MetroPanel, 0);
         const float pulse = beatPulse();
         if (running && pulse > 0.0f)
-            fillRect(metro.x, metro.y, metro.w, metro.h, Color(255, 255, 255, 0.35f * pulse), 6.0f);
-        const Rect metroPanel { metro.x + metro.w + 2.0f, by, 26.0f, bh };
-        drawButton(metroPanel, "", fMetroPanel, theme::accent, Hit::MetroPanel, 0);
-        drawChevron(metroPanel.x + metroPanel.w / 2, metroPanel.y + metroPanel.h / 2,
-                    fMetroPanel ? theme::accent : theme::text);
+            fillRect(metro.x, metro.y, iw, metro.h, theme::accent.withAlpha(0.14f * pulse), 6.0f);
 
         // a new release: after Redo (not during MIDI learn, which shows its message there), up to the metronome
         if (const std::optional<std::string> update = availableUpdate(); update && fLearnParam < 0)
@@ -13456,10 +13479,21 @@ private:
         const float left = 116.0f + meterW + 16.0f, right = outX - 16.0f;
         const bool compact = right - left < 640.0f;
         const float knobW = compact ? 77.0f : 104.0f; // drawSideKnob()'s width
-        // the global pedals' buttons carry their icons (owner, 2026-12-21)
-        constexpr float kChevronW = 22.0f, kHumButtonW = 150.0f, kHumW = kHumButtonW + 3.0f + kChevronW;
-        constexpr float kRetuneButtonW = 46.0f;
-        const float widths[4] = { knobW, kHumW, knobW + 3.0f + kRetuneButtonW, knobW };
+        // the global pedals (owner, 2026-12-21: made alike): a knob with the pedal's name over its value, and a button
+        // with its icon and a chevron. The Hum Eliminator's knob is its Amount and shows On/Off (its value while
+        // turned), its button split: the icon switches it on and off (on, it learns afresh), the chevron opens its
+        // popup. Retune's button opens its popup, lit while it shifts.
+        constexpr float kRetuneButtonW = 46.0f, kHumButtonW = 56.0f, kHumIconW = 30.0f;
+        const char* const humName = "Hum Eliminator";
+        float humTextW = 0.0f;
+        {
+            fontSize(compact ? 10.0f : 12.0f);
+            Rectangle<float> bounds;
+            humTextW = textBounds(0, 0, humName, nullptr, bounds) + 6.0f;
+        }
+        const float humKnobW = (compact ? 2 * 11.0f + 9.0f : 2 * 14.0f + 14.0f)
+                               + std::max(humTextW, compact ? 46.0f : 62.0f);
+        const float widths[4] = { knobW, humKnobW + 3.0f + kHumButtonW, knobW + 3.0f + kRetuneButtonW, knobW };
         const float space = std::max(0.0f, (right - left - (widths[0] + widths[1] + widths[2] + widths[3])) / 4);
         float x = left + space / 2;
         auto divider = [&](int group) {
@@ -13476,17 +13510,18 @@ private:
         drawSideKnob(x, cy, kParamInput, "Input", compact);
         divider(0);
 
-        // the Hum Eliminator: on/off (switching it on learns the hum afresh), and its popup, which has Learn
-        // (owner, 2026-12-21)
         const int hum = pedalSlot(kHumPedal);
         const bool humOn = fParams[slotBypassParam(hum)] < 0.5f;
-        const Rect humButton { x, cy - 14.0f, kHumButtonW, 28.0f };
-        drawButton(humButton, "", humOn, theme::accent, Hit::PedalPower, kHumPedal);
-        const Color humInk = humOn ? theme::accent : theme::text;
-        drawIcon(Icon::Hum, humButton.x + 19.0f, cy, humInk);
-        label(humButton.x + 34.0f, cy, "Hum Eliminator", humInk, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const uint32_t humAmount = slotParam(hum, kHumParamAmount);
+        const std::string humValue = fDragParam == static_cast<int>(humAmount) ? valueText(humAmount)
+                                                                               : std::string(humOn ? "On" : "Off");
+        fDimControls = !humOn;
+        drawSideKnob(x, cy, humAmount, humName, compact, humValue.c_str(), humTextW);
+        fDimControls = false;
+        const Rect humButton { x + humKnobW + 3.0f, cy - 14.0f, kHumButtonW, 28.0f };
+        drawSplitButton(humButton, kHumIconW, Icon::Hum, humOn, fDialog == Dialog::Pedal && fPedalPopup == kHumPedal,
+                        Hit::PedalPower, kHumPedal, Hit::PedalPopup, kHumPedal);
         fHumLearnAnchor = humButton;
-        drawPedalChevron({ x + kHumButtonW + 3.0f, cy - 14.0f, kChevronW, 28.0f }, kHumPedal);
         divider(1);
 
         // Retune: its knob, and its popup
@@ -13494,7 +13529,8 @@ private:
         fDimControls = fParams[slotBypassParam(retune)] >= 0.5f;
         drawSideKnob(x, cy, slotParam(retune, kRetuneParamShift), "Retune", compact);
         fDimControls = false;
-        drawPedalChevron({ x + knobW + 3.0f, cy - 14.0f, kRetuneButtonW, 28.0f }, kRetunePedal, Icon::Retune);
+        drawPedalChevron({ x + knobW + 3.0f, cy - 14.0f, kRetuneButtonW, 28.0f }, kRetunePedal, Icon::Retune,
+                         retuneShifting());
         divider(2);
 
         drawSideKnob(x, cy, kParamOutput, "Output", compact);
@@ -13512,13 +13548,28 @@ private:
         }
     }
 
+    // Retune is on and shifting: a semitone or more, or half a cent of Fine
+    bool retuneShifting() const
+    {
+        const int retune = pedalSlot(kRetunePedal);
+        if (fParams[slotBypassParam(retune)] >= 0.5f)
+            return false;
+        auto real = [&](int param) {
+            const uint32_t index = slotParam(retune, param);
+            const ParamSpec* spec = slotSpec(index);
+            return spec ? spec->toValue(fParams[index]) : 0.0f;
+        };
+        return std::fabs(real(kRetuneParamShift)) >= 0.5f || std::fabs(real(kRetuneParamFine)) >= 0.5f;
+    }
+
     // The button beside a global pedal's controls that opens its popup (like the metronome's)
     // (with an icon before the chevron when given one: Retune's)
-    void drawPedalChevron(const Rect& r, int pedal, std::optional<Icon> icon = std::nullopt)
+    // (lit while `lit`, like the tuner's and looper's buttons: Retune while it shifts)
+    void drawPedalChevron(const Rect& r, int pedal, std::optional<Icon> icon = std::nullopt, bool lit = false)
     {
         const bool open = fDialog == Dialog::Pedal && fPedalPopup == pedal;
-        const Color ink = open ? theme::accent : theme::text;
-        drawButton(r, "", open, theme::accent, Hit::PedalPopup, pedal);
+        const Color ink = open || lit ? theme::accent : theme::text;
+        drawButton(r, "", open || lit, theme::accent, Hit::PedalPopup, pedal);
         if (icon)
         {
             drawIcon(*icon, r.x + 16.0f, r.y + r.h / 2, ink);
