@@ -401,6 +401,20 @@ const std::map<std::string, Draw>& drawings()
              }
          } },
         { "eq.parametric", bumpAndDip },
+        { "singlecoil", [](Builder& b) { // a humbucker's two coils becoming one narrow coil
+             b.rect(26, 84, 56, 94);
+             b.rect(26, 102, 56, 112);
+             for (int k = 0; k < 3; ++k)
+             {
+                 b.dot(33.0f + 8.0f * k, 89, 2.0f);
+                 b.dot(33.0f + 8.0f * k, 107, 2.0f);
+             }
+             b.polyline({ { 62, 98 }, { 74, 98 } });
+             b.arrowhead(74, 98, 1, 0, 6.0f);
+             b.rect(82, 93, 102, 103);
+             for (int k = 0; k < 3; ++k)
+                 b.dot(87.0f + 5.0f * k, 98, 1.6f);
+         } },
 
         // Modulation
         { "chorus", [](Builder& b) { // two voices drifting across each other

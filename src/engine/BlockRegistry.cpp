@@ -18,6 +18,7 @@
 #include "engine/blocks/DriveBlocks.hpp"
 #include "engine/blocks/EchoBlocks.hpp"
 #include "engine/blocks/EqBlocks.hpp"
+#include "engine/blocks/PickupSwapBlock.hpp"
 #include "engine/blocks/FilterBlock.hpp"
 #include "engine/blocks/FlangerBlock.hpp"
 #include "engine/blocks/GateBlock.hpp"
@@ -119,6 +120,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kGraphicEq10BlockDescriptor,
         &kGraphicEq15BlockDescriptor,
         &kParametricEqBlockDescriptor,
+        &kPickupSwapBlockDescriptor,
         &kAcousticBlockDescriptor,
         &kChorusBlockDescriptor,
         &kFlangerBlockDescriptor,

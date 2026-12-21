@@ -382,6 +382,7 @@ def pedal_spec(mid, rnd, colour, glyph, family="compact", n=3, light=False):
 # block types whose pedal the owner asked for in a particular look, over the random one: finish, paint, knob
 TYPE_LOOKS = {
     "gate": dict(finish="satin", paint="0e0e10", knob="soft"),   # owner, 2026-12-11: black, not shiny like chrome
+    "singlecoil": dict(finish="satin", paint="0e0e10", knob="soft", light=False),   # owner, 2026-12-21: black
     "eq.graphic15": dict(finish="blacksteel", paint="ffffff"),   # a rack panel: dark metal (the gloss caught a band of
                                                                   # light right across it)
 }
@@ -427,7 +428,9 @@ def pedal_specs():
         colour = neon(ref[t]) if isinstance(ref.get(t), str) else rnd.choice(NEONS)
         fam = p["family"] if p["family"] in gp.TREADLES else rnd.choice(["compact"] * 5 + ["barrow", "wedge"])
         n = p["n"] if p["family"] in gp.TREADLES else max(1, min(p["n"], 3))
-        spec = pedal_spec(mid, rnd, colour, glyphs.get(t), fam, n, light=rnd.random() < 0.12)
+        light = rnd.random() < 0.12
+        light = TYPE_LOOKS.get(t, {}).get("light", light)   # a look that asks for a dark pedal gets its neon unpainted
+        spec = pedal_spec(mid, rnd, colour, glyphs.get(t), fam, n, light=light)
         spec["type"] = t
         if t in DI_KNOBS:
             di_look(spec, mid)
