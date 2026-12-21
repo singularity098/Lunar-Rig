@@ -16,7 +16,7 @@ hands the plugin, and the audio engine under any sequence of host events.
 | `sample_audio` | the Sampler's decoders (`SampleDecoder`: WAV, AIFF, FLAC, Ogg FLAC and MP3), then its pitch finder | no crash; finite mono audio within the limits of length, rate and channels |
 | `sample_archive` | the Sampler's sample browser on a zip or MPC expansion (entry names; zipped by the target), every level of it | listed items are plain names inside the archive; up and down agree |
 | `ir_wav` | an IR file loaded by the IR block (and as a Sampler's sample), then audio through it | no crash; a loaded IR outputs finite audio |
-| `hum_profile` | the Hum Eliminator's saved hum (a project's `learnt` config, or a saved hum profile file), taken by a block, then audio through it | no crash; finite output; what it saves again is taken again |
+| `hum_profile` | the Hum Eliminator's saved hum (a project's `learnt` config, or a saved hum profile file, stacked ones too), taken by a block, then audio through it, and stacked onto itself | no crash; finite output; what it saves again is taken again |
 | `nam_model` | a `.nam` file: `describeNamFile()`, then loaded by the NAM block and run | no crash |
 | `image` | the WebP decoder, the user image check | no crash; pixel buffer matches the size |
 | `stb_image` | `decodeRaster()`: the PNG and JPEG decoder (a current stb_image) the UI shows images with | no crash, no out-of-bounds access; sizes within the limits |

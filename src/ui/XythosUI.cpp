@@ -304,6 +304,7 @@ enum class Hit {
     HumProfileStep, // the arrows beside it: index = position in the chain, `value` -1 the profile before, +1 after
     HumProfileRow,  // Hum Profiles: index = profile in fHumProfiles, loaded into the block
     HumProfileDelete, // index = profile in fHumProfiles: the first click asks, the second deletes
+    HumProfileStack,  // index = profile in fHumProfiles: what the block has learned stacked onto it (another pickup)
     HumProfileSave, // Hum Profiles: saves what the block has learnt under the typed name
     ClearDefaults,  // ... and Clear Default: index = position in the chain
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
@@ -1868,7 +1869,7 @@ protected:
                     fHumDeleteArmed.clear();
                     if (!deleteHumProfile(humProfilesDir(), entry.path))
                         showToast("Couldn't delete the hum profile " + entry.name);
-                    fHumProfiles = listHumProfiles(humProfilesDir());
+                    refreshHumProfiles();
                 }
                 repaint();
             }
@@ -1876,6 +1877,14 @@ protected:
 
         case Hit::HumProfileSave:
             requestHumProfileSave();
+            return true;
+
+        case Hit::HumProfileStack:
+            if (hit->index >= 0 && hit->index < static_cast<int>(fHumProfiles.size()))
+            {
+                const HumProfileEntry entry = fHumProfiles[static_cast<size_t>(hit->index)];
+                requestHumProfileStack(entry);
+            }
             return true;
 
         case Hit::SamplerStep:
@@ -2451,7 +2460,8 @@ protected:
         if (fHumSavePending && std::chrono::steady_clock::now() - fHumSaveAt > std::chrono::seconds(5))
         {
             fHumSavePending = false;
-            showToast("The hum profile couldn't be saved: the plugin didn't answer.");
+            showToast(fHumSaveStack ? "The hum profile couldn't be stacked: the plugin didn't answer."
+                                    : "The hum profile couldn't be saved: the plugin didn't answer.");
         }
         if (fRetiredLooper)
         {
@@ -3767,9 +3777,32 @@ private:
         return it != config.end() && it->is_string() ? it->get<std::string>() : std::string();
     }
 
-    void openHumProfiles()
+    // The saved profiles, and how many pickups each holds
+    void refreshHumProfiles()
     {
         fHumProfiles = listHumProfiles(humProfilesDir());
+        fHumProfileLayers.clear();
+        for (const HumProfileEntry& entry : fHumProfiles)
+        {
+            const std::optional<std::string> text = readFile(pathFromUtf8(entry.path));
+            const std::optional<nlohmann::json> learnt = text ? decodeHumProfile(*text) : std::nullopt;
+            fHumProfileLayers.push_back(learnt ? humProfileLayers(*learnt) : 0);
+        }
+    }
+
+    // How many pickups' hums the global Hum Eliminator's profile holds (1 unless stacked), 0 if it has none
+    int humLayers() const
+    {
+        const nlohmann::json& config = fPedalBlocks[kHumPedal].config;
+        if (!config.is_object())
+            return 0;
+        const auto it = config.find(kLearntKey);
+        return it != config.end() ? humProfileLayers(*it) : 0;
+    }
+
+    void openHumProfiles()
+    {
+        refreshHumProfiles();
         fHumDeleteArmed.clear();
         fFields[kFieldHumProfileName] = humProfile();
         openDialog(Dialog::HumProfiles);
@@ -3787,23 +3820,32 @@ private:
             showToast("Couldn't read the hum profile " + entry.name + ": it isn't a Xythos hum profile");
             return;
         }
+        takeHumLearnt(*learnt, entry.name);
+        const int layers = humProfileLayers(*learnt);
+        showToast(layers > 1 ? "Loaded the hum profile " + entry.name + " (" + std::to_string(layers) + " pickups)"
+                             : "Loaded the hum profile " + entry.name);
+        repaint();
+    }
+
+    // A profile's learnt into the global Hum Eliminator, under its name: a new kProfileStampKey makes the engine make
+    // the block again, so it takes it
+    void takeHumLearnt(const nlohmann::json& learnt, const std::string& name)
+    {
         nlohmann::json& config = humConfig();
         const int stamp = jsonInt<int>(config, kProfileStampKey, 0);
-        config[kLearntKey] = *learnt;
-        config[kProfileKey] = entry.name;
+        config[kLearntKey] = learnt;
+        config[kProfileKey] = name;
         config[kProfileStampKey] = stamp >= 1000000 ? 1 : stamp + 1;
         const int slot = pedalSlot(kHumPedal);
         // a profile is for the mains it was learned at: the block ignores one for the other
-        if (const double mains = humProfileMains(*learnt); mains > 0.0)
+        if (const double mains = humProfileMains(learnt); mains > 0.0)
             setNormalized(slotParam(slot, kHumParamMains), mains == 50.0 ? 1.0f : 0.0f, true);
         // and kept as saved (owner, 2026-12-20): Hold, so nothing between notes changes it; Learn retrains
         setNormalized(slotParam(slot, kHumParamLearning), 1.0f, true);
         sendChain();
-        fFields[kFieldHumProfileName] = entry.name;
+        fFields[kFieldHumProfileName] = name;
         if (fFocusedField == kFieldHumProfileName)
-            fEdit.setText(entry.name);
-        showToast("Loaded the hum profile " + entry.name);
-        repaint();
+            fEdit.setText(name);
     }
 
     // The arrows beside Profile…: the profile before or after the current one, by name
@@ -3839,6 +3881,34 @@ private:
         }
         fHumSaveName = name.substr(name.find_first_not_of(" \t"));
         fHumSaveName.erase(fHumSaveName.find_last_not_of(" \t") + 1);
+        fHumSaveStack = false;
+        requestLearntExport();
+    }
+
+    // Stack (owner, 2026-12-21: "train one, and then stack training of another ... then both pickup positions are
+    // covered"): asks the DSP for what the Hum Eliminator has learned, and finishHumProfileSave() adds it to the
+    // profile as another pickup's hum (stackHumLearnt(): one layer per pickup, the block using the one it hears)
+    void requestHumProfileStack(const HumProfileEntry& entry)
+    {
+        if (fInstanceId == 0)
+        {
+            showToast("The hum profile couldn't be stacked: the plugin hasn't reported in yet.");
+            return;
+        }
+        if (fParams[slotMeterParam(pedalSlot(kHumPedal))] < 99.5f)
+        {
+            showToast("Nothing learned to stack yet: switch to the other pickup, press Learn, don't play until the "
+                      "Learned meter is full, then Stack.");
+            return;
+        }
+        fHumSaveName = entry.name;
+        fHumStackPath = entry.path;
+        fHumSaveStack = true;
+        requestLearntExport();
+    }
+
+    void requestLearntExport()
+    {
         fHumSaveRequest = (static_cast<uint32_t>(fParams[kParamLearntExport] + 0.5f) / kLearntExportSlots + 1) % 131071u;
         if (fHumSaveRequest == 0)
             fHumSaveRequest = 1;
@@ -3861,7 +3931,14 @@ private:
         nlohmann::json learnt = bytes ? nlohmann::json::parse(*bytes, nullptr, false) : nlohmann::json();
         if (!learnt.is_object())
         {
-            showToast("No hum learned to save yet: let it hear the pickup without playing until the Learned meter is full, then save again.");
+            showToast(fHumSaveStack
+                          ? "No hum learned to stack yet: let it hear the pickup without playing until the Learned meter is full, then stack again."
+                          : "No hum learned to save yet: let it hear the pickup without playing until the Learned meter is full, then save again.");
+            return;
+        }
+        if (fHumSaveStack)
+        {
+            finishHumProfileStack(learnt);
             return;
         }
         const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fHumSaveName);
@@ -3875,8 +3952,50 @@ private:
         config[kProfileKey] = fHumSaveName;
         config[kLearntKey] = std::move(learnt);
         sendChain();
-        fHumProfiles = listHumProfiles(humProfilesDir());
+        refreshHumProfiles();
         showToast("Saved the hum profile " + fHumSaveName);
+        repaint();
+    }
+
+    // What the block has learned, onto the profile fHumStackPath: saved there, and the stacked profile loaded
+    void finishHumProfileStack(const nlohmann::json& learnt)
+    {
+        const std::optional<std::string> text = readFile(pathFromUtf8(fHumStackPath));
+        const std::optional<nlohmann::json> base = text ? decodeHumProfile(*text) : std::nullopt;
+        if (!base)
+        {
+            showToast("Couldn't read the hum profile " + fHumSaveName + ": it isn't a Xythos hum profile");
+            return;
+        }
+        const HumStack stack = stackHumLearnt(*base, learnt);
+        switch (stack.error)
+        {
+        case HumStack::Error::None:
+            break;
+        case HumStack::Error::Invalid:
+            showToast("Couldn't stack onto " + fHumSaveName + ": the profile or what was learned doesn't check out");
+            return;
+        case HumStack::Error::Mains:
+            showToast("Couldn't stack onto " + fHumSaveName + ": it was learned at the other mains frequency (Mains)");
+            return;
+        case HumStack::Error::Full:
+            showToast("Couldn't stack onto " + fHumSaveName + ": a profile holds at most "
+                      + std::to_string(kHumMaxLayers) + " pickups");
+            return;
+        }
+        const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fHumSaveName);
+        if (!path || !saveHumProfile(*path, fHumSaveName, stack.learnt))
+        {
+            showToast("The hum profile " + fHumSaveName + " couldn't be saved in " + shortenHomePath(pathToUtf8(humProfilesDir())));
+            return;
+        }
+        takeHumLearnt(stack.learnt, fHumSaveName);
+        refreshHumProfiles();
+        const std::string pickups = std::to_string(stack.layers) + (stack.layers == 1 ? " pickup" : " pickups");
+        if (stack.added > 0)
+            showToast("Stacked onto " + fHumSaveName + ": it covers " + pickups + " now");
+        else
+            showToast(fHumSaveName + " already had this pickup's hum: updated it (" + pickups + ")");
         repaint();
     }
 
@@ -7181,7 +7300,8 @@ private:
                      "name (\"Boden 7 Neck\") in the hum-profiles folder of the settings folder. Load the one for the "
                      "guitar and pickup you're playing and it takes the hum away at once, with nothing to learn: "
                      "loading one sets Learning to Hold, so it stays exactly as it was saved. To make or retrain one: "
-                     "press Learn, don't play until the Learned meter is full, then open this and Save under its name." };
+                     "press Learn, don't play until the Learned meter is full, then open this and Save under its name. "
+                     "For a guitar with several pickup positions, Stack adds each position's hum to one profile." };
         case Hit::HumProfileStep:
             return { hit.value < 0.0f ? "Previous profile" : "Next profile",
                      hit.value < 0.0f ? "Loads the hum profile before this one (by name), without opening the list."
@@ -7191,6 +7311,14 @@ private:
         case Hit::HumProfileDelete:
             return { "Delete", "Deletes this hum profile's file. Click again to confirm. Blocks that loaded it keep "
                                "what it held." };
+        case Hit::HumProfileStack:
+            return { "Stack",
+                     "Adds what the Hum Eliminator has learned now to this profile, as another pickup's hum, so one "
+                     "profile covers both (up to six pickups). Save one pickup's "
+                     "profile first; then switch to the next pickup, press Learn, don't play until the Learned meter is "
+                     "full, and click Stack on that profile. Once loaded, it uses the hum of the pickup you've switched "
+                     "to, changing over within about a second of not playing. Learning the same pickup again updates "
+                     "its hum instead of adding it twice." };
         case Hit::HumProfileSave:
             return { "Save", "Saves what the Hum Eliminator has learned now under the name typed, replacing a profile with the "
                              "same name." };
@@ -12382,16 +12510,28 @@ private:
                   13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             const bool armed = entry.path == fHumDeleteArmed;
             const Rect del { r.x + r.w - 92.0f, r.y + 5.0f, 84.0f, r.h - 10.0f };
+            const Rect stack { del.x - 92.0f, del.y, 84.0f, del.h };
+            const int layers = i < static_cast<int>(fHumProfileLayers.size()) ? fHumProfileLayers[static_cast<size_t>(i)] : 0;
+            if (layers > 1)
+            {
+                const std::string count = std::to_string(layers) + " pickups";
+                label(stack.x - 10.0f, r.y + r.h / 2, count.c_str(), theme::textDim, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            }
             if (armed || hover)
+            {
+                drawButton(stack, "Stack", false, theme::accent, Hit::HumProfileStack, i);
                 drawButton(del, armed ? "Delete?" : "Delete", armed, theme::bad, Hit::HumProfileDelete, i);
+            }
             const float top = std::max(r.y, listY), bottom = std::min(r.y + r.h, listY + listH);
             if (bottom > top)
             {
-                fHits.push_back({ { r.x, top, r.w - 100.0f, bottom - top }, Hit::HumProfileRow, i });
+                fHits.push_back({ { r.x, top, r.w - 192.0f, bottom - top }, Hit::HumProfileRow, i });
                 if (armed || hover)
-                    fHits.push_back({ { del.x, std::max(del.y, listY), del.w,
-                                        std::min(del.y + del.h, listY + listH) - std::max(del.y, listY) },
-                                      Hit::HumProfileDelete, i });
+                {
+                    const float y0 = std::max(del.y, listY), y1 = std::min(del.y + del.h, listY + listH);
+                    fHits.push_back({ { stack.x, y0, stack.w, y1 - y0 }, Hit::HumProfileStack, i });
+                    fHits.push_back({ { del.x, y0, del.w, y1 - y0 }, Hit::HumProfileDelete, i });
+                }
             }
         }
         restore();
@@ -12442,8 +12582,10 @@ private:
         label(x + 24.0f, row + 22.0f,
               fitText("To retrain: close this, press Learn, don't play until the meter is full, and Save again.", w - 48.0f).c_str(),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(x + 20.0f, y + h - 20.0f, "Click a profile to load it into the Hum Eliminator. Delete asks again.", theme::textDim,
-              11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(x + 20.0f, y + h - 20.0f,
+              fitText("Click a profile to load it. Stack adds what it has learned now to that profile: another pickup's hum.",
+                      w - 40.0f).c_str(),
+              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
     // The saved presets, by folder: click one to load it; Default marks the one new plugin instances start with
@@ -13688,8 +13830,10 @@ private:
             drawButton(button, "Profile…", !profile.empty(), theme::accent, Hit::HumProfile, 0);
             drawStepArrows(button, Hit::HumProfileStep, 0, true, true);
             buttonsX = button.x;
+            const int layers = humLayers();
             detail = (profile.empty() ? std::string("No profile: Profile… saves what it has learned")
-                                      : "Profile: " + profile)
+                                      : "Profile: " + profile
+                          + (layers > 1 ? " (" + std::to_string(layers) + " pickups, stacked)" : std::string()))
                    + "  ·  " + detail;
         }
         fontSize(11.0f);
@@ -13850,6 +13994,9 @@ private:
     bool fHumSavePending = false;             // asked the DSP for what the block has learnt (Learnt Export)
     uint32_t fHumSaveRequest = 0;
     std::string fHumSaveName;
+    bool fHumSaveStack = false;               // the export is for Stack: onto the profile fHumStackPath
+    std::string fHumStackPath;
+    std::vector<int> fHumProfileLayers;       // how many pickups each of fHumProfiles holds
     std::chrono::steady_clock::time_point fHumSaveAt {};
     std::string fSampleLocation, fSampleLastLocation;
     std::vector<SampleBrowserItem> fSampleItems;

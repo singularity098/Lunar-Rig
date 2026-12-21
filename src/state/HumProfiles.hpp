@@ -17,6 +17,7 @@ namespace xythos {
 // (Block::learnt(), the hum of one pickup) saved under a name, one file each in hum-profiles/ in the config dir, to
 // be loaded into any Hum Eliminator later. A file is
 //   { "format": "xythos-hum-profile", "version": 1, "name": "Boden 7 Neck", "learnt": { ...Block::learnt()... } }
+// A stacked profile (2026-12-21) holds several pickups' hums: its learnt part has the others under "stack".
 // The learnt part is checked by the block when it takes it (profileFromJson() in HumEliminatorBlock.cpp).
 
 std::filesystem::path humProfilesDir();
@@ -42,6 +43,11 @@ std::optional<nlohmann::json> decodeHumProfile(const std::string& text);
 
 // The mains frequency (50 or 60) a learnt part was learnt at, or 0 if it doesn't say
 double humProfileMains(const nlohmann::json& learnt);
+
+// How many pickups' hums a learnt part holds: 1, more for a stacked profile (owner, 2026-12-21; its "stack", the
+// layers after the first: stackHumLearnt() in HumEliminatorBlock.hpp), 0 if it has no hum. The envelope only, for
+// showing; the block checks the rest.
+int humProfileLayers(const nlohmann::json& learnt);
 
 // Writes and deletes a profile file inside `dir` (a path elsewhere is refused)
 bool saveHumProfile(const std::filesystem::path& file, const std::string& name, const nlohmann::json& learnt);

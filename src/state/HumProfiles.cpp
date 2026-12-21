@@ -114,6 +114,14 @@ double humProfileMains(const nlohmann::json& learnt)
     return mains == 50.0f ? 50.0 : mains == 60.0f ? 60.0 : 0.0;
 }
 
+int humProfileLayers(const nlohmann::json& learnt)
+{
+    if (!learnt.is_object() || !learnt.contains("channels"))
+        return 0;
+    const auto it = learnt.find("stack");
+    return it != learnt.end() && it->is_array() ? 1 + static_cast<int>(std::min<size_t>(it->size(), 1000)) : 1;
+}
+
 bool saveHumProfile(const fs::path& file, const std::string& name, const nlohmann::json& learnt)
 {
     if (!learnt.is_object())

@@ -22,6 +22,31 @@ constexpr const char* kHumBurstsKey = "bursts";
 // Seconds of quiet a fresh hum is learnt from before it counts as learnt (and Hold holds it)
 constexpr double kHumLearnSeconds = 4.0;
 
+// Stacked profiles (owner, 2026-12-21: one profile for every pickup position): a saved hum may hold up to this many
+// pickups' hums, each a layer; the block uses the layer that matches the hum it hears, changing over while nothing
+// plays (half a second or so after a pickup switch). A stacked profile is never changed by learning (Learning acts as
+// Hold); Learn forgets every layer and learns one afresh.
+constexpr int kHumMaxLayers = 6;
+// How alike in shape (normalized correlation at the best shift) two layers' hums must be to count as the same pickup
+constexpr double kHumSameLayer = 0.95;
+
+struct HumStack {
+    enum class Error { None, Invalid, Mains, Full };
+    nlohmann::json learnt; // the stacked hum, null on an error
+    int layers = 0;        // how many it holds
+    int added = 0;         // add's layers that were new
+    int replaced = 0;      // and the ones that replaced a layer of base's (the same pickup's hum, learnt again)
+    Error error = Error::None;
+};
+
+// base's layers, then add's (both a Block::learnt() of the Hum Eliminator's or a profile's learnt part); a layer of
+// add's with the same hum as one of base's replaces it. Invalid if either doesn't check out, Mains if they were learnt
+// at different mains, Full past kHumMaxLayers. Not real-time.
+HumStack stackHumLearnt(const nlohmann::json& base, const nlohmann::json& add);
+
+// How many pickups' hums a learnt holds (0 if it doesn't check out)
+int humLearntLayers(const nlohmann::json& learnt);
+
 enum HumEliminatorParam {
     kHumParamAmount, // %: how much of the learnt hum is taken away
     kHumParamAdapt,  // s: how fast the learnt hum follows changes while you're not playing
