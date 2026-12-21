@@ -1,5 +1,5 @@
 ### Xythos
-- Named Xythos (owner, 2026-10-29; was NAMsayin), and hosts list its developer as Xythos too (was the owner's username). Its logo is the owner's pick from 36 concepts: a glowing violet crop circle (six satellites growing in size, like six strings) left of the wordmark, thin geometric letters (the moon on the O was removed at the owner's request, 2026-10-29). It's shown big in the top bar
+- Named Xythos (owner, 2026-10-29; was NAMsayin), and hosts list its developer as Lunar Magma (owner, 2026-12-21; was Xythos). Its logo is the owner's pick from 36 concepts: a glowing violet crop circle (six satellites growing in size, like six strings) left of the wordmark, thin geometric letters (the moon on the O was removed at the owner's request, 2026-10-29). It's shown big in the top bar
 - An LV2/VST3 plugin (and AU on macOS) written in C++ using DPF and NeuralAmpModelerCore (no standalone application for now)
 - The plugin is ultra-light, fast, and snappy
 - Zero latency by default: latency (plugin delay compensation, PDC) is only introduced by blocks that require it, and is reported to the host
@@ -12,6 +12,7 @@
 - The interface can be resized and scales for high DPI displays
 - Small screens (owner, 2026-11-07): below its smallest layout (900 × 560) the window can shrink to 40% of it, and the whole UI scales down evenly to fit instead of cramping. Status: built (Architecture 7)
 - Free, open source software under the MIT license
+- An About dialog, out of the way in Settings, with the version, the license and the logo of Lunar Magma, the name the owner publishes this software under (owner, 2026-12-21). Status: built
 - Supports NAM A1 and A2
   - A2 is the 2026 NAM architecture; one A2 file can run in Full or Lite (lower CPU) mode
 - Supports an IR cab loader

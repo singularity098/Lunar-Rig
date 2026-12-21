@@ -3,7 +3,7 @@
 
 #pragma once
 
-#define DISTRHO_PLUGIN_BRAND   "Xythos"
+#define DISTRHO_PLUGIN_BRAND   "Lunar Magma"
 #define DISTRHO_PLUGIN_NAME    "Xythos"
 #define DISTRHO_PLUGIN_URI     "https://github.com/singularity098/xythos"
 #define DISTRHO_PLUGIN_CLAP_ID "com.github.singularity098.xythos"

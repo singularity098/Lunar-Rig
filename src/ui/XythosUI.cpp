@@ -8,6 +8,7 @@
 #include "BlockGlyphs.hpp"
 #include "BackgroundImage.hpp"
 #include "LogoImage.hpp"
+#include "LunarMagma.hpp"
 #include "BlockImages.hpp"
 #include "RasterImage.hpp"
 #include "WebpImage.hpp"
@@ -276,6 +277,7 @@ enum class Hit {
     SettingsTheme,  // index = position in ink::themes()
     SettingsUpdates, // the update check on/off
     SettingsTouch,  // touch mode on/off
+    OpenAbout,      // the About dialog, from Settings
     SettingsEmbed,  // exported presets embed their files on/off (owner, 2026-12-11: was in the preset menu)
     UpdateOpen,     // the update banner: open the release page
     UpdateDismiss,  // the update banner's ×: hide it for this version
@@ -414,7 +416,7 @@ constexpr int looperFieldParam(int field)
 // heads (NAM amps)
 enum class PhotoKind { Cab, Pedal, Amp };
 
-enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal };
+enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal, About };
 
 // What a file picked in the file browser is for
 enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop,
@@ -993,6 +995,8 @@ protected:
             drawHumProfilesDialog();
         else if (fDialog == Dialog::Pedal)
             drawPedalPopup();
+        else if (fDialog == Dialog::About)
+            drawAboutDialog();
         drawHelp();
         drawHumLearning(); // over the tooltip its button shows (owner, 2026-12-21)
         drawTouchRing();
@@ -1562,6 +1566,10 @@ protected:
 
         case Hit::OpenSettings:
             openDialog(Dialog::Settings);
+            return true;
+
+        case Hit::OpenAbout:
+            openDialog(Dialog::About);
             return true;
 
         case Hit::SettingsChoose: {
@@ -4882,6 +4890,13 @@ private:
             repaint();
             return;
         }
+        if (fDialog == Dialog::About)
+        {
+            // back to Settings, where it was opened
+            fDialog = Dialog::Settings;
+            repaint();
+            return;
+        }
         fPedalPopup = -1;
         fDialog = Dialog::None;
         repaint();
@@ -7616,6 +7631,8 @@ private:
             return { "Hide",
                      "Hides this notice until there's an even newer version. To stop checking altogether, turn off "
                      "Check for updates in the settings." };
+        case Hit::OpenAbout:
+            return { "About Xythos", "Shows Xythos's version, who makes it and its license." };
         case Hit::SettingsTouch:
             return { "Touch Mode",
                      "For a touchscreen, such as one on a pedalboard. Hold a finger on something to do what a "
@@ -13408,6 +13425,104 @@ private:
 
         label(x + 24.0f, y + h - 18.0f, shortenHomePath(pathToUtf8(Settings::defaultPath())).c_str(), theme::textDim, 10.0f,
               ALIGN_LEFT | ALIGN_MIDDLE);
+        drawButton({ x + w - 24.0f - 104.0f, y + h - 34.0f, 104.0f, 24.0f }, "About Xythos", false, theme::accent,
+                   Hit::OpenAbout, 0);
+    }
+
+    // What Xythos is, its version, who makes it (Lunar Magma) and its license (owner, 2026-12-21); from Settings, and
+    // closing it goes back there
+    void drawAboutDialog()
+    {
+        fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
+        fillRect(0, 0, fWidth, fHeight, theme::overlay);
+
+        const float w = 400.0f, h = 370.0f;
+        const float x = (fWidth - w) / 2, y = (fHeight - h) / 2, cx = x + w / 2;
+        surface(x, y, w, h, 12.0f, Surface::Popup);
+        fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
+        const Rect close { x + w - 40.0f, y + 10.0f, 30.0f, 30.0f };
+        label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        fHits.push_back({ close, Hit::DialogClose, 0 });
+
+        // the logo at its smallest, 47.9 px high; it returns where it ends, less the glow's margin
+        const Size<uint> logo = fLogoWordmark.getSize();
+        const float logoW = logo.getHeight() > 0 ? 47.88f * logo.getWidth() / logo.getHeight() : 100.0f;
+        drawLogo(cx - logoW / 2, y + 48.0f, 0.0f);
+        const std::string version = std::string("Version ") + kAppVersion;
+        label(cx, y + 88.0f, version.c_str(), theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, y + 110.0f, "A guitar rig in a plugin", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+
+        beginPath();
+        moveTo(x + 24.0f, std::round(y + 134.0f) + 0.5f);
+        lineTo(x + w - 24.0f, std::round(y + 134.0f) + 0.5f);
+        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.16f));
+        strokeWidth(1.0f);
+        stroke();
+
+        label(cx, y + 160.0f, "Free software by", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        constexpr float kMakerW = 230.0f;
+        drawLunarMagma(cx - kMakerW / 2, y + 182.0f, kMakerW);
+        label(cx, y + h - 60.0f, "Under the MIT license.", theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, y + h - 40.0f, "Built with DPF and Neural Amp Modeler Core.", theme::textDim, 11.0f,
+              ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
+    // Lunar Magma's logo, w wide from its top left corner, in the theme's colours: the moon from top to bottom, "Magma"
+    // from left to right, "Lunar" in the text's colour
+    void drawLunarMagma(float x, float y, float w)
+    {
+        const float k = w / kLunarMagmaWidth, h = kLunarMagmaHeight * k;
+        const float left = x - kLunarMagmaLeft * k, top = y - kLunarMagmaTop * k;
+        auto path = [&](const LogoCommand* commands, unsigned int count) {
+            const float s = k / 100.0f;
+            beginPath();
+            for (unsigned int i = 0; i < count; ++i)
+            {
+                const LogoCommand& c = commands[i];
+                const float a = left + c.a * s, b = top + c.b * s;
+                switch (c.type)
+                {
+                case 'M': moveTo(a, b); break;
+                case 'L': lineTo(a, b); break;
+                case 'Q': quadTo(a, b, left + c.c * s, top + c.d * s); break;
+                case 'A': arc(a, b, c.c * s, c.d ? static_cast<float>(M_PI) : 0.0f, c.d ? 2.0f * static_cast<float>(M_PI) : static_cast<float>(M_PI), CW); break;
+                case 'Z': closePath(); pathWinding(CCW); break;
+                case 'H': closePath(); pathWinding(CW); break;
+                }
+            }
+        };
+
+        // NanoVG's gradients have two colours, so the theme's three take a slice each, split on whole pixels: a
+        // scissor's edge is soft anywhere else
+        const std::vector<ink::Rgb>& colors = ink::themeNamed(fSettings.theme).colors;
+        const float scale = static_cast<float>(uiScale());
+        auto gradient = [&](const LogoCommand* commands, unsigned int count, bool across, float from, float to) {
+            const int slices = std::max(1, static_cast<int>(colors.size()) - 1);
+            for (int i = 0; i < slices; ++i)
+            {
+                const auto at = [&](int stop) {
+                    return std::round((from + (to - from) * stop / slices) * scale) / scale;
+                };
+                const float a = at(i), b = at(i + 1);
+                const Color start = toColor(ink::lighten(colors[static_cast<size_t>(i)]));
+                const Color end = toColor(ink::lighten(colors[std::min(colors.size() - 1, static_cast<size_t>(i) + 1)]));
+                // the outer slices reach past the artwork, whose edges are soft too
+                const float first = i == 0 ? a - 8.0f : a, last = i == slices - 1 ? b + 8.0f : b;
+                if (across)
+                    scissor(first, y - 8.0f, last - first, h + 16.0f);
+                else
+                    scissor(x - 8.0f, first, w + 16.0f, last - first);
+                path(commands, count);
+                fillPaint(across ? linearGradient(a, 0, b, 0, start, end) : linearGradient(0, a, 0, b, start, end));
+                fill();
+                resetScissor();
+            }
+        };
+        gradient(kLunarMagmaMoon, kLunarMagmaMoonSize, false, y, y + h);
+        gradient(kLunarMagmaMagma, kLunarMagmaMagmaSize, true, left + kLunarMagmaWordLeft * k, left + kLunarMagmaWordRight * k);
+        path(kLunarMagmaLunar, kLunarMagmaLunarSize);
+        NanoVG::fillColor(theme::text);
+        fill();
     }
 
     static Color toColor(ink::Rgb color) { return Color(color.r, color.g, color.b); }

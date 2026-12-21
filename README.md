@@ -168,3 +168,11 @@ Also from the same author: [Fretbored](https://singularity098.github.io/fretbore
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<p align="center">
+  <sub>Xythos is free software by</sub><br><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/logo/lunar-magma-dark.svg">
+    <img src="resources/logo/lunar-magma-light.svg" alt="Lunar Magma" width="200">
+  </picture>
+</p>
