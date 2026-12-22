@@ -101,7 +101,7 @@ ACCENTS = {
     "dsstack-6": ("2d86ff", "strip lines"),
 }
 
-# what one differs from its maker's look in; names that said a colour it no longer has are changed
+# what one differs from its maker's look in (only cloth-fronted cabinets slant: tilted steel throws the light back); names that said a colour it no longer has are changed
 OWN = {
     "head-2": dict(cloth="stripe", panel="graphite"), "head-3": dict(cloth="jute", panel="satin", knob="ribbed", piping="gunmetal", badge="steel"),
     "head-5": dict(skin="levant", cloth="jute", piping=None), "head-10": dict(skin="wood", front="cloth", badge="steel", pos="left", corners=None),
@@ -117,9 +117,9 @@ OWN = {
     "combo-11": dict(skin="wood", corners=None, badge="steel"), "combo-14": dict(cloth="stripe", panel="graphite"),
     "combo-19": dict(cloth="punched"), "combo-23": dict(cloth="punched"), "combo-25": dict(panel="blackchrome"),
     "r4x12-1": dict(slant=True), "r4x12-2": dict(cloth="stripe"), "r4x12-3": dict(skin="charcoal", cloth="jute", badge="steel", piping="gunmetal"),
-    "r4x12-5": dict(slant=True), "r4x12-7": dict(plate=True), "r4x12-10": dict(cloth="jute"), "r4x12-11": dict(slant=True),
+    "r4x12-7": dict(plate=True), "r4x12-10": dict(cloth="jute"), "r4x12-11": dict(slant=True),
     "r4x12-14": dict(slant=True), "r4x12-15": dict(cloth="basket"), "r4x12-16": dict(skin="paint", cloth="wire", badge="black"),
-    "r4x12-17": dict(plate=True), "r4x12-18": dict(slant=True),
+    "r4x12-17": dict(plate=True), "r4x12-19": dict(slant=True),
     "r2x12-4": dict(skin="wood", corners=None), "r2x12-5": dict(cloth="jute", piping="gunmetal"), "r1x12-1": dict(skin="levant", cloth="basket"),
     "r1x12-2": dict(skin="wood", corners=None), "r1x12-4": dict(cloth="stripe"), "r2x10-1": dict(cloth="ash"), "r4x10-3": dict(skin="levant", cloth="basket"),
     "r1x10-2": dict(skin="levant", cloth="ash"), "r1x15-2": dict(skin="paint"), "r8x10-1": dict(cloth="stripe"),
