@@ -98,7 +98,7 @@ struct AmpSprites {
     unsigned ink = 0;
     // A rendered pedal: its power LED's colour (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
     // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with this colour, and its "<id>-lights" part
-    // (the colour in its decal and its pointers' glow; a treadle has none) over the whole image.
+    // (its glyph and its pointers' glow; a treadle without knobs has none) over the whole image.
     unsigned led = 0;
     // Dots round each knob, lit up to its value in the LED's colour (owner, 2026-12-22: every knob's): the radius
     // they sit at, a fraction of the image's width; 0 for none.

@@ -5760,7 +5760,7 @@ private:
         return { dx, dy, dw, dh };
     }
 
-    // How a list shows a built-in image: a pedal lit, so its decal's colour shows (owner, 2026-12-22)
+    // How a list shows a built-in image: a pedal lit, so its glyph shows (owner, 2026-12-22)
     Led listLed(const NanoImage& img) const
     {
         const AmpSprites* sprites = spritesOf(img);
@@ -5828,8 +5828,8 @@ private:
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
                 drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), rgbColor(pedalLed(*sprites)));
         }
-        // what else on the pedal lights with it, over the whole image, the same way: the colour in its decal, its knobs'
-        // pointers' glow (owner, 2026-12-22). A treadle's has none: its decal rocks, so its colour is in its frames
+        // what else on the pedal lights with it, over the whole image, the same way: its glyph, its knobs'
+        // pointers' glow (owner, 2026-12-22). A treadle without knobs has none of this
         if (glow != nullptr && led == Led::On)
         {
             const std::string key = std::string(kLightsKey) + sprites->id;
