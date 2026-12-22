@@ -13,8 +13,8 @@
 #include <filesystem>
 #include <thread>
 
-using namespace xythos;
-using namespace xythos::t3k;
+using namespace lunarrig;
+using namespace lunarrig::t3k;
 namespace fs = std::filesystem;
 
 namespace {
@@ -252,7 +252,7 @@ TEST_CASE("downloaded models get plain file names in the cache")
     CHECK(plainFileName("..") == "model");
     CHECK(plainFileName(" .hidden. ") == "hidden");
     CHECK(plainFileName(std::string(300, 'x')).size() == 100);
-    testing::setEnv("XYTHOS_CACHE_DIR", pathToUtf8(fs::temp_directory_path() / "xythos-t3k-cache"));
+    testing::setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(fs::temp_directory_path() / "lunar-rig-t3k-cache"));
     Model model;
     model.id = 77;
     model.name = "../../evil";
@@ -417,8 +417,8 @@ struct ServiceFixture {
 
     explicit ServiceFixture(bool signedIn)
     {
-        testing::setEnv("XYTHOS_CACHE_DIR", pathToUtf8(fs::temp_directory_path() / "xythos-t3k-service"));
-        fs::remove_all(fs::temp_directory_path() / "xythos-t3k-service");
+        testing::setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(fs::temp_directory_path() / "lunar-rig-t3k-service"));
+        fs::remove_all(fs::temp_directory_path() / "lunar-rig-t3k-service");
         auto store = std::make_unique<FakeStore>();
         secret = store->secret;
         if (signedIn)

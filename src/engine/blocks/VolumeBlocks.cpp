@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -349,4 +349,4 @@ const BlockDescriptor kSwellBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new SwellBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

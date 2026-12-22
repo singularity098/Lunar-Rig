@@ -12,7 +12,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -378,4 +378,4 @@ const BlockDescriptor kSwarmBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new SwarmBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

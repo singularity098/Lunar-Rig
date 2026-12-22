@@ -9,7 +9,7 @@
 #include <cmath>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Turns down the bursts of noise a single coil picks up at the same points of every mains cycle (a dimmer's or a
 // power supply's switching: brief, never the same twice, so they can't be learnt and subtracted like the hum).
@@ -171,4 +171,4 @@ private:
     bool fHold = false;
 };
 
-} // namespace xythos
+} // namespace lunarrig

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Regenerates src/ui/LogoImage.cpp from resources/logo/xythos-mark.png and xythos-wordmark.png.
+"""Regenerates src/ui/LogoImage.cpp from resources/logo/lunar-rig-mark.png, -mark-iris.png and -wordmark.png.
 
-The logo in the top bar: the crop circle, glowing, left of the wordmark (the owner's pick, 2026-10-29). Its master is
-resources/logo/xythos.svg; tools/render_logo.js renders it in two layers of the same size (the glows are SVG filters,
-so it takes a browser): the crop circle in white, which the UI tints with the highlight colour (owner, 2026-10-30;
-it was fixed violet), and the letters. Each is embedded as a lossless WebP (decoded with libwebp,
-src/ui/WebpImage.*), alpha and all.
+The logo in the top bar: the open ring (an eclipse whose rim fades out before it closes) left of the wordmark (the
+owner's pick, 2026-12-22). Its master is resources/logo/lunar-rig.svg; tools/render_logo.js renders it in layers of the
+same size: the ring in white, which the UI tints with the theme's highlight colour, the ring in its own gradient for
+the Iris theme, and the letters. Each is embedded as a lossless WebP (decoded with libwebp, src/ui/WebpImage.*), alpha
+and all.
 
 Needs Pillow. Run from the repository root after rendering the logo: python3 tools/embed_logo.py
 """
@@ -17,8 +17,9 @@ import pathlib
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LAYERS = [("kLogoMark", ROOT / "resources" / "logo" / "xythos-mark.png"),
-          ("kLogoWordmark", ROOT / "resources" / "logo" / "xythos-wordmark.png")]
+LAYERS = [("kLogoMark", ROOT / "resources" / "logo" / "lunar-rig-mark.png"),
+          ("kLogoMarkIris", ROOT / "resources" / "logo" / "lunar-rig-mark-iris.png"),
+          ("kLogoWordmark", ROOT / "resources" / "logo" / "lunar-rig-wordmark.png")]
 OUT = ROOT / "src" / "ui" / "LogoImage.cpp"
 
 lines = [
@@ -29,7 +30,7 @@ lines = [
     "",
     '#include "LogoImage.hpp"',
     "",
-    "namespace xythos {",
+    "namespace lunarrig {",
 ]
 for name, source in LAYERS:
     img = Image.open(source).convert("RGBA")
@@ -41,5 +42,5 @@ for name, source in LAYERS:
         lines.append("    " + ", ".join(str(b) for b in data[i:i + 20]) + ",")
     lines += ["};", "const unsigned int %sSize = sizeof(%s);" % (name, name)]
     print("%s: %dx%d, %d bytes" % (source.relative_to(ROOT), img.width, img.height, len(data)))
-lines += ["", "} // namespace xythos", ""]
+lines += ["", "} // namespace lunarrig", ""]
 OUT.write_text("\n".join(lines))

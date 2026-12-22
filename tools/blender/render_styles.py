@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Renders Xythos pedals in other looks than the neon one (render_pedal.py): clean studio enclosures, engraved metal,
+"""Renders Lunar Rig pedals in other looks than the neon one (render_pedal.py): clean studio enclosures, engraved metal,
 wood, acrylic, hammertone... An exploration tool: same geometry and top-down camera as render_pedal.py, so the face
 placements (knobs, LED, footswitch) it prints still apply.
 

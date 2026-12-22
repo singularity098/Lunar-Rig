@@ -6,7 +6,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
   set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Oldest macOS to run on")
 endif()
 
-project(Xythos VERSION 0.1.0 LANGUAGES C CXX)
+project(LunarRig VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,11 +22,11 @@ endif()
 if(APPLE)
   foreach(arch ${CMAKE_OSX_ARCHITECTURES})
     if(NOT arch MATCHES "^(arm64|x86_64)$")
-      message(FATAL_ERROR "Xythos builds for arm64 and x86_64 on macOS (found ${arch})")
+      message(FATAL_ERROR "Lunar Rig builds for arm64 and x86_64 on macOS (found ${arch})")
     endif()
   endforeach()
 elseif(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
-  message(FATAL_ERROR "Xythos only supports x86-64 (found ${CMAKE_SYSTEM_PROCESSOR})")
+  message(FATAL_ERROR "Lunar Rig only supports x86-64 (found ${CMAKE_SYSTEM_PROCESSOR})")
 endif()
 
 # AVX2/FMA is a hard requirement on x86-64 (see docs/Requirements.md). No fast-math on any platform: the engine
@@ -50,7 +50,7 @@ endif()
 # endings. NAM Core's (bounds-checked weight loading) is a safety fix and applies everywhere; DPF's only change Linux
 # code (guarded, so applying them on macOS is harmless) and are skipped on Windows, as before.
 find_package(Git REQUIRED)
-function(xythos_apply_patches submodule patch_dir)
+function(lunar_rig_apply_patches submodule patch_dir)
   file(GLOB patches ${CMAKE_CURRENT_SOURCE_DIR}/patches/${patch_dir}/*.patch)
   list(SORT patches)
   foreach(patch ${patches})
@@ -69,9 +69,9 @@ function(xythos_apply_patches submodule patch_dir)
   endforeach()
 endfunction()
 if(NOT WIN32)
-  xythos_apply_patches(DPF dpf)
+  lunar_rig_apply_patches(DPF dpf)
 endif()
-xythos_apply_patches(NeuralAmpModelerCore nam)
+lunar_rig_apply_patches(NeuralAmpModelerCore nam)
 
 add_subdirectory(deps/DPF)
 
@@ -143,7 +143,7 @@ target_compile_options(audiocodecs PRIVATE $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fwrap
 # ---------------------------------------------------------------------------------------------------------------------
 # Engine (DSP and state, independent of DPF so it can be unit tested)
 
-add_library(xythos-engine STATIC
+add_library(lunar-rig-engine STATIC
   src/engine/BlockRegistry.cpp
   src/engine/PhaseCheck.cpp
   src/engine/blocks/AmbientBlocks.cpp
@@ -218,125 +218,125 @@ add_library(xythos-engine STATIC
   src/state/Tone3000.cpp
   src/state/UpdateCheck.cpp
   src/state/UserImages.cpp)
-target_include_directories(xythos-engine PUBLIC src)
+target_include_directories(lunar-rig-engine PUBLIC src)
 # TONE3000's publishable key for this integration (t3k_pub_..., made in TONE3000's Settings > API Keys): the OAuth
 # client_id. Publishable keys are meant to ship in apps; never put a secret key (t3k_cs_...) here. Empty: TONE3000
 # shows as unavailable.
 # The owner's publishable key (a public OAuth client id, safe to ship; given 2026-12-07). Never the secret key.
-set(XYTHOS_TONE3000_CLIENT_ID "t3k_pub_MIfTxfnh5jNh4F33eHErHdt4OjnGJwpZ" CACHE STRING
+set(LUNAR_RIG_TONE3000_CLIENT_ID "t3k_pub_MIfTxfnh5jNh4F33eHErHdt4OjnGJwpZ" CACHE STRING
     "TONE3000 publishable key (OAuth client_id) for the integration; empty leaves TONE3000 out")
-if(XYTHOS_TONE3000_CLIENT_ID)
-  if(XYTHOS_TONE3000_CLIENT_ID MATCHES "^t3k_cs_")
-    message(FATAL_ERROR "XYTHOS_TONE3000_CLIENT_ID is a secret key: use the publishable key (t3k_pub_...)")
+if(LUNAR_RIG_TONE3000_CLIENT_ID)
+  if(LUNAR_RIG_TONE3000_CLIENT_ID MATCHES "^t3k_cs_")
+    message(FATAL_ERROR "LUNAR_RIG_TONE3000_CLIENT_ID is a secret key: use the publishable key (t3k_pub_...)")
   endif()
   set_source_files_properties(src/state/Tone3000.cpp PROPERTIES
-    COMPILE_DEFINITIONS "XYTHOS_TONE3000_CLIENT_ID=\"${XYTHOS_TONE3000_CLIENT_ID}\"")
+    COMPILE_DEFINITIONS "LUNAR_RIG_TONE3000_CLIENT_ID=\"${LUNAR_RIG_TONE3000_CLIENT_ID}\"")
 endif()
 # The plugin's version (the update check compares it with the latest release)
-target_compile_definitions(xythos-engine PUBLIC XYTHOS_VERSION="${PROJECT_VERSION}"
-  XYTHOS_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} XYTHOS_VERSION_MINOR=${PROJECT_VERSION_MINOR}
-  XYTHOS_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+target_compile_definitions(lunar-rig-engine PUBLIC LUNAR_RIG_VERSION="${PROJECT_VERSION}"
+  LUNAR_RIG_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} LUNAR_RIG_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+  LUNAR_RIG_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 # Whole archive: NAM Core registers its model architectures from static initializers, which the linker would
 # otherwise drop ("No config parser registered for architecture")
 find_package(Threads REQUIRED)
-target_link_libraries(xythos-engine PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam>" fftconvolver miniz xxhash audiocodecs
+target_link_libraries(lunar-rig-engine PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam>" fftconvolver miniz xxhash audiocodecs
   Threads::Threads)
 
 # The Fart pedal's samples: the WAVs in resources/farts/ (made by tools/prepare_fart_samples.py), embedded as byte
 # arrays at build time
-file(GLOB XYTHOS_FART_SAMPLES CONFIGURE_DEPENDS resources/farts/*.wav)
-set(XYTHOS_FART_SAMPLES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/FartSamples.cpp)
+file(GLOB LUNAR_RIG_FART_SAMPLES CONFIGURE_DEPENDS resources/farts/*.wav)
+set(LUNAR_RIG_FART_SAMPLES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/FartSamples.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_FART_SAMPLES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/farts -DOUT=${XYTHOS_FART_SAMPLES_CPP}
+  OUTPUT ${LUNAR_RIG_FART_SAMPLES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/farts -DOUT=${LUNAR_RIG_FART_SAMPLES_CPP}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFartSamples.cmake
-  DEPENDS ${XYTHOS_FART_SAMPLES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFartSamples.cmake
+  DEPENDS ${LUNAR_RIG_FART_SAMPLES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFartSamples.cmake
   COMMENT "Embedding the fart samples"
   VERBATIM)
-target_sources(xythos-engine PRIVATE ${XYTHOS_FART_SAMPLES_CPP})
+target_sources(lunar-rig-engine PRIVATE ${LUNAR_RIG_FART_SAMPLES_CPP})
 
-set(XYTHOS_WARNINGS $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall -Wextra -Wpedantic>)
-target_compile_options(xythos-engine PRIVATE ${XYTHOS_WARNINGS})
+set(LUNAR_RIG_WARNINGS $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall -Wextra -Wpedantic>)
+target_compile_options(lunar-rig-engine PRIVATE ${LUNAR_RIG_WARNINGS})
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Plugin
 
 # Audio Units only exist on macOS (Logic and GarageBand load nothing else)
-set(XYTHOS_FORMATS lv2 vst3)
+set(LUNAR_RIG_FORMATS lv2 vst3)
 if(APPLE)
-  list(APPEND XYTHOS_FORMATS au)
+  list(APPEND LUNAR_RIG_FORMATS au)
 endif()
 
 # The built-in speaker cabinet images for IR blocks: resources/cabs/ (made by tools/prepare_cab_images.py and
 # tools/blender/render_lineup.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
 # are committed
-file(GLOB XYTHOS_CAB_IMAGES CONFIGURE_DEPENDS resources/cabs/*.webp resources/cabs/thumbs/*.webp)
-set(XYTHOS_CAB_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/CabImages.cpp)
+file(GLOB LUNAR_RIG_CAB_IMAGES CONFIGURE_DEPENDS resources/cabs/*.webp resources/cabs/thumbs/*.webp)
+set(LUNAR_RIG_CAB_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/CabImages.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_CAB_IMAGES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs -DOUT=${XYTHOS_CAB_IMAGES_CPP} -DKIND=Cab
+  OUTPUT ${LUNAR_RIG_CAB_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs -DOUT=${LUNAR_RIG_CAB_IMAGES_CPP} -DKIND=Cab
           -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_CAB_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_CAB_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the cab images"
   VERBATIM)
 # The built-in generic pedal images for NAM pedals and pedals awaiting their own photo: resources/pedals/ (made by
 # tools/blender/decal_pedals.py), the same way
-file(GLOB XYTHOS_PEDAL_IMAGES CONFIGURE_DEPENDS resources/pedals/*.webp resources/pedals/thumbs/*.webp)
-set(XYTHOS_PEDAL_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalImages.cpp)
+file(GLOB LUNAR_RIG_PEDAL_IMAGES CONFIGURE_DEPENDS resources/pedals/*.webp resources/pedals/thumbs/*.webp)
+set(LUNAR_RIG_PEDAL_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalImages.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_PEDAL_IMAGES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals -DOUT=${XYTHOS_PEDAL_IMAGES_CPP}
+  OUTPUT ${LUNAR_RIG_PEDAL_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals -DOUT=${LUNAR_RIG_PEDAL_IMAGES_CPP}
           -DKIND=Pedal -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_PEDAL_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_PEDAL_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the generic pedal images"
   VERBATIM)
 # The built-in amp head images for NAM amp models: resources/amps/ (made by tools/prepare_amp_images.py), the same way
-file(GLOB XYTHOS_AMP_IMAGES CONFIGURE_DEPENDS resources/amps/*.webp resources/amps/thumbs/*.webp)
-set(XYTHOS_AMP_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpImages.cpp)
+file(GLOB LUNAR_RIG_AMP_IMAGES CONFIGURE_DEPENDS resources/amps/*.webp resources/amps/thumbs/*.webp)
+set(LUNAR_RIG_AMP_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpImages.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_AMP_IMAGES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/amps -DOUT=${XYTHOS_AMP_IMAGES_CPP}
+  OUTPUT ${LUNAR_RIG_AMP_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/amps -DOUT=${LUNAR_RIG_AMP_IMAGES_CPP}
           -DKIND=Amp -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_AMP_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_AMP_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the amp head images"
   VERBATIM)
 # The rendered heads' pointers and lit lamps: resources/amps/parts/ (tools/blender/render_amp.py --install),
 # and the rendered pedals' pointers and lights (decal_pedals.py)
-file(GLOB XYTHOS_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp resources/amps/parts/thumbs/*.webp)
-set(XYTHOS_AMP_PART_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpPartImages.cpp)
+file(GLOB LUNAR_RIG_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp resources/amps/parts/thumbs/*.webp)
+set(LUNAR_RIG_AMP_PART_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpPartImages.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_AMP_PART_IMAGES_CPP}
+  OUTPUT ${LUNAR_RIG_AMP_PART_IMAGES_CPP}
   COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/amps/parts
-          -DOUT=${XYTHOS_AMP_PART_IMAGES_CPP} -DKIND=AmpPart -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_AMP_PART_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+          -DOUT=${LUNAR_RIG_AMP_PART_IMAGES_CPP} -DKIND=AmpPart -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_AMP_PART_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the rendered amp heads' parts"
   VERBATIM)
 
 # The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"
 # (tools/blender/decal_pedals.py), with thumbs/ for the chain's tiles
-file(GLOB XYTHOS_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp resources/pedals/rock/thumbs/*.webp)
-set(XYTHOS_PEDAL_ROCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalRockImages.cpp)
+file(GLOB LUNAR_RIG_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp resources/pedals/rock/thumbs/*.webp)
+set(LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalRockImages.cpp)
 add_custom_command(
-  OUTPUT ${XYTHOS_PEDAL_ROCK_IMAGES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals/rock -DOUT=${XYTHOS_PEDAL_ROCK_IMAGES_CPP}
+  OUTPUT ${LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals/rock -DOUT=${LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP}
           -DKIND=PedalRock -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  DEPENDS ${XYTHOS_PEDAL_ROCK_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_PEDAL_ROCK_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the treadles' rocking frames"
   VERBATIM)
 
-dpf_add_plugin(xythos
-  TARGETS ${XYTHOS_FORMATS}
+dpf_add_plugin(lunar-rig
+  TARGETS ${LUNAR_RIG_FORMATS}
   USE_FILE_BROWSER
   FILES_DSP
-    src/plugin/XythosPlugin.cpp
+    src/plugin/LunarRigPlugin.cpp
   FILES_UI
     src/ui/BackgroundImage.cpp
     src/ui/BlockGlyphs.cpp
-    ${XYTHOS_CAB_IMAGES_CPP}
-    ${XYTHOS_PEDAL_IMAGES_CPP}
-    ${XYTHOS_AMP_IMAGES_CPP}
-    ${XYTHOS_AMP_PART_IMAGES_CPP}
-    ${XYTHOS_PEDAL_ROCK_IMAGES_CPP}
+    ${LUNAR_RIG_CAB_IMAGES_CPP}
+    ${LUNAR_RIG_PEDAL_IMAGES_CPP}
+    ${LUNAR_RIG_AMP_IMAGES_CPP}
+    ${LUNAR_RIG_AMP_PART_IMAGES_CPP}
+    ${LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
     src/ui/FontData.cpp
@@ -355,34 +355,34 @@ dpf_add_plugin(xythos
     src/ui/RasterImage.cpp
     src/ui/Vsync.cpp
     src/ui/WebpImage.cpp
-    src/ui/XythosUI.cpp)
+    src/ui/LunarRigUI.cpp)
 
-target_include_directories(xythos PUBLIC src src/plugin)
+target_include_directories(lunar-rig PUBLIC src src/plugin)
 
 # MSVC has no glext.h; use our copy instead of the one DPF downloads at configure time
 if(MSVC)
   target_include_directories(dgl-system-libs-definitions BEFORE INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/deps/khronos)
 endif()
-target_link_libraries(xythos PUBLIC xythos-engine webpdecoder)
+target_link_libraries(lunar-rig PUBLIC lunar-rig-engine webpdecoder)
 # stb_image (deps/stb, header only) for PNG and JPEG, in RasterImage.cpp
-target_include_directories(xythos SYSTEM PUBLIC deps/stb)
+target_include_directories(lunar-rig SYSTEM PUBLIC deps/stb)
 if(WIN32)
   # ShellExecute (Fretbored link); IFileOpenDialog (folder picker); WinHTTP (update check, TONE3000); Winsock (the
   # TONE3000 sign-in's loopback server); DPAPI (its tokens)
-  target_link_libraries(xythos PUBLIC shell32 ole32 winhttp ws2_32 crypt32)
+  target_link_libraries(lunar-rig PUBLIC shell32 ole32 winhttp ws2_32 crypt32)
 elseif(APPLE)
   # the Keychain (TONE3000's tokens)
-  target_link_libraries(xythos PUBLIC "-framework Security" "-framework CoreFoundation")
+  target_link_libraries(lunar-rig PUBLIC "-framework Security" "-framework CoreFoundation")
 endif()
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Tests
 
-option(XYTHOS_BUILD_TESTS "Build unit tests" ON)
-option(XYTHOS_FUZZ "Build the libFuzzer targets (clang; see fuzz/README.md)" OFF)
-if(XYTHOS_BUILD_TESTS)
+option(LUNAR_RIG_BUILD_TESTS "Build unit tests" ON)
+option(LUNAR_RIG_FUZZ "Build the libFuzzer targets (clang; see fuzz/README.md)" OFF)
+if(LUNAR_RIG_BUILD_TESTS)
   enable_testing()
-  add_executable(xythos-tests
+  add_executable(lunar-rig-tests
     tests/TestMain.cpp
     tests/BlockGlyphTests.cpp
     tests/BlockSanityTests.cpp
@@ -449,25 +449,25 @@ if(XYTHOS_BUILD_TESTS)
     src/ui/TextEdit.cpp
     src/ui/WebpImage.cpp)
   if(WIN32)
-    target_link_libraries(xythos-tests PRIVATE winhttp ws2_32 crypt32 shell32)
+    target_link_libraries(lunar-rig-tests PRIVATE winhttp ws2_32 crypt32 shell32)
   elseif(APPLE)
-    target_link_libraries(xythos-tests PRIVATE "-framework Security" "-framework CoreFoundation")
+    target_link_libraries(lunar-rig-tests PRIVATE "-framework Security" "-framework CoreFoundation")
   endif()
-  target_include_directories(xythos-tests PRIVATE tests deps/doctest src)
-  target_include_directories(xythos-tests SYSTEM PRIVATE deps/stb)
+  target_include_directories(lunar-rig-tests PRIVATE tests deps/doctest src)
+  target_include_directories(lunar-rig-tests SYSTEM PRIVATE deps/stb)
   if(APPLE)
     # the tests run on the machine that builds them: only its own architecture
-    set_target_properties(xythos-tests PROPERTIES OSX_ARCHITECTURES ${CMAKE_HOST_SYSTEM_PROCESSOR})
+    set_target_properties(lunar-rig-tests PROPERTIES OSX_ARCHITECTURES ${CMAKE_HOST_SYSTEM_PROCESSOR})
   endif()
-  target_link_libraries(xythos-tests PRIVATE xythos-engine webpdecoder)
-  target_compile_options(xythos-tests PRIVATE ${XYTHOS_WARNINGS})
-  target_compile_definitions(xythos-tests PRIVATE XYTHOS_EXAMPLE_MODELS="${NAM_DIR}/example_models"
-    XYTHOS_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" XYTHOS_TEST_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/samples" XYTHOS_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
-    XYTHOS_CAB_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs"
-    XYTHOS_PEDAL_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals"
-    XYTHOS_AMP_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/amps")
-  add_test(NAME xythos-tests COMMAND xythos-tests)
+  target_link_libraries(lunar-rig-tests PRIVATE lunar-rig-engine webpdecoder)
+  target_compile_options(lunar-rig-tests PRIVATE ${LUNAR_RIG_WARNINGS})
+  target_compile_definitions(lunar-rig-tests PRIVATE LUNAR_RIG_EXAMPLE_MODELS="${NAM_DIR}/example_models"
+    LUNAR_RIG_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" LUNAR_RIG_TEST_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/samples" LUNAR_RIG_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
+    LUNAR_RIG_CAB_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs"
+    LUNAR_RIG_PEDAL_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals"
+    LUNAR_RIG_AMP_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/amps")
+  add_test(NAME lunar-rig-tests COMMAND lunar-rig-tests)
 
-  # Fuzz targets: xythos-fuzz-replay (a test) always; libFuzzer binaries with XYTHOS_FUZZ=ON (fuzz/README.md)
+  # Fuzz targets: lunar-rig-fuzz-replay (a test) always; libFuzzer binaries with LUNAR_RIG_FUZZ=ON (fuzz/README.md)
   include(fuzz/CMakeLists.txt)
 endif()

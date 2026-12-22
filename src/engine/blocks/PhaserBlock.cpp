@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -226,4 +226,4 @@ const BlockDescriptor kPhaserBlockDescriptor = {
     true,
 };
 
-} // namespace xythos
+} // namespace lunarrig

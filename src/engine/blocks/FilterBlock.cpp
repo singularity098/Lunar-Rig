@@ -12,7 +12,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -390,4 +390,4 @@ const BlockDescriptor kRobotFilterBlockDescriptor = {
     true,
 };
 
-} // namespace xythos
+} // namespace lunarrig

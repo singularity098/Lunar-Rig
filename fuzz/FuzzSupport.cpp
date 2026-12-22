@@ -9,7 +9,7 @@
 #include <fstream>
 #include <random>
 
-namespace xythos::fuzz {
+namespace lunarrig::fuzz {
 
 namespace fs = std::filesystem;
 
@@ -30,12 +30,12 @@ const std::string& scratchDir()
 {
     static const std::string dir = [] {
         std::random_device random;
-        const fs::path path = fs::temp_directory_path() / ("xythos-fuzz-" + std::to_string(random()));
+        const fs::path path = fs::temp_directory_path() / ("lunar-rig-fuzz-" + std::to_string(random()));
         fs::create_directories(path / "config");
         fs::create_directories(path / "cache");
         fs::create_directories(path / "files");
-        setEnv("XYTHOS_CONFIG_DIR", pathToUtf8(path / "config"));
-        setEnv("XYTHOS_CACHE_DIR", pathToUtf8(path / "cache"));
+        setEnv("LUNAR_RIG_CONFIG_DIR", pathToUtf8(path / "config"));
+        setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(path / "cache"));
         return pathToUtf8(path);
     }();
     return dir;
@@ -49,16 +49,16 @@ std::string writeScratchFile(const std::string& name, std::string_view bytes)
     return pathToUtf8(path);
 }
 
-} // namespace xythos::fuzz
+} // namespace lunarrig::fuzz
 
-#ifdef XYTHOS_FUZZ_LIBFUZZER
+#ifdef LUNAR_RIG_FUZZ_LIBFUZZER
 namespace {
-xythos::fuzz::TargetFn gTarget = nullptr;
+lunarrig::fuzz::TargetFn gTarget = nullptr;
 }
 
-bool xythos::fuzz::registerTarget(const char* name, TargetFn fn)
+bool lunarrig::fuzz::registerTarget(const char* name, TargetFn fn)
 {
-    if (std::string_view(name) == XYTHOS_FUZZ_ONLY)
+    if (std::string_view(name) == LUNAR_RIG_FUZZ_ONLY)
         gTarget = fn;
     return true;
 }

@@ -6,7 +6,7 @@ index 0d04a27..e1a1834 100644
    else if (head_params.has_value())
      throw std::runtime_error("WaveNet: head configuration provided but with_head is false");
  
-+  // Xythos patch (patches/nam/): the layer arrays' sizes must chain, or their matrix products (unchecked in release
++  // Lunar Rig patch (patches/nam/): the layer arrays' sizes must chain, or their matrix products (unchecked in release
 +  // builds) read out of bounds (found by fuzzing). Array 0 takes the model's input; array i the previous array's
 +  // layer outputs and head outputs; without a condition DSP the condition is the input.
 +  for (size_t i = 0; i < layer_array_params.size(); i++)

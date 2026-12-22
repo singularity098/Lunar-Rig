@@ -7,7 +7,7 @@
 
 #include <cstring>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -2208,7 +2208,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "Darkens the sample (turn it down: a low-pass) or thins it out (turn it up: a high-pass). 50% leaves it as "
       "recorded." },
     { "sampler", "Tune",
-      "Corrects the pitch Xythos found in your sample, in semitones. If notes come out an octave off, set it to +12 "
+      "Corrects the pitch Lunar Rig found in your sample, in semitones. If notes come out an octave off, set it to +12 "
       "or -12; if the sample has no clear pitch (a drum, a noise), it's played as C3 and Tune moves it from there. "
       "The panel shows the note it found." },
     { "sampler", "Hold",
@@ -2732,7 +2732,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "brighter the harder you pick. Play single notes, or arpeggios with Sustain on." },
     { "midiout",
       "Turns your playing into MIDI notes, to play a synth or sampler plugin from your guitar. In Reaper, put the "
-      "synth after Xythos in the same FX chain (it receives the notes), or send the track's MIDI to another track. "
+      "synth after Lunar Rig in the same FX chain (it receives the notes), or send the track's MIDI to another track. "
       "Mono follows single notes with pitch bend; Poly sends chords. Lookahead makes the notes start on time." },
     { "fart",
       "Plays a real fart recording at the pitch of every note you pick: 25 of them, from deep rumbles to tiny "
@@ -2740,7 +2740,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "by name. Because why not. Play single notes (or chords with Tracking on Poly); an octave down sounds best." },
     { "sampler",
       "Plays a sound of your own at the pitch of every note you pick. Click Sample… and choose a sound file (WAV, AIFF, FLAC "
-      "or MP3): Xythos finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
+      "or MP3): Lunar Rig finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
       "slowing it down, so every note lasts as long as the sample. Use it for a vocal, a horn stab, a synth hit or "
       "anything you've recorded. Play single notes, or chords with Tracking on Poly; put it near the start of the "
       "chain, with Mix to blend in your guitar." },
@@ -2971,4 +2971,4 @@ const char* blockTypeHelp(const char* typeId)
     return nullptr;
 }
 
-} // namespace xythos
+} // namespace lunarrig

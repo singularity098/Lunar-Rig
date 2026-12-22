@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -98,7 +98,7 @@ double crossingRate(const std::vector<float>& x, size_t from, size_t to)
 // How much of x[from, to) is above `hz` (RMS after a high-pass, against the whole)
 double highShare(const std::vector<float>& x, double hz, size_t from, size_t to)
 {
-    xythos::Biquad filter[2];
+    lunarrig::Biquad filter[2];
     for (auto& f : filter)
         f.setHighPass(kRate, hz);
     std::vector<float> high(x);

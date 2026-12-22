@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // A local .nam model (A1 or A2).
 //
@@ -35,4 +35,4 @@ enum NamParam {
 // The config key that marks a NAM block as having its tone controls
 constexpr const char* kNamToneKey = "tone";
 
-} // namespace xythos
+} // namespace lunarrig

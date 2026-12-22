@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

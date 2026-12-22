@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -168,4 +168,4 @@ const BlockDescriptor kPickupSwapBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new PickupSwapBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

@@ -28,7 +28,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace xythos {
+namespace lunarrig {
 
 static_assert(kMaxImageSide == 16384, "keep STBI_MAX_DIMENSIONS in step");
 
@@ -53,4 +53,4 @@ bool decodeRaster(const unsigned char* data, size_t size, RgbaImage& out)
     return true;
 }
 
-} // namespace xythos
+} // namespace lunarrig

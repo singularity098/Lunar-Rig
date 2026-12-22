@@ -6,7 +6,7 @@
 #include "engine/Block.hpp"
 #include "engine/looper/Looper.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // The old Looper block (retired 2026-11-01: the looper is global now, Engine and looper/Looper.hpp; the type stays
 // registered so chains saved with one still build, and the UI moves its settings to the global looper). The looper:
@@ -46,4 +46,4 @@ extern const BlockDescriptor kLooperBlockDescriptor;
 constexpr const char* kLooperCountInKey = "countIn";
 constexpr const char* kLooperLatencyKey = "latency"; // marks a block made since Latency existed (UI migration only)
 
-} // namespace xythos
+} // namespace lunarrig

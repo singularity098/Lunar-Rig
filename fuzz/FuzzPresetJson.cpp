@@ -8,9 +8,9 @@
 
 #include "state/Preset.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(preset_json)
+LUNAR_RIG_FUZZ_TARGET(preset_json)
 {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     std::string error;

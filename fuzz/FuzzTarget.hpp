@@ -3,11 +3,11 @@
 
 #pragma once
 
-// Fuzz targets: each fuzz/*.cpp defines one with XYTHOS_FUZZ_TARGET(name) { ... } over (data, size).
+// Fuzz targets: each fuzz/*.cpp defines one with LUNAR_RIG_FUZZ_TARGET(name) { ... } over (data, size).
 //
 // Built two ways (see fuzz/README.md):
-// - with XYTHOS_FUZZ=ON (clang): one libFuzzer binary per target, xythos-fuzz-<name>, with ASan and UBSan;
-// - always, with the tests: xythos-fuzz-replay, every target in one binary without libFuzzer. It replays the seed
+// - with LUNAR_RIG_FUZZ=ON (clang): one libFuzzer binary per target, lunar-rig-fuzz-<name>, with ASan and UBSan;
+// - always, with the tests: lunar-rig-fuzz-replay, every target in one binary without libFuzzer. It replays the seed
 //   corpus in fuzz/corpus/<name>/ and a fixed number of deterministic mutations of it (ctest runs it, so every CI
 //   platform and compiler covers the targets), and reproduces a crash file from a libFuzzer run anywhere.
 //
@@ -21,14 +21,14 @@
 #include <string>
 #include <string_view>
 
-namespace xythos::fuzz {
+namespace lunarrig::fuzz {
 
 using TargetFn = int (*)(const uint8_t* data, size_t size);
 
 bool registerTarget(const char* name, TargetFn fn);
 
 // A private temporary folder for targets that read or write files. The first call also points the plugin's config
-// and cache folders (XYTHOS_CONFIG_DIR, XYTHOS_CACHE_DIR) into it, so a run never touches the user's own.
+// and cache folders (LUNAR_RIG_CONFIG_DIR, LUNAR_RIG_CACHE_DIR) into it, so a run never touches the user's own.
 const std::string& scratchDir();
 
 // Writes `bytes` to a file in scratchDir() named `name`, and returns its path (UTF-8)
@@ -103,19 +103,19 @@ private:
     size_t fPos = 0;
 };
 
-} // namespace xythos::fuzz
+} // namespace lunarrig::fuzz
 
 #define FUZZ_CHECK(cond)                                                                                              \
     do                                                                                                                \
     {                                                                                                                 \
         if (!(cond))                                                                                                  \
-            ::xythos::fuzz::checkFailed(#cond, __FILE__, __LINE__);                                                   \
+            ::lunarrig::fuzz::checkFailed(#cond, __FILE__, __LINE__);                                                   \
     } while (false)
 
-// Registers the target: the replay binary keeps them all; a libFuzzer binary (built with XYTHOS_FUZZ_ONLY="name")
+// Registers the target: the replay binary keeps them all; a libFuzzer binary (built with LUNAR_RIG_FUZZ_ONLY="name")
 // runs the one it's named after from LLVMFuzzerTestOneInput (FuzzSupport.cpp)
-#define XYTHOS_FUZZ_TARGET(name)                                                                                      \
-    static int xythosFuzz_##name(const uint8_t* data, size_t size);                                                   \
-    [[maybe_unused]] static const bool xythosFuzzRegistered_##name =                                                  \
-        ::xythos::fuzz::registerTarget(#name, xythosFuzz_##name);                                                     \
-    static int xythosFuzz_##name(const uint8_t* data, size_t size)
+#define LUNAR_RIG_FUZZ_TARGET(name)                                                                                      \
+    static int lunarRigFuzz_##name(const uint8_t* data, size_t size);                                                   \
+    [[maybe_unused]] static const bool lunarRigFuzzRegistered_##name =                                                  \
+        ::lunarrig::fuzz::registerTarget(#name, lunarRigFuzz_##name);                                                     \
+    static int lunarRigFuzz_##name(const uint8_t* data, size_t size)

@@ -7,8 +7,8 @@
 #include "state/Settings.hpp"
 
 
-using namespace xythos;
-using namespace xythos::ink;
+using namespace lunarrig;
+using namespace lunarrig::ink;
 
 TEST_CASE("every theme's paint, accent and text are light enough to read on the window")
 {
@@ -33,7 +33,7 @@ TEST_CASE("the themes offered, in order: Iris first (the default), Glacier, then
     REQUIRE(list.size() == names.size());
     for (size_t i = 0; i < names.size(); ++i)
         CHECK(list[i].name == names[i]);
-    // Iris is the look Xythos always had: Splotchy in the owner's colours, white accent
+    // Iris is the look Lunar Rig always had: Splotchy in the owner's colours, white accent
     const Theme& iris = list[0];
     CHECK(iris.mode == Mode::Splotch);
     CHECK(toHex(iris.colors[0]) == "#7278fe");
@@ -48,7 +48,7 @@ TEST_CASE("the themes offered, in order: Iris first (the default), Glacier, then
     CHECK(themeNamed("Gold Leaf").name == "Gold Leaf");
     CHECK(themeNamed("Default").name == "Iris"); // unknown names get the default
     CHECK(themeNamed("").name == "Iris");
-    // Glacier's wordmark is white and its crop circle blue, light enough; the others' isn't tinted
+    // Glacier's wordmark is white and its logo's ring blue, light enough; the others' isn't tinted
     const Theme& glacier = list[1];
     CHECK(glacier.logoTint);
     CHECK(toHex(glacier.logoText) == "#ffffff");

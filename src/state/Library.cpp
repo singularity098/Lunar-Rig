@@ -20,7 +20,7 @@
 #include <memory>
 #include <system_error>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -676,4 +676,4 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
     return found;
 }
 
-} // namespace xythos
+} // namespace lunarrig

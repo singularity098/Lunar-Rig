@@ -7,7 +7,7 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -517,4 +517,4 @@ std::string_view makerInPath(std::string_view path)
     return {};
 }
 
-} // namespace xythos
+} // namespace lunarrig

@@ -11,7 +11,7 @@
 #include <cmath>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

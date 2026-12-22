@@ -18,7 +18,7 @@
 #include <set>
 #include <system_error>
 
-namespace xythos {
+namespace lunarrig {
 
 using nlohmann::json;
 namespace fs = std::filesystem;
@@ -253,7 +253,7 @@ std::optional<Preset> readPresetFile(const std::string& path, std::string* error
     const std::optional<std::string> text = readLibraryFile(path + std::string(kArchiveSeparator) + kPresetEntry);
     if (!text)
     {
-        fail(error, "not a Xythos preset: " + path);
+        fail(error, "not a Lunar Rig preset: " + path);
         return std::nullopt;
     }
     std::optional<Preset> preset = Preset::fromJson(*text, error);
@@ -270,7 +270,7 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
     const std::optional<std::string> text = readLibraryFile(archive + kPresetEntry);
     if (!text)
     {
-        fail(error, "not a Xythos preset: " + path);
+        fail(error, "not a Lunar Rig preset: " + path);
         return std::nullopt;
     }
     std::optional<Preset> preset = Preset::fromJson(*text, error);
@@ -488,4 +488,4 @@ bool isInsideDir(const fs::path& dir, const fs::path& path)
     return !ec && !relative.empty() && *relative.begin() != ".." && relative != ".";
 }
 
-} // namespace xythos
+} // namespace lunarrig

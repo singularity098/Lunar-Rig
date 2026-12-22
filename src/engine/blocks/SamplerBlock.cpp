@@ -20,7 +20,7 @@
 #include <map>
 #include <mutex>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -394,7 +394,7 @@ std::shared_ptr<const SamplerSample> loadSamplerSample(const std::string& path)
     std::optional<MonoAudio> audio = bytes ? decodeAudio(*bytes, kSamplerMaxSeconds) : std::nullopt;
     if (!audio || audio->pcm.size() < 4)
     {
-        std::fprintf(stderr, "Xythos: can't load sample %s: %s\n", path.c_str(),
+        std::fprintf(stderr, "Lunar Rig: can't load sample %s: %s\n", path.c_str(),
                      bytes ? "not a WAV, AIFF, FLAC or MP3 file with audio" : "can't read it");
         return nullptr;
     }
@@ -464,4 +464,4 @@ const BlockDescriptor kSamplerBlockDescriptor = {
     true,  // poly
 };
 
-} // namespace xythos
+} // namespace lunarrig

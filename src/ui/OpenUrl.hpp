@@ -3,9 +3,9 @@
 
 #pragma once
 
-namespace xythos {
+namespace lunarrig {
 
 // Opens a web page in the default browser (xdg-open on Linux, ShellExecute on Windows)
 void openUrl(const char* url);
 
-} // namespace xythos
+} // namespace lunarrig

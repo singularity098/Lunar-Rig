@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Wah pedal: Position is the pedal (map an expression pedal to it with MIDI learn). Types set the sweep range and
 // resonance: Classic (a Cry Baby's), Vox, Wide and Bass. No config.
@@ -54,4 +54,4 @@ enum class AutoWahSource { Envelope, Lfo, Pedal };
 
 inline constexpr const char* kAutoWahSourceKey = "source";
 
-} // namespace xythos
+} // namespace lunarrig

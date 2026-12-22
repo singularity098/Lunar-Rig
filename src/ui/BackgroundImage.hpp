@@ -3,11 +3,11 @@
 
 #pragma once
 
-namespace xythos {
+namespace lunarrig {
 
 // The window background (WebP bytes, decodeWebp()). BackgroundImage.cpp is generated from resources/background/ by
 // tools/embed_background.py.
 extern const unsigned char kBackgroundImage[];
 extern const unsigned int kBackgroundImageSize;
 
-} // namespace xythos
+} // namespace lunarrig

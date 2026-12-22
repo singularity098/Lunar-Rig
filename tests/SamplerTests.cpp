@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -44,7 +44,7 @@ struct TempWav {
     TempWav(const std::vector<float>& pcm, uint32_t rate, const std::string& name = "sample.wav")
     {
         static int count = 0;
-        dir = std::filesystem::temp_directory_path() / ("xythos-sampler-test-" + std::to_string(++count));
+        dir = std::filesystem::temp_directory_path() / ("lunar-rig-sampler-test-" + std::to_string(++count));
         std::filesystem::create_directories(dir);
         file = dir / name;
         const std::string bytes = encodeWav(pcm.data(), pcm.data(), pcm.size(), rate, false);
@@ -239,7 +239,7 @@ std::string aiff(const std::vector<float>& left, const std::vector<float>& right
 
 std::string fileBytes(const std::string& name)
 {
-    const std::optional<std::string> bytes = readAudioFile(std::string(XYTHOS_TEST_SAMPLES) + "/" + name);
+    const std::optional<std::string> bytes = readAudioFile(std::string(LUNAR_RIG_TEST_SAMPLES) + "/" + name);
     REQUIRE(bytes);
     return *bytes;
 }
@@ -317,9 +317,9 @@ TEST_CASE("sampler's decoders take junk and cut files without harm")
 
 TEST_CASE("sampler plays an MP3 sample")
 {
-    const std::optional<std::string> mp3 = readAudioFile(std::string(XYTHOS_TEST_SAMPLES) + "/a3-tone.mp3");
+    const std::optional<std::string> mp3 = readAudioFile(std::string(LUNAR_RIG_TEST_SAMPLES) + "/a3-tone.mp3");
     REQUIRE(mp3);
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "xythos-sampler-mp3";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "lunar-rig-sampler-mp3";
     std::filesystem::create_directories(dir);
     const std::filesystem::path file = dir / "a3 tone.mp3";
     std::ofstream(file, std::ios::binary).write(mp3->data(), static_cast<std::streamsize>(mp3->size()));

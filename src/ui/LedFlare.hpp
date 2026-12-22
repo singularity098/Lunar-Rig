@@ -5,7 +5,7 @@
 
 #include "WebpImage.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Where a lit LED or lamp is in a rendered gear part (owner, 2026-12-10: a flare so a lit LED looks switched on): a
 // pedal's "<id>-glow" (its LED's light, white) or an amp's "<id>-on" (its lamp lit and switches on). The brightest
@@ -20,4 +20,4 @@ struct FlareSpot {
 
 FlareSpot findFlareSpot(const RgbaImage& image);
 
-} // namespace xythos
+} // namespace lunarrig

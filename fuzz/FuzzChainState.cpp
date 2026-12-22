@@ -9,9 +9,9 @@
 #include "engine/BlockRegistry.hpp"
 #include "state/ChainState.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(chain_state)
+LUNAR_RIG_FUZZ_TARGET(chain_state)
 {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     std::string error;

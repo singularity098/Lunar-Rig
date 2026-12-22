@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // A JSON integer as T. A float that fits is truncated as get<T>() does; one that doesn't (3e31 as an int) throws
 // json::type_error instead of being undefined behaviour, as get<T>() would be.
@@ -154,4 +154,4 @@ struct ChainState {
     bool operator==(const ChainState&) const = default;
 };
 
-} // namespace xythos
+} // namespace lunarrig

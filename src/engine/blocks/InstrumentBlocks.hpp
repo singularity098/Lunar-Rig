@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Instruments played from your notes (blocks/TrackedSynth.hpp: single notes, or chords in Poly; Track and Lookahead
 // as in the synths).
@@ -103,4 +103,4 @@ enum PianoParam {
     kPianoParamCount
 };
 
-} // namespace xythos
+} // namespace lunarrig

@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // 128 MB: half a minute of anything a sample would be, 32-bit float at 192 kHz in 5.1 included
 constexpr size_t kMaxAudioFileBytes = size_t { 128 } << 20;
@@ -31,4 +31,4 @@ std::optional<MonoAudio> decodeAudio(std::string_view bytes, double maxSeconds);
 // can't be read. Not real-time safe.
 std::optional<std::string> readAudioFile(const std::string& utf8Path, size_t maxBytes = kMaxAudioFileBytes);
 
-} // namespace xythos
+} // namespace lunarrig

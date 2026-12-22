@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 void Tuner::prepare(double sampleRate)
 {
@@ -102,4 +102,4 @@ PitchDetector::Result Tuner::analyze()
     return result;
 }
 
-} // namespace xythos
+} // namespace lunarrig

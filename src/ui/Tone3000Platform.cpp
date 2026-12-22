@@ -42,7 +42,7 @@ extern char** environ;
 #include <Security/Security.h>
 #endif
 
-namespace xythos {
+namespace lunarrig {
 
 namespace fs = std::filesystem;
 using namespace t3k;
@@ -66,10 +66,10 @@ std::string trimmed(const std::string& text)
 }
 
 const char* kCallbackPage =
-    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Xythos</title></head>"
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Lunar Rig</title></head>"
     "<body style=\"background:#0b0b10;color:#e8e8f0;font-family:sans-serif;text-align:center;padding-top:15vh\">"
-    "<h2 style=\"font-weight:300\">Back to Xythos</h2>"
-    "<p>You can close this tab and go back to Xythos.</p>"
+    "<h2 style=\"font-weight:300\">Back to Lunar Rig</h2>"
+    "<p>You can close this tab and go back to Lunar Rig.</p>"
     "<p style=\"color:#888;font-size:13px\">Powered by <a style=\"color:#aab\" href=\"https://www.tone3000.com\">"
     "TONE3000</a></p></body></html>";
 
@@ -195,7 +195,7 @@ public:
         if (parts.lpszExtraInfo != nullptr)
             path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
 
-        const std::wstring agent = widen(std::string("Xythos/") + kAppVersion);
+        const std::wstring agent = widen(std::string("LunarRig/") + kAppVersion);
         HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                         WINHTTP_NO_PROXY_BYPASS, 0);
         if (session == nullptr)
@@ -460,7 +460,7 @@ public:
             config += "header = " + curlConfigValue("Content-Type: " + request.contentType) + "\n";
         if (!request.body.empty())
             config += "data-binary = " + curlConfigValue(request.body) + "\n";
-        const std::string agent = std::string("Xythos/") + kAppVersion;
+        const std::string agent = std::string("LunarRig/") + kAppVersion;
         const std::vector<std::string> args { curl, "-sS", "--max-time", "120", "--connect-timeout", "15", "--proto",
                                               "=https", "-D", "-", "-A", agent, "-K", "-" };
         const std::optional<std::string> output =
@@ -613,7 +613,7 @@ public:
     {
         DATA_BLOB in { static_cast<DWORD>(secret.size()), reinterpret_cast<BYTE*>(const_cast<char*>(secret.data())) };
         DATA_BLOB out {};
-        if (!CryptProtectData(&in, L"Xythos TONE3000", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
+        if (!CryptProtectData(&in, L"Lunar Rig TONE3000", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out))
             return false;
         const std::string sealed(reinterpret_cast<char*>(out.pbData), out.cbData);
         LocalFree(out.pbData);
@@ -682,7 +682,7 @@ private:
         CFMutableDictionaryRef query = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks,
                                                                  &kCFTypeDictionaryValueCallBacks);
         CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
-        CFDictionarySetValue(query, kSecAttrService, CFSTR("Xythos TONE3000"));
+        CFDictionarySetValue(query, kSecAttrService, CFSTR("Lunar Rig TONE3000"));
         CFDictionarySetValue(query, kSecAttrAccount, CFSTR("tokens"));
         return query;
     }
@@ -696,7 +696,7 @@ public:
     std::optional<std::string> load() override
     {
         if (const std::optional<std::string> secret =
-                run({ "secret-tool", "lookup", "service", "xythos-tone3000", "account", "tokens" }, {}, 65536, 20);
+                run({ "secret-tool", "lookup", "service", "lunar-rig-tone3000", "account", "tokens" }, {}, 65536, 20);
             secret && !secret->empty())
             return secret;
         if (std::optional<std::string> file = readFile(path()); file && !file->empty())
@@ -705,9 +705,9 @@ public:
     }
     bool save(const std::string& secret) override
     {
-        if (run({ "secret-tool", "store", "--label=Xythos TONE3000", "service", "xythos-tone3000", "account", "tokens" },
+        if (run({ "secret-tool", "store", "--label=Lunar Rig TONE3000", "service", "lunar-rig-tone3000", "account", "tokens" },
                 secret, 65536, 20)
-            && run({ "secret-tool", "lookup", "service", "xythos-tone3000", "account", "tokens" }, {}, 65536, 20)
+            && run({ "secret-tool", "lookup", "service", "lunar-rig-tone3000", "account", "tokens" }, {}, 65536, 20)
                    == secret)
         {
             std::error_code ec;
@@ -748,7 +748,7 @@ public:
     }
     void clear() override
     {
-        run({ "secret-tool", "clear", "service", "xythos-tone3000", "account", "tokens" }, {}, 65536, 20, nullptr,
+        run({ "secret-tool", "clear", "service", "lunar-rig-tone3000", "account", "tokens" }, {}, 65536, 20, nullptr,
             nullptr, nullptr, false);
         std::error_code ec;
         fs::remove(path(), ec);
@@ -796,4 +796,4 @@ Platform makeTone3000Platform()
     return platform;
 }
 
-} // namespace xythos
+} // namespace lunarrig

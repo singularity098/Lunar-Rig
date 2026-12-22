@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // The global capo's pitch shifter (owner, 2026-12-20: "not sounding so great ... a weird warble when hitting low
 // notes, and chords are bad"), and since the same day the Pitch Shifter's, Whammy's, Poly Octave's and Detune's, one
@@ -414,4 +414,4 @@ private:
     int fHold = 0, fOnsetHold = 2400;
 };
 
-} // namespace xythos
+} // namespace lunarrig

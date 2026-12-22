@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -161,4 +161,4 @@ const BlockDescriptor kWarbleBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new WarbleBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

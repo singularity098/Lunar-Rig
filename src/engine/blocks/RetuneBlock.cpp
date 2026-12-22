@@ -12,7 +12,7 @@
 #include <cmath>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -156,4 +156,4 @@ const BlockDescriptor kRetuneBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new RetuneBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

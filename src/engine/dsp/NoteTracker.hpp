@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Turns the pitch tracker's estimates into notes for the synths and pitch pedals: when a note starts, at which
 // pitch, and when it ends.
@@ -710,4 +710,4 @@ private:
     int fLevelPos = 0;
 };
 
-} // namespace xythos
+} // namespace lunarrig

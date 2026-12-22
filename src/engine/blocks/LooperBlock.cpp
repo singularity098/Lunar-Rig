@@ -6,7 +6,7 @@
 #include <memory>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -86,4 +86,4 @@ const BlockDescriptor kLooperBlockDescriptor = {
     MeterStyle::Looper,
 };
 
-} // namespace xythos
+} // namespace lunarrig

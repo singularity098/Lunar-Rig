@@ -15,7 +15,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -1026,4 +1026,4 @@ const BlockDescriptor kPianoBlockDescriptor = {
     true, // poly
 };
 
-} // namespace xythos
+} // namespace lunarrig

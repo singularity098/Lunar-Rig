@@ -13,8 +13,8 @@
 
 #include <nlohmann/json.hpp>
 
-using namespace xythos;
-using namespace xythos::t3k;
+using namespace lunarrig;
+using namespace lunarrig::t3k;
 
 namespace {
 
@@ -56,7 +56,7 @@ void checkModel(const Model& model, const std::string& format)
 
 } // namespace
 
-XYTHOS_FUZZ_TARGET(tone3000)
+LUNAR_RIG_FUZZ_TARGET(tone3000)
 {
     fuzz::scratchDir();
     const std::string_view text(reinterpret_cast<const char*>(data), size);

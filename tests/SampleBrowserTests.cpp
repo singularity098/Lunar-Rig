@@ -19,7 +19,7 @@
 #include <filesystem>
 #include <fstream>
 
-using namespace xythos;
+using namespace lunarrig;
 namespace fs = std::filesystem;
 
 namespace {
@@ -54,7 +54,7 @@ struct TempDir {
     TempDir()
     {
         static int count = 0;
-        path = fs::temp_directory_path() / ("xythos-browser-test-" + std::to_string(++count));
+        path = fs::temp_directory_path() / ("lunar-rig-browser-test-" + std::to_string(++count));
         fs::remove_all(path);
         fs::create_directories(path);
     }

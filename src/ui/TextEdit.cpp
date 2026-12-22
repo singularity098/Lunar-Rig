@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -186,4 +186,4 @@ void TextEdit::del(bool word)
     deleteSelection();
 }
 
-} // namespace xythos
+} // namespace lunarrig

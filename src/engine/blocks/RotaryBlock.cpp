@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -192,4 +192,4 @@ const BlockDescriptor kRotaryBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new RotaryBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

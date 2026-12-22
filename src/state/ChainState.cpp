@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace xythos {
+namespace lunarrig {
 
 using nlohmann::json;
 
@@ -331,4 +331,4 @@ void ChainState::removeSplit()
     split.reset();
 }
 
-} // namespace xythos
+} // namespace lunarrig

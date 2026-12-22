@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Streaming sample-rate conversion between any two whole rates (48000 -> 96000, 44100 -> 48000, ...), for running a
 // NAM model at the rate it was trained at.
@@ -168,4 +168,4 @@ private:
     int64_t fDelayInt = 0;
 };
 
-} // namespace xythos
+} // namespace lunarrig

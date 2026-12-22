@@ -42,10 +42,10 @@ jobs:
       - name: Configure
         run: |
           flags="-fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=undefined -fsanitize-recover=nonnull-attribute"
-          CC=clang CXX=clang++ cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXYTHOS_FUZZ=ON \
+          CC=clang CXX=clang++ cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLUNAR_RIG_FUZZ=ON \
             -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - name: Build
-        run: cmake --build build-fuzz --target $(ninja -C build-fuzz -t targets all | grep -o '^xythos-fuzz-[a-z-]*' | sort -u)
+        run: cmake --build build-fuzz --target $(ninja -C build-fuzz -t targets all | grep -o '^lunar-rig-fuzz-[a-z-]*' | sort -u)
       - name: Fuzz
         run: fuzz/run_all.sh "${{ github.event.inputs.seconds || '300' }}" build-fuzz
       - uses: actions/upload-artifact@v4

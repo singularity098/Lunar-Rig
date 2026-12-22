@@ -5,7 +5,7 @@
 
 #include "ui/TextEdit.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

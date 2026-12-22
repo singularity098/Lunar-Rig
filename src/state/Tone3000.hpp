@@ -38,14 +38,14 @@
 // No DPF in here: the platform parts (HTTP, the loopback server, the token store, the browser) come in through the
 // interfaces below (src/ui/Tone3000Platform.*), so the tests can drive it with fakes.
 
-namespace xythos::t3k {
+namespace lunarrig::t3k {
 
 inline constexpr const char* kOrigin = "https://www.tone3000.com";
 inline constexpr const char* kSiteUrl = "https://www.tone3000.com";
 inline constexpr const char* kApiDocsUrl = "https://www.tone3000.com/api";
 
 // The integration's publishable key (TONE3000 Settings > API Keys: t3k_pub_…), the OAuth client_id; it's meant to
-// ship in apps. Set at build time (CMake XYTHOS_TONE3000_CLIENT_ID); empty in a build without one, which then shows
+// ship in apps. Set at build time (CMake LUNAR_RIG_TONE3000_CLIENT_ID); empty in a build without one, which then shows
 // TONE3000 as unavailable.
 const char* clientId();
 inline bool available() { return clientId()[0] != '\0'; }
@@ -186,7 +186,7 @@ std::string gearLabel(std::string_view gear);
 std::string formatLabel(std::string_view format);
 // "T3K", "CC BY-NC-SA", "CC0", ...
 std::string licenseLabel(std::string_view license);
-// Whether Xythos can play a tone of this format: NAM and IR
+// Whether Lunar Rig can play a tone of this format: NAM and IR
 bool playableFormat(std::string_view format);
 // The architecture whose models a tone's details list first: A2 when it has any, else A1, else custom; "" for IRs
 std::string defaultArchitecture(const Tone& tone);
@@ -478,4 +478,4 @@ private:
     std::vector<Event> fEvents;
 };
 
-} // namespace xythos::t3k
+} // namespace lunarrig::t3k

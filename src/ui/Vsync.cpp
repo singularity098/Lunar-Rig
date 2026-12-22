@@ -9,7 +9,7 @@
 #include <cstring>
 #endif
 
-namespace xythos {
+namespace lunarrig {
 
 void disableVsync(uintptr_t& done)
 {
@@ -62,4 +62,4 @@ void defineArrowCursor(uintptr_t& done)
 #endif
 }
 
-} // namespace xythos
+} // namespace lunarrig

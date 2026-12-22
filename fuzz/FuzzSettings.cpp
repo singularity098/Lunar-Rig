@@ -9,9 +9,9 @@
 #include "state/Settings.hpp"
 #include "state/UpdateCheck.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(settings)
+LUNAR_RIG_FUZZ_TARGET(settings)
 {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     const Settings settings = Settings::fromJson(text);
@@ -20,7 +20,7 @@ XYTHOS_FUZZ_TARGET(settings)
     return 0;
 }
 
-XYTHOS_FUZZ_TARGET(update_check)
+LUNAR_RIG_FUZZ_TARGET(update_check)
 {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
 

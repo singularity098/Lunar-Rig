@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -311,4 +311,4 @@ float midiCcToValue(uint32_t index, int ccValue)
     return spec.min + n * (spec.max - spec.min);
 }
 
-} // namespace xythos
+} // namespace lunarrig

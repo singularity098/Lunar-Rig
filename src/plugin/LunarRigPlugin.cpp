@@ -30,7 +30,7 @@
 
 START_NAMESPACE_DISTRHO
 
-using namespace xythos;
+using namespace lunarrig;
 
 // Plugin state keys
 static constexpr const char* kStateChain = "chain";
@@ -40,10 +40,10 @@ enum StateIndex : uint32_t {
     kStateCount
 };
 
-class XythosPlugin : public Plugin
+class LunarRigPlugin : public Plugin
 {
 public:
-    XythosPlugin()
+    LunarRigPlugin()
         : Plugin(kParamCount, 0, kStateCount)
     {
         fEngine.prepare(getSampleRate(), getBufferSize());
@@ -55,7 +55,7 @@ public:
         fTunerThread = std::thread([this] { runTuner(); });
     }
 
-    ~XythosPlugin() override
+    ~LunarRigPlugin() override
     {
         fStopExchange = true;
         if (fExchangeThread.joinable())
@@ -66,14 +66,14 @@ public:
     }
 
 protected:
-    const char* getLabel() const override { return "Xythos"; }
+    const char* getLabel() const override { return "Lunar Rig"; }
     const char* getDescription() const override { return "Neural Amp Modeler guitar rig"; }
     const char* getMaker() const override { return DISTRHO_PLUGIN_BRAND; }
     const char* getHomePage() const override { return DISTRHO_PLUGIN_URI; }
     const char* getLicense() const override { return "MIT"; }
     uint32_t getVersion() const override
     {
-        return d_version(XYTHOS_VERSION_MAJOR, XYTHOS_VERSION_MINOR, XYTHOS_VERSION_PATCH);
+        return d_version(LUNAR_RIG_VERSION_MAJOR, LUNAR_RIG_VERSION_MINOR, LUNAR_RIG_VERSION_PATCH);
     }
 
     void initAudioPort(const bool input, const uint32_t index, AudioPort& port) override
@@ -331,7 +331,7 @@ private:
         }
         if (!chain || !fEngine.setChain(*chain, &error))
         {
-            d_stderr2("Xythos: ignoring invalid chain state: %s", error.c_str());
+            d_stderr2("Lunar Rig: ignoring invalid chain state: %s", error.c_str());
             return;
         }
         const std::string kept = converted.empty() ? std::string(json) : converted;
@@ -386,7 +386,7 @@ private:
         }
         if (json.empty())
             return;
-        d_stderr2("Xythos: a block's output went NaN; rebuilding the chain");
+        d_stderr2("Lunar Rig: a block's output went NaN; rebuilding the chain");
         fEngine.forgetBlocks();
         if (const std::optional<ChainState> chain = ChainState::fromJson(withLiveLatches(json)))
             fEngine.setChain(*chain);
@@ -444,7 +444,7 @@ private:
         }
         if (!loaded || !loaded->preset.chain.validate(BlockRegistry::builtin(), &error))
         {
-            d_stderr2("Xythos: couldn't load the preset for program %d: %s", program, error.c_str());
+            d_stderr2("Lunar Rig: couldn't load the preset for program %d: %s", program, error.c_str());
             return;
         }
         if (capo)
@@ -597,12 +597,12 @@ private:
     std::array<std::atomic<bool>, kParamCount> fNotifyHost {};
     std::atomic<bool> fNotifyPending { false };
 
-    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(XythosPlugin)
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LunarRigPlugin)
 };
 
 Plugin* createPlugin()
 {
-    return new XythosPlugin();
+    return new LunarRigPlugin();
 }
 
 END_NAMESPACE_DISTRHO

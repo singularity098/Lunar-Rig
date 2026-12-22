@@ -41,7 +41,7 @@
 #include <string>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

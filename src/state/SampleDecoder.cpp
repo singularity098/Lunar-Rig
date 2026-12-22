@@ -15,7 +15,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -137,4 +137,4 @@ std::optional<std::string> readAudioFile(const std::string& utf8Path, size_t max
     return bytes;
 }
 
-} // namespace xythos
+} // namespace lunarrig

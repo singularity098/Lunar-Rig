@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -121,4 +121,4 @@ const BlockDescriptor kBitcrusherBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new BitcrusherBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

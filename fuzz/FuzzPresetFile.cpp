@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// Loading a .xythos preset file, which people share: a zip with preset.json, embedded model/IR files and images.
+// Loading a .lunarrig preset file, which people share: a zip with preset.json, embedded model/IR files and images.
 //
 // preset_file: the input is the file itself (any bytes: the zip reader sees damaged archives).
 // preset_entries: the input is the zip's contents, split at "\n--\n": preset.json, then entry name and entry
@@ -19,7 +19,7 @@
 
 #include <filesystem>
 
-using namespace xythos;
+using namespace lunarrig;
 namespace fs = std::filesystem;
 
 namespace {
@@ -61,13 +61,13 @@ void load(const std::string& path)
 
 } // namespace
 
-XYTHOS_FUZZ_TARGET(preset_file)
+LUNAR_RIG_FUZZ_TARGET(preset_file)
 {
-    load(fuzz::writeScratchFile("fuzz.xythos", std::string_view(reinterpret_cast<const char*>(data), size)));
+    load(fuzz::writeScratchFile("fuzz.lunarrig", std::string_view(reinterpret_cast<const char*>(data), size)));
     return 0;
 }
 
-XYTHOS_FUZZ_TARGET(preset_entries)
+LUNAR_RIG_FUZZ_TARGET(preset_entries)
 {
     const std::string_view input(reinterpret_cast<const char*>(data), size);
     std::vector<std::string_view> parts;
@@ -95,7 +95,7 @@ XYTHOS_FUZZ_TARGET(preset_entries)
     void* buffer = nullptr;
     size_t length = 0;
     if (ok && mz_zip_writer_finalize_heap_archive(&zip, &buffer, &length))
-        load(fuzz::writeScratchFile("entries.xythos", std::string_view(static_cast<const char*>(buffer), length)));
+        load(fuzz::writeScratchFile("entries.lunarrig", std::string_view(static_cast<const char*>(buffer), length)));
     mz_free(buffer);
     mz_zip_writer_end(&zip);
     return 0;

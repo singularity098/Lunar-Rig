@@ -10,7 +10,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -300,4 +300,4 @@ const BlockDescriptor kMidiOutBlockDescriptor = {
     true,
 };
 
-} // namespace xythos
+} // namespace lunarrig

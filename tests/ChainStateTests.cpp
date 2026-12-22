@@ -10,7 +10,7 @@
 #include "engine/looper/Looper.hpp"
 #include "state/ChainMigration.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
 TEST_CASE("chain state round-trips through JSON")
 {
@@ -92,7 +92,7 @@ TEST_CASE("MIDI mappings and the preset name round-trip and validate")
 {
     ChainState chain;
     chain.blocks.push_back({ "test.gain", 0 });
-    chain.preset = "/presets/Clean.xythos";
+    chain.preset = "/presets/Clean.lunarrig";
     chain.setMidiMapping({ 0, 7, slotParam(0, 0) });
     chain.setMidiMapping({ 2, 11, kParamOutput });
     REQUIRE(chain.midi.size() == 2);

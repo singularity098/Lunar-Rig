@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace xythos {
+namespace lunarrig {
 
 // Add Block dialog categories, in display order
 enum class Category {
@@ -229,4 +229,4 @@ inline bool polyFromConfig(const nlohmann::json& config)
     return it->is_number() && it->get<double>() >= 0.5;
 }
 
-} // namespace xythos
+} // namespace lunarrig

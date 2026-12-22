@@ -9,9 +9,9 @@
 
 #include "ui/RasterImage.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(stb_image)
+LUNAR_RIG_FUZZ_TARGET(stb_image)
 {
     RgbaImage image;
     if (decodeRaster(data, size, image))

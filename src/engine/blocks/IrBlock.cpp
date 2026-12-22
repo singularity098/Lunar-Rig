@@ -17,7 +17,7 @@
 #include <memory>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -102,7 +102,7 @@ public:
         const std::optional<std::string> file = materializeLibraryFile(path);
         if (!file)
         {
-            std::fprintf(stderr, "Xythos: can't open IR %s\n", path.c_str());
+            std::fprintf(stderr, "Lunar Rig: can't open IR %s\n", path.c_str());
             return false;
         }
 
@@ -122,7 +122,7 @@ public:
         }
         catch (const std::exception& e)
         {
-            std::fprintf(stderr, "Xythos: can't load IR %s: %s\n", path.c_str(), e.what());
+            std::fprintf(stderr, "Lunar Rig: can't load IR %s: %s\n", path.c_str(), e.what());
             return false;
         }
 
@@ -134,7 +134,7 @@ public:
             {
                 if (!(std::fabs(v) <= kIrMaxPeak))
                 {
-                    std::fprintf(stderr, "Xythos: can't load IR %s: its samples are damaged\n", path.c_str());
+                    std::fprintf(stderr, "Lunar Rig: can't load IR %s: its samples are damaged\n", path.c_str());
                     fFileChannels.clear();
                     return false;
                 }
@@ -301,4 +301,4 @@ const BlockDescriptor kIrBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new IrBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

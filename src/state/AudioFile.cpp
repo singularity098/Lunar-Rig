@@ -11,7 +11,7 @@
 #include <cstring>
 #include <limits>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -512,4 +512,4 @@ std::string encodeFlac(const float* left, const float* right, size_t frames, uin
     return out;
 }
 
-} // namespace xythos
+} // namespace lunarrig

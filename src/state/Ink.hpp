@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos::ink {
+namespace lunarrig::ink {
 
 // How the highlight is painted: one colour, or 2-3 colours spread across the window (Smooth runs them left to right,
 // Splotch in soft blobs)
@@ -22,21 +22,22 @@ struct Rgb
     bool operator==(const Rgb&) const = default;
 };
 
-// A theme (owner, 2026-11-08): a fixed look picked by name in Settings. Iris, Xythos' own, is the default
+// A theme (owner, 2026-11-08): a fixed look picked by name in Settings. Iris, Lunar Rig's own, is the default
 // (owner, 2026-12-10; Glacier was from 2026-12-09); the others came from Kaia (the owner's drum sampler), all but
 // its Default.
 struct Theme
 {
     std::string_view name;
     Mode mode = Mode::Splotch;
-    std::vector<Rgb> colors;  // the highlight paint: outlines, fills, knobs, the logo's circle (2 or 3)
+    std::vector<Rgb> colors;  // the highlight paint: outlines, fills, knobs, the logo's ring (2 or 3)
     Rgb accent;               // the highlight where the paint can't go (text)
     Rgb text, textDim;
     uint32_t glowA = 0;       // faint glows over the background, top right and bottom left (0xAARRGGBB; 0 for none)
     uint32_t glowB = 0;
     bool scanlines = false;   // faint CRT lines over the whole window (Phosphor)
     // The logo's own colours, when the theme gives it some (Glacier; owner, 2026-12-09: "a lot more blue";
-    // 2026-12-10: the wordmark white, the circle a paler blue): the Xythos wordmark and the crop circle; otherwise the wordmark is white and the circle takes the paint
+    // 2026-12-10: the wordmark white, the mark a paler blue): the wordmark and the open ring; otherwise the
+    // wordmark is white and the ring takes the paint (Iris: the logo's own gradient)
     bool logoTint = false;
     Rgb logoText {}, logoMark {};
 };
@@ -81,4 +82,4 @@ std::vector<uint8_t> makeTexture(Mode mode, const std::vector<Rgb>& colors);
 // The colour at t (0..1) along the colours, evenly spaced
 Rgb sample(const std::vector<Rgb>& colors, double t);
 
-} // namespace xythos::ink
+} // namespace lunarrig::ink

@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Removes steady whines that aren't harmonics of the mains (a switching power supply's or an LED driver's carrier and
 // its sidebands, a monitor's whine) by subtracting them, like the HumCanceller does the hum: the guitar goes through
@@ -395,4 +395,4 @@ private:
     double fInSum = 0.0, fRefSum = 0.0, fBinHz = 1.0;
 };
 
-} // namespace xythos
+} // namespace lunarrig

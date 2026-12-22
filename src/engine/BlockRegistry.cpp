@@ -52,7 +52,7 @@
 #include "engine/blocks/WahBlocks.hpp"
 #include "engine/blocks/WarbleBlock.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 const char* categoryName(Category category)
 {
@@ -221,4 +221,4 @@ int globalPedalOf(const BlockDescriptor* type)
     return -1;
 }
 
-} // namespace xythos
+} // namespace lunarrig

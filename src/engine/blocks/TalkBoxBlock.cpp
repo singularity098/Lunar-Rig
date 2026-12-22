@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -199,4 +199,4 @@ const BlockDescriptor kTalkBoxBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new TalkBoxBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

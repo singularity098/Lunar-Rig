@@ -11,7 +11,7 @@
 #include <optional>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // What every chain from outside (a project, a preset) goes through before it's used: the UI does it, and the DSP
 // too when it loads a preset for a MIDI Program Change itself.
@@ -93,4 +93,4 @@ std::optional<RetiredPedal> retireHumEliminators(ChainState& chain);
 // The removed Capo's typeId
 inline constexpr const char* kRetiredCapoType = "capo";
 
-} // namespace xythos
+} // namespace lunarrig

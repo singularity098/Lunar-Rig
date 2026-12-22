@@ -7,7 +7,7 @@
 
 #include <cstddef>
 
-namespace xythos {
+namespace lunarrig {
 
 // The largest PNG or JPEG decoded: users' images arrive from anywhere (shared presets carry them), and a small file
 // can claim a huge size. 50 megapixels is a 200 MB decode, past any photo worth showing in a block's panel.
@@ -19,4 +19,4 @@ constexpr size_t kMaxImagePixels = 50'000'000;
 // False if it isn't one, is damaged, or is larger than the limits above.
 bool decodeRaster(const unsigned char* data, size_t size, RgbaImage& out);
 
-} // namespace xythos
+} // namespace lunarrig

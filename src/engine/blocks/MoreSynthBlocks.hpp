@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // The fourth set of synths (owner, 2026-11-08): mono, like those in SynthBlocks.hpp. Each follows the played note
 // (dsp/NoteTracker.hpp, through TrackedSynth), with a Pick Filter and Track as its last two controls and the
@@ -188,4 +188,4 @@ enum HarmonicPainterParam {
 
 constexpr int kHarmonicPartials = 32;
 
-} // namespace xythos
+} // namespace lunarrig

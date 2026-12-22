@@ -13,7 +13,7 @@
 #include <cmath>
 #include <memory>
 
-namespace xythos {
+namespace lunarrig {
 
 // What the synths share: the note tracker (TrackedInput: Track From, the Pick Filter and Lookahead) with glide and
 // the octave, and an amplitude that follows your playing with Attack and Release. A synth renders one stereo sample
@@ -454,4 +454,4 @@ protected:
     std::unique_ptr<TrackedSynth> makeVoice() const override { return std::make_unique<Synth>(); }
 };
 
-} // namespace xythos
+} // namespace lunarrig

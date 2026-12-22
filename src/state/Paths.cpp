@@ -9,7 +9,7 @@
 #include <sstream>
 #include <system_error>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace fs = std::filesystem;
 
@@ -94,35 +94,35 @@ std::string expandHomePath(const std::string& utf8, const std::string& home)
 
 fs::path configDir()
 {
-    if (auto dir = envPath("XYTHOS_CONFIG_DIR"))
+    if (auto dir = envPath("LUNAR_RIG_CONFIG_DIR"))
         return *dir;
 #ifdef _WIN32
     if (auto appData = envPath("APPDATA"))
-        return *appData / "Xythos";
-    return homeDir() / "AppData" / "Roaming" / "Xythos";
+        return *appData / "Lunar Rig";
+    return homeDir() / "AppData" / "Roaming" / "Lunar Rig";
 #elif defined(__APPLE__)
-    return homeDir() / "Library" / "Application Support" / "Xythos";
+    return homeDir() / "Library" / "Application Support" / "Lunar Rig";
 #else
     if (auto xdg = envPath("XDG_CONFIG_HOME"))
-        return *xdg / "xythos";
-    return homeDir() / ".config" / "xythos";
+        return *xdg / "lunar-rig";
+    return homeDir() / ".config" / "lunar-rig";
 #endif
 }
 
 fs::path cacheDir()
 {
-    if (auto dir = envPath("XYTHOS_CACHE_DIR"))
+    if (auto dir = envPath("LUNAR_RIG_CACHE_DIR"))
         return *dir;
 #ifdef _WIN32
     if (auto local = envPath("LOCALAPPDATA"))
-        return *local / "Xythos" / "Cache";
-    return homeDir() / "AppData" / "Local" / "Xythos" / "Cache";
+        return *local / "Lunar Rig" / "Cache";
+    return homeDir() / "AppData" / "Local" / "Lunar Rig" / "Cache";
 #elif defined(__APPLE__)
-    return homeDir() / "Library" / "Caches" / "Xythos";
+    return homeDir() / "Library" / "Caches" / "Lunar Rig";
 #else
     if (auto xdg = envPath("XDG_CACHE_HOME"))
-        return *xdg / "xythos";
-    return homeDir() / ".cache" / "xythos";
+        return *xdg / "lunar-rig";
+    return homeDir() / ".cache" / "lunar-rig";
 #endif
 }
 
@@ -177,4 +177,4 @@ std::optional<std::string> readFile(const fs::path& path)
     return text.str();
 }
 
-} // namespace xythos
+} // namespace lunarrig

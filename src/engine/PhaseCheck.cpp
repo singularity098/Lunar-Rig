@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -153,4 +153,4 @@ PhaseResult compareBranchPolarity(const std::vector<PhaseBlock>& branchA, const 
     return result;
 }
 
-} // namespace xythos
+} // namespace lunarrig

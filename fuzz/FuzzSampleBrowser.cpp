@@ -12,7 +12,7 @@
 
 #include <miniz.h>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -43,7 +43,7 @@ void walk(const std::string& top, const std::string& location, int depth)
 
 } // namespace
 
-XYTHOS_FUZZ_TARGET(sample_archive)
+LUNAR_RIG_FUZZ_TARGET(sample_archive)
 {
     const std::string_view input(reinterpret_cast<const char*>(data), size);
     mz_zip_archive zip {};

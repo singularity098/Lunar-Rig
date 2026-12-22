@@ -13,11 +13,11 @@
 
 namespace fs = std::filesystem;
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
-constexpr const char* kFormat = "xythos-hum-profile";
+constexpr const char* kFormat = "lunar-rig-hum-profile";
 constexpr const char* kExtension = ".json";
 
 std::string lowered(std::string text)
@@ -145,4 +145,4 @@ fs::path learntExportFile(uint32_t instanceId)
     return cacheDir() / ("learnt-" + std::to_string(instanceId) + ".json");
 }
 
-} // namespace xythos
+} // namespace lunarrig

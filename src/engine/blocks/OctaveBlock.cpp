@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -214,4 +214,4 @@ const BlockDescriptor kOctaveBlockDescriptor = {
     true, // poly
 };
 
-} // namespace xythos
+} // namespace lunarrig

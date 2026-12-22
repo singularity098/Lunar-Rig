@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 TEST_CASE("pedal face knobs turn real knob parameters, with short names")
 {
@@ -61,7 +61,7 @@ bool lineupLike(const std::string& id)
 int lineupPedals()
 {
     int count = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_PEDAL_IMAGES))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_PEDAL_IMAGES))
         count += entry.path().extension() == ".webp" && lineupLike(entry.path().stem().string());
     return count;
 }
@@ -70,7 +70,7 @@ int lineupPedals()
 
 TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a switch, and its pointer and lamp")
 {
-    const std::filesystem::path images = XYTHOS_AMP_IMAGES;
+    const std::filesystem::path images = LUNAR_RIG_AMP_IMAGES;
     int count = 0;
     for (const auto& entry : std::filesystem::directory_iterator(images))
     {
@@ -126,8 +126,8 @@ TEST_CASE("every built-in pedal image has a face, and every face an image")
 
 TEST_CASE("every pedal has its knobs, a footswitch, its LED and name, apart")
 {
-    const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
-    const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
+    const std::filesystem::path images = LUNAR_RIG_PEDAL_IMAGES;
+    const std::filesystem::path parts = std::filesystem::path(LUNAR_RIG_AMP_IMAGES) / "parts";
     for (const auto& entry : std::filesystem::directory_iterator(images))
     {
         const std::string id = entry.path().stem().string();
@@ -258,7 +258,7 @@ TEST_CASE("each pedal block type has a pedal of its own, or none yet")
         CHECK(std::string(id).starts_with("apedal-"));
         CHECK(isTypePedalImage(id));
         CHECK(genericPedalFace(id) != nullptr);
-        CHECK(std::filesystem::exists(std::filesystem::path(XYTHOS_PEDAL_IMAGES) / (std::string(id) + ".webp")));
+        CHECK(std::filesystem::exists(std::filesystem::path(LUNAR_RIG_PEDAL_IMAGES) / (std::string(id) + ".webp")));
         CHECK(std::find(seen.begin(), seen.end(), id) == seen.end()); // its own
         seen.emplace_back(id);
     }

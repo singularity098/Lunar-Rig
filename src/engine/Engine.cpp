@@ -10,7 +10,7 @@
 #include <cstring>
 #include <unordered_set>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -1061,4 +1061,4 @@ void Engine::drainRetired()
         delete graph;
 }
 
-} // namespace xythos
+} // namespace lunarrig

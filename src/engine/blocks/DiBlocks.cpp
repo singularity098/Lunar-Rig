@@ -13,7 +13,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -878,4 +878,4 @@ const BlockDescriptor kOptoDiBlockDescriptor = {
     "Reduction",
 };
 
-} // namespace xythos
+} // namespace lunarrig

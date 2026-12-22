@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -743,4 +743,4 @@ const BlockDescriptor kGatedFuzzBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new GatedFuzzBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

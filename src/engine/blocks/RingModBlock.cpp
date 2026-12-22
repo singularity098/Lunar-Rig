@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -104,4 +104,4 @@ const BlockDescriptor kRingModBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new RingModBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

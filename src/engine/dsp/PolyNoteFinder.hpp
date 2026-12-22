@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Finds the notes of chords (the pitch-following pedals' Poly tracking, blocks/TrackedInput.hpp, and the MIDI Out's
 // Poly mode), A0..E6: a 5-string bass in drop A up to
@@ -1136,4 +1136,4 @@ private:
     int fPicks = 0;
 };
 
-} // namespace xythos
+} // namespace lunarrig

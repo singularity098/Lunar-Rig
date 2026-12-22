@@ -7,7 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace xythos {
+namespace lunarrig {
 
 using nlohmann::json;
 
@@ -163,4 +163,4 @@ void UpdateChecker::stop()
     fThread.join();
 }
 
-} // namespace xythos
+} // namespace lunarrig

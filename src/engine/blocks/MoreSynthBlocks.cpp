@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -1358,4 +1358,4 @@ const BlockDescriptor kHarmonicPainterBlockDescriptor = {
     TRACKED_SYNTH_TAIL,
 };
 
-} // namespace xythos
+} // namespace lunarrig

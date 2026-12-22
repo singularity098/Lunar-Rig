@@ -15,7 +15,7 @@
 #include <memory>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // The looper's controls, as LooperParam indices with their real values (the global looper's host parameters and the
 // old Looper block's slots both map to these)
@@ -1160,4 +1160,4 @@ private:
     float fClickGain = 0.0f;
 };
 
-} // namespace xythos
+} // namespace lunarrig

@@ -5,7 +5,7 @@
 
 #include "state/Paths.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -66,4 +66,4 @@ void LibraryScanner::stop()
     wait();
 }
 
-} // namespace xythos
+} // namespace lunarrig

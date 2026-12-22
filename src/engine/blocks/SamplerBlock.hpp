@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Sampler (owner, 2026-12-09): plays the user's own sample (WAV, AIFF, FLAC or MP3; the block config's "path") at every note you play.
 // When the sample is loaded its pitch is found (the tuner's detector over its steady part, analyzeSample()), and each
@@ -67,4 +67,4 @@ long long samplerAuditionStamp();
 // "A2" for 110 Hz (the nearest note)
 std::string noteName(double hz);
 
-} // namespace xythos
+} // namespace lunarrig

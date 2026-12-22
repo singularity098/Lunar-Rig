@@ -9,7 +9,7 @@
 
 #include <filesystem>
 
-using namespace xythos;
+using namespace lunarrig;
 namespace fs = std::filesystem;
 
 namespace {
@@ -21,12 +21,12 @@ std::string pngBytes(char depth, const std::string& rest = "pixels")
 }
 
 struct ImageFixture {
-    fs::path root = fs::temp_directory_path() / "xythos-test-images";
+    fs::path root = fs::temp_directory_path() / "lunar-rig-test-images";
 
     ImageFixture()
     {
         fs::remove_all(root);
-        testing::setEnv("XYTHOS_CONFIG_DIR", pathToUtf8(root / "config"));
+        testing::setEnv("LUNAR_RIG_CONFIG_DIR", pathToUtf8(root / "config"));
     }
 };
 
@@ -127,7 +127,7 @@ TEST_CASE("a sidecar image next to a model is found by its name, in either case 
 TEST_CASE("a sidecar image is written next to its model with the image's own extension, replacing the old one")
 {
     ImageFixture fixture;
-    testing::setEnv("XYTHOS_CACHE_DIR", pathToUtf8(fixture.root / "cache"));
+    testing::setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(fixture.root / "cache"));
     const fs::path dir = fixture.root / "models";
     fs::create_directories(dir);
     const std::string model = pathToUtf8(dir / "Lead.nam");
@@ -149,7 +149,7 @@ TEST_CASE("a sidecar image is written next to its model with the image's own ext
     CHECK(sidecarExtension(std::string("RIFF\0\0\0\0WEBPVP8 ", 16)) == ".webp");
     CHECK(sidecarExtension("\xff\xd8\xff\xe0") == ".jpg");
 
-    // not inside a zip, nor next to Xythos's own copies in the cache
+    // not inside a zip, nor next to Lunar Rig's own copies in the cache
     CHECK_FALSE(canWriteSidecar(pathToUtf8(dir / "pack.zip") + "!/Lead.nam"));
     fs::create_directories(fixture.root / "cache" / "tone3000");
     writeFileAtomic(fixture.root / "cache" / "tone3000" / "x.nam", "{}");

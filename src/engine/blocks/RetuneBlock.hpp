@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Retune (owner, 2026-12-21; was the global Capo, and before that the Capo block): the whole rig shifted by whole
 // semitones (Shift), plus Fine in cents, before the chain, with dsp/CapoShifter.hpp; Timbre gives back the pick attack
@@ -20,4 +20,4 @@ enum RetuneParam {
     kRetuneParamCount
 };
 
-} // namespace xythos
+} // namespace lunarrig

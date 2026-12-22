@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // The user's own block images: three libraries in the config directory (images/amps, images/cabs, images/pedals),
 // one for NAM blocks, one for IR blocks and one for every other block. A block that uses one stores its id (the
@@ -69,7 +69,7 @@ std::string findSidecarImage(const std::string& path);
 // The extension a sidecar of these image bytes gets (".png", ".jpg", ".webp"), or "" if they're no usable image
 std::string sidecarExtension(const std::string& bytes);
 
-// Whether a sidecar can be written next to `path`: a file on disk (not in a zip, not one of Xythos's own copies in the
+// Whether a sidecar can be written next to `path`: a file on disk (not in a zip, not one of Lunar Rig's own copies in the
 // cache directory, such as a preset's extracted files or a TONE3000 download) that exists
 bool canWriteSidecar(const std::string& path);
 
@@ -79,4 +79,4 @@ bool canWriteSidecar(const std::string& path);
 std::optional<std::string> writeSidecarImage(const std::string& path, const std::string& bytes,
                                              std::string* error = nullptr);
 
-} // namespace xythos
+} // namespace lunarrig

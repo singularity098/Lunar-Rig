@@ -14,7 +14,7 @@
 #include <cmath>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -543,4 +543,4 @@ const BlockDescriptor kBeatRepeatBlockDescriptor = {
     false,
 };
 
-} // namespace xythos
+} // namespace lunarrig

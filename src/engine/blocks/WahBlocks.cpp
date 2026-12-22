@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -357,4 +357,4 @@ const BlockDescriptor kAutoWahBlockDescriptor = {
     true, // syncedIsRate
 };
 
-} // namespace xythos
+} // namespace lunarrig

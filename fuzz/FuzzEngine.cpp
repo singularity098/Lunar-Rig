@@ -18,7 +18,7 @@
 #include <cmath>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -97,7 +97,7 @@ float sampleFor(int kind, fuzz::Input& in, uint32_t i)
 
 } // namespace
 
-XYTHOS_FUZZ_TARGET(engine)
+LUNAR_RIG_FUZZ_TARGET(engine)
 {
     fuzz::Input in(data, size);
     static constexpr double kRates[] = { 44100.0, 48000.0, 96000.0, 22050.0 };

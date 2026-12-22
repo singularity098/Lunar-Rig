@@ -11,9 +11,9 @@ mkdir -p fuzz-work/crashes
 # halt on every UBSan report except those suppressed in fuzz/ubsan.supp
 export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1:suppressions=$here/ubsan.supp"
 status=0
-for bin in "$build"/xythos-fuzz-*; do
+for bin in "$build"/lunar-rig-fuzz-*; do
     name=$(basename "$bin")
-    name=${name#xythos-fuzz-}
+    name=${name#lunar-rig-fuzz-}
     [ "$name" = replay ] && continue
     corpus=${name//-/_}
     mkdir -p "fuzz-work/$corpus"
