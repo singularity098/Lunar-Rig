@@ -67,8 +67,8 @@ struct FaceParams {
 const FaceParams* faceParams(const char* typeId);
 const std::vector<FaceParams>& allFaceParams();
 
-// The rendered pedals' faces (resources/pedals/; owner, 2026-12-10), by image id: the alien ones ("apedal-<n>" for the
-// block types, "pedal-<n>" the generic ones; tools/blender/render_alien.py). Their knobs have no names, so they
+// The rendered pedals' faces (resources/pedals/; owner, 2026-12-10), by image id: ("apedal-<n>" for the
+// block types, "pedal-<n>" the generic ones; tools/blender/decal_pedals.py). Their knobs have no names, so they
 // turn whatever the block's face knobs are (faceParams()), and they have AmpSprites (their pointer, the LED lit, where
 // the block's name is printed). nullptr for an unknown id.
 const PedalFace* genericPedalFace(const char* id);
@@ -97,9 +97,10 @@ struct AmpSprites {
     float nameX = 0.0f, nameY = 0.0f, nameW = 0.0f, nameH = 0.0f;
     unsigned ink = 0;
     // A rendered pedal: its power LED's colour (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
-    // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with this colour.
+    // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with this colour, and its "<id>-lights" part
+    // (the colour in its decal and its pointers' glow; a treadle has none) over the whole image.
     unsigned led = 0;
-    // Dots round each knob, lit up to its value in the LED's colour (owner, 2026-12-22: the Tape Echo's): the radius
+    // Dots round each knob, lit up to its value in the LED's colour (owner, 2026-12-22: every knob's): the radius
     // they sit at, a fraction of the image's width; 0 for none.
     float dots = 0.0f;
 };
@@ -108,10 +109,10 @@ struct AmpSprites {
 const AmpSprites* ampSprites(const char* id);
 const std::vector<AmpSprites>& allAmpSprites();
 
-// Whether an image is a block type's own alien pedal (the rest are spares, which NAM pedal captures pick among)
+// Whether an image is a block type's own pedal (the rest are spares, which NAM pedal captures pick among)
 bool isTypePedalImage(const char* id);
 
-// The alien pedal (resources/pedals/, "apedal-<n>"; tools/blender/render_alien.py; owner, 2026-12-10) a block type
+// The pedal (resources/pedals/, "apedal-<n>"; tools/blender/decal_pedals.py; owner, 2026-12-22) a block type
 // shows, or nullptr for a type without one
 const char* alienTypePedal(const char* typeId);
 

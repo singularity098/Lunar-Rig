@@ -5430,6 +5430,7 @@ private:
     static constexpr std::string_view kCabKey = "cab:";
     static constexpr std::string_view kPedalKey = "pedal:";
     static constexpr std::string_view kAmpKey = "amp:";
+    static constexpr std::string_view kLightsKey = "lights:"; // a pedal's "-lights" part
 
     static BuiltinImage builtinData(const std::string& key, bool thumb)
     {
@@ -5448,10 +5449,15 @@ private:
             const char* const id = key.c_str() + kAmpKey.size();
             return thumb ? builtinAmpThumb(id) : builtinAmpImage(id);
         }
+        if (key.starts_with(kLightsKey))
+        {
+            const std::string name = key.substr(kLightsKey.size()) + "-lights";
+            return thumb ? builtinAmpPartThumb(name.c_str()) : builtinAmpPartImage(name.c_str());
+        }
         return { nullptr, 0 };
     }
 
-    // A built-in image by its cache key (kCabKey, kPedalKey or kAmpKey and its id). Decoded when first
+    // A built-in image by its cache key (kCabKey, kPedalKey, kAmpKey or kLightsKey and its id). Decoded when first
     // drawn; the least recently drawn ones beyond kMaxFullImages are freed (never one drawn this frame: NanoVG renders
     // at the frame's end).
     NanoImage* builtinImage(const std::string& typeId)
@@ -5753,6 +5759,13 @@ private:
         return { dx, dy, dw, dh };
     }
 
+    // How a list shows a built-in image: a pedal lit, so its decal's colour shows (owner, 2026-12-22)
+    Led listLed(const NanoImage& img) const
+    {
+        const AmpSprites* sprites = spritesOf(img);
+        return sprites != nullptr && sprites->led != 0 ? Led::On : Led::None;
+    }
+
     // Draws a block's image, and if it's its type's built-in one, the knobs on its face (PedalFaces.cpp), turned to
     // the slot's values (slot < 0: the defaults). Interactive ones (the block panel's, `block` its position in the
     // chain) turn the same host parameters as the panel's knobs, so either turns both, and their footswitch turns the
@@ -5814,11 +5827,12 @@ private:
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
                 drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), rgbColor(pedalLed(*sprites)));
         }
-        // what else on the pedal lights with it, over the whole image (owner, 2026-12-22: the Tape Echo's reels and
-        // traces), the same way; only the pedals with a "-lights" part have any
+        // what else on the pedal lights with it, over the whole image, the same way: the colour in its decal, its knobs'
+        // pointers' glow (owner, 2026-12-22). A treadle's has none: its decal rocks, so its colour is in its frames
         if (glow != nullptr && led == Led::On)
         {
-            if (NanoImage* lights = ampPart(std::string(sprites->id) + "-lights"))
+            const std::string key = std::string(kLightsKey) + sprites->id;
+            if (NanoImage* lights = interactive ? builtinImage(key) : builtinThumb(key))
             {
                 Paint paint = imagePattern(r.x, r.y, r.w, r.h, 0.0f, *lights, 1.0f);
                 paint.innerColor = paint.outerColor = rgbColor(pedalLed(*sprites));
@@ -10833,7 +10847,7 @@ private:
                 drawPickOutline(r, 8.0f);
             if (NanoImage* img = typeImage(items[i].type, true))
                 drawBlockImage(*img, items[i].type, -1, r.x + 10.0f, r.y + 6.0f, thumbW, r.h - 12.0f, 3.0f, false,
-                               Led::None, -1, items[i].type != nullptr ? items[i].type->displayName : "");
+                               listLed(*img), -1, items[i].type != nullptr ? items[i].type->displayName : "");
             else
                 drawBlockArt(items[i].type, r.x + 10.0f, r.y + 8.0f, thumbW, r.h - 16.0f, false);
             fontSize(14.0f);
@@ -11325,7 +11339,7 @@ private:
                                          true)
                                : nullptr;
             if (img)
-                drawBlockImage(*img, row.type, -1, r.x + 8.0f, r.y + 4.0f, thumbW, r.h - 8.0f, 3.0f, false, Led::None,
+                drawBlockImage(*img, row.type, -1, r.x + 8.0f, r.y + 4.0f, thumbW, r.h - 8.0f, 3.0f, false, listLed(*img),
                                -1, row.entry != nullptr ? fileStem(row.entry->path)
                                    : row.type != nullptr ? std::string(row.type->displayName) : std::string());
             else
@@ -11829,7 +11843,7 @@ private:
             {
                 name = "Stock";
                 if (NanoImage* img = stockImage(*block, true))
-                    drawBlockImage(*img, type, -1, thumb.x, thumb.y, thumb.w, thumb.h, 3.0f, false, Led::None, -1,
+                    drawBlockImage(*img, type, -1, thumb.x, thumb.y, thumb.w, thumb.h, 3.0f, false, listLed(*img), -1,
                                    imageTitle(*block));
                 else
                     drawBlockArt(type, thumb.x, thumb.y + 10.0f, thumb.w, thumb.h - 20.0f, false, fileLookKey(*block));
@@ -12277,7 +12291,7 @@ private:
                                        : pedal                       ? &kNamBlockDescriptor
                                                                      : &kIrBlockDescriptor,
                                        -1, r.x + 6.0f,
-                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false);
+                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false, listLed(*img));
                     if (id == current && !own && !showsSidecar)
                     {
                         beginPath();
@@ -14073,7 +14087,7 @@ private:
         std::unique_ptr<NanoImage> image;
         uint64_t lastFrame = 0; // the frame it was last drawn in
     };
-    static constexpr size_t kMaxFullImages = 4;
+    static constexpr size_t kMaxFullImages = 6; // the pedals' lights among them
     std::map<std::string, CachedImage> fBuiltinImages;
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
     std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)

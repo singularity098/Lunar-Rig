@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
 """Renders the alien gear (gear_alien.py; owner, 2026-12-10) with render_amp.py's passes, like the real lineup
-(render_lineup.py): the base image with the knobs' pointers left out, the pointer, the LED or lamp lit.
+(render_lineup.py): the plugin showed them until 2026-12-22, when decal_pedals.py took over. The base image with the knobs' pointers left out, the pointer, the LED or lamp lit.
 
     python3 tools/blender/render_alien.py [pedals heads combos cabs stacks] [--only ID ...] [--out DIR]
                                           [--samples N] [--preview] [--install] [--skip-done] [--faces-only]
@@ -200,6 +200,8 @@ def main():
     ap.add_argument("--rock-only", action="store_true")
     ap.add_argument("--sheets", action="store_true")
     args = ap.parse_args(argv)
+    if args.install:   # the plugin's pedals are the decal pedals (owner, 2026-12-22)
+        sys.exit("render_alien.py: these pedals aren't installed any more (decal_pedals.py makes the plugin's)")
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     cache = os.path.join(out, "cache")
@@ -219,9 +221,6 @@ def main():
             continue
         for mid in [m for m in specs if not args.only or m in args.only]:
             spec = specs[mid]
-            if spec.get("type") in al.OWN_SCRIPT:   # never over a pedal with a model of its own
-                print("skipped", mid, "(made by", al.OWN_SCRIPT[spec["type"]] + ")", flush=True)
-                continue
             done = os.path.join(out, f"{mid}.json" if kind != "cabs" else f"{mid}.webp")
             if args.faces_only or (args.skip_done and os.path.exists(done)):
                 if kind != "cabs" and os.path.exists(done):

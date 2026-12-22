@@ -48,8 +48,8 @@ struct CabLook {
 AmpLook ampLook(std::string_view key);
 CabLook cabLook(std::string_view key);
 
-// The built-in images (BlockImages.hpp; owner, 2026-12-10: alien pedals, real amps and cabinets, nothing else): the
-// pedals rendered by tools/blender/render_alien.py ("apedal-<n>", each block type's; "pedal-<n>", the generic ones),
+// The built-in images (BlockImages.hpp; owner, 2026-12-10: pedals, real amps and cabinets, nothing else): the
+// pedals rendered by tools/blender/decal_pedals.py ("apedal-<n>", each block type's; "pedal-<n>", the generic ones),
 // and the amps and cabinets rendered after real makers' by render_lineup.py and render_amp.py ("head-<n>", "combo-<n>",
 // "hstack-<n>", "r<size>-<n>", and the Darksun "darksun-<n>", "dscombo-<n>", "dsstack-<n>").
 
@@ -86,7 +86,7 @@ std::string_view cabSizeInName(std::string_view name);
 std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
                             std::string_view maker = {}, MakerOf makerOf = nullptr);
 
-// The built-in generic pedal images (resources/pedals/, BlockImages.hpp), the alien "pedal-<n>": NAM pedal captures show one
+// The built-in generic pedal images (resources/pedals/, BlockImages.hpp), "pedal-<n>": NAM pedal captures show one
 // until the user picks another, and so do pedals without a photo of their own yet (owner, 2026-10-30). Picked from
 // `ids` by `key` (a NAM file's content hash, or the block's typeId), so the same file or pedal always gets the same
 // one; an empty key gets the first. "" if `ids` is empty.

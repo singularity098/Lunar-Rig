@@ -824,3 +824,21 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     patch in it) and a new optional `-lights`, the size of the whole image, for everything else. So bypassing the block
     puts the reels out too. The dots round the knobs light up to the value (`AmpSprites::dots`, `drawKnobDots()`); the
     unlit ones are in the image. The reels don't turn (no animation).
+48. **Every pedal with a decal** (owner, 2026-12-22). The Tape Echo's sample led to three more like it, and those to
+    what the owner didn't want: green and red bodies, a window into every pedal ("pretty weird for all of the pedals"),
+    circuit traces everywhere, engravings ("a little too detailed"). What was asked for: decals, neutral bodies with
+    colour only as highlights, the body shapes as they were; of three drawing styles shown, the bold line ("A is really
+    great"), and grays darker than a sample's. So all 157 pedals are new (108 block types, 49 spares), the alien ones
+    and the Tape Echo's window gone:
+    - `tools/blender/pedal_art.py` draws the pictures as shapes with Shapely (`pedal_art_kit.py`), in two layers, bone
+      and one colour: a different one each, tied to the effect (Distortion a skull, Overdrive a bonfire, the Octave an
+      octopus). A picture says where its LED goes (`Art.light()`). Four are kept as the masks of the samples the owner
+      approved (`tools/blender/decals/`: moons, serpent, eye, moth).
+    - `tools/blender/decal_pedals.py` builds, renders and installs everything: the same shapes (four stompboxes, square
+      DI boxes, treadles, slider EQs, the rack), eight paints from black to charcoal (at most .013 linear), one set of
+      studio lights scaled to the pedal. `TYPES` and `SPARE` are the tables: shape, knobs, colour.
+    - The parts are the Tape Echo's (47): the image unlit, `-glow` the LED, `-lights` the decal's colour and the
+      pointers' glow, tinted and added while the block is on. All pedals have them now, so the full-size ones go
+      through the block images' cache (at most six kept) and the tiles and lists use thumbnails
+      (`resources/amps/parts/thumbs/`). A treadle has no `-lights`: its decal moves with the board, so its colour is in
+      the rocking frames, always lit. Lists and the image choosers show pedals lit (`listLed()`), so their colour shows.
