@@ -265,6 +265,7 @@ The file browser opens in the host's working directory. Final checks happen in R
 ## Notes
 
 - CI fetches submodules with `.github/scripts/fetch-submodules.sh` (retries; skips NAM Core's unused AudioDSPTools) and caches them, because Eigen is hosted on GitLab, which sometimes refuses requests under load. The cached checkouts are already patched, so the cache key covers `patches/` too, and CMake resets a submodule and patches it afresh when a patch doesn't apply (an older version of it is there; 2026-12-22, the rename broke CI this way). What the submodule had is saved in `<build>/<submodule>-before-reset.patch` first.
+- A CI run whose only failed jobs never got a machine (GitHub short of macOS runners: cancelled after 15 minutes, no log, "The job was not acquired by Runner") is re-run by `.github/workflows/retry.yml`, up to three times (owner, 2026-12-22); real failures aren't. `DRY_RUN=1 GH_REPO=<owner>/<name> .github/scripts/retry-unstarted-jobs.sh <run id>` says what it would do.
 - NAM Core is linked as a whole archive: it registers model architectures from static initializers, which a normal static link drops.
 - NAM Core is built with `NAM_SAMPLE_FLOAT`, so models process `float` directly.
 - NAM tests use the models in `deps/NeuralAmpModelerCore/example_models` (`LUNAR_RIG_EXAMPLE_MODELS`).
