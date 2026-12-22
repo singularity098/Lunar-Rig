@@ -219,6 +219,9 @@ def main():
             continue
         for mid in [m for m in specs if not args.only or m in args.only]:
             spec = specs[mid]
+            if spec.get("type") in al.OWN_SCRIPT:   # never over a pedal with a model of its own
+                print("skipped", mid, "(made by", al.OWN_SCRIPT[spec["type"]] + ")", flush=True)
+                continue
             done = os.path.join(out, f"{mid}.json" if kind != "cabs" else f"{mid}.webp")
             if args.faces_only or (args.skip_done and os.path.exists(done)):
                 if kind != "cabs" and os.path.exists(done):

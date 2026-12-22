@@ -5814,6 +5814,22 @@ private:
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
                 drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), rgbColor(pedalLed(*sprites)));
         }
+        // what else on the pedal lights with it, over the whole image (owner, 2026-12-22: the Tape Echo's reels and
+        // traces), the same way; only the pedals with a "-lights" part have any
+        if (glow != nullptr && led == Led::On)
+        {
+            if (NanoImage* lights = ampPart(std::string(sprites->id) + "-lights"))
+            {
+                Paint paint = imagePattern(r.x, r.y, r.w, r.h, 0.0f, *lights, 1.0f);
+                paint.innerColor = paint.outerColor = rgbColor(pedalLed(*sprites));
+                beginAdditive();
+                beginPath();
+                rect(r.x, r.y, r.w, r.h);
+                fillPaint(paint);
+                fill();
+                endAdditive();
+            }
+        }
         else if (sprites != nullptr && led == Led::On)
         {
             if (NanoImage* on = ampPart(std::string(sprites->id) + "-on"))
@@ -5897,7 +5913,11 @@ private:
             const uint32_t index = slot >= 0 ? slotParam(slot, param) : 0;
             const float n = slot >= 0 ? normalized(index) : spec.toNormalized(spec.def);
             if (sprites != nullptr)
+            {
                 drawPointer(n);
+                if (sprites->dots > 0.0f && kr >= 8.0f)
+                    drawKnobDots(cx, cy, sprites->dots * r.w, n, rgbColor(pedalLed(*sprites)), led == Led::On);
+            }
             else
                 drawFaceKnob(cx, cy, kr, n, face->rim);
             // a rendered pedal's knob names, printed under them in its ink (its value while it's turned)
@@ -5950,6 +5970,31 @@ private:
         }
         if (!face->sliders.empty())
             drawFaceSliders(*face, type, slot, r, sprites, pointer, interactive, printsNames, ink, led);
+    }
+
+    // The dots round a rendered knob (AmpSprites::dots), eleven from its lowest to its highest: lit up to its value `n`,
+    // dimmer while the block is bypassed; the unlit ones are the image's
+    void drawKnobDots(float cx, float cy, float radius, float n, const Color& colour, bool on)
+    {
+        beginAdditive();
+        for (int i = 0; i <= 10 && static_cast<float>(i) <= n * 10.0f + 0.05f; ++i)
+        {
+            const float a = (static_cast<float>(i) / 10.0f - 0.5f) * 1.5f * static_cast<float>(M_PI);
+            const float dr = radius * (i % 5 == 0 ? 0.044f : 0.032f);
+            const float x = cx + radius * std::sin(a), y = cy - radius * std::cos(a);
+            if (on)
+            {
+                beginPath();
+                circle(x, y, dr * 3.5f);
+                fillPaint(radialGradient(x, y, dr * 0.5f, dr * 3.5f, colour.withAlpha(0.35f), colour.withAlpha(0.0f)));
+                fill();
+            }
+            beginPath();
+            circle(x, y, dr);
+            fillColor(colour.withAlpha(on ? 1.0f : 0.3f));
+            fill();
+        }
+        endAdditive();
     }
 
     // A pedal's sliders (owner, 2026-12-11: the EQs): each cap (the image's "pointer" part, unturned) where its control

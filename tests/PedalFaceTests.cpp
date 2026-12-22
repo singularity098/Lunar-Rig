@@ -210,6 +210,14 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
         }
         else
             CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
+        if (std::filesystem::exists(parts / (id + "-lights.webp"))) // tinted with the LED's colour, drawn with its glow
+            CHECK(sprites->led != 0);
+        if (sprites->dots > 0.0f && !face->knobs.empty()) // the dots clear the knob and the next one's dots
+        {
+            CHECK(sprites->dots > face->knobs[0].radius);
+            for (size_t k = 1; k < face->knobs.size(); ++k)
+                CHECK(face->knobs[k].x - face->knobs[k - 1].x > 2.0f * sprites->dots);
+        }
         if (!rocker)
             CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
         // the block's name, printed by the plugin, on none of them (a rocker's has none)

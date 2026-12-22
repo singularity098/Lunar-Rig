@@ -816,3 +816,11 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     colours. The path data is integers, generated from the SVG: parsing SVG text would depend on the host's locale.
     Hosts show the developer as Lunar Magma too (`DISTRHO_PLUGIN_BRAND`; owner, the same day). The IDs stay
     (decisions log 19), and they, not the brand, are what saved projects find the plugin by.
+47. **A pedal modelled on its own: the Tape Echo** (owner, 2026-12-22, of a sample render: "this looks just amazing.
+    Please put it into the app"): two tape reels behind a window, etched traces, spun knobs, in place of the table-made
+    pedal (`apedal-56`; `tools/blender/pedal_tape_echo.py`, which `render_alien.py` leaves alone, `OWN_SCRIPT`). The
+    image is the pedal unlit; what lighting it adds is two parts, tinted with the LED's colour and added over it while
+    the block is on: the usual `-glow` for the LED (kept apart, because the flare is placed by finding the brightest
+    patch in it) and a new optional `-lights`, the size of the whole image, for everything else. So bypassing the block
+    puts the reels out too. The dots round the knobs light up to the value (`AmpSprites::dots`, `drawKnobDots()`); the
+    unlit ones are in the image. The reels don't turn (no animation).

@@ -388,6 +388,9 @@ TYPE_LOOKS = {
 }
 
 
+# block types whose pedal is modelled by a script of its own, which render_alien.py leaves alone (owner, 2026-12-22)
+OWN_SCRIPT = {"tapeecho": "pedal_tape_echo.py"}
+
 # block types whose pedal has sliders instead of knobs (owner, 2026-12-11: the EQs, every band on the face), how many:
 # one for each of the block's knobs, in the panel's order (genericFaceParams() in the UI)
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}
