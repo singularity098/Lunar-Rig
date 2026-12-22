@@ -106,7 +106,7 @@ def main():
                     z.writestr(f"files/{b['config']['hash']}/{name}", content)
                 if b.get("image"):
                     z.writestr(f"images/pedals/{b['image']}", b"\x89PNG\r\n\x1a\n")
-        put("preset_file", f"preset-{i}.lunarrig", buf.getvalue())
+        put("preset_file", f"preset-{i}.lunar", buf.getvalue())
         # the same as entries: preset.json, then name and bytes in turn, split at "\n--\n"
         parts = [json.dumps(preset)]
         for b in c["blocks"]:
@@ -119,7 +119,7 @@ def main():
     put("settings", "default.json", json.dumps({
         "version": 1, "namDir": "/home/me/NAM", "irDir": "~/IRs", "a2Lite": False, "normalize": True,
         "accent": 7, "accentColor": "#aabbcc", "highlightStyle": 2, "highlightColors": ["#7278fe", "#c688d6"],
-        "savedColors": ["#ffffff"], "favorites": [HASH], "recentPresets": ["/a.lunarrig"], "checkUpdates": True,
+        "savedColors": ["#ffffff"], "favorites": [HASH], "recentPresets": ["/a.lunar"], "checkUpdates": True,
         "dismissedUpdate": "1.0.0", "cabImages": {HASH: "4x12-1"}, "pedalImages": {}, "ampImages": {HASH: "amp-3"},
         "blockDefaults": {"delay": {"Time": 350.0, "Mix": 30.0}}}))
     put("settings", "empty.json", "{}")

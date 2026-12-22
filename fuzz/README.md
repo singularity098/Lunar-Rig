@@ -7,7 +7,7 @@ hands the plugin, and the audio engine under any sequence of host events.
 | --- | --- | --- |
 | `chain_state` | the chain state JSON (projects, the exchange file) | no crash; round trip unchanged; editing a valid chain keeps it valid |
 | `preset_json` | a preset's `preset.json` | no crash; round trip unchanged |
-| `preset_file` | a whole `.lunarrig` file (damaged zips) | no crash; extracted files stay in the cache |
+| `preset_file` | a whole `.lunar` file (damaged zips) | no crash; extracted files stay in the cache |
 | `preset_entries` | a preset's zip contents (`preset.json`, entry names and bytes; zipped by the target) | the same, reaching the path handling |
 | `settings` | `settings.json` | no crash; round trip unchanged |
 | `update_check` | the update check's cache file, GitHub's release JSON, version strings | round trips; "newer" is a strict order |

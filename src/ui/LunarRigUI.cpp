@@ -888,7 +888,8 @@ protected:
             return;
         case BrowseTarget::ExportPreset: {
             std::string path = filename;
-            if (!lowerCase(path).ends_with(Preset::kExtension))
+            // the old extension stays if that's what was picked: the dialog asked about that very file
+            if (!lowerCase(path).ends_with(Preset::kExtension) && !lowerCase(path).ends_with(Preset::kOldExtension))
                 path += Preset::kExtension;
             exportPreset(path);
             return;
@@ -4692,7 +4693,7 @@ private:
             openDialog(Dialog::Presets);
             break;
         case MenuAction::PresetOpen:
-            browse(BrowseTarget::OpenPreset, "Open a Lunar Rig preset (.lunarrig)", presetDir());
+            browse(BrowseTarget::OpenPreset, "Open a Lunar Rig preset (.lunar)", presetDir());
             break;
         case MenuAction::PresetSave:
             // presets opened from elsewhere are saved into the preset folder with Save As

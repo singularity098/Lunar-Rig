@@ -16,6 +16,7 @@
 #include <cctype>
 #include <filesystem>
 #include <set>
+#include <string_view>
 #include <system_error>
 
 namespace lunarrig {
@@ -379,6 +380,13 @@ std::string relativeFolder(const fs::path& dir, const fs::path& folder)
 
 } // namespace
 
+// By its name: the current extension or the old one
+static bool isPresetFile(const fs::path& file)
+{
+    const std::string ext = lowered(pathToUtf8(file.extension()));
+    return ext == Preset::kExtension || ext == Preset::kOldExtension;
+}
+
 fs::path presetsDir()
 {
     return configDir() / "presets";
@@ -391,7 +399,7 @@ std::vector<PresetEntry> listPresets(const fs::path& dir)
     for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
     {
-        if (!it->is_regular_file(ec) || lowered(pathToUtf8(it->path().extension())) != Preset::kExtension)
+        if (!it->is_regular_file(ec) || !isPresetFile(it->path()))
             continue;
         presets.push_back({ pathToUtf8(it->path()), relativeFolder(dir, it->path().parent_path()),
                             pathToUtf8(it->path().stem()) });
@@ -437,8 +445,10 @@ std::optional<fs::path> presetPath(const fs::path& dir, const std::string& folde
         }
         pos = end + 1;
     }
-    // a name that already ends in the extension keeps it once
+    // a name that already ends in the extension keeps it once; the old extension becomes the current one
     std::string file = fileName;
+    if (lowered(file).ends_with(Preset::kOldExtension))
+        file.resize(file.size() - std::string_view(Preset::kOldExtension).size());
     if (!lowered(file).ends_with(Preset::kExtension))
         file += Preset::kExtension;
     return path / pathFromUtf8(file);
@@ -448,8 +458,7 @@ bool deletePreset(const fs::path& dir, const std::string& path)
 {
     const fs::path file = pathFromUtf8(path);
     std::error_code ec;
-    if (lowered(pathToUtf8(file.extension())) != Preset::kExtension || !isInsideDir(dir, file)
-        || !fs::is_regular_file(file, ec))
+    if (!isPresetFile(file) || !isInsideDir(dir, file) || !fs::is_regular_file(file, ec))
         return false;
     return fs::remove(file, ec) && !ec;
 }
@@ -459,8 +468,7 @@ RenameResult renamePreset(const fs::path& dir, const std::string& path, const st
 {
     const fs::path file = pathFromUtf8(path);
     std::error_code ec;
-    if (lowered(pathToUtf8(file.extension())) != Preset::kExtension || !isInsideDir(dir, file)
-        || !fs::is_regular_file(file, ec))
+    if (!isPresetFile(file) || !isInsideDir(dir, file) || !fs::is_regular_file(file, ec))
         return RenameResult::Failed;
     // presetPath() checks the name; the folder is the file's own, which is inside `dir`
     const std::optional<fs::path> named = presetPath(file.parent_path(), std::string(), newName);

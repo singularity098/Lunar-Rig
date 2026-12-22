@@ -59,7 +59,7 @@ TEST_CASE("presets round-trip through JSON, without the preset's own path")
 {
     PresetFixture fixture;
     Preset preset = fixture.preset();
-    preset.chain.preset = "/somewhere/else.lunarrig";
+    preset.chain.preset = "/somewhere/else.lunar";
     const std::optional<Preset> back = Preset::fromJson(preset.toJson());
     REQUIRE(back);
     CHECK(back->chain.blocks == preset.chain.blocks);
@@ -72,7 +72,7 @@ TEST_CASE("presets round-trip through JSON, without the preset's own path")
 TEST_CASE("a saved preset loads with its files where they are, hashes added")
 {
     PresetFixture fixture;
-    const std::string file = pathToUtf8(fixture.root / "Clean.lunarrig");
+    const std::string file = pathToUtf8(fixture.root / "Clean.lunar");
     REQUIRE(savePresetFile(file, fixture.preset(), false));
 
     const std::optional<LoadedPreset> loaded = loadPresetFile(file, nullptr);
@@ -89,8 +89,8 @@ TEST_CASE("a saved preset loads with its files where they are, hashes added")
 TEST_CASE("missing files come from the embedded copies, then the library, else stay missing")
 {
     PresetFixture fixture;
-    const std::string embedded = pathToUtf8(fixture.root / "Embedded.lunarrig");
-    const std::string plain = pathToUtf8(fixture.root / "Plain.lunarrig");
+    const std::string embedded = pathToUtf8(fixture.root / "Embedded.lunar");
+    const std::string plain = pathToUtf8(fixture.root / "Plain.lunar");
     REQUIRE(savePresetFile(embedded, fixture.preset(), true));
     REQUIRE(savePresetFile(plain, fixture.preset(), false));
 
@@ -129,7 +129,7 @@ TEST_CASE("embedding fails cleanly when a file can't be read; a non-preset file 
     Preset preset = fixture.preset();
     preset.chain.blocks[0].config["path"] = pathToUtf8(fixture.root / "gone.nam");
     std::string error;
-    CHECK_FALSE(savePresetFile(pathToUtf8(fixture.root / "x.lunarrig"), preset, true, &error));
+    CHECK_FALSE(savePresetFile(pathToUtf8(fixture.root / "x.lunar"), preset, true, &error));
     CHECK(error.find("gone.nam") != std::string::npos);
 
     CHECK_FALSE(loadPresetFile(fixture.model, nullptr, &error));
@@ -140,10 +140,10 @@ TEST_CASE("preset folder: paths from folder and name, listing, inside checks")
     const fs::path dir = fs::temp_directory_path() / "lunar-rig-test-preset-folder";
     fs::remove_all(dir);
 
-    CHECK(presetPath(dir, "", "Clean") == dir / "Clean.lunarrig");
-    CHECK(presetPath(dir, " Amps / Fender ", " Twin ") == dir / "Amps" / "Fender" / "Twin.lunarrig");
-    CHECK(presetPath(dir, "Amps\\Fender", "Twin.lunarrig") == dir / "Amps" / "Fender" / "Twin.lunarrig");
-    CHECK(presetPath(dir, "//", "Ünïcode") == dir / pathFromUtf8("Ünïcode.lunarrig"));
+    CHECK(presetPath(dir, "", "Clean") == dir / "Clean.lunar");
+    CHECK(presetPath(dir, " Amps / Fender ", " Twin ") == dir / "Amps" / "Fender" / "Twin.lunar");
+    CHECK(presetPath(dir, "Amps\\Fender", "Twin.lunar") == dir / "Amps" / "Fender" / "Twin.lunar");
+    CHECK(presetPath(dir, "//", "Ünïcode") == dir / pathFromUtf8("Ünïcode.lunar"));
     CHECK_FALSE(presetPath(dir, "", "  "));
     CHECK_FALSE(presetPath(dir, "", "a/b"));
     CHECK_FALSE(presetPath(dir, "", "what?"));
@@ -166,16 +166,16 @@ TEST_CASE("preset folder: paths from folder and name, listing, inside checks")
     CHECK(presets[3].folder == "Clean/Fender");
     CHECK(presets[3].name == "Deluxe");
     CHECK(presets[4].folder == "Lead");
-    CHECK(pathFromUtf8(presets[4].path) == dir / "Lead" / "Plexi.lunarrig");
+    CHECK(pathFromUtf8(presets[4].path) == dir / "Lead" / "Plexi.lunar");
 
     CHECK(listPresetFolders(dir) == std::vector<std::string> { "Clean", "Clean/Fender", "Empty", "Lead" });
     CHECK(listPresets(dir / "missing").empty());
 
-    CHECK(isInsideDir(dir, dir / "Clean" / "Twin.lunarrig"));
-    CHECK(isInsideDir(dir, dir / "New" / "Not yet.lunarrig"));
+    CHECK(isInsideDir(dir, dir / "Clean" / "Twin.lunar"));
+    CHECK(isInsideDir(dir, dir / "New" / "Not yet.lunar"));
     CHECK_FALSE(isInsideDir(dir, dir));
-    CHECK_FALSE(isInsideDir(dir, dir.parent_path() / "elsewhere.lunarrig"));
-    CHECK_FALSE(isInsideDir(dir, dir / ".." / "elsewhere.lunarrig"));
+    CHECK_FALSE(isInsideDir(dir, dir.parent_path() / "elsewhere.lunar"));
+    CHECK_FALSE(isInsideDir(dir, dir / ".." / "elsewhere.lunar"));
 }
 
 TEST_CASE("deleting a preset: only preset files inside the preset folder")
@@ -185,7 +185,7 @@ TEST_CASE("deleting a preset: only preset files inside the preset folder")
     const fs::path dir = root / "presets";
     Preset preset;
     const std::string twin = pathToUtf8(*presetPath(dir, "Clean", "Twin"));
-    const std::string outside = pathToUtf8(root / "Outside.lunarrig");
+    const std::string outside = pathToUtf8(root / "Outside.lunar");
     REQUIRE(savePresetFile(twin, preset, false));
     REQUIRE(savePresetFile(outside, preset, false));
     std::ofstream(dir / "notes.txt") << "not a preset";
@@ -204,6 +204,36 @@ TEST_CASE("deleting a preset: only preset files inside the preset folder")
     fs::remove_all(root);
 }
 
+TEST_CASE("presets with the old extension (.lunarrig) still work, and renaming moves them to .lunar")
+{
+    const fs::path dir = fs::temp_directory_path() / "lunar-rig-test-preset-old-extension";
+    fs::remove_all(dir);
+    CHECK(presetPath(dir, "", "Twin.lunarrig") == dir / "Twin.lunar");
+
+    const std::string twin = pathToUtf8(dir / "Twin.lunarrig");
+    const std::string plexi = pathToUtf8(dir / "Plexi.LunarRig");
+    REQUIRE(savePresetFile(twin, Preset(), false));
+    REQUIRE(savePresetFile(plexi, Preset(), false));
+    const std::vector<PresetEntry> presets = listPresets(dir);
+    REQUIRE(presets.size() == 2);
+    CHECK(presets[0].name == "Plexi");
+    CHECK(presets[1].name == "Twin");
+    CHECK(readPresetFile(twin).has_value());
+
+    // the same name moves it to the current extension, but never over a preset that has it already
+    std::string renamed;
+    CHECK(renamePreset(dir, twin, "Twin", &renamed) == RenameResult::Renamed);
+    CHECK(pathFromUtf8(renamed) == dir / "Twin.lunar");
+    CHECK_FALSE(fs::exists(pathFromUtf8(twin)));
+    REQUIRE(savePresetFile(twin, Preset(), false));
+    CHECK(renamePreset(dir, twin, "Twin") == RenameResult::Exists);
+
+    CHECK(deletePreset(dir, twin));
+    CHECK(deletePreset(dir, plexi));
+    CHECK(listPresets(dir).size() == 1);
+    fs::remove_all(dir);
+}
+
 TEST_CASE("renaming a preset: in its own folder, with a checked name, never over another preset")
 {
     const fs::path root = fs::temp_directory_path() / "lunar-rig-test-preset-rename";
@@ -212,21 +242,21 @@ TEST_CASE("renaming a preset: in its own folder, with a checked name, never over
     Preset preset;
     const std::string twin = pathToUtf8(*presetPath(dir, "Clean", "Twin"));
     const std::string deluxe = pathToUtf8(*presetPath(dir, "Clean", "Deluxe"));
-    const std::string outside = pathToUtf8(root / "Outside.lunarrig");
+    const std::string outside = pathToUtf8(root / "Outside.lunar");
     REQUIRE(savePresetFile(twin, preset, false));
     REQUIRE(savePresetFile(deluxe, preset, false));
     REQUIRE(savePresetFile(outside, preset, false));
 
     std::string renamed;
     CHECK(renamePreset(dir, twin, "  Twin Reverb ", &renamed) == RenameResult::Renamed);
-    CHECK(pathFromUtf8(renamed) == dir / "Clean" / "Twin Reverb.lunarrig");
+    CHECK(pathFromUtf8(renamed) == dir / "Clean" / "Twin Reverb.lunar");
     CHECK(fs::exists(pathFromUtf8(renamed)));
     CHECK_FALSE(fs::exists(pathFromUtf8(twin)));
     CHECK(readPresetFile(renamed).has_value()); // the same file, contents untouched
 
     // a name with the extension keeps it once; the same name changes nothing
     std::string same;
-    CHECK(renamePreset(dir, renamed, "Twin Reverb.lunarrig", &same) == RenameResult::Renamed);
+    CHECK(renamePreset(dir, renamed, "Twin Reverb.lunar", &same) == RenameResult::Renamed);
     CHECK(same == renamed);
 
     CHECK(renamePreset(dir, renamed, "Deluxe") == RenameResult::Exists);
@@ -256,8 +286,8 @@ TEST_CASE("exported presets carry the user's block images, which go into the lib
     Preset preset = fixture.preset();
     preset.chain.blocks[0].image = "My Amp.png";
     preset.chain.blocks[2].image = "Delay.jpg";
-    const std::string embedded = pathToUtf8(fixture.root / "Embedded.lunarrig");
-    const std::string plain = pathToUtf8(fixture.root / "Plain.lunarrig");
+    const std::string embedded = pathToUtf8(fixture.root / "Embedded.lunar");
+    const std::string plain = pathToUtf8(fixture.root / "Plain.lunar");
     REQUIRE(savePresetFile(embedded, preset, true));
     REQUIRE(savePresetFile(plain, preset, false));
     CHECK(readLibraryFile(embedded + "!/images/amps/My Amp.png") == png);
@@ -307,7 +337,7 @@ TEST_CASE("a preset's embedded files only go into the cache, under their real co
 
     // a preset written by hand: what its blocks say decides where an embedded file would be extracted
     auto presetWith = [&](const std::string& hash, const std::string& file, const std::string& entry) {
-        const std::string path = pathToUtf8(fixture.root / "Hostile.lunarrig");
+        const std::string path = pathToUtf8(fixture.root / "Hostile.lunar");
         Preset preset;
         BlockState amp { "nam", 0 };
         amp.config = { { "path", file }, { "hash", hash } };
@@ -365,7 +395,7 @@ TEST_CASE("an exported preset carries a model's sidecar image, which lands next 
     PresetFixture fixture;
     const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + std::string(16, '\0') + "\x08 pixels";
     writeFileAtomic(fixture.root / "lib" / "Amp.PNG", png);
-    const std::string embedded = pathToUtf8(fixture.root / "Sidecar.lunarrig");
+    const std::string embedded = pathToUtf8(fixture.root / "Sidecar.lunar");
     REQUIRE(savePresetFile(embedded, fixture.preset(), true));
     fs::remove_all(fixture.root / "lib");
 
@@ -391,7 +421,7 @@ TEST_CASE("an exported preset never embeds a model from TONE3000, but keeps wher
     origin.creator = "someone";
     origin.format = "nam";
     preset.chain.blocks[0].config[t3k::kConfigKey] = origin.toJson();
-    const std::string exported = pathToUtf8(fixture.root / "FromTone3000.lunarrig");
+    const std::string exported = pathToUtf8(fixture.root / "FromTone3000.lunar");
     REQUIRE(savePresetFile(exported, preset, true));
     fs::remove_all(fixture.root / "lib");
 
