@@ -18,8 +18,8 @@
 #include <unistd.h>
 #endif
 
-using namespace xythos;
-using namespace xythos::t3k_platform;
+using namespace lunarrig;
+using namespace lunarrig::t3k_platform;
 
 TEST_CASE("curl's output: the response's status, Location, Retry-After and body, past a proxy's CONNECT")
 {

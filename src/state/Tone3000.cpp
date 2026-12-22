@@ -14,15 +14,15 @@
 #include <random>
 #include <system_error>
 
-namespace xythos::t3k {
+namespace lunarrig::t3k {
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 const char* clientId()
 {
-#ifdef XYTHOS_TONE3000_CLIENT_ID
-    return XYTHOS_TONE3000_CLIENT_ID;
+#ifdef LUNAR_RIG_TONE3000_CLIENT_ID
+    return LUNAR_RIG_TONE3000_CLIENT_ID;
 #else
     return "";
 #endif
@@ -1137,7 +1137,7 @@ void Service::startFlow(Prompt prompt, const std::string& format, int64_t toneId
 {
     if (!available())
     {
-        fEvents.push_back({ Event::Kind::Message, 0, 0, {}, {}, {}, "This build of Xythos has no TONE3000 key", 0 });
+        fEvents.push_back({ Event::Kind::Message, 0, 0, {}, {}, {}, "This build of Lunar Rig has no TONE3000 key", 0 });
         return;
     }
     const uint64_t flow = ++fFlowId;
@@ -1473,7 +1473,7 @@ void Service::download(const Tone& tone, const Model& model)
     if (!playableFormat(tone.format))
     {
         fEvents.push_back({ Event::Kind::Message, tone.id, model.id, {}, {}, {},
-                            "Xythos plays NAM and IR tones only; this one is " + formatLabel(tone.format), 0 });
+                            "Lunar Rig plays NAM and IR tones only; this one is " + formatLabel(tone.format), 0 });
         return;
     }
     fDownloading[model.id] = 1;
@@ -1591,4 +1591,4 @@ const std::string* Service::image(const std::string& url, const fs::path& keepAs
     return nullptr;
 }
 
-} // namespace xythos::t3k
+} // namespace lunarrig::t3k

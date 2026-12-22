@@ -23,7 +23,7 @@
 extern char** environ;
 #endif
 
-namespace xythos {
+namespace lunarrig {
 
 FolderPicker::~FolderPicker()
 {
@@ -502,4 +502,4 @@ void FolderPicker::run(std::string title, std::string startDir, uintptr_t window
 
 #endif
 
-} // namespace xythos
+} // namespace lunarrig

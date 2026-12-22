@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstddef>
 
-namespace xythos {
+namespace lunarrig {
 
 // Tap tempo: the average interval of the last few taps, starting over after a pause. Times are in seconds from any
 // fixed point. No allocation, so the audio thread can use it (the looper's Tap footswitch) as well as the UI.
@@ -41,4 +41,4 @@ private:
     size_t fCount = 0;
 };
 
-} // namespace xythos
+} // namespace lunarrig

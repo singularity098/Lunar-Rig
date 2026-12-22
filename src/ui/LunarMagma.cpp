@@ -5,7 +5,7 @@
 
 #include "LunarMagma.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 const LogoCommand kLunarMagmaMoon[] = {
     { 'M', 1600, 7111, 0, 0 },
@@ -454,4 +454,4 @@ const LogoCommand kLunarMagmaMagma[] = {
 };
 const unsigned int kLunarMagmaMagmaSize = 199;
 
-} // namespace xythos
+} // namespace lunarrig

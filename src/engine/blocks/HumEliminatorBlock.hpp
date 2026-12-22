@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Hum Eliminator (owner, 2026-11-14): takes a single-coil pickup's mains hum away by learning it and subtracting it
 // (dsp/HumCanceller.hpp), so the guitar itself goes through untouched; then steady whines that aren't harmonics of the
@@ -57,4 +57,4 @@ enum HumEliminatorParam {
     kHumParamCount
 };
 
-} // namespace xythos
+} // namespace lunarrig

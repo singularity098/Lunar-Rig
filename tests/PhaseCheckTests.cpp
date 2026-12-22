@@ -14,14 +14,14 @@
 #include <string>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
 // A mono 32-bit float WAV at 48 kHz
 std::string writeIr(const std::string& name, const std::vector<float>& x)
 {
-    const std::string path = (std::filesystem::temp_directory_path() / ("xythos-phase-" + name)).string();
+    const std::string path = (std::filesystem::temp_directory_path() / ("lunar-rig-phase-" + name)).string();
     std::ofstream out(path, std::ios::binary);
     auto u32 = [&](uint32_t v) { out.write(reinterpret_cast<const char*>(&v), 4); };
     auto u16 = [&](uint16_t v) { out.write(reinterpret_cast<const char*>(&v), 2); };
@@ -89,7 +89,7 @@ TEST_CASE("phase check: two cab IRs of opposite polarity, and of the same, a lit
 
 TEST_CASE("phase check: the same NAM model on both sides is in phase; nothing to compare is Unknown")
 {
-    const std::string model = std::string(XYTHOS_EXAMPLE_MODELS) + "/wavenet.nam";
+    const std::string model = std::string(LUNAR_RIG_EXAMPLE_MODELS) + "/wavenet.nam";
     const std::string ir = writeIr("cab.wav", cab(1.0f, 0, 900.0));
     const std::string flipped = writeIr("cab-flipped.wav", cab(-1.0f, 0, 900.0));
     CHECK(compareBranchPolarity({ block(kNamBlockDescriptor, model) }, { block(kNamBlockDescriptor, model) }, 0.0).polarity
@@ -105,11 +105,11 @@ TEST_CASE("phase check: the same NAM model on both sides is in phase; nothing to
 TEST_CASE("phase check: a model converting rates is lined up as the merge lines it up, by its latency")
 {
     // wavenet.nam says 48 kHz; the same model saying 44.1 kHz runs converted, about 1 ms late
-    const std::string model = std::string(XYTHOS_EXAMPLE_MODELS) + "/wavenet.nam";
+    const std::string model = std::string(LUNAR_RIG_EXAMPLE_MODELS) + "/wavenet.nam";
     std::ifstream in(model, std::ios::binary);
     nlohmann::json json = nlohmann::json::parse(in);
     json["sample_rate"] = 44100;
-    const std::string converted = (std::filesystem::temp_directory_path() / "xythos-phase-44k.nam").string();
+    const std::string converted = (std::filesystem::temp_directory_path() / "lunar-rig-phase-44k.nam").string();
     std::ofstream(converted) << json.dump();
 
     const PhaseResult result =

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Removes mains hum (a single-coil pickup's 50/60 Hz buzz) by subtracting it, never by filtering: the guitar passes
 // through untouched, only an estimate of the hum is taken away.
@@ -705,4 +705,4 @@ private:
     bool fSteady = false;
 };
 
-} // namespace xythos
+} // namespace lunarrig

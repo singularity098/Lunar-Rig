@@ -18,7 +18,7 @@
 #include <cstdio>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -52,7 +52,7 @@ public:
         const std::optional<std::string> file = materializeLibraryFile(path);
         if (!file)
         {
-            std::fprintf(stderr, "Xythos: can't open %s\n", path.c_str());
+            std::fprintf(stderr, "Lunar Rig: can't open %s\n", path.c_str());
             return false;
         }
 
@@ -70,7 +70,7 @@ public:
         }
         catch (const std::exception& e)
         {
-            std::fprintf(stderr, "Xythos: can't load %s: %s\n", path.c_str(), e.what());
+            std::fprintf(stderr, "Lunar Rig: can't load %s: %s\n", path.c_str(), e.what());
             return false;
         }
 
@@ -301,4 +301,4 @@ const BlockDescriptor kNamBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new NamBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

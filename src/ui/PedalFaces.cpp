@@ -5,7 +5,7 @@
 
 #include <cstring>
 
-namespace xythos {
+namespace lunarrig {
 
 const std::vector<FaceParams>& allFaceParams()
 {
@@ -1579,4 +1579,4 @@ const PedalFace* ampHeadFace(const char* id)
     return nullptr;
 }
 
-} // namespace xythos
+} // namespace lunarrig

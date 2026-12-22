@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <filesystem>
 
-using namespace xythos;
+using namespace lunarrig;
 
 TEST_CASE("settings round-trip through JSON and a file")
 {
@@ -25,8 +25,8 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.theme = "Glacier";
     settings.favorites = { "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100" };
     settings.embedFiles = false;
-    settings.recentPresets = { "/a.xythos", "/b.xythos" };
-    settings.defaultPreset = "/presets/Clean/Twin.xythos";
+    settings.recentPresets = { "/a.lunarrig", "/b.lunarrig" };
+    settings.defaultPreset = "/presets/Clean/Twin.lunarrig";
     settings.checkUpdates = false;
     settings.touchMode = true;
     settings.tone3000 = false;
@@ -35,11 +35,11 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.pedalImages = { { "ffeeddccbbaa99887766554433221100", "pedal-7" } };
     settings.ampImages = { { "ffeeddccbbaa99887766554433221100", "amp-12" } };
     settings.blockDefaults = { { "looper", { { "Latency", 14.0f }, { "BPM", 96.0f } } }, { "delay", { { "Mix", 30.5f } } } };
-    settings.programPresets = { { 0, "/presets/Clean.xythos" }, { 127, "/presets/Lead/Solo.xythos" } };
+    settings.programPresets = { { 0, "/presets/Clean.lunarrig" }, { 127, "/presets/Lead/Solo.lunarrig" } };
 
     CHECK(Settings::fromJson(settings.toJson()) == settings);
 
-    const auto path = std::filesystem::temp_directory_path() / "xythos-test-settings" / "settings.json";
+    const auto path = std::filesystem::temp_directory_path() / "lunar-rig-test-settings" / "settings.json";
     std::filesystem::remove_all(path.parent_path());
     REQUIRE(settings.save(path));
     CHECK(Settings::load(path) == settings);
@@ -50,7 +50,7 @@ TEST_CASE("settings fall back to defaults for missing or broken values")
     CHECK(Settings::fromJson("") == Settings {});
     CHECK(Settings::fromJson("not json") == Settings {});
     CHECK(Settings::fromJson("[1, 2]") == Settings {});
-    CHECK(Settings::load(std::filesystem::temp_directory_path() / "xythos-no-such-settings.json") == Settings {});
+    CHECK(Settings::load(std::filesystem::temp_directory_path() / "lunar-rig-no-such-settings.json") == Settings {});
 
     const Settings partial = Settings::fromJson(R"({"namDir": "/nam", "theme": 7, "a2Lite": true})");
     CHECK(partial.namDir == "/nam");
@@ -107,25 +107,25 @@ TEST_CASE("recent presets: most recent first, no duplicates, bounded")
 TEST_CASE("a Program Change loads one preset, and a preset answers one Program Change")
 {
     Settings settings;
-    settings.assignProgram("/p/A.xythos", 3);
-    settings.assignProgram("/p/B.xythos", 4);
-    CHECK(settings.programFor("/p/A.xythos") == 3);
-    CHECK(settings.programFor("/p/C.xythos") == -1);
+    settings.assignProgram("/p/A.lunarrig", 3);
+    settings.assignProgram("/p/B.lunarrig", 4);
+    CHECK(settings.programFor("/p/A.lunarrig") == 3);
+    CHECK(settings.programFor("/p/C.lunarrig") == -1);
 
-    settings.assignProgram("/p/B.xythos", 3); // takes 3 from A, gives up 4
-    CHECK(settings.programFor("/p/A.xythos") == -1);
-    CHECK(settings.programFor("/p/B.xythos") == 3);
+    settings.assignProgram("/p/B.lunarrig", 3); // takes 3 from A, gives up 4
+    CHECK(settings.programFor("/p/A.lunarrig") == -1);
+    CHECK(settings.programFor("/p/B.lunarrig") == 3);
     CHECK(settings.programPresets.size() == 1);
 
-    settings.assignProgram("/p/B.xythos", -1);
+    settings.assignProgram("/p/B.lunarrig", -1);
     CHECK(settings.programPresets.empty());
-    settings.assignProgram("/p/B.xythos", 128); // out of range: nothing
+    settings.assignProgram("/p/B.lunarrig", 128); // out of range: nothing
     CHECK(settings.programPresets.empty());
 
     // a hand-edited file: what's wrong is left out, the rest kept
-    const Settings read = Settings::fromJson(R"({ "programPresets": [ { "program": 5, "path": "/ok.xythos" },
+    const Settings read = Settings::fromJson(R"({ "programPresets": [ { "program": 5, "path": "/ok.lunarrig" },
         { "program": 200, "path": "/x" }, { "program": -1, "path": "/x" }, { "program": 6 }, "junk",
         { "program": 1e30, "path": "/x" }, { "program": 7, "path": 3 } ], "parallel": false })");
-    CHECK(read.programPresets == std::map<int, std::string> { { 5, "/ok.xythos" } });
+    CHECK(read.programPresets == std::map<int, std::string> { { 5, "/ok.lunarrig" } });
     CHECK_FALSE(read.parallel);
 }

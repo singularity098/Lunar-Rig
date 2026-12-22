@@ -10,7 +10,7 @@
 #include <cctype>
 #include <system_error>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace fs = std::filesystem;
 
@@ -228,7 +228,7 @@ bool canWriteSidecar(const std::string& path)
     std::error_code ec;
     if (!fs::is_regular_file(file, ec))
         return false;
-    // Xythos's own copies (a preset's extracted files, TONE3000 downloads) aren't the user's files
+    // Lunar Rig's own copies (a preset's extracted files, TONE3000 downloads) aren't the user's files
     const fs::path cache = fs::weakly_canonical(cacheDir(), ec);
     const fs::path real = fs::weakly_canonical(file, ec);
     if (ec)
@@ -269,4 +269,4 @@ std::optional<std::string> writeSidecarImage(const std::string& path, const std:
     return pathToUtf8(target);
 }
 
-} // namespace xythos
+} // namespace lunarrig

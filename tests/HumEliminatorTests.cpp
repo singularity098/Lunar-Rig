@@ -22,7 +22,7 @@
 #include <random>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 using namespace ::testing;
 
 namespace {
@@ -640,7 +640,7 @@ TEST_CASE("hum eliminator: a saved hum that doesn't check out is ignored")
 TEST_CASE("hum profiles: saved under a name, listed, loaded into another block, deleted")
 {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "xythos-test-hum-profiles";
+    const fs::path dir = fs::temp_directory_path() / "lunar-rig-test-hum-profiles";
     fs::remove_all(dir);
 
     constexpr double rate = 48000.0;
@@ -682,9 +682,9 @@ TEST_CASE("hum profiles: saved under a name, listed, loaded into another block, 
 
     // a file that isn't a profile gives nothing
     CHECK_FALSE(decodeHumProfile("nonsense"));
-    CHECK_FALSE(decodeHumProfile(R"({"format":"xythos-hum-profile","version":2,"learnt":{}})"));
+    CHECK_FALSE(decodeHumProfile(R"({"format":"lunar-rig-hum-profile","version":2,"learnt":{}})"));
     CHECK_FALSE(decodeHumProfile(R"({"format":"other","version":1,"learnt":{}})"));
-    CHECK_FALSE(decodeHumProfile(R"({"format":"xythos-hum-profile","version":1,"learnt":[]})"));
+    CHECK_FALSE(decodeHumProfile(R"({"format":"lunar-rig-hum-profile","version":1,"learnt":[]})"));
     CHECK_FALSE(decodeHumProfile(std::string(kMaxHumProfileBytes + 1, ' ')));
     CHECK(humProfileMains(nlohmann::json { { "mains", 55 } }) == 0.0);
 
@@ -836,7 +836,7 @@ TEST_CASE("tone canceller: tracks a whine's frequency to within a hundredth of a
 
 TEST_CASE("Hum Eliminator blocks are retired: the first one on gives the global pedal its settings")
 {
-    using namespace xythos;
+    using namespace lunarrig;
     const BlockDescriptor& type = kHumEliminatorBlockDescriptor;
     auto humBlock = [&](int slot, float amount, bool bypass, const char* profile) {
         BlockState block;
@@ -894,7 +894,7 @@ TEST_CASE("Hum Eliminator blocks are retired: the first one on gives the global 
 
 TEST_CASE("the global pedals' configs travel with the chain state")
 {
-    using namespace xythos;
+    using namespace lunarrig;
     ChainState chain;
     chain.pedals[kHumPedal] = { { "profile", "Boden 7 Neck" } };
     const std::optional<ChainState> parsed = ChainState::fromJson(chain.toJson());

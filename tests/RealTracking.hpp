@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-namespace xythos::realtracking {
+namespace lunarrig::realtracking {
 
 
 using Notes = std::bitset<128>; // by MIDI note
@@ -151,20 +151,20 @@ inline const std::vector<Clip>& clips()
 {
     static const std::vector<Clip> all = [] {
         std::vector<Clip> list;
-        const char* dir = std::getenv("XYTHOS_RECORDINGS");
-        const std::string wavs = dir ? dir : XYTHOS_RECORDINGS_WAV;
+        const char* dir = std::getenv("LUNAR_RIG_RECORDINGS");
+        const std::string wavs = dir ? dir : LUNAR_RIG_RECORDINGS_WAV;
         std::vector<std::string> names;
         std::error_code ec;
-        for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_RECORDINGS, ec))
+        for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_RECORDINGS, ec))
             if (entry.path().extension() == ".notes")
                 names.push_back(entry.path().stem().string());
         std::sort(names.begin(), names.end());
-        const char* only = std::getenv("XYTHOS_TRACKING_ONLY"); // part of a clip's name: just those
+        const char* only = std::getenv("LUNAR_RIG_TRACKING_ONLY"); // part of a clip's name: just those
         for (const std::string& name : names)
         {
             if (only && name.find(only) == std::string::npos)
                 continue;
-            Clip clip { name, {}, loadNotes(std::string(XYTHOS_RECORDINGS) + "/" + name + ".notes") };
+            Clip clip { name, {}, loadNotes(std::string(LUNAR_RIG_RECORDINGS) + "/" + name + ".notes") };
             if (!loadWav(wavs + "/" + name + ".wav", clip.signal))
                 continue;
             clip.set = name.rfind("gtr-", 0) == 0 ? ClipSet::Guitar : name.rfind("bass-", 0) == 0 ? ClipSet::Bass
@@ -411,8 +411,8 @@ inline RealTracker polyFinder(double lookaheadMs, float noise = 0.0f)
         finder.prepare(kRate);
         finder.setLookahead(lookaheadMs);
         finder.setVoices(6);
-        // (the Poly Chip's default Focus, 70%; XYTHOS_TRACKING_FOCUS=<percent> tries another)
-        const char* focus = std::getenv("XYTHOS_TRACKING_FOCUS");
+        // (the Poly Chip's default Focus, 70%; LUNAR_RIG_TRACKING_FOCUS=<percent> tries another)
+        const char* focus = std::getenv("LUNAR_RIG_TRACKING_FOCUS");
         finder.setFocus(std::exp2(6.0f * (focus ? static_cast<float>(std::atof(focus)) / 100.0f : 0.7f) - 3.0f));
         finder.setPickFilter(15.0f);
         out.assign(x.size(), Notes {});
@@ -495,12 +495,12 @@ inline void printScore(const char* name, const RealScore& s)
 
 // Runs a tracker over the clips and scores it. Printed: per set and in all, the notes, those never found, the median
 // and 90th percentile delay, the notes' time, the missing note time (and missing in every octave), the stray notes and their time
-// (a semitone or two off, harmonics, below a note, other). XYTHOS_TRACKING_CLIPS=1 prints each clip too,
-// XYTHOS_TRACKING_DEBUG=1 each miss and stray note.
+// (a semitone or two off, harmonics, below a note, other). LUNAR_RIG_TRACKING_CLIPS=1 prints each clip too,
+// LUNAR_RIG_TRACKING_DEBUG=1 each miss and stray note.
 inline BenchResult realBench(const char* name, const RealTracker& tracker, bool mono, bool print = true)
 {
-    const bool debug = std::getenv("XYTHOS_TRACKING_DEBUG") != nullptr && print;
-    const bool each = (std::getenv("XYTHOS_TRACKING_CLIPS") != nullptr || debug) && print;
+    const bool debug = std::getenv("LUNAR_RIG_TRACKING_DEBUG") != nullptr && print;
+    const bool each = (std::getenv("LUNAR_RIG_TRACKING_CLIPS") != nullptr || debug) && print;
     if (print)
     {
         std::printf("\n%s\n", name);
@@ -531,4 +531,4 @@ inline BenchResult realBench(const char* name, const RealTracker& tracker, bool 
     return result;
 }
 
-} // namespace xythos::realtracking
+} // namespace lunarrig::realtracking

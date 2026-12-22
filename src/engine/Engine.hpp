@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // The audio engine: input stage, signal chain (with an optional split), output stage, looper, metronome,
 // limiter and meters, and the tuner's input.
@@ -299,4 +299,4 @@ private:
     std::vector<float> fBlockClick[2]; // clicks blocks send past the chain (the looper's): the main thread's, branch B's
 };
 
-} // namespace xythos
+} // namespace lunarrig

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -164,4 +164,4 @@ const BlockDescriptor kCompressorBlockDescriptor = {
     "Reduction",
 };
 
-} // namespace xythos
+} // namespace lunarrig

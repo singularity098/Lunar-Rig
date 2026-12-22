@@ -15,7 +15,7 @@
 extern char** environ;
 #endif
 
-namespace xythos {
+namespace lunarrig {
 
 void openUrl(const char* url)
 {
@@ -49,4 +49,4 @@ void openUrl(const char* url)
 #endif
 }
 
-} // namespace xythos
+} // namespace lunarrig

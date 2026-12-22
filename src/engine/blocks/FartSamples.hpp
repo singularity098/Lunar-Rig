@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace xythos {
+namespace lunarrig {
 
 struct EmbeddedFile {
     const unsigned char* data;
@@ -33,4 +33,4 @@ inline float pcmSample(const PcmView& pcm, uint32_t i)
     return static_cast<float>(static_cast<int16_t>(static_cast<uint16_t>(p[0] | (p[1] << 8)))) * (1.0f / 32768.0f);
 }
 
-} // namespace xythos
+} // namespace lunarrig

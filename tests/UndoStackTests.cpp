@@ -5,7 +5,7 @@
 
 #include "state/UndoStack.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

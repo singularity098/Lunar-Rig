@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Every block here shifts with the global capo's shifter (dsp/CapoShifter.hpp), one per voice (owner, 2026-12-20: the
 // old delay-line one warbled): every note of a chord shifted exactly, splices only where the waveform matches, no
@@ -184,4 +184,4 @@ enum SustainerParam {
     kSustainParamCount
 };
 
-} // namespace xythos
+} // namespace lunarrig

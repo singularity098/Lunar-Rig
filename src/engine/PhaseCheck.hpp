@@ -11,7 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace xythos {
+namespace lunarrig {
 
 // Whether the two branches of a split are out of phase with each other (owner, 2026-10-31): two amps or two cab IRs
 // whose polarity differs cancel each other's low end when merged, which the merge's Invert A/B fixes.
@@ -48,4 +48,4 @@ PhaseResult compareBranchPolarity(const std::vector<PhaseBlock>& branchA, const 
 // Whether a block type takes part (NAM and IR blocks)
 bool phaseRelevant(const BlockDescriptor* type);
 
-} // namespace xythos
+} // namespace lunarrig

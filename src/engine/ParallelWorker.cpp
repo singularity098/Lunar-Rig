@@ -11,7 +11,7 @@
 #include <pthread.h>
 #endif
 
-namespace xythos {
+namespace lunarrig {
 
 ParallelWorker::ParallelWorker()
 {
@@ -85,4 +85,4 @@ void ParallelWorker::takeAudioThreadPriority()
 #endif
 }
 
-} // namespace xythos
+} // namespace lunarrig

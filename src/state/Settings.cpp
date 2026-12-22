@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace xythos {
+namespace lunarrig {
 
 using nlohmann::json;
 
@@ -184,4 +184,4 @@ bool Settings::save(const std::filesystem::path& path) const
     return writeFileAtomic(path, toJson());
 }
 
-} // namespace xythos
+} // namespace lunarrig

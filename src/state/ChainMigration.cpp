@@ -11,7 +11,7 @@
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -251,4 +251,4 @@ std::optional<RetiredPedal> retireHumEliminators(ChainState& chain)
     return retired;
 }
 
-} // namespace xythos
+} // namespace lunarrig

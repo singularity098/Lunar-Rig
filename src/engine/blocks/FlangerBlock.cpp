@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -181,4 +181,4 @@ const BlockDescriptor kFlangerBlockDescriptor = {
     true,
 };
 
-} // namespace xythos
+} // namespace lunarrig

@@ -78,7 +78,7 @@
 
 START_NAMESPACE_DISTRHO
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -756,10 +756,10 @@ private:
     bool fFresh = false;
 };
 
-class XythosUI : public UI
+class LunarRigUI : public UI
 {
 public:
-    XythosUI()
+    LunarRigUI()
         : UI(DISTRHO_UI_DEFAULT_WIDTH, DISTRHO_UI_DEFAULT_HEIGHT)
     {
         loadSharedResources();
@@ -788,14 +788,14 @@ public:
 
         const double scaleFactor = getScaleFactor();
         // below the layout's smallest size the whole UI shrinks to fit (uiScale()), down to kMinZoom
-        setGeometryConstraints(static_cast<uint>(XYTHOS_UI_MIN_WIDTH * kMinZoom * scaleFactor),
-                               static_cast<uint>(XYTHOS_UI_MIN_HEIGHT * kMinZoom * scaleFactor), false);
+        setGeometryConstraints(static_cast<uint>(LUNAR_RIG_UI_MIN_WIDTH * kMinZoom * scaleFactor),
+                               static_cast<uint>(LUNAR_RIG_UI_MIN_HEIGHT * kMinZoom * scaleFactor), false);
         if (d_isNotEqual(scaleFactor, 1.0))
             setSize(DISTRHO_UI_DEFAULT_WIDTH * scaleFactor, DISTRHO_UI_DEFAULT_HEIGHT * scaleFactor);
     }
 
 protected:
-    // How small the UI may get: a fraction of its smallest layout (XYTHOS_UI_MIN_WIDTH x XYTHOS_UI_MIN_HEIGHT)
+    // How small the UI may get: a fraction of its smallest layout (LUNAR_RIG_UI_MIN_WIDTH x LUNAR_RIG_UI_MIN_HEIGHT)
     static constexpr double kMinZoom = 0.4;
 
     // Logical pixels to window pixels: the host's scale factor, times a zoom below 1 while the window is smaller
@@ -804,8 +804,8 @@ protected:
     double uiScale() const
     {
         const double scaleFactor = getScaleFactor();
-        const double fit = std::min({ 1.0, getWidth() / (XYTHOS_UI_MIN_WIDTH * scaleFactor),
-                                      getHeight() / (XYTHOS_UI_MIN_HEIGHT * scaleFactor) });
+        const double fit = std::min({ 1.0, getWidth() / (LUNAR_RIG_UI_MIN_WIDTH * scaleFactor),
+                                      getHeight() / (LUNAR_RIG_UI_MIN_HEIGHT * scaleFactor) });
         return scaleFactor * std::max(fit, kMinZoom);
     }
 
@@ -3823,7 +3823,7 @@ private:
         const std::optional<nlohmann::json> learnt = text ? decodeHumProfile(*text) : std::nullopt;
         if (!learnt)
         {
-            showToast("Couldn't read the hum profile " + entry.name + ": it isn't a Xythos hum profile");
+            showToast("Couldn't read the hum profile " + entry.name + ": it isn't a Lunar Rig hum profile");
             return;
         }
         takeHumLearnt(*learnt, entry.name);
@@ -3970,7 +3970,7 @@ private:
         const std::optional<nlohmann::json> base = text ? decodeHumProfile(*text) : std::nullopt;
         if (!base)
         {
-            showToast("Couldn't read the hum profile " + fHumSaveName + ": it isn't a Xythos hum profile");
+            showToast("Couldn't read the hum profile " + fHumSaveName + ": it isn't a Lunar Rig hum profile");
             return;
         }
         const HumStack stack = stackHumLearnt(*base, learnt);
@@ -4692,7 +4692,7 @@ private:
             openDialog(Dialog::Presets);
             break;
         case MenuAction::PresetOpen:
-            browse(BrowseTarget::OpenPreset, "Open a Xythos preset (.xythos)", presetDir());
+            browse(BrowseTarget::OpenPreset, "Open a Lunar Rig preset (.lunarrig)", presetDir());
             break;
         case MenuAction::PresetSave:
             // presets opened from elsewhere are saved into the preset folder with Save As
@@ -4807,7 +4807,7 @@ private:
         const bool foldersChanged = settings.namDir != fSettings.namDir || settings.irDir != fSettings.irDir;
         fSettings = settings;
         if (!fSettings.save())
-            d_stderr2("Xythos: can't save settings to %s", pathToUtf8(Settings::defaultPath()).c_str());
+            d_stderr2("Lunar Rig: can't save settings to %s", pathToUtf8(Settings::defaultPath()).c_str());
         fSettingsTime = fileTime(Settings::defaultPath());
         applySettings();
         if (foldersChanged)
@@ -5051,7 +5051,7 @@ private:
                 loadImage(*it->second, reinterpret_cast<const uchar*>(bytes->data()), static_cast<uint>(bytes->size()));
             // damaged, not an image, or past decodeRaster()'s size limits
             if (!it->second->isValid())
-                d_stderr2("Xythos: can't load image %s (use a PNG, JPEG or WebP of up to 50 megapixels)", path.c_str());
+                d_stderr2("Lunar Rig: can't load image %s (use a PNG, JPEG or WebP of up to 50 megapixels)", path.c_str());
         }
         return it->second->isValid() ? it->second.get() : nullptr;
     }
@@ -5086,7 +5086,7 @@ private:
     }
 
     // The sidecar image of a file, "" if it has none. Looked up again every couple of seconds (a zip's every 15), so
-    // one the user puts next to the file, changes or removes outside Xythos shows up by itself.
+    // one the user puts next to the file, changes or removes outside Lunar Rig shows up by itself.
     std::string sidecarFor(const std::string& file)
     {
         if (file.empty())
@@ -6600,7 +6600,7 @@ private:
         for (int pedal = 0; pedal < kPedalCount; ++pedal)
             chain.pedals[static_cast<size_t>(pedal)] = fPedalBlocks[static_cast<size_t>(pedal)].config;
         const std::string json = chain.toJson();
-#ifndef XYTHOS_TEST_NO_STATE_MESSAGE // test builds only: behave like a host that drops state messages
+#ifndef LUNAR_RIG_TEST_NO_STATE_MESSAGE // test builds only: behave like a host that drops state messages
         setState("chain", json.c_str());
 #endif
 
@@ -7432,7 +7432,7 @@ private:
             return { "Sample",
                      "Opens the sample browser, to choose the sound this Sampler plays: a WAV, AIFF, FLAC or MP3 file "
                      "(the first 30 seconds of it). Open a folder, a zip or an MPC expansion (.xpn) in it and click "
-                     "through its samples: each one plays as you click it, and stays picked. Xythos finds the note "
+                     "through its samples: each one plays as you click it, and stays picked. Lunar Rig finds the note "
                      "it's at, shown under the block's name, and plays it at every note you pick from there, at its own "
                      "speed. If the note it found is wrong, correct it with Tune. Exported presets carry the sample "
                      "with them when Export with files is on in the settings." };
@@ -7500,7 +7500,7 @@ private:
                      "Picks an image file (PNG, JPEG or WebP) and saves a copy next to this block's NAM model or IR, "
                      "with the same name (My Amp.png next to My Amp.nam): a sidecar image. Every block that uses the "
                      "file shows it, in every project and preset, and it moves with the file. Replaces a sidecar "
-                     "the file already has. You can also put one there yourself: Xythos finds it on its own." };
+                     "the file already has. You can also put one there yourself: Lunar Rig finds it on its own." };
         case Hit::T3kOpen:
             return { "TONE3000",
                      "Tones from TONE3000 (tone3000.com): a free library of NAM captures and IRs of real amps, pedals "
@@ -7510,7 +7510,7 @@ private:
         case Hit::T3kContinue:
             return { "Continue",
                      "Opens TONE3000 in your browser to sign in (or make a free account) and pick a tone. The tone "
-                     "comes back here by itself. Xythos keeps your sign-in in your system's keychain, for every "
+                     "comes back here by itself. Lunar Rig keeps your sign-in in your system's keychain, for every "
                      "instance; sign out in Settings." };
         case Hit::T3kSignIn:
             return { "Sign In",
@@ -7579,7 +7579,7 @@ private:
                      "each with its +; the merge after them mixes the two back together. One split at a time." };
         case Hit::PhaseFix:
             return { "Out of Phase",
-                     "Xythos compared the NAM and IR blocks in the two branches by playing a quiet test signal through "
+                     "Lunar Rig compared the NAM and IR blocks in the two branches by playing a quiet test signal through "
                      "copies of them, and one branch comes out with its polarity flipped against the other. Merged, "
                      "the two cancel each other's low end, so the sound goes thin. Click to flip the Invert switch "
                      "named here; the warning goes away once they're in phase. The check runs in the background each "
@@ -7683,7 +7683,7 @@ private:
                      "daily check for a new version, whether exported presets embed their files, touch mode for touchscreens, and the theme." };
         case Hit::UpdateOpen:
             return { "New Version",
-                     "A newer version of Xythos has been released. Click to open its release page in your web "
+                     "A newer version of Lunar Rig has been released. Click to open its release page in your web "
                      "browser, where you can read what's new and download it. Close your DAW before installing. "
                      "Your presets and projects keep working." };
         case Hit::UpdateDismiss:
@@ -7691,7 +7691,7 @@ private:
                      "Hides this notice until there's an even newer version. To stop checking altogether, turn off "
                      "Check for updates in the settings." };
         case Hit::OpenAbout:
-            return { "About Xythos", "Shows Xythos's version, who makes it and its license." };
+            return { "About Lunar Rig", "Shows Lunar Rig's version, who makes it and its license." };
         case Hit::SettingsTouch:
             return { "Touch Mode",
                      "For a touchscreen, such as one on a pedalboard. Hold a finger on something to do what a "
@@ -7707,7 +7707,7 @@ private:
                      "Save never embed files. TONE3000 models are never embedded." };
         case Hit::SettingsUpdates:
             return { "Check for Updates",
-                     "Once a day, Xythos asks GitHub for the version number of its latest release and shows a "
+                     "Once a day, Lunar Rig asks GitHub for the version number of its latest release and shows a "
                      "notice in the top bar when there's a newer one. Nothing else is sent, and nothing is "
                      "downloaded or installed. Turn it off to never contact the internet." };
         case Hit::LibraryUp:
@@ -7741,7 +7741,7 @@ private:
         return fDragParam >= 0 || fPressTile >= 0;
     }
 
-    // Frame-rate readout (XYTHOS_SHOW_FPS=1 in the host's environment), to see how often the host lets the UI run
+    // Frame-rate readout (LUNAR_RIG_SHOW_FPS=1 in the host's environment), to see how often the host lets the UI run
     // and redraw: idle ticks and frames per second, the longest gap between frames, and the CPU time of a draw
     void drawFps(std::chrono::steady_clock::time_point drawStart)
     {
@@ -8646,60 +8646,66 @@ private:
             drawUpdateBanner(redo.x + redo.w + 16.0f, metro.x - 12.0f, by, bh, *update);
     }
 
-    // The logo (LogoImage.cpp: the crop circle and the wordmark, with their glow), its left edge at x and centred on
-    // y, ending by maxRight if it can (down to 70% of its size); returns where it ends. Its images have room around
-    // them for the glow, so it's drawn a little past the bar's padding. The crop circle takes the highlight colour
-    // (owner, 2026-10-30; it was fixed violet): with a gradient on, the gradient's colour where it sits.
+    // The logo (LogoImage.cpp: the open ring and the wordmark), its left edge at x and centred on y, ending by maxRight
+    // if it can (down to 70% of its size); returns where it ends. Its images have room around them, so it's drawn a
+    // little past the bar's padding. The Iris theme shows the ring in its own gradient, the logo as the owner picked it
+    // (2026-12-22); the others tint it with the highlight colour (owner, 2026-10-30), with a gradient on, the
+    // gradient's colour where it sits.
     float drawLogo(float x, float y, float maxRight)
     {
-        // the image's height, glow included: letters 32 px high, crop circle 49 across (owner, 2026-10-31: 10% smaller
-        // than the 76 it was, for room)
+        // the image's height, margins included: capitals 21.6 px high, the ring 56 across
         constexpr float kLogoHeight = 68.4f;
         if (!fLogoTried)
         {
             fLogoTried = true;
             loadImage(fLogoMark, kLogoMark, kLogoMarkSize);
+            loadImage(fLogoMarkIris, kLogoMarkIris, kLogoMarkIrisSize);
             loadImage(fLogoWordmark, kLogoWordmark, kLogoWordmarkSize);
         }
         const Size<uint> size = fLogoWordmark.getSize();
-        if (!fLogoMark.isValid() || !fLogoWordmark.isValid() || size.getHeight() == 0)
+        if (!fLogoMark.isValid() || !fLogoMarkIris.isValid() || !fLogoWordmark.isValid() || size.getHeight() == 0)
         {
             fontSize(24.0f);
             fillColor(theme::text);
             textAlign(ALIGN_LEFT | ALIGN_MIDDLE);
-            return text(x + 6.0f, y, "Xythos", nullptr);
+            return text(x + 6.0f, y, "Lunar Rig", nullptr);
         }
         const float aspect = static_cast<float>(size.getWidth()) / size.getHeight();
         const float h = std::clamp((maxRight - x) / (aspect - 0.06f), kLogoHeight * 0.7f, kLogoHeight);
         const float w = h * aspect, top = y - h / 2;
-        // the crop circle's centre is 76 of the image's 152 units across (resources/logo/xythos.svg's viewBox)
-        Paint mark = imagePattern(x, top, w, h, 0.0f, fLogoMark, 1.0f);
-        // (a theme with the logo's own colours tints the circle and the white wordmark with them: Glacier)
         const ink::Theme& look = ink::themeNamed(fSettings.theme);
+        const bool iris = look.name == "Iris";
+        Paint mark = imagePattern(x, top, w, h, 0.0f, iris ? fLogoMarkIris : fLogoMark, 1.0f);
+        // (a theme with the logo's own colours tints the ring and the white wordmark with them: Glacier; the ring's
+        // centre is 76 of the image's 152 units across, resources/logo/lunar-rig.svg's viewBox)
         const auto rgb = [](ink::Rgb c) { return Color(c.r, c.g, c.b); };
-        mark.innerColor = mark.outerColor = look.logoTint ? rgb(look.logoMark)
-                                                          : highlightAt(x + h * 76.0f / 152.0f, y);
-        beginPath();
-        rect(x, top, w, h);
-        fillPaint(mark);
-        fill();
+        if (!iris)
+            mark.innerColor = mark.outerColor = look.logoTint ? rgb(look.logoMark)
+                                                              : highlightAt(x + h * 76.0f / 152.0f, y);
         Paint word = imagePattern(x, top, w, h, 0.0f, fLogoWordmark, 1.0f);
         if (look.logoTint)
             word.innerColor = word.outerColor = rgb(look.logoText);
-        beginPath();
-        rect(x, top, w, h);
-        fillPaint(word);
-        fill();
-        return x + w - h * 0.06f; // less the glow's margin on the right
+        // the letters' strokes are 2.1 of those 152 units wide: under about 1.5 pixels they'd come out gray, so
+        // they (and the ring) are drawn twice there, which brightens the thin lines without changing their shape
+        const int passes = h * uiScale() < 110.0f ? 2 : 1;
+        for (int pass = 0; pass < passes; ++pass)
+            for (const Paint& layer : { mark, word })
+            {
+                beginPath();
+                rect(x, top, w, h);
+                fillPaint(layer);
+                fill();
+            }
+        return x + w - h * 0.06f; // less the image's margin on the right
     }
 
-    // "Xythos 1.2.0 is out" (shorter when space is tight) and a ×, between x and maxX; returns where it ends
+    // "Lunar Rig 1.2.0 is out" (shorter when space is tight) and a ×, between x and maxX; returns where it ends
     float drawUpdateBanner(float x, float maxX, float y, float h, const std::string& version)
     {
         constexpr float closeW = 30.0f;
         fontSize(13.0f);
         Rectangle<float> bounds;
-        std::string text = "Xythos " + version + " is out";
+        std::string text = "Lunar Rig " + version + " is out";
         float textW = textBounds(0, 0, text.c_str(), nullptr, bounds);
         if (x + textW + 24.0f + closeW > maxX)
         {
@@ -12982,7 +12988,7 @@ private:
         fillColor(theme::text);
         textAlign(ALIGN_CENTER | ALIGN_TOP);
         textBox(cx - textW / 2, row, textW,
-                "Xythos works with TONE3000 to give you access to a massive library of Neural Amp Modeler (NAM) "
+                "Lunar Rig works with TONE3000 to give you access to a massive library of Neural Amp Modeler (NAM) "
                 "captures and IRs of real analog gear, created by a global community of musicians.");
         row += 92.0f;
         drawButton({ cx - 70.0f, row, 140.0f, 32.0f }, "Continue", true, theme::accent, Hit::T3kContinue, 0);
@@ -12991,7 +12997,7 @@ private:
         fillColor(theme::textDim);
         textAlign(ALIGN_CENTER | ALIGN_TOP);
         textBox(cx - textW / 2, row, textW,
-                "TONE3000 opens in your browser: sign in or create a free account there and pick a tone. Xythos keeps "
+                "TONE3000 opens in your browser: sign in or create a free account there and pick a tone. Lunar Rig keeps "
                 "your sign-in in your system's keychain; sign out in Settings.");
         drawT3kPoweredBy(x, y, w, h);
     }
@@ -13133,7 +13139,7 @@ private:
     }
 
     // A tone in a list: its image, title, gear and format, and its creator with their avatar; the T3K mark on the
-    // right says where it's from. Formats Xythos can't play are dimmed.
+    // right says where it's from. Formats Lunar Rig can't play are dimmed.
     void drawT3kToneRow(const Rect& r, const t3k::Tone& tone, bool hover)
     {
         surface(r.x, r.y, r.w, r.h, 8.0f, Surface::Item, hover);
@@ -13153,7 +13159,7 @@ private:
         label(textX, r.y + 15.0f, title.c_str(), theme::text, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         std::string kind = t3k::gearLabel(tone.gear) + "  ·  " + t3k::formatLabel(tone.format);
         if (!playable)
-            kind += "  ·  Xythos plays NAM and IR";
+            kind += "  ·  Lunar Rig plays NAM and IR";
         fontSize(11.0f);
         kind = fitText(kind, textW);
         label(textX, r.y + 32.0f, kind.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
@@ -13232,7 +13238,7 @@ private:
         float row = top + imageS + 14.0f;
         if (!t3k::playableFormat(tone.format))
         {
-            label(x + 4.0f, row + 14.0f, (t3k::formatLabel(tone.format) + " tones don't play in Xythos: it plays NAM "
+            label(x + 4.0f, row + 14.0f, (t3k::formatLabel(tone.format) + " tones don't play in Lunar Rig: it plays NAM "
                                           "models and IRs.").c_str(),
                   theme::warn, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             drawT3kPoweredBy(x, y, w, h);
@@ -13484,11 +13490,11 @@ private:
 
         label(x + 24.0f, y + h - 18.0f, shortenHomePath(pathToUtf8(Settings::defaultPath())).c_str(), theme::textDim, 10.0f,
               ALIGN_LEFT | ALIGN_MIDDLE);
-        drawButton({ x + w - 24.0f - 104.0f, y + h - 34.0f, 104.0f, 24.0f }, "About Xythos", false, theme::accent,
+        drawButton({ x + w - 24.0f - 128.0f, y + h - 34.0f, 128.0f, 24.0f }, "About Lunar Rig", false, theme::accent,
                    Hit::OpenAbout, 0);
     }
 
-    // What Xythos is, its version, who makes it (Lunar Magma) and its license (owner, 2026-12-21); from Settings, and
+    // What Lunar Rig is, its version, who makes it (Lunar Magma) and its license (owner, 2026-12-21); from Settings, and
     // closing it goes back there
     void drawAboutDialog()
     {
@@ -13503,7 +13509,7 @@ private:
         label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         fHits.push_back({ close, Hit::DialogClose, 0 });
 
-        // the logo at its smallest, 47.9 px high; it returns where it ends, less the glow's margin
+        // the logo at its smallest, 47.9 px high; it returns where it ends, less the image's margin
         const Size<uint> logo = fLogoWordmark.getSize();
         const float logoW = logo.getHeight() > 0 ? 47.88f * logo.getWidth() / logo.getHeight() : 100.0f;
         drawLogo(cx - logoW / 2, y + 48.0f, 0.0f);
@@ -14152,9 +14158,9 @@ private:
     uintptr_t fVsyncDrawable = 0;
     uintptr_t fCursorDrawable = 0; // the window given its arrow cursor (defineArrowCursor())
 
-    // frame-rate readout (XYTHOS_SHOW_FPS)
+    // frame-rate readout (LUNAR_RIG_SHOW_FPS)
     const bool fShowFps = [] {
-        const char* value = std::getenv("XYTHOS_SHOW_FPS");
+        const char* value = std::getenv("LUNAR_RIG_SHOW_FPS");
         return value != nullptr && value[0] != '\0' && value[0] != '0';
     }();
     int fIdleCount = 0;
@@ -14177,7 +14183,7 @@ private:
     bool fDefaultPending = false; // the default preset may still be loaded (a new instance)
     NanoImage fBackground;
     bool fBackgroundTried = false;
-    NanoImage fLogoMark, fLogoWordmark;
+    NanoImage fLogoMark, fLogoMarkIris, fLogoWordmark;
     bool fLogoTried = false;
     bool fDimControls = false; // drawing a bypassed block's controls (dimmed())
     std::vector<MigratedSlot> fMigratedSlots; // the host's chain had blocks without their later controls (slots; kMigrations)
@@ -14247,12 +14253,12 @@ private:
     std::chrono::steady_clock::time_point fChainChangedAt = std::chrono::steady_clock::now();
     bool fStatusPending = true;
 
-    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(XythosUI)
+    DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LunarRigUI)
 };
 
 UI* createUI()
 {
-    return new XythosUI();
+    return new LunarRigUI();
 }
 
 END_NAMESPACE_DISTRHO

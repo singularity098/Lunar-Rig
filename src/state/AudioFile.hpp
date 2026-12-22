@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Stereo audio as floats (-1..1), for saving the looper's loop (owner, 2026-11-01: WAV and FLAC; MP3 and Opus would
 // need encoder libraries, LAME's licence doesn't suit an MIT plugin, so they were left out)
@@ -36,4 +36,4 @@ std::filesystem::path looperExportFile(uint32_t instanceId);
 // Floats as 24-bit samples (clamped, rounded): what both encoders store
 int32_t toPcm24(float sample);
 
-} // namespace xythos
+} // namespace lunarrig

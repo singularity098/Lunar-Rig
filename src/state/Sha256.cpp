@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -90,4 +90,4 @@ std::array<uint8_t, 32> sha256(std::string_view data)
     return digest;
 }
 
-} // namespace xythos
+} // namespace lunarrig

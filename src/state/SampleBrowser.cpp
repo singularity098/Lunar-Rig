@@ -11,7 +11,7 @@
 #include <filesystem>
 #include <set>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace fs = std::filesystem;
 
@@ -282,4 +282,4 @@ std::string sampleLocationTitle(const std::string& location)
     return name.empty() ? normal : name;
 }
 
-} // namespace xythos
+} // namespace lunarrig

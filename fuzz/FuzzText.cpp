@@ -14,7 +14,7 @@
 #include <cstring>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -51,7 +51,7 @@ bool validUtf8(const std::string& text)
 
 // What's typed or pasted is UTF-8, but a field may start with anything (a settings file edited by hand): any text
 // must be safe, and in valid text the cursor and selection stay on character boundaries.
-XYTHOS_FUZZ_TARGET(text_edit)
+LUNAR_RIG_FUZZ_TARGET(text_edit)
 {
     fuzz::Input in(data, size);
     TextEdit edit;
@@ -97,7 +97,7 @@ XYTHOS_FUZZ_TARGET(text_edit)
     return 0;
 }
 
-XYTHOS_FUZZ_TARGET(ink)
+LUNAR_RIG_FUZZ_TARGET(ink)
 {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     if (const std::optional<ink::Rgb> color = ink::parseHex(text))

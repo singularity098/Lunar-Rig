@@ -5,9 +5,9 @@
 // chords, riffs and bends, then a 7-string in drop A and a 5-string bass playing every fret, sustained notes, fast
 // picking, legato, chords and riffs) against note lists (<clip>.notes). Decode them first with
 // tools/decode_recordings.sh (ffmpeg), then:
-//   XYTHOS_TRACKING_BENCH=1 ./build/xythos-tests -tc="*real recordings*"
-// XYTHOS_TRACKING_CLIPS=1 prints each clip, XYTHOS_TRACKING_DEBUG=1 each miss and stray note, and
-// XYTHOS_TRACKING_ONLY=<part of a name> takes only those clips. The scoring is in RealTracking.hpp.
+//   LUNAR_RIG_TRACKING_BENCH=1 ./build/lunar-rig-tests -tc="*real recordings*"
+// LUNAR_RIG_TRACKING_CLIPS=1 prints each clip, LUNAR_RIG_TRACKING_DEBUG=1 each miss and stray note, and
+// LUNAR_RIG_TRACKING_ONLY=<part of a name> takes only those clips. The scoring is in RealTracking.hpp.
 //
 // A .notes line is "start end notes" (seconds): a note listed is played and must sound (after a grace for its band
 // to ring up, scored as delay), ?X may sound or not (a doubling or harmonic the recording can't settle), A|B is one of
@@ -19,11 +19,11 @@
 
 #include <doctest/doctest.h>
 
-using namespace xythos;
+using namespace lunarrig;
 
-using namespace xythos::realtracking;
+using namespace lunarrig::realtracking;
 
-TEST_CASE("tracking benchmark on real recordings" * doctest::skip(std::getenv("XYTHOS_TRACKING_BENCH") == nullptr))
+TEST_CASE("tracking benchmark on real recordings" * doctest::skip(std::getenv("LUNAR_RIG_TRACKING_BENCH") == nullptr))
 {
     if (clips().empty())
     {
@@ -39,7 +39,7 @@ TEST_CASE("tracking benchmark on real recordings" * doctest::skip(std::getenv("X
 
 TEST_CASE("the poly note finder on the owner's recordings")
 {
-    if (clips().empty() || std::getenv("XYTHOS_TRACKING_ONLY") != nullptr)
+    if (clips().empty() || std::getenv("LUNAR_RIG_TRACKING_ONLY") != nullptr)
     {
         MESSAGE("no decoded recordings (tools/decode_recordings.sh), or only some of them: skipped");
         return;
@@ -87,7 +87,7 @@ TEST_CASE("the poly note finder on the owner's recordings")
 
 TEST_CASE("the note tracker on the owner's recordings")
 {
-    if (clips().empty() || std::getenv("XYTHOS_TRACKING_ONLY") != nullptr)
+    if (clips().empty() || std::getenv("LUNAR_RIG_TRACKING_ONLY") != nullptr)
     {
         MESSAGE("no decoded recordings (tools/decode_recordings.sh), or only some of them: skipped");
         return;

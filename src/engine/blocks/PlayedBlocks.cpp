@@ -15,7 +15,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -703,4 +703,4 @@ const BlockDescriptor kDrumTriggerBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new DrumTriggerBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

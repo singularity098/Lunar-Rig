@@ -5,9 +5,9 @@
 
 #include "state/Tone3000.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
-// The platform parts of the TONE3000 integration (src/state/Tone3000.hpp), kept out of XythosUI.cpp so <windows.h>
+// The platform parts of the TONE3000 integration (src/state/Tone3000.hpp), kept out of LunarRigUI.cpp so <windows.h>
 // and the socket headers stay out of the DPF code:
 //  - HTTPS: WinHTTP on Windows (the system's proxy settings), the curl command on macOS and Linux (as the update
 //    check does), with the token and request body handed to curl on its standard input, never on its command line.
@@ -32,4 +32,4 @@ std::string curlConfigValue(const std::string& value);
 
 } // namespace t3k_platform
 
-} // namespace xythos
+} // namespace lunarrig

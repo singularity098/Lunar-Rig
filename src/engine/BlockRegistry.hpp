@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // The list of block types the engine can create. The Add Block dialog, parameter names and preset loading
 // all read from here. To add an effect: write its Block subclass and add its descriptor in BlockRegistry.cpp.
@@ -36,4 +36,4 @@ const BlockDescriptor& globalPedalType(int pedal);
 // The pedal whose type this is, -1 if none
 int globalPedalOf(const BlockDescriptor* type);
 
-} // namespace xythos
+} // namespace lunarrig

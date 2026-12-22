@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Single Coil (owner, 2026-12-21): a humbucker made to sound like a single coil. A pickup is a resonant low-pass
 // (its inductance against the cable's capacitance); a single coil's resonance sits higher and peaks more, and its
@@ -36,4 +36,4 @@ constexpr PickupPair kPickupPairs[2] = {
     { 3597.0f, 0.50f, 5867.0f, 1.90f }, // Neck
 };
 
-} // namespace xythos
+} // namespace lunarrig

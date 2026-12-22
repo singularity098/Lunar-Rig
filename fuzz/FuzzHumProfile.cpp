@@ -15,9 +15,9 @@
 #include <cmath>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(hum_profile)
+LUNAR_RIG_FUZZ_TARGET(hum_profile)
 {
     nlohmann::json learnt = nlohmann::json::parse(data, data + size, nullptr, false);
     // a profile file: its learnt part (a file that isn't one gives nothing)

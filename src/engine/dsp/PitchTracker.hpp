@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace xythos {
+namespace lunarrig {
 
 // Real-time monophonic pitch tracking for the synths and pitch pedals (dsp/NoteTracker.hpp turns it into notes):
 // YIN's difference function (de Cheveigné and Kawahara, 2002) on a copy decimated to about 12 kHz, every 4 ms, for
@@ -473,4 +473,4 @@ private:
     int fUnvoicedRun = 0; // estimates in a row without a clear pitch
 };
 
-} // namespace xythos
+} // namespace lunarrig

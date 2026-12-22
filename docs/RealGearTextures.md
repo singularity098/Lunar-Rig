@@ -1,6 +1,6 @@
 # Real gear: the textures for Krea-2
 
-The owner's plan (2026-12-09): every amp head, combo, cabinet and pedal in Xythos rendered in Blender
+The owner's plan (2026-12-09): every amp head, combo, cabinet and pedal in Lunar Rig rendered in Blender
 (`tools/blender/render_amp.py`, `tools/blender/render_gear.py`), the way the Darksun heads are, replacing the
 Krea-2 photos and the alien look. The lineup is inspired by the whole range of real gear that exists today, but every
 maker is invented, with its own name and badge, and no real logo, name or signature detail is copied (the Darksun

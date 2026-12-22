@@ -14,9 +14,9 @@
 #include <cmath>
 #include <cstring>
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(wav)
+LUNAR_RIG_FUZZ_TARGET(wav)
 {
     const std::string_view bytes(reinterpret_cast<const char*>(data), size);
     const std::optional<StereoAudio> audio = decodeWav(bytes);
@@ -56,7 +56,7 @@ XYTHOS_FUZZ_TARGET(wav)
 
 // The Sampler's decoders (src/state/SampleDecoder.*: dr_wav, dr_flac, dr_mp3) on any bytes, and the pitch
 // found in what they give
-XYTHOS_FUZZ_TARGET(sample_audio)
+LUNAR_RIG_FUZZ_TARGET(sample_audio)
 {
     const std::string_view bytes(reinterpret_cast<const char*>(data), size);
     constexpr double kSeconds = 2.0;

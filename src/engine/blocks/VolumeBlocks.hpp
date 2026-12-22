@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // Volume pedal: map an expression pedal to Volume with MIDI learn. The audio taper feels even across the travel;
 // linear is there for swells that should come in late.
@@ -49,4 +49,4 @@ enum SwellParam {
 // The audio taper: 0..1 travel to gain
 float volumeTaper(float travel);
 
-} // namespace xythos
+} // namespace lunarrig

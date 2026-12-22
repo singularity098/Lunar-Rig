@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // The Sampler's sample browser (owner, 2026-12-13): a folder, a .zip or an Akai MPC expansion (.xpn, which is a zip)
 // explored a level at a time, its samples picked with a click. A location is one of:
@@ -56,4 +56,4 @@ std::string sampleLocationTitle(const std::string& location);
 // Natural order, case ignored: runs of digits compare as numbers
 bool naturalLess(std::string_view a, std::string_view b);
 
-} // namespace xythos
+} // namespace lunarrig

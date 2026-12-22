@@ -13,7 +13,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -748,4 +748,4 @@ const BlockDescriptor kSquashCompBlockDescriptor = {
     36.0f,
 };
 
-} // namespace xythos
+} // namespace lunarrig

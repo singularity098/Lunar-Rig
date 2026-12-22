@@ -13,7 +13,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -302,4 +302,4 @@ const BlockDescriptor kJawariBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new JawariBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

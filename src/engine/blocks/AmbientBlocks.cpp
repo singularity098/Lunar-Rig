@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -584,4 +584,4 @@ const BlockDescriptor kGatedReverbBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new GatedReverbBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

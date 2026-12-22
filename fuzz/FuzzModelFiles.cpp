@@ -13,7 +13,7 @@
 #include <cmath>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -45,7 +45,7 @@ void loadAndRun(const char* typeId, const std::string& path, double rate, bool m
 
 } // namespace
 
-XYTHOS_FUZZ_TARGET(nam_model)
+LUNAR_RIG_FUZZ_TARGET(nam_model)
 {
     const std::string_view bytes(reinterpret_cast<const char*>(data), size);
     (void)describeNamFile(bytes);
@@ -53,7 +53,7 @@ XYTHOS_FUZZ_TARGET(nam_model)
     return 0;
 }
 
-XYTHOS_FUZZ_TARGET(ir_wav)
+LUNAR_RIG_FUZZ_TARGET(ir_wav)
 {
     const std::string_view bytes(reinterpret_cast<const char*>(data), size);
     loadAndRun("ir", fuzz::writeScratchFile("ir.wav", bytes), 48000.0, true);

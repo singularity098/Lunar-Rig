@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -304,4 +304,4 @@ const BlockDescriptor kParametricEqBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new ParametricEqBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

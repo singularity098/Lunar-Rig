@@ -5,7 +5,7 @@
 //   ./dump_glyphs overdrive delay > glyphs.json
 #include "ui/BlockGlyphs.hpp"
 #include <cstdio>
-using namespace xythos;
+using namespace lunarrig;
 int main(int argc, char** argv) {
   printf("{");
   for (int i = 1; i < argc; ++i) {

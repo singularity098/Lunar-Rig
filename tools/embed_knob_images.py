@@ -121,7 +121,7 @@ lines = [
     "",
     '#include "KnobImages.hpp"',
     "",
-    "namespace xythos {",
+    "namespace lunarrig {",
     "",
     "namespace {",
     "",
@@ -153,7 +153,7 @@ lines += [
     "",
     "BuiltinImage rimKnobColourImage() { return { kRimColourPng, sizeof(kRimColourPng) }; }",
     "",
-    "} // namespace xythos",
+    "} // namespace lunarrig",
     "",
 ]
 OUT.write_text("\n".join(lines))

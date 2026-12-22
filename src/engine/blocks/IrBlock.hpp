@@ -5,7 +5,7 @@
 
 #include "engine/Block.hpp"
 
-namespace xythos {
+namespace lunarrig {
 
 // A cab impulse response from a local WAV file (16/24/32-bit PCM or 32-bit float, mono or stereo).
 // Zero-latency partitioned convolution. If the file's sample rate differs from the host's, the IR is resampled.
@@ -27,4 +27,4 @@ constexpr double kIrMaxSeconds = 10.0;
 // Samples past this (+60 dB) mark a damaged file, which isn't loaded
 constexpr float kIrMaxPeak = 1000.0f;
 
-} // namespace xythos
+} // namespace lunarrig

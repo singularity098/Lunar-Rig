@@ -363,7 +363,7 @@ index 0000000..755e84f
 +++ b/NAM/weights_iterator.h
 @@ -0,0 +1,54 @@
 +#pragma once
-+// Xythos patch (patches/nam/): a bounds-checked cursor over a model's weights. The loaders read weights with
++// Lunar Rig patch (patches/nam/): a bounds-checked cursor over a model's weights. The loaders read weights with
 +// *(it++) as the config dictates, so a model file with fewer weights than its config needs read past the end of the
 +// vector (found by fuzzing). Reading past the end now throws instead.
 +

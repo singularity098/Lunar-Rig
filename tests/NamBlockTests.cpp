@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -25,7 +25,7 @@ constexpr uint32_t kBuffer = 128;
 
 std::string exampleModel(const char* name)
 {
-    return std::string(XYTHOS_EXAMPLE_MODELS) + "/" + name;
+    return std::string(LUNAR_RIG_EXAMPLE_MODELS) + "/" + name;
 }
 
 // Processes a 220 Hz sine through the block and returns the output. If `allocations` is given, it receives the
@@ -111,7 +111,7 @@ TEST_CASE("NAM block rejects missing and invalid files")
 {
     CHECK_FALSE(loadBlock(exampleModel("does-not-exist.nam")));
     CHECK_FALSE(loadBlock(""));
-    CHECK_FALSE(loadBlock(std::string(XYTHOS_EXAMPLE_MODELS) + "/../README.md"));
+    CHECK_FALSE(loadBlock(std::string(LUNAR_RIG_EXAMPLE_MODELS) + "/../README.md"));
 }
 
 TEST_CASE("NAM block output level follows its parameters")
@@ -342,7 +342,7 @@ TEST_CASE("every NAM Core example model still loads with our patches")
 {
     // patches/nam/ refuses impossible configs; none of NAM Core's own models may be among them
     int loaded = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_EXAMPLE_MODELS))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_EXAMPLE_MODELS))
     {
         if (entry.path().extension() != ".nam")
             continue;

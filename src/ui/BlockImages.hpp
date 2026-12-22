@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 struct BuiltinImage
 {
@@ -51,4 +51,4 @@ BuiltinImage builtinPedalRockImage(const char* name);
 BuiltinImage builtinPedalRockThumb(const char* name);
 const std::vector<std::string>& builtinPedalRockIds();
 
-} // namespace xythos
+} // namespace lunarrig

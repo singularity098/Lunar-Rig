@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 FlareSpot findFlareSpot(const RgbaImage& image)
 {
@@ -94,4 +94,4 @@ FlareSpot findFlareSpot(const RgbaImage& image)
     return spot;
 }
 
-} // namespace xythos
+} // namespace lunarrig

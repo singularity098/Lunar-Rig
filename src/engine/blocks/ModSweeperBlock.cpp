@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -362,4 +362,4 @@ const BlockDescriptor kModSweeperBlockDescriptor = {
     true,
 };
 
-} // namespace xythos
+} // namespace lunarrig

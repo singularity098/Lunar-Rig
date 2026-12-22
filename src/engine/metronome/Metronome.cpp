@@ -7,7 +7,7 @@
 #include <cmath>
 #include <limits>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -347,4 +347,4 @@ void Metronome::render(float* out, uint32_t from, uint32_t to)
     }
 }
 
-} // namespace xythos
+} // namespace lunarrig

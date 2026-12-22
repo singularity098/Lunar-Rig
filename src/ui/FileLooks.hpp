@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Each NAM model and cab IR gets a look of its own in the placeholder art, picked from its file's path, so two amps
 // or two cabs side by side tell apart at a glance and a file looks the same wherever it appears (chain, library,
@@ -130,4 +130,4 @@ std::string defaultStackImage(std::string_view key, const std::vector<std::strin
 // Whether a NAM file's name says it's a combo amp ("combo", "1x12", "2x12", "Twin", "Deluxe", "AC30"...)
 bool comboInName(std::string_view name);
 
-} // namespace xythos
+} // namespace lunarrig

@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -405,4 +405,4 @@ const BlockDescriptor kDuckingDelayBlockDescriptor = {
     30.0f,
 };
 
-} // namespace xythos
+} // namespace lunarrig

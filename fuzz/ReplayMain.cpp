@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// xythos-fuzz-replay: runs every fuzz target without libFuzzer (any compiler, any platform).
+// lunar-rig-fuzz-replay: runs every fuzz target without libFuzzer (any compiler, any platform).
 //
-//   xythos-fuzz-replay <corpus-dir> [--mutations N] [--seed S] [--only name]
+//   lunar-rig-fuzz-replay <corpus-dir> [--mutations N] [--seed S] [--only name]
 //       For each target: every file in <corpus-dir>/<name>/, then N deterministic mutations of them (default 200).
 //       Each input is written to crash-<name>.bin in the working directory before it runs, and removed after the
 //       run passes, so a failure leaves the input behind for --target.
-//   xythos-fuzz-replay --target <name> <file>...
+//   lunar-rig-fuzz-replay --target <name> <file>...
 //       Runs one target on the given files (to reproduce a crash a libFuzzer run saved).
-//   xythos-fuzz-replay --list
+//   lunar-rig-fuzz-replay --list
 
 #include "FuzzTarget.hpp"
 
@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace xythos::fuzz {
+namespace lunarrig::fuzz {
 
 namespace {
 
@@ -101,9 +101,9 @@ std::string mutate(const std::vector<std::string>& corpus, std::mt19937& rng)
 
 int usage()
 {
-    std::cerr << "usage: xythos-fuzz-replay <corpus-dir> [--mutations N] [--seed S] [--only name]\n"
-                 "       xythos-fuzz-replay --target <name> <file>...\n"
-                 "       xythos-fuzz-replay --list\n";
+    std::cerr << "usage: lunar-rig-fuzz-replay <corpus-dir> [--mutations N] [--seed S] [--only name]\n"
+                 "       lunar-rig-fuzz-replay --target <name> <file>...\n"
+                 "       lunar-rig-fuzz-replay --list\n";
     return 2;
 }
 
@@ -115,11 +115,11 @@ bool registerTarget(const char* name, TargetFn fn)
     return true;
 }
 
-} // namespace xythos::fuzz
+} // namespace lunarrig::fuzz
 
 int main(int argc, char** argv)
 {
-    using namespace xythos::fuzz;
+    using namespace lunarrig::fuzz;
     namespace fs = std::filesystem;
 
     std::vector<std::string> args(argv + 1, argv + argc);

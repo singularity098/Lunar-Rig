@@ -14,7 +14,7 @@
 #include <tuple>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -122,7 +122,7 @@ namespace {
 std::vector<std::string> cabIds()
 {
     std::vector<std::string> ids;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_CAB_IMAGES))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_CAB_IMAGES))
         if (entry.path().extension() == ".webp")
             ids.push_back(entry.path().stem().string());
     return ids;
@@ -209,7 +209,7 @@ TEST_CASE("each IR gets a 4x12 cab image from its hash, or one of the size its n
 TEST_CASE("each NAM pedal gets a generic pedal image from its hash, spread over all of them")
 {
     std::vector<std::string> ids;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_PEDAL_IMAGES))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_PEDAL_IMAGES))
         if (entry.path().extension() == ".webp" && entry.path().stem().string().starts_with("pedal-"))
             ids.push_back(entry.path().stem().string());
     REQUIRE(ids.size() >= 49);
@@ -263,7 +263,7 @@ TEST_CASE("a NAM file's name suggests its amp style")
 TEST_CASE("each NAM amp gets a rendered Darksun head from its hash, matching the style its name suggests")
 {
     std::vector<std::string> all, heads;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_AMP_IMAGES))
         if (entry.path().extension() == ".webp")
             all.push_back(entry.path().stem().string());
     for (const std::string& id : all)
@@ -290,7 +290,7 @@ TEST_CASE("each NAM amp gets a rendered Darksun head from its hash, matching the
 TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, or a combo when its name says so")
 {
     std::vector<std::string> all;
-    for (const auto& entry : std::filesystem::directory_iterator(XYTHOS_AMP_IMAGES))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_AMP_IMAGES))
         if (entry.path().extension() == ".webp")
             all.push_back(entry.path().stem().string());
     REQUIRE(std::count_if(all.begin(), all.end(), [](const std::string& id) { return id.starts_with("dsstack-"); })
@@ -363,9 +363,9 @@ TEST_CASE("the maker a NAM model's or IR's path names, by a real brand or model"
 
 TEST_CASE("a NAM model or IR naming a real maker gets one of ours after it, the same one each time")
 {
-    const std::vector<std::string> amps = imageIdsIn(XYTHOS_AMP_IMAGES);
-    const std::vector<std::string> cabs = imageIdsIn(XYTHOS_CAB_IMAGES);
-    const std::vector<std::string> pedals = imageIdsIn(XYTHOS_PEDAL_IMAGES);
+    const std::vector<std::string> amps = imageIdsIn(LUNAR_RIG_AMP_IMAGES);
+    const std::vector<std::string> cabs = imageIdsIn(LUNAR_RIG_CAB_IMAGES);
+    const std::vector<std::string> pedals = imageIdsIn(LUNAR_RIG_PEDAL_IMAGES);
     const auto makerOf = [](const std::string& id) {
         const char* maker = gearMaker(id.c_str());
         return std::string(maker != nullptr ? maker : "");

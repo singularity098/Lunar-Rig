@@ -7,11 +7,11 @@
 #include <optional>
 #include <string>
 
-namespace xythos {
+namespace lunarrig {
 
-// Per-user directories. Linux: $XDG_CONFIG_HOME/xythos (~/.config/xythos) and $XDG_CACHE_HOME/xythos
-// (~/.cache/xythos). Windows: %APPDATA%\Xythos and %LOCALAPPDATA%\Xythos\Cache.
-// XYTHOS_CONFIG_DIR and XYTHOS_CACHE_DIR override them (used by the tests).
+// Per-user directories. Linux: $XDG_CONFIG_HOME/lunar-rig (~/.config/lunar-rig) and $XDG_CACHE_HOME/lunar-rig
+// (~/.cache/lunar-rig). Windows: %APPDATA%\Lunar Rig and %LOCALAPPDATA%\Lunar Rig\Cache.
+// LUNAR_RIG_CONFIG_DIR and LUNAR_RIG_CACHE_DIR override them (used by the tests).
 std::filesystem::path configDir();
 std::filesystem::path cacheDir();
 
@@ -28,4 +28,4 @@ std::string expandHomePath(const std::string& utf8, const std::string& home = {}
 bool writeFileAtomic(const std::filesystem::path& path, const std::string& contents);
 std::optional<std::string> readFile(const std::filesystem::path& path);
 
-} // namespace xythos
+} // namespace lunarrig

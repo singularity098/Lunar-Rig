@@ -13,7 +13,7 @@
 #include <mutex>
 #include <string>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -890,4 +890,4 @@ int humLearntLayers(const nlohmann::json& learnt)
     return stackFromJson(learnt, *stack, mains) ? stack->count : 0;
 }
 
-} // namespace xythos
+} // namespace lunarrig

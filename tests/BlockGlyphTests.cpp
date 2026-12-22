@@ -8,7 +8,7 @@
 
 #include <string>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

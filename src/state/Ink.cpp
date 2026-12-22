@@ -7,13 +7,13 @@
 #include <cmath>
 #include <cstdio>
 
-namespace xythos::ink {
+namespace lunarrig::ink {
 
 const std::vector<Theme>& themes()
 {
     using M = Mode;
     // name, style, the paint's colours, accent, text, dim text, glows (top right, bottom left), scanlines, the logo's
-    // own colours (wordmark, crop circle) if any
+    // own colours (wordmark, ring) if any
     static const std::vector<Theme> list = {
         // the default again (owner, 2026-12-10; Glacier was from 2026-12-09): the owner's colours (2026-10-30), Splotchy; the text and accent as they've always been
         { "Iris", M::Splotch, { { 0x72, 0x78, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xa8, 0x5e, 0xea } },
@@ -293,4 +293,4 @@ std::vector<uint8_t> makeTexture(Mode mode, const std::vector<Rgb>& colors)
     return pixels;
 }
 
-} // namespace xythos::ink
+} // namespace lunarrig::ink

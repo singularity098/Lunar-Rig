@@ -6,11 +6,11 @@ trackers are scored against it.
 
 ```sh
 tools/decode_recordings.sh                      # ffmpeg: build/recordings/<clip>.wav (48 kHz, float)
-XYTHOS_TRACKING_BENCH=1 ./build/xythos-tests -tc="*real recordings*"
+LUNAR_RIG_TRACKING_BENCH=1 ./build/lunar-rig-tests -tc="*real recordings*"
 ```
 
-`XYTHOS_TRACKING_CLIPS=1` prints each clip, `XYTHOS_TRACKING_DEBUG=1` each missed and stray note,
-`XYTHOS_TRACKING_ONLY=<part of a name>` takes only those clips, `XYTHOS_TRACKING_FOCUS=<percent>` tries another
+`LUNAR_RIG_TRACKING_CLIPS=1` prints each clip, `LUNAR_RIG_TRACKING_DEBUG=1` each missed and stray note,
+`LUNAR_RIG_TRACKING_ONLY=<part of a name>` takes only those clips, `LUNAR_RIG_TRACKING_FOCUS=<percent>` tries another
 Focus in the poly finder.
 
 ## The clips

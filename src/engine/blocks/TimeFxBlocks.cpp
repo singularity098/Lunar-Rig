@@ -13,7 +13,7 @@
 #include <array>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -561,4 +561,4 @@ const BlockDescriptor kPatternDelayBlockDescriptor = {
     false,
 };
 
-} // namespace xythos
+} // namespace lunarrig

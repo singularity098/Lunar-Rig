@@ -19,7 +19,7 @@
 #include <cmath>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -1442,9 +1442,9 @@ const BlockDescriptor kPolyOctaveBlockDescriptor = {
     false,
 };
 
-} // namespace xythos
+} // namespace lunarrig
 
-namespace xythos {
+namespace lunarrig {
 
 const BlockDescriptor kHarmonizerBlockDescriptor = {
     "harmonizer",
@@ -1474,9 +1474,9 @@ const BlockDescriptor kHarmonizerBlockDescriptor = {
     true, // poly
 };
 
-} // namespace xythos
+} // namespace lunarrig
 
-namespace xythos {
+namespace lunarrig {
 
 const BlockDescriptor kDetuneBlockDescriptor = {
     "detune",
@@ -1555,4 +1555,4 @@ const BlockDescriptor kSustainerBlockDescriptor = {
     [] { return std::unique_ptr<Block>(new SustainerBlock()); },
 };
 
-} // namespace xythos
+} // namespace lunarrig

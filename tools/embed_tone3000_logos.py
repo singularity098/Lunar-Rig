@@ -23,7 +23,7 @@ lines = [
     "",
     '#include "Tone3000Logos.hpp"',
     "",
-    "namespace xythos {",
+    "namespace lunarrig {",
     "",
 ]
 for name, path in LOGOS:
@@ -34,6 +34,6 @@ for name, path in LOGOS:
     lines.append("};")
     lines.append(f"const unsigned int {name}Size = {len(data)};")
     lines.append("")
-lines.append("} // namespace xythos")
+lines.append("} // namespace lunarrig")
 OUT.write_text("\n".join(lines) + "\n")
 print(f"wrote {OUT}")

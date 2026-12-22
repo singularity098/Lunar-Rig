@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 // Knobs drawn on a block's built-in image, each turning one of the block's parameters: the same host parameter as its
 // knob among the panel's controls, so turning either turns both (on a rendered pedal `param` is empty: it turns what
@@ -120,4 +120,4 @@ const char* alienTypePedal(const char* typeId);
 // one (the photos, the pedals); the Amp and Cab Image dialogs group by it
 const char* gearMaker(const char* id);
 
-} // namespace xythos
+} // namespace lunarrig

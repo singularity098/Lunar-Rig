@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace xythos {
+namespace lunarrig {
 
 namespace {
 
@@ -390,4 +390,4 @@ const BlockDescriptor kKillSwitchBlockDescriptor = {
     false,
 };
 
-} // namespace xythos
+} // namespace lunarrig

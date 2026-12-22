@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace xythos {
+namespace lunarrig {
 
 enum class MetroSubdivision {
     Quarter,      // no subdivision
@@ -146,4 +146,4 @@ private:
     double fLastSyncBeat = 0.0;
 };
 
-} // namespace xythos
+} // namespace lunarrig

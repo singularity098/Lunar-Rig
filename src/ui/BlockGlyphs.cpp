@@ -10,7 +10,7 @@
 #include <map>
 #include <string>
 
-namespace xythos {
+namespace lunarrig {
 
 bool Glyph::operator==(const Glyph& other) const
 {
@@ -1004,4 +1004,4 @@ const Glyph& categoryGlyph(Category category)
     return it->second;
 }
 
-} // namespace xythos
+} // namespace lunarrig

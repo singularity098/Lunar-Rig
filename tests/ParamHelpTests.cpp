@@ -10,7 +10,7 @@
 #include <cstring>
 #include <string>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 

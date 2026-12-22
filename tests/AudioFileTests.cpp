@@ -17,7 +17,7 @@
 #include <random>
 #include <vector>
 
-using namespace xythos;
+using namespace lunarrig;
 
 namespace {
 
@@ -111,7 +111,7 @@ TEST_CASE("the loop's FLAC is a valid, lossless 24-bit FLAC")
     // decoded by ffmpeg, it's the 24-bit WAV exactly (where ffmpeg is installed)
     if (!haveFfmpeg())
         return;
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "xythos-flac-test";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "lunar-rig-flac-test";
     std::filesystem::create_directories(dir);
     REQUIRE(writeFileAtomic(dir / "loop.flac", flac));
     const std::string command = "ffmpeg -v error -y -i \"" + (dir / "loop.flac").string() + "\" -c:a pcm_s24le \""

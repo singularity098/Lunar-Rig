@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 //
-// Renders resources/logo/*.svg to PNGs beside them, on a transparent background, HEIGHT px high (a browser
-// draws SVG faithfully). xythos.png is the one the plugin embeds
-// (tools/embed_logo.py); the others are for the README. xythos.svg is also rendered in two layers for the plugin, the
-// same size so they line up: xythos-mark.png, the crop circle alone in white (the UI tints it with the highlight
-// colour), and xythos-wordmark.png, the letters alone.
+// Renders resources/logo/lunar-rig*.svg to PNGs beside them, on a transparent background, HEIGHT px high (a browser
+// draws SVG faithfully). lunar-rig.svg is also rendered in layers for the plugin (tools/embed_logo.py embeds them), all
+// the same size so they line up: lunar-rig-mark.png, the open ring alone in white (the UI tints it with the theme's
+// highlight colour), lunar-rig-mark-iris.png, the ring in its own gradient (the Iris theme shows it as it is), and
+// lunar-rig-wordmark.png, the letters alone. The others are for the README and elsewhere.
 //
 // Needs Node and Playwright with Chromium. Run from the repository root: node tools/render_logo.js
 const fs = require('fs');
@@ -19,14 +19,14 @@ const HEIGHT = 320; // the top bar draws it ~70 logical px high, so this covers 
 (async () => {
     const browser = await chromium.launch();
     const jobs = [];
-    for (const name of fs.readdirSync(DIR).filter((f) => f.endsWith('.svg'))) {
+    for (const name of fs.readdirSync(DIR).filter((f) => /^lunar-rig.*\.svg$/.test(f))) {
         const svg = fs.readFileSync(path.join(DIR, name), 'utf8');
         jobs.push([name.replace(/\.svg$/, '.png'), svg]);
-        if (name === 'xythos.svg') {
-            // the crop circle is the group with id="mark"; the wordmark is the group after it
-            const mark = svg.replace(/<g transform="translate\(121[\s\S]*?<\/g>\s*<\/g>/, '');
-            jobs.push(['xythos-mark.png', mark.replace(/url\(#iris\)/g, '#ffffff')]);
-            jobs.push(['xythos-wordmark.png', svg.replace(/<g id="mark"[\s\S]*?<\/g>/, '')]);
+        if (name === 'lunar-rig.svg') {
+            const mark = svg.replace(/<g id="wordmark"[\s\S]*?<\/g>/, '');
+            jobs.push(['lunar-rig-mark.png', mark.replace(/stop-color="[^"]*"/g, 'stop-color="#ffffff"')]);
+            jobs.push(['lunar-rig-mark-iris.png', mark]);
+            jobs.push(['lunar-rig-wordmark.png', svg.replace(/<g id="mark"[\s\S]*?<\/g>/, '')]);
         }
     }
     for (const [png, svg] of jobs) {

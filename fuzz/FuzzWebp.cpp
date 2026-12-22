@@ -8,9 +8,9 @@
 #include "state/UserImages.hpp"
 #include "ui/WebpImage.hpp"
 
-using namespace xythos;
+using namespace lunarrig;
 
-XYTHOS_FUZZ_TARGET(image)
+LUNAR_RIG_FUZZ_TARGET(image)
 {
     RgbaImage image;
     if (decodeWebp(data, size, image))

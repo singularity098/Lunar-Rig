@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-namespace xythos {
+namespace lunarrig {
 
 // Turns off vsync for the window whose OpenGL context is current (call it while drawing). Plugin UIs draw from the
 // host's GUI thread, so a buffer swap that waits for the screen's refresh stalls the host's idle loop, which on
@@ -19,4 +19,4 @@ void disableVsync(uintptr_t& done);
 // `done` is the drawable it was last applied to, as for disableVsync(). Linux (X11) only; a no-op elsewhere.
 void defineArrowCursor(uintptr_t& done);
 
-} // namespace xythos
+} // namespace lunarrig

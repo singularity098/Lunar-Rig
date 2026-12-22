@@ -1,15 +1,15 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="resources/logo/xythos.png">
-    <img src="resources/logo/xythos-light.png" alt="Xythos" width="460">
+    <source media="(prefers-color-scheme: dark)" srcset="resources/logo/lunar-rig.png">
+    <img src="resources/logo/lunar-rig-light.png" alt="Lunar Rig" width="460">
   </picture>
 </h1>
 
 **A free, open source guitar rig plugin for Linux, Windows and macOS.** Load your [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) captures and cab IRs, put them in a chain with over 100 built-in pedals, synths and bass DI boxes, and play. VST3 and LV2, plus AU on macOS.
 
-![Xythos](docs/images/screenshot.png)
+![Lunar Rig](docs/images/screenshot.png)
 
-> **Status: pre-release.** Everything below works and is tested, but v1.0 isn't out yet: there are no release downloads, so for now you build it yourself (it's easy, see [Building](#building)), or grab the latest build from the [Actions](https://github.com/singularity098/xythos/actions) tab (open the latest successful run and download `Xythos-<version>-<platform>-<architecture>`). Bug reports and ideas are welcome in [Issues](https://github.com/singularity098/xythos/issues).
+> **Status: pre-release.** Everything below works and is tested, but v1.0 isn't out yet: there are no release downloads, so for now you build it yourself (it's easy, see [Building](#building)), or grab the latest build from the [Actions](https://github.com/singularity098/lunar-rig/actions) tab (open the latest successful run and download `LunarRig-<version>-<platform>-<architecture>`). Bug reports and ideas are welcome in [Issues](https://github.com/singularity098/lunar-rig/issues).
 
 ## Features
 
@@ -35,7 +35,7 @@
 
 **The chain**
 - Up to 32 blocks, left to right. Drag to reorder, middle-click to enable or bypass, double-click to replace, copy and paste. Add Block plays the block you pick in the chain before you commit to it.
-- Split the chain into two parallel paths and merge them back, with balance, level, pan and phase invert per path. Run two amps at once, or a wet/dry rig. A fine time alignment lines the paths up, Xythos warns when two amps or cabs are out of phase, and the second path can run on a second CPU core.
+- Split the chain into two parallel paths and merge them back, with balance, level, pan and phase invert per path. Run two amps at once, or a wet/dry rig. A fine time alignment lines the paths up, Lunar Rig warns when two amps or cabs are out of phase, and the second path can run on a second CPU core.
 - Zero latency by default: nothing in the chain adds latency unless you turn on a pedal's Lookahead (a few ms, reported to your DAW).
 - Mono or stereo processing, with a global input level, a capo (semitones and cents, before the chain), bass/middle/treble, output level, meters and an output limiter.
 
@@ -55,7 +55,7 @@
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |
 
-A few that you won't find everywhere: the **Doppelganger Delay**, whose echoes alternate between a flanger and a chorus; the **Modulation Sweeper**, which morphs back and forth between two or three of chorus, flanger, phaser and vibrato; the **Hum Eliminator**, which learns a single coil's mains hum while you're not playing and subtracts it, without filtering your guitar; a **Poly** mode on every synth and every other pedal that follows your notes, so the synths play chords, each note with its own voice; **MIDI Out**, which turns your playing into MIDI notes for a synth plugin after Xythos; and an optional **HQ** mode on the pitch shifting pedals for a cleaner sound.
+A few that you won't find everywhere: the **Doppelganger Delay**, whose echoes alternate between a flanger and a chorus; the **Modulation Sweeper**, which morphs back and forth between two or three of chorus, flanger, phaser and vibrato; the **Hum Eliminator**, which learns a single coil's mains hum while you're not playing and subtracts it, without filtering your guitar; a **Poly** mode on every synth and every other pedal that follows your notes, so the synths play chords, each note with its own voice; **MIDI Out**, which turns your playing into MIDI notes for a synth plugin after Lunar Rig; and an optional **HQ** mode on the pitch shifting pedals for a cleaner sound.
 
 Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs lock to the beat.
 
@@ -65,19 +65,19 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 - **Looper**: always at hand from the top bar, and outside the chain, so a loop keeps playing when you change presets. Record a set number of bars after a count-in with a click, or freely; overdub, delete any pass, reverse, half speed, set where playback starts, compensate for your interface's latency, and save the loop as a WAV or FLAC file.
 
 **Everything else**
-- Presets: save them into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Xythos finds it in your library by its content.
+- Presets: save them into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Lunar Rig finds it in your library by its content.
 - Undo and redo (200 steps) for every chain edit and block setting.
 - Every block control can be automated in your DAW and mapped to MIDI (right-click → MIDI Learn). Automation and MIDI follow the block when you move it.
 - MIDI footswitches that send Program Change work too: learn one onto any switch, or assign one to a preset in **Manage Presets** to load it, even with the plugin window closed.
 - Hover over any knob, button or pedal for a plain-English explanation of what it does.
 - A resizable, HiDPI-aware, very dark interface with a choice of themes. It scales down evenly to fit small screens, and a touch mode suits a touchscreen on a pedalboard.
-- A notice in the top bar when a new version is out (checked at most once a day; can be turned off in Settings). Xythos never updates itself.
+- A notice in the top bar when a new version is out (checked at most once a day; can be turned off in Settings). Lunar Rig never updates itself.
 
 ## Requirements
 
 - **Linux or Windows**, 64-bit x86, or **macOS 11** (Big Sur) or later, on Apple Silicon or Intel.
 - **On x86 (including Intel Macs), a CPU with AVX2 and FMA**: Intel Haswell (2013) or newer, AMD Excavator or Zen or newer.
-- **A DAW that hosts VST3, LV2 or (on macOS) AU plugins.** Xythos is mainly tested in [Reaper](https://www.reaper.fm/). In Reaper on Linux, the VST3 version redraws more smoothly than the LV2 one.
+- **A DAW that hosts VST3, LV2 or (on macOS) AU plugins.** Lunar Rig is mainly tested in [Reaper](https://www.reaper.fm/). In Reaper on Linux, the VST3 version redraws more smoothly than the LV2 one.
 
 ## Installing
 
@@ -85,17 +85,17 @@ Copy the plugin bundles (built below, in `build/bin/`) to your plugin folders:
 
 | | VST3 | LV2 | AU |
 | --- | --- | --- | --- |
-| Linux | `~/.vst3/xythos.vst3` | `~/.lv2/xythos.lv2` | |
-| Windows | `C:\Program Files\Common Files\VST3\xythos.vst3` | `%APPDATA%\LV2\xythos.lv2` | |
-| macOS | `~/Library/Audio/Plug-Ins/VST3/xythos.vst3` | `~/Library/Audio/Plug-Ins/LV2/xythos.lv2` | `~/Library/Audio/Plug-Ins/Components/xythos.component` |
+| Linux | `~/.vst3/lunar-rig.vst3` | `~/.lv2/lunar-rig.lv2` | |
+| Windows | `C:\Program Files\Common Files\VST3\lunar-rig.vst3` | `%APPDATA%\LV2\lunar-rig.lv2` | |
+| macOS | `~/Library/Audio/Plug-Ins/VST3/lunar-rig.vst3` | `~/Library/Audio/Plug-Ins/LV2/lunar-rig.lv2` | `~/Library/Audio/Plug-Ins/Components/lunar-rig.component` |
 
-Then rescan plugins in your DAW and add **Xythos** to a track.
+Then rescan plugins in your DAW and add **Lunar Rig** to a track.
 
 On macOS the plugins aren't signed with an Apple Developer ID yet, so after downloading them, clear the quarantine
 flag or macOS will refuse to load them:
 
 ```sh
-xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/*/xythos.*
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/*/lunar-rig.*
 ```
 
 ## Getting started
@@ -117,8 +117,8 @@ You need a C++20 compiler and CMake 3.24 or newer.
 ```sh
 sudo apt install build-essential cmake ninja-build git \
     libgl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libdbus-1-dev
-git clone --recursive https://github.com/singularity098/xythos
-cd xythos
+git clone --recursive https://github.com/singularity098/lunar-rig
+cd lunar-rig
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
@@ -128,8 +128,8 @@ universal binary:
 
 ```sh
 brew install cmake ninja
-git clone --recursive https://github.com/singularity098/xythos
-cd xythos
+git clone --recursive https://github.com/singularity098/lunar-rig
+cd lunar-rig
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
@@ -137,17 +137,17 @@ cmake --build build
 **Windows** (Visual Studio 2022):
 
 ```sh
-git clone --recursive https://github.com/singularity098/xythos
-cd xythos
+git clone --recursive https://github.com/singularity098/lunar-rig
+cd lunar-rig
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-The plugins are written to `build/bin/` (`xythos.vst3` and `xythos.lv2`, and `xythos.component` on macOS). If you cloned without `--recursive`, run `git submodule update --init --recursive` first.
+The plugins are written to `build/bin/` (`lunar-rig.vst3` and `lunar-rig.lv2`, and `lunar-rig.component` on macOS). If you cloned without `--recursive`, run `git submodule update --init --recursive` first.
 
 To run the tests: `ctest --test-dir build --output-on-failure`.
 
-TONE3000 uses Xythos's publishable API key, the default of `XYTHOS_TONE3000_CLIENT_ID`. A fork that ships its own builds should use its own key ([tone3000.com](https://www.tone3000.com) → Settings → API Keys); `-DXYTHOS_TONE3000_CLIENT_ID=` leaves TONE3000 out. Never use a secret key (`t3k_cs_…`); CMake refuses it.
+TONE3000 uses Lunar Rig's publishable API key, the default of `LUNAR_RIG_TONE3000_CLIENT_ID`. A fork that ships its own builds should use its own key ([tone3000.com](https://www.tone3000.com) → Settings → API Keys); `-DLUNAR_RIG_TONE3000_CLIENT_ID=` leaves TONE3000 out. Never use a secret key (`t3k_cs_…`); CMake refuses it.
 
 ## Contributing
 
@@ -155,13 +155,13 @@ Bug reports, ideas and pull requests are welcome. For a larger change, open an i
 
 ## Credits
 
-Xythos is built on:
+Lunar Rig is built on:
 
 - [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org/) and [nlohmann/json](https://github.com/nlohmann/json)
 - [DPF](https://github.com/DISTRHO/DPF), the DISTRHO Plugin Framework (ISC), with NanoVG
 - [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [stb_image](https://github.com/nothings/stb) (public domain/MIT, decoding your own images), [dr_libs](https://github.com/mackron/dr_libs) (public domain/MIT-0: dr_wav, dr_flac, dr_mp3, reading the Sampler's samples) and [doctest](https://github.com/doctest/doctest) (MIT)
 - The [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License)
-- Tones from [TONE3000](https://www.tone3000.com), through its API; the TONE3000 logos in `resources/tone3000/` are TONE3000's trademarks, not covered by Xythos's license
+- Tones from [TONE3000](https://www.tone3000.com), through its API; the TONE3000 logos in `resources/tone3000/` are TONE3000's trademarks, not covered by Lunar Rig's license
 
 Also from the same author: [Fretbored](https://singularity098.github.io/fretbored/), a free web app for learning the guitar neck.
 
@@ -170,7 +170,7 @@ Also from the same author: [Fretbored](https://singularity098.github.io/fretbore
 MIT. See [LICENSE](LICENSE).
 
 <p align="center">
-  <sub>Xythos is free software by</sub><br><br>
+  <sub>Lunar Rig is free software by</sub><br><br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="resources/logo/lunar-magma-dark.svg">
     <img src="resources/logo/lunar-magma-light.svg" alt="Lunar Magma" width="200">
