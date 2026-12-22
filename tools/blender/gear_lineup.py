@@ -124,7 +124,7 @@ OWN = {
     "r1x12-2": dict(skin="wood", corners=None), "r1x12-4": dict(cloth="stripe"), "r2x10-1": dict(cloth="ash"), "r4x10-3": dict(skin="levant", cloth="basket"),
     "r1x10-2": dict(skin="levant", cloth="ash"), "r1x15-2": dict(skin="paint"), "r8x10-1": dict(cloth="stripe"),
     "darksun-1": dict(knob="capped", numbers=False), "darksun-2": dict(panel="graphite", knob="ribbed", cloth="ash"), "darksun-3": dict(knob="capped"),
-    "darksun-4": dict(knob="metal", corners="nickel", numbers=False), "darksun-5": dict(front="vents", numbers=False, knob="ribbed"),
+    "darksun-4": dict(knob="metal", corners="nickel", numbers=False), "darksun-5": dict(cloth="wire", numbers=False, knob="ribbed"),
     "darksun-6": dict(panel="bronze", cloth="basket", knob="domed", corners="nickel"),
     "dscombo-2": dict(panel="graphite", knob="capped", numbers=False, corners=None), "dscombo-3": dict(knob="metal", corners="nickel", cloth="graphite", numbers=False),
     "dscombo-4": dict(skin="charcoal", panel="bronze", cloth="ash", corners=None, knob="domed"), "dscombo-5": dict(cloth="punched", knob="ribbed", numbers=False),
@@ -339,7 +339,7 @@ class Gear(gs.Bench):
                 sl = gs.plate("slat", ow - .2, .95, .2, F + 2.6, F + 1.3, 0, gz + (i - (n - 1) / 2) * gh / n, m.gunmetal, .18)
             by = F + 1.25
         else:
-            sheet = gs.brushed(self.tex, "33353a", .3, vary=.12) if front == "steel" else ra.principled("tread", (.105, .106, .11), metallic=1.0, roughness=.27)
+            sheet = gs.brushed(self.tex, "323231", .32, vary=.12) if front == "steel" else ra.principled("tread", (.105, .106, .11), metallic=1.0, roughness=.27)
             vh = min(3.2, gh * .24)       # a slotted vent along the top
             vz = gz + gh / 2 - vh / 2
             sz, sh = gz - vh / 2 - .1, gh - vh - .2
