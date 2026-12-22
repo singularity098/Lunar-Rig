@@ -103,6 +103,7 @@
     - The path above the list is a breadcrumb: each folder in it is clickable, to go up any number of levels at once; and back/forward go through the folders visited, as in a file browser: Alt+Left/Right, Cmd+[ / Cmd+] on macOS, and the mouse's back/forward buttons (owner's request, 2026-10-30)
     - The block panel's large pedal art doesn't repeat the block's name, which the panel already shows (owner's request, 2026-10-23)
 - A menu is present at the top of the application to save and load presets
+    - Preset files are named `*.lunar` (owner, 2026-12-22; were `*.lunarrig`, which still open and are listed, and become `.lunar` when renamed)
     - Saving keeps presets in the plugin's own preset folder (subfolders allowed), named in an in-app dialog rather than the system save dialog, and without embedded files (owner's decision, 2026-10-22)
     - Export writes a copy anywhere with the system save dialog; exported presets can embed everything they use (NAM files, IRs, the user's images), so they can be shared (whether they do is a Settings row, Export with files; owner, 2026-12-11: it was in the preset menu, which needed the room)
     - One saved preset can be marked as the default; new plugin instances load it

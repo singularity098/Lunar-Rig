@@ -92,7 +92,7 @@ TEST_CASE("MIDI mappings and the preset name round-trip and validate")
 {
     ChainState chain;
     chain.blocks.push_back({ "test.gain", 0 });
-    chain.preset = "/presets/Clean.lunarrig";
+    chain.preset = "/presets/Clean.lunar";
     chain.setMidiMapping({ 0, 7, slotParam(0, 0) });
     chain.setMidiMapping({ 2, 11, kParamOutput });
     REQUIRE(chain.midi.size() == 2);

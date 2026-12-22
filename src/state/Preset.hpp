@@ -17,12 +17,15 @@ namespace lunarrig {
 
 // A preset: the chain (blocks, values, MIDI map) plus the global controls that belong to a sound.
 //
-// File (.lunarrig): a zip with preset.json and, when saved with "embed files", every file the chain uses
+// File (.lunar): a zip with preset.json and, when saved with "embed files", every file the chain uses
 // (NAM models and IRs) under files/<content hash>/<file name>, and the user's own block images it uses under
 // images/<amps|cabs|pedals>/<id>, so it can be shared.
 struct Preset {
     static constexpr int kVersion = 1;
-    static constexpr const char* kExtension = ".lunarrig";
+    static constexpr const char* kExtension = ".lunar";
+    // What presets were saved as for a while on 2026-12-22: still opened, listed and saved in place;
+    // new files get kExtension, and renaming a preset moves it to that
+    static constexpr const char* kOldExtension = ".lunarrig";
 
     ChainState chain;
     std::map<std::string, float> globals; // by parameter symbol (see presetGlobalParams)
