@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The drawing kit of the pedals' decals (pedal_art.py): bold clean lines in two inks, bone and the pedal's colour, as
-Shapely shapes drawn over one another. A picture lives in about -10..10 both ways, y up; a line is LINE wide. Each says
-where the pedal's LED goes in it (Art.led), as the LED is always part of the picture."""
+"""The drawing kit of the pedals' glyphs (pedal_art.py): clean lines and shapes in two inks, the pedal's colour (COL) and a
+soft tone of it (INK), as Shapely shapes drawn over one another; y up."""
 import math
 
 import numpy as np
@@ -72,7 +71,6 @@ def spiral(x, y, r0, r1, turns, a0=0, n=160):
 class Art:
     def __init__(self):
         self.g = []        # (shape, ink), painted in order; ink 0 clears
-        self.led = None
 
     def fill(self, g, c=INK): self.g.append((g, c)); return self
     def cut(self, g, m=0): self.g.append((g.buffer(m) if m else g, 0)); return self
@@ -105,17 +103,12 @@ class Art:
         for i, (x, y) in enumerate(pts):
             self.spark(x, y, .62, .15, c) if i % 2 == 0 else self.dot(x, y, .16, c)
         return self
-    def light(self, x, y, clear=1.25):
-        """Where the LED is, the space round it clear"""
-        self.led = (x, y); self.cut(circ(x, y, clear)); return self
     def layers(self):
-        """The two inks as shapes: bone, colour"""
+        """The two inks as shapes: soft, bright"""
         out = {INK: Polygon(), COL: Polygon()}
         for g, c in self.g:
             for k in out:
                 if k != c: out[k] = out[k].difference(g)
             if c: out[c] = out[c].union(g)
         return out[INK], out[COL]
-    def bounds(self):
-        g = unary_union([*self.layers()] + ([circ(*self.led, .95)] if self.led else []))
-        return g.bounds
+    def bounds(self): return unary_union([*self.layers()]).bounds

@@ -824,7 +824,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     patch in it) and a new optional `-lights`, the size of the whole image, for everything else. So bypassing the block
     puts the reels out too. The dots round the knobs light up to the value (`AmpSprites::dots`, `drawKnobDots()`); the
     unlit ones are in the image. The reels don't turn (no animation).
-48. **Every pedal with a decal** (owner, 2026-12-22). The Tape Echo's sample led to three more like it, and those to
+48. **Every pedal with a decal** (owner, 2026-12-22; its pictures and paints replaced the same day by 51). The Tape Echo's sample led to three more like it, and those to
     what the owner didn't want: green and red bodies, a window into every pedal ("pretty weird for all of the pedals"),
     circuit traces everywhere, engravings ("a little too detailed"). What was asked for: decals, neutral bodies with
     colour only as highlights, the body shapes as they were; of three drawing styles shown, the bold line ("A is really
@@ -861,3 +861,20 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     left) with the letters of number 61 (Jost at weight 200, tracked .46 em). In the plugin the ring sits left of the
     name (`lunar-rig.svg`); `lunar-rig-stacked.svg` has the name under it, as picked, and `lunar-rig-icon.svg` the ring
     alone. The letters are outlines, so the SVGs need no font.
+51. **Glyphs instead of pictures, and textured paint** (owner, 2026-12-22, of log 48's pedals: "I'm not feeling the new
+    pedal art ... simpler, colored glyphs"). Eight glyphs were tried on the Compressor; the owner took the one of lines
+    pinched together ("the concept of a compressor is immediately obvious"), then saw it drawn twelve ways and liked them
+    all, so every pedal but two plain treadles has an abstract glyph in one of those styles. Of twenty body finishes the owner picked eleven,
+    the scratches and stage wear toned down. All 157 pedals are new again; the shapes, parts and UI of log 48 stay:
+    - `pedal_art.py`: 155 glyphs in one colour, bright and soft tones, both lit with the block. The LED is no longer part
+      of the picture: under the knobs on stompboxes, over the footswitch on DI boxes.
+      A treadle's board has none, as a real one wouldn't (owner): its rubber is ribbed from end to end. The four with
+      knobs have theirs in the column beside the board, their knobs a little smaller for it; the Wah and the Volume none.
+    - `palette()`: a colour for every pedal, none twice; a category has a stretch of the hue circle (in OKLCH, so they
+      look equally strong), Distortion red, DI amber, Wah and Filter yellow, Modulation teal, Delay cyan,
+      Dynamics blue, Reverb indigo, Pitch purple, Synth orchid, EQ raspberry
+      (owner: "purple/pinkish/reddish"). The spare pedals go round the whole circle.
+    - `pedal_finishes.py`: the paint as maps made in NumPy (colour, roughness, metal, height) from the pedal's own seed,
+      laid over the face from the front, in pixels' scale so the grain is the same size on a treadle as on a stompbox.
+      Seven shades from black to charcoal; half the pedals have a slight tint of the glyph's colour, except where the
+      paint is worn to the metal. Neighbours never share a finish.

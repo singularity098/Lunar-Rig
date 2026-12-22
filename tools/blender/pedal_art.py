@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The decals of the pedals (owner, 2026-12-22: "sticking with decals ... look really good and improved from before in
-terms of detail and artistic touch", then the bold line style of three, "A is really great"): a picture of its own for
-every block type, after its name or what it does, and for the spare pedals NAM pedal captures show. draw(name) gives a
-pedal_art_kit.Art; preview: python3 pedal_art.py OUT.png [name ...]"""
+"""The glyphs of the pedals (owner, 2026-12-22: "simpler, colored glyphs"; the Compressor's pinched lines "really great",
+"every pedal has a unique glyph which has some relationship to what the pedal does"): abstract drawings in one colour, in
+two tones (COL bright, INK dim), about -7..7 both ways. The styles are the ones the owner picked from: fine lines, bold,
+tapered, dashes, angular, dots, net, bars, two-tone, porthole, waves, rings. One for every block type, by its id, and for
+the spare pedals NAM captures show ("pedal-<n>"). draw(name) gives a pedal_art_kit.Art; preview:
+python3 pedal_art.py OUT.png [name ...]"""
 import math
 import random
 import sys
@@ -13,1372 +15,903 @@ import numpy as np
 from pedal_art_kit import *  # noqa: F401,F403
 
 ART = {}
+B, S = COL, INK   # bright, soft
+sin, cos, exp, hyp = math.sin, math.cos, math.exp, math.hypot
 
 
 def art(*names):
     def add(f):
-        for n in names: ART[n] = f
+        for n in names:
+            assert n not in ART, n
+            ART[n] = f
         return f
     return add
+
+
+def span(a, b, n): return [a + (b - a) * k / (n - 1) for k in range(n)]
+def fn(f, x0=-7, x1=7, n=90): return [(x, f(x)) for x in span(x0, x1, n)]
+def par(f, t0=0, t1=1, n=140): return [f(t) for t in span(t0, t1, n)]
+def pol(f, n=200, x=0, y=0, a0=0, a1=360): return par(lambda t: at(x, y, f(t), t), a0, a1, n)
+def bell(x, w): return exp(-(x / w) ** 2)
+def step(x, k=1.5): return 1 / (1 + exp(max(-60, min(60, -x * k))))
+def saw(t): return 2 * (t - math.floor(t + .5))
+def tri(t): return 2 * abs(saw(t)) - 1
+def taper(pts, w0, w1=None, f=None):
+    """A line whose width goes from w0 to w1 along it, or follows f(t)"""
+    f = f or (lambda t: w0 + (w1 - w0) * t)
+    p, n = [np.array(q, float) for q in pts], len(pts)
+    left, right = [], []
+    for i, q in enumerate(p):
+        d = p[min(i + 1, n - 1)] - p[max(i - 1, 0)]
+        d = d / (np.hypot(*d) or 1) * max(.04, f(i / (n - 1))) / 2
+        left.append((q[0] - d[1], q[1] + d[0])); right.append((q[0] + d[1], q[1] - d[0]))
+    return poly(left + right[::-1])
+def bar(a, x, y0, y1, w=.75, c=B): a.fill(rect(x - w / 2, min(y0, y1), x + w / 2, max(y0, y1), min(w / 2, abs(y1 - y0) / 2) * .98), c)
+def hbar(a, y, x0, x1, w=.75, c=B): a.fill(rect(min(x0, x1), y - w / 2, max(x0, x1), y + w / 2, min(w / 2, abs(x1 - x0) / 2) * .98), c)
+def ringg(a, x, y, r, w=.45, c=B, k=None):
+    """A ring; an ellipse with k"""
+    g = circ(x, y, r + w / 2).difference(circ(x, y, r - w / 2)) if k is None else ell(x, y, r + w / 2, r * k + w / 2).difference(ell(x, y, r - w / 2, max(.01, r * k - w / 2)))
+    a.fill(g, c)
+def shut(pts): return pts + [pts[0]]
+def turn(pts, d, x=0, y=0): return [(x + (p - x) * cos(math.radians(d)) - (q - y) * sin(math.radians(d)), y + (p - x) * sin(math.radians(d)) + (q - y) * cos(math.radians(d))) for p, q in pts]
+def clipped(a, g, *many, w=.45, c=B):
+    for p in many: a.inside(g, ln(p, w), c)
+def sq(x, y, r, d=45): return shut([at(x, y, r, d + 90 * k) for k in range(4)])
+def reg(x, y, r, n, d=90): return shut([at(x, y, r, d + 360 * k / n) for k in range(n)])
 
 
 # ---- DI boxes and preamps
 
 @art("studiodi")
-def microphone(a):
-    a.rays(0, 3.2, 6.2, 8.4, 16, r2=7.3, c=COL, skip=(6, 7, 8, 9, 10))
-    head = rect(-3.6, -2.2, 3.6, 8.2, 3.6); a.obj(head, w=.34, gap=.3)
-    for x in (-2.1, 2.1): a.inside(head.buffer(-.9), ln([(x, 9), (x, 4.2)]))
-    for y in (6.6, 5.4): a.inside(head.buffer(-.9), ln([(-4, y), (4, y)]))
-    a.solid(rect(-3.6, 1.9, 3.6, 3.2), gap=.2)
-    for x in (-2.0, 0, 2.0): a.inside(head.buffer(-.7), ln([(x, -.9 if x else -1.3), (x, 1.3)], .34), COL)
-    a.curve([(-5.2, 1.4), (-5.0, -2), (-2.8, -4.2), (0, -4.8), (2.8, -4.2), (5, -2), (5.2, 1.4)], .42)
-    a.line([(0, -4.8), (0, -8.4)], .5); a.solid(rect(-3, -9.4, 3, -8.3, .5)); a.light(0, 5.0, 1.4)
+def _(a):   # a microphone's capsule in lines
+    g = rect(-3.4, -1.6, 3.4, 6.4, 3.4)
+    for y in span(-1.1, 5.9, 7): a.inside(g, ln([(-4, y), (4, y)], .55), B)
+    for r, c in ((4.7, B), (6.0, S)): a.line([(-r, 1.6)] + arc(0, 1.6, r, 180, 360, 40), .5, c)
+    a.line([(0, -4.5), (0, -6.4)], .6, B)
 
 @art("valvedi")
-def valve(a):
-    a.rays(0, 1.5, 7.0, 8.8, 14, c=COL, r2=7.8, skip=(5, 6, 7, 8, 9))
-    env = rect(-3.6, -4.6, 3.6, 7.6, 3.4).union(blob([(-1, 7), (-.4, 8.6), (0, 9.2), (.4, 8.6), (1, 7)])); a.obj(env, w=.34, gap=.3)
-    a.obj(rect(-2.2, -2.2, 2.2, 4.6, .4)); a.lines([(-2.9, 5.6), (2.9, 5.6)], [(-2.9, -3.2), (2.9, -3.2)])
-    a.lines([(-1.2, 5.6), (-1.2, 4.6)], [(1.2, 5.6), (1.2, 4.6)], [(-1.2, -2.2), (-1.2, -3.2)], [(1.2, -2.2), (1.2, -3.2)])
-    a.line([(-1.1, -2.0), (-1.1, 2.6), (0, 4.0), (1.1, 2.6), (1.1, -2.0)], .36, COL); a.light(0, 1.0, 1.0)
-    a.solid(rect(-3.4, -6.6, 3.4, -4.9, .4), gap=.2)
-    for x in (-2.4, -1.2, 0, 1.2, 2.4): a.line([(x, -6.9), (x, -8.6)], .36)
+def _(a):   # a valve's glass, one inside another, its heater in the middle
+    for k, c in ((1, B), (.76, S), (.52, B)):
+        a.line([(-4.2 * k, -5.2)] + [(-4.2 * k, 1.6 * k)] + arc(0, 1.6 * k, 4.2 * k, 180, 0, 40) + [(4.2 * k, -5.2)], .5, c)
+    a.line([(-.9, -5.2), (-.9, -.6), (0, .7), (.9, -.6), (.9, -5.2)], .5, B)
+    for x in span(-3.2, 3.2, 5): a.dot(x, -6.5, .34, B)
 
 @art("optodi")
-def lighthouse(a):
-    for s in (1, -1):
-        a.fill(poly([(s * 2.6, 6.3), (s * 10, 9.0), (s * 10, 7.4)]), COL); a.fill(poly([(s * 2.6, 5.5), (s * 10, 6.0), (s * 10, 4.2)]), COL); a.fill(poly([(s * 2.6, 4.7), (s * 10, 2.7), (s * 10, 1.0)]), COL)
-    t = poly([(-1.9, 3.4), (1.9, 3.4), (3.0, -7), (-3.0, -7)]); a.obj(t, w=.32)
-    for y in (1.3, -2.1, -5.5): a.inside(t, poly([(-4, y), (4, y + .5), (4, y - 1.2), (-4, y - 1.7)]))
-    a.obj(rect(-1.9, 3.7, 1.9, 7.2)); a.solid(rect(-2.7, 3.1, 2.7, 3.7)); a.solid(poly([(-2.4, 7.3), (2.4, 7.3), (0, 9.6)])); a.light(0, 5.45, 1.3)
-    for i, y in enumerate((-7.2, -8.2, -9.2)): a.curve([(x, y + .28 * math.sin(x * 1.3 + i * 2)) for x in np.linspace(-9 + i * 1.6, 9 - i * 1.6, 24)], .3)
+def _(a):   # light through a slit
+    for y in span(-6, 6, 9): a.line([(-7, y), (-.9, y * .10)], .34, S if abs(y) > 4 else B)
+    for y in span(-3.6, 3.6, 7): a.line([(1.0, y * .16), (7, y)], .5, B)
+    for s in (1, -1): bar(a, 0, s * 1.3, s * 6.4, .8)
 
 @art("hifipreamp")
-def turntable(a):
-    a.obj(circ(-1, 0, 8.4), w=.42)
-    for r, s in ((7.2, 20), (6.2, 200), (5.2, 60)):
-        for k in (0, 180): a.line(arc(-1, 0, r, s + k, s + k + 125))
-    a.fill(circ(-1, 0, 3.6), COL); a.cut(circ(-1, 0, 2.2)); a.ring(-1, 0, 1.7, .22, COL); a.light(-1, 0, 1.35)
-    a.cut(ln([(7.6, 7.0), (6.6, -1.2), (3.6, -4.8)], 1.3)); a.obj(circ(7.6, 7.0, 1.7)); a.dot(7.6, 7.0, .55)
-    a.line([(7.5, 5.6), (6.6, -1.2), (3.9, -4.4)], .42); a.solid(rot(rect(2.3, -5.9, 4.0, -3.7, .2), -42, 3.2, -4.8))
+def _(a):   # a record, its grooves catching the light
+    ringg(a, 0, 0, 6.6, .5); ringg(a, 0, 0, 1.9, .5); a.dot(0, 0, .5, B)
+    for i, r in enumerate(span(2.8, 5.8, 5)):
+        for d in (45, 225): a.line(arc(0, 0, r, d - 42 + i * 4, d + 42 - i * 4), .42, B)
+        for d in (135, 315): a.line(arc(0, 0, r, d - 30, d + 30), .3, S)
+
+@art("tubepreamp")
+def _(a):   # warmth rising off a filament
+    for i, y in enumerate((-4.6, -2.2, .2, 2.6, 5.0)):
+        k = 1 - i * .16
+        a.fill(taper(fn(lambda x: y + 1.0 * k * sin(x * 1.35 + i * .9), -6.6 * k, 6.6 * k), 0, f=lambda t: (1.0 - i * .13) * sin(pi * t) ** .6), B)
+    hbar(a, -6.6, -4, 4, .6, S)
 
 @art("britishpreamp")
-def crown(a):
-    p = poly([(-8, 4.2), (-6.4, -4), (6.4, -4), (8, 4.2), (4, .4), (0, 6.6), (-4, .4)]); a.obj(p, w=.42)
-    a.dots([(-8, 5.0), (8, 5.0)], .95); a.obj(circ(0, 7.6, 1.1), COL)
-    for x in (-4.6, 4.6): a.obj(circ(x, 1.0 + .3, .01).buffer(.01)); a.solid(ngon(x, -1.2, 1.0, 4), COL)
-    a.light(0, 0.6, 1.4); a.ring(0, .6, 1.55, .26, COL)
-    a.obj(rect(-6.8, -6.8, 6.8, -4.2, .5), w=.36)
-    for i, x in enumerate(np.linspace(-5.2, 5.2, 7)): a.dot(x, -5.5, .52, COL if i % 2 == 0 else INK)
-    a.rays(0, 1, 9.0, 10.4, 24, c=INK, skip=tuple(range(7, 18)))
+def _(a):   # beams crossing in a porthole
+    c = circ(0, 0, 6.6)
+    for d, w in ((0, 1.7), (90, 1.7), (33, .6), (147, .6)): a.inside(c, ln([at(0, 0, 8, d), at(0, 0, 8, d + 180)], w), B)
+    a.cut(ln([(-8, 0), (8, 0)], .5)); a.cut(ln([(0, -8), (0, 8)], .5)); ringg(a, 0, 0, 6.6, .45, S)
 
 @art("driverdi")
-def ram(a):
-    for s in (1, -1):
-        h = [(s * 1.6, 5.2), (s * 4.6, 7.6), (s * 8.2, 5.6), (s * 9.0, 1.2), (s * 6.6, -2.2), (s * 3.8, -1.0), (s * 4.2, 2.0), (s * 6.0, 2.2)]
-        c = smooth(h); w = np.linspace(1.5, .25, len(c)); g = unary_union([circ(x, y, r) for (x, y), r in zip(c, w)]); a.obj(g, w=.32)
-        for k in range(12, len(c) - 8, 9):
-            (x0, y0), (x1, y1) = c[k], c[k + 1]; L = math.hypot(x1 - x0, y1 - y0); nx, ny = -(y1 - y0) / L, (x1 - x0) / L; r = w[k] * .86
-            a.line([(x0 - nx * r, y0 - ny * r), (x0 + nx * r, y0 + ny * r)], .24)
-    f = blob([(0, 6.0), (2.2, 5.0), (2.7, 2), (2.0, -2.2), (1.7, -5.8), (0, -7.2), (-1.7, -5.8), (-2.0, -2.2), (-2.7, 2), (-2.2, 5.0)]); a.obj(f, w=.36, gap=.25)
-    for s in (1, -1):
-        a.solid(leaf(s * .8, .6, s * 2.3, 1.9, .9), COL, gap=0); a.solid(leaf(s * .35, -5.4, s * 1.2, -4.6, .55), gap=0)
-    a.line([(0, -1.6), (0, -6.2)], .22); a.light(0, 3.4, 1.15)
+def _(a):   # a cog that won't slip
+    for k in range(10): a.fill(poly([at(0, 0, 4.9, 36 * k - 11), at(0, 0, 6.9, 36 * k - 7), at(0, 0, 6.9, 36 * k + 7), at(0, 0, 4.9, 36 * k + 11)]), B)
+    ringg(a, 0, 0, 4.7, 1.0); ringg(a, 0, 0, 3.0, .4, S); a.fill(ngon(0, 0, 1.7, 6), B)
 
 @art("dualdrive")
-def daggers(a):
-    for s in (1, -1):
-        th = -42 * s
-        a.cut(rot(rect(-1.4, -9, 1.4, 9), th))
-        a.obj(rot(poly([(-1.1, -2.5), (-1.1, 6.5), (0, 9.8), (1.1, 6.5), (1.1, -2.5)]), th), w=.32); a.fill(rot(rect(-.13, 2.4, .13, 7.4), th), COL)
-        a.solid(rot(rect(-3, -3.5, 3, -2.5, .45), th)); a.obj(rot(rect(-.75, -7.4, .75, -3.7), th))
-        for y in (-4.6, -5.5, -6.4): a.fill(rot(rect(-.6, y - .15, .6, y + .15), th))
-        a.solid(rot(circ(0, -8.2, .95), th), COL)
-    a.light(0, 0, 1.5); a.ring(0, 0, 1.75, .3, COL); a.sky((0, 7.2), (-1.4, 5.4), (7.8, 0), (-7.8, 0), (0, -7.2))
+def _(a):   # two drives wound round each other
+    for p, c in ((0, B), (pi, S)):
+        for d in (-.9, 0, .9): a.line(fn(lambda x: 3.6 * sin(x * .9 + p) + d), .42, c)
 
 @art("moderndrive")
-def pistons(a):
-    for s in (1, -1):
-        th = -38 * s
-        rod = poly([(-.9, -6), (-.6, 3.4), (.6, 3.4), (.9, -6)]); a.obj(rot(rod, th), gap=.2)
-        a.obj(rot(rect(-2.7, 3.2, 2.7, 8.4, .5), th), w=.36, gap=.2)
-        for y in (7.2, 6.2): a.fill(rot(rect(-2.5, y - .16, 2.5, y + .16), th), COL)
-        a.ring(*at(0, 0, 4.8, 90 + th), .6, .26); a.obj(rot(circ(0, -6.6, 1.7), th), w=.36, gap=.2); a.fill(rot(circ(0, -6.6, .7), th))
-    a.light(0, 0, 1.5); a.rays(0, 0, 1.9, 2.9, 8, w=.32, c=COL, a0=0)
+def _(a):   # hard-edged and tight
+    for i, r in enumerate((6.6, 5.2, 3.8, 2.4)): a.line(reg(0, 0, r, 6, 0), .55, B if i % 2 == 0 else S)
+    a.fill(ngon(0, 0, 1.2, 6, 0), B)
 
 @art("crossoverdrive")
-def hourglass(a):
-    for y in (8.2, -8.2): a.solid(rect(-6, y - .65, 6, y + .65, .5))
-    for x in (-5.1, 5.1): a.line([(x, -7.4), (x, 7.4)], .42)
-    g = blob([(-4, 7.4), (4, 7.4), (3.7, 4.2), (1.0, .9), (1.0, -.9), (3.7, -4.2), (4, -7.4), (-4, -7.4), (-3.7, -4.2), (-1.0, -.9), (-1.0, .9), (-3.7, 4.2)]); a.obj(g, w=.32)
-    i = g.buffer(-.7); a.inside(i, rect(-5, 0, 5, 4.6), COL); a.inside(i, blob([(-6, -8), (-3, -5.8), (0, -3.6), (3, -5.8), (6, -8)]), COL)
-    a.dots([(0, -2.0), (0, -2.9)], .2, COL); a.light(0, 0, 1.2)
+def _(a):   # lows and highs crossing over
+    for i in range(4):
+        a.line(fn(lambda x: 4.8 - i * 1.15 - (8.6 - i * .9) * step(x + .4, 1.1)), .5, B)
+        a.line(fn(lambda x: 4.8 - i * 1.15 - (8.6 - i * .9) * step(-x + .4, 1.1)), .4, S)
 
-# ---- drives
+# ---- distortion
 
 @art("boost")
-def rocket(a):
-    b = blob([(0, 9.4), (2.0, 6.4), (2.7, 2.6), (2.2, -2.6), (-2.2, -2.6), (-2.7, 2.6), (-2.0, 6.4)])
-    for s in (1, -1): a.obj(poly([(s * 2.2, .6), (s * 5.0, -2.6), (s * 5.0, -5.4), (s * 2.0, -2.8)]), w=.34)
-    a.obj(b, w=.38, gap=.2); a.inside(b, rect(-4, 6.0, 4, 10)); a.solid(rect(-1.6, -3.8, 1.6, -2.8, .2)); a.light(0, 3.2, 1.2); a.ring(0, 3.2, 1.35, .3)
-    a.line([(0, -.4), (0, -2.2)], .3)
-    a.solid(blob([(-1.4, -4.2), (1.4, -4.2), (1.5, -6), (0, -9.6), (-1.5, -6)]), COL); a.cut(blob([(-.6, -4.6), (.6, -4.6), (.5, -5.8), (0, -7), (-.5, -5.8)]))
-    for x, y0, y1 in ((-3.4, -6.4, -8.6), (3.4, -6.4, -8.6), (-6.6, -3, -6), (6.6, -3, -6)): a.line([(x, y0), (x, y1)], .3, COL if abs(x) < 5 else INK)
-    a.sky((-6.4, 5.6), (-4.6, 8.0), (6.2, 7.0), (5.2, 2.8), (-6.0, 1.6))
+def _(a):   # rising
+    for i, y in enumerate((-6.2, -3.6, -.7, 2.6)):
+        w = 2.4 + i * 1.25; a.line([(-w, y), (0, y + w * .62), (w, y)], .35 + i * .27, B if i else S)
 
 @art("overdrive")
-def bonfire(a):
-    f = blob([(0, 9.6), (1.2, 6.2), (3.6, 4.0), (3.4, 6.2), (5.6, 1.2), (4.6, -3.2), (0, -5.2), (-4.6, -3.2), (-5.4, .6), (-3.8, 3.4), (-3.2, 1.8), (-2.0, 5.2)]); a.obj(f, COL, w=.42)
-    a.solid(blob([(.2, 4.6), (1.6, 1.8), (2.8, -.6), (2.0, -3.2), (0, -4.2), (-2.0, -3.2), (-2.7, -.8), (-1.2, 1.2)]), COL); a.cut(blob([(0, 1.4), (1.4, -1.0), (1.2, -2.8), (0, -3.6), (-1.2, -2.8), (-1.4, -1.0)])); a.light(0, -1.5, 1.2)
-    for s in (1, -1):
-        a.obj(rot(rect(-7, -7.6, 7, -5.8, .9), 13 * s, 0, -6.7), w=.36, gap=.2); x, y = at(0, -6.7, 6.0, 180 - 13 * -s if s < 0 else 13); a.ring(x, y, .38, .2)
-    a.dots([(-5.4, 6.2), (5.8, 7.4), (-3.6, 8.6), (3.8, 8.9)], .24, COL)
+def _(a):   # waves with their tops rounded off
+    for i in range(-2, 3): a.line(fn(lambda x: i * 2.35 + 1.45 * math.tanh(2.4 * sin(x * 1.35))), .62, B)
 
 @art("distortion")
-def skull(a):
-    h = blob([(0, 8.6), (4.6, 7.2), (6.4, 3.2), (5.8, -.8), (3.6, -2.8), (3.3, -5.0), (-3.3, -5.0), (-3.6, -2.8), (-5.8, -.8), (-6.4, 3.2), (-4.6, 7.2)]); a.obj(h, w=.42)
-    for s in (1, -1): a.solid(blob([(s * 1.1, .6), (s * 3.0, 2.0), (s * 4.7, 1.0), (s * 4.2, -1.2), (s * 1.9, -1.6)]), COL, gap=0)
-    a.fill(poly([(0, -.9), (.9, -2.9), (0, -2.5), (-.9, -2.9)]))
-    for x in (-2.0, -.7, .7, 2.0): a.line([(x, -3.9), (x, -5.0)], .26)
-    j = blob([(-3.2, -5.9), (3.2, -5.9), (2.7, -8.2), (0, -8.9), (-2.7, -8.2)]); a.obj(j, w=.38)
-    for x in (-1.6, 0, 1.6): a.line([(x, -5.9), (x, -7.0)], .26)
-    a.line([(3.2, 7.4), (2.4, 5.8), (3.3, 5.0), (2.6, 3.6)], .26); a.light(0, 5.0, 1.2)
-    for s in (1, -1): a.lines([(s * 7.6, 5), (s * 9.4, 5.9)], [(s * 7.9, 2.4), (s * 9.9, 2.4)], [(s * 7.4, -.4), (s * 9.2, -1.2)], c=COL)
+def _(a):   # clipped square
+    def sqr(y, h, w=.55, c=B):
+        p, x, s = [], -7, 1
+        while x < 6.9: p += [(x, y + s * h), (x + 2.33, y + s * h)]; x += 2.333; s = -s
+        a.line(p, w, c)
+    for y, h, c in ((4.4, 1.2, S), (0, 1.5, B), (-4.4, 1.2, S)): sqr(y, h, .85 if c == B else .55, c)
 
 @art("fuzz")
-def furball(a):
-    n = 34; g = poly([at(0, .4, (8.2 if i % 2 == 0 else 6.4) + .5 * math.sin(i * 2.7), 90 + 180 * i / n) for i in range(2 * n)]); 
-    for s in (1, -1): a.obj(poly([(s * 2.6, 5.4), (s * 5.4, 10.2), (s * 5.6, 4.6)]), COL)
-    for s in (1, -1): a.solid(ell(s * 2.6, -7.8, 1.9, .9))
-    a.obj(g, w=.36)
-    for r, m, o in ((5.4, 15, 0),):
-        for i in range(m): x, y = at(0, .4, r, 360 * i / m + o); x1, y1 = at(0, .4, r - 1.0, 360 * i / m + o + 9); a.line([(x, y), (x1, y1)], .24)
-    a.obj(circ(0, 1.6, 2.9), w=.4, gap=.2); a.fill(circ(0, 1.6, 2.0), COL); a.light(0, 1.6, 1.25)
-    m = blob([(-3, -2.6), (0, -2.9), (3, -2.6), (1.9, -4.6), (0, -5.1), (-1.9, -4.6)]); a.solid(m)
-    for x in (-1.5, 1.5): a.cut(poly([(x - .5, -2.5), (x + .5, -2.5), (x, -3.7)]))
+def _(a):   # a ball of fuzz
+    r = random.Random(4)
+    for k in range(46):
+        d = k * 360 / 46; a.line([at(0, 0, 2.6, d), at(0, 0, 4.2 + 2.6 * r.random(), d)], .3, B)
+    a.dot(0, 0, 1.7, B)
 
 @art("gatedfuzz")
-def flytrap(a):
-    for s in (1, -1):
-        c = blob([(s * .3, -3.4), (s * 4.0, -3.0), (s * 7.4, .6), (s * 7.6, 4.8), (s * 5.0, 3.2), (s * 1.8, .4)]); a.obj(c, w=.4)
-        e = smooth([(s * 1.2, .2), (s * 3.2, 1.8), (s * 5.2, 3.4), (s * 7.4, 4.8)]); 
-        for k in range(3, len(e), 6): x, y = e[k]; a.line([(x, y), (x - s * 1.6, y + 2.2)], .34)
-        a.dots([(s * 4.0, -.6), (s * 5.6, 1.2), (s * 2.6, -1.8)], .36, COL)
-    a.line([(0, -3.2), (.2, -6), (-.2, -9.2)], .5, s=True)
-    for s in (1, -1): l = leaf(0, -8.6, s * 6.4, -5.8, 2.2); a.obj(l, COL); a.line([(s * .8, -8.2), (s * 5, -6.4)], .2, COL)
-    a.light(0, 5.6, 1.1)
-    for s in (1, -1): a.obj(leaf(s * .8, 6.0, s * 3.2, 7.8, 1.4)); a.line([(s * .4, 6.5), (s * .9, 7.6)], .2)
+def _(a):   # fuzz chopped off at the gate
+    r = random.Random(9)
+    for x in span(-6.6, 6.6, 23):
+        if -2.6 < x < -1.3 or 1.9 < x < 3.4: hbar(a, 0, x - .1, x + .1, .3, S); continue
+        h = 2.4 + 3.6 * r.random(); bar(a, x, -h, h, .32)
 
 @art("envdrive")
-def envelope(a):
-    a.obj(rect(-8, -5.4, 8, 5.4, .5), w=.42); a.lines([(-7.6, -5.0), (-1.8, .4)], [(7.6, -5.0), (1.8, .4)], w=.32); a.cut(poly([(-8, 5.4), (0, -1.4), (8, 5.4)]).buffer(-.05)); a.line([(-7.6, 5.0), (0, -1.6), (7.6, 5.0), (-7.6, 5.0)], .42)
-    s = unary_union([circ(*at(0, -.6, 2.0, 36 * i), .78) for i in range(10)] + [circ(0, -.6, 2.1)]); a.solid(s, COL); a.light(0, -.6, 1.4)
-    for i, x in enumerate((-6, -3, 0, 3, 6)): a.line([(x, 6.8), (x, 8.8 if i % 2 == 0 else 7.9)], c=COL); a.line([(x, -6.8), (x, -8.8 if i % 2 == 0 else -7.9)], c=COL)
+def _(a):   # the harder it's hit, the rougher
+    env = lambda x: 5.6 * (step(x + 5.6, 4)) * exp(-max(0, x + 4.6) / 5.2)
+    for k, c in ((1, B), (.62, B), (.28, S)): a.line(fn(lambda x: k * env(x) * (tri(x * .95) if x > -6 else 0), -7, 7, 260), .4, c)
 
 @art("bitcrusher")
-def pixels(a):
-    M = ["..#######..", ".#########.", "###########", "#oo#####oo#", "#oo##.##oo#", "####...####", ".#########.", "..#.#.#.#..", "..#.#.#.#.."]; k = 1.3
-    for j, r in enumerate(M):
-        for i, ch in enumerate(r):
-            x, y = (i - 5.5) * k, 5.8 - j * k
-            if ch != ".": a.fill(rect(x + .09, y - k + .09, x + k - .09, y - .09), COL if ch == "o" else INK)
-    for x, y in ((-6.6, -6.0), (-2.6, -8.2), (1.6, -7.4), (5.6, -7.6), (-8.8, -2.8), (7.8, -4.4), (-5.4, -8.6), (3.4, -9.2)): a.fill(rect(x, y, x + .85, y + .85), COL)
-    a.light(0, 7.8, 1.2); a.lines([(-1.7, 7.8), (-3.4, 7.8)], [(1.7, 7.8), (3.4, 7.8)], c=COL)
+def _(a):   # a wave in blocks
+    for k in range(-6, 7):
+        y = round(4.2 * sin(k * .52)) * 1.12
+        for j in range(3):
+            q = y - j * 1.12
+            a.fill(rect(k * 1.12 - .46, q - .46, k * 1.12 + .46, q + .46), B if j == 0 else S)
 
 @art("jawari")
-def sitar(a):
-    t = 0
-    a.obj(rect(-.8, -3, .8, 8.8, .2), w=.3); 
-    for y in np.linspace(-1.6, 7.0, 9): a.line([(-1.2, y), (1.2, y)], .24)
-    a.solid(poly([(-.8, 8.7), (.8, 8.7), (.5, 10), (-.5, 10)]))
-    for i, y in enumerate((8.0, 6.6, 5.2, 3.8)): s = 1 if i % 2 else -1; a.line([(s * .8, y), (s * 2.6, y + .3)], .3); a.dot(s * 2.9, y + .35, .45)
-    g = blob([(0, -1.6), (3.6, -3.2), (4.6, -6.0), (3.0, -8.8), (0, -9.8), (-3.0, -8.8), (-4.6, -6.0), (-3.6, -3.2)]); a.obj(g, w=.42, gap=.2)
-    a.light(0, -4.5, 1.2); a.ring(0, -4.5, 1.6, .26, COL); a.solid(rect(-1.7, -7.7, 1.7, -7.0, .2), gap=0)
-    for s in (1, -1):
-        for r in (2.0, 3.2, 4.4): a.line(arc(s * 4.2, -4.8, r, 0 if s > 0 else 180, 48 if s > 0 else 132, 16), .28, COL)
-        for r in (2.0, 3.2, 4.4): a.line(arc(s * 4.2, -4.8, r, 0 if s > 0 else 180, -30 if s > 0 else 210, 16), .28, COL)
+def _(a):   # a string buzzing on its bridge
+    for i in range(-3, 4): a.line(fn(lambda x: i * (.12 + .27 * step(x + 1.5, .8) * 2.6) + .35 * i * sin(x * 3.2) * step(x - 0, 1.2) * .55), .36, B if i % 2 == 0 else S)
+    a.fill(poly([(-7, -2.2)] + arc(-4.6, -3.2, 2.4, 155, 25, 20) + [(-2.2, -2.2), (-2.2, -5), (-7, -5)]), B)
 
 # ---- dynamics
 
 @art("compressor")
-def anvil(a):
-    v = poly([(-8.4, .6), (-4.2, -1.8), (-2.2, -2.2), (-2.6, -5.4), (-4.6, -6.6), (-4.6, -8), (4.6, -8), (4.6, -6.6), (2.6, -5.4), (2.2, -2.2), (5.6, -1.6), (6.4, .6)]).buffer(-.3).buffer(.3); a.obj(v, w=.42); a.line([(-6.6, -.3), (5.8, -.3)], .24)
-    a.obj(rot(rect(-1.0 + 2, 6.2 - .5, 9.6, 7.0), 24, 1, 5), w=.34); hd = rot(rect(-2.4, 3.4, 1.6, 8.4, .4), 24, 0, 5.6); a.solid(hd, gap=.25)
-    a.light(-1.2, 1.9, 1.05)
-    for ang in (165, 140, 40, 15): a.line([at(-1.2, 1.9, 1.7, ang), at(-1.2, 1.9, 3.6 if ang in (165, 15) else 2.6, ang)], .32, COL)
-    a.dots([(-6.0, 4.6), (-4.6, 6.4), (4.0, 3.0)], .24, COL)
+def _(a):   # the owner's pick (2026-12-22): lines pinched together
+    for i in range(-3, 4): a.line(fn(lambda x: i * 2 * (1 - .74 * bell(x, 2.7)), -7.2, 7.2), .44, B)
 
 @art("diodebridge")
-def bridge(a):
-    a.ring(0, 6.2, 2.4, .36, COL); a.light(0, 6.2, 1.3); a.rays(0, 6.2, 3.1, 4.0, 12, c=COL, skip=(6,))
-    d = poly([(-9.6, -1.0)] + arc(0, -9.0, 12.4, 140, 40, 40) + [(9.6, -1.0), (9.6, -5.4), (-9.6, -5.4)]); d = poly([(-9.6, -.6), (-6, .9), (-3, 1.7), (0, 2.0), (3, 1.7), (6, .9), (9.6, -.6), (9.6, -5.6), (-9.6, -5.6)])
-    a.obj(d, w=.38)
-    for x, r in ((-6.0, 1.9), (0, 2.6), (6.0, 1.9)): h = circ(x, -3.6, r).union(rect(x - r, -6, x + r, -3.6)); a.cut(h); a.inside(d, h.buffer(.34).difference(h))
-    a.curve([(-9.2, -1.8 + .3), (-6, -.05), (0, .95), (6, -.05), (9.2, -1.5)], .22)
-    for i, y in enumerate((-6.6, -7.7, -8.8)):
-        L = 8.6 - i * 2; a.lines([(-L, y), (-1.9 + i * .3, y)], [(1.9 - i * .3, y), (L, y)]); a.line([(-1.1 + i * .15, y), (1.1 - i * .15, y)], c=COL)
+def _(a):   # four diodes in a ring
+    a.line(sq(0, 0, 6.6, 0), .5, S); a.line(sq(0, 0, 2.0, 0), .5, B)
+    for k in range(4):
+        x, y = at(0, 0, 4.67, 45 + 90 * k); g = poly([(-1.35, -1.2), (1.0, 0), (-1.35, 1.2)]).union(rect(1.0, -1.25, 1.45, 1.25))
+        a.solid(mv(rot(g, (135, 45, 135, 45)[k] - (180 if k in (1, 2) else 0) + (180 if k == 0 else 0)), x, y), B, .3)
 
 @art("consolecomp")
-def clamp(a):
-    for s in (1, -1):
-        a.solid(rect(-3.4, s * 3.2 - .7, 3.4, s * 3.2 + .7, .35)); a.obj(rect(-1.0, min(s * 4, s * 7.6), 1.0, max(s * 4, s * 7.6)))
-        for y in (4.8, 5.7, 6.6): a.line([(-.9, s * y - .3), (.9, s * y + .3)], .24)
-        a.solid(rect(-4, s * 8.3 - .5, 4, s * 8.3 + .5, .5))
-    a.line([(3.4, 8.3), (8, 8.3), (8, -8.3), (3.4, -8.3)], .55); a.line([(-3.4, 8.3), (-8, 8.3), (-8, -8.3), (-3.4, -8.3)], .55)
-    a.obj(ell(0, 0, 3.6, 2.3), COL, w=.38); a.light(0, 0, 1.25)
-    for s in (1, -1): a.lines([(s * 4.4, 0), (s * 6.4, 0)], [(s * 4.1, 1.3), (s * 5.8, 2.1)], [(s * 4.1, -1.3), (s * 5.8, -2.1)], c=COL)
+def _(a):   # a meter's needle swinging back
+    for i, d in enumerate(span(150, 30, 13)): a.line([at(0, -4.6, 7.4, d), at(0, -4.6, 9.6 if i % 3 == 0 else 8.7, d)], .5 if i % 3 == 0 else .34, B)
+    for i, d in enumerate((62, 74, 86, 98)): a.line([at(0, -4.6, 1.6, d), at(0, -4.6, 6.4, d)], .28 + .14 * i, S if i < 3 else B)
+    a.dot(0, -4.6, .9, B)
+
+@art("optoleveler")
+def _(a):   # an eye, half closed by lines
+    for i, k in enumerate((5.4, 3.9, 2.4)):
+        for s in (1, -1): a.line(fn(lambda x: s * k * (1 - (x / 7.2) ** 2), -7.2, 7.2), .5, B if i % 2 == 0 else S)
+    a.cut(circ(0, 0, 2.5)); ringg(a, 0, 0, 2.0, .5); a.dot(0, 0, .95, B)
 
 @art("optostomp")
-def bulb(a):
-    g = circ(0, 2.2, 5.0).union(blob([(-3.9, .2), (-2.2, -4.0), (2.2, -4.0), (3.9, .2), (0, 2)])).buffer(.4).buffer(-.4); a.obj(g, w=.4)
-    a.rays(0, 2.2, 6.3, 8.4, 14, r2=7.4, c=COL, skip=(6, 7, 8))
-    a.line([(-1.1, -3.8), (-1.6, -.2), (-2.2, 1.6)], .28); a.line([(1.1, -3.8), (1.6, -.2), (2.2, 1.6)], .28); a.line([(-2.2, 1.6), (-1.4, 2.9), (0, 2.4), (1.4, 2.9), (2.2, 1.6)], .34, COL, True); a.light(0, 2.4, 1.15)
-    for y in (-5.0, -6.1, -7.2): a.solid(rect(-2.3, y - .36, 2.3, y + .36, .34), gap=.1)
-    a.solid(blob([(-1.4, -7.9), (1.4, -7.9), (0, -9.2)]), gap=.1)
+def _(a):   # the sun going down into slats
+    g = circ(0, 0, 6.2)
+    for i, y in enumerate(span(5.4, -5.6, 8)): a.inside(g, ln([(-8, y), (8, y)], 1.45 - i * .165), B)
 
 @art("fetlimiter")
-def bull(a):
-    for s in (1, -1):
-        a.solid(blob([(s * 3.0, 4.6), (s * 6.4, 4.6), (s * 8.4, 7.0), (s * 8.4, 9.6), (s * 9.8, 6.4), (s * 8.4, 3.2), (s * 5, 2.0), (s * 3.0, 2.4)])); a.obj(leaf(s * 3.4, 2.0, s * 7.6, .2, 2.0), w=.34)
-    h = blob([(0, 5.6), (3.4, 5.0), (4.2, 1.6), (3.0, -2.4), (2.9, -5.2), (0, -6.4), (-2.9, -5.2), (-3.0, -2.4), (-4.2, 1.6), (-3.4, 5.0)]); a.obj(h, w=.42, gap=.2)
-    for s in (1, -1): a.solid(leaf(s * 1.4, .6, s * 3.2, 1.7, .95), COL, gap=0); a.solid(ell(s * 1.2, -4.3, .62, .42, 30 * s), gap=0)
-    a.curve([(-3.0, -2.6), (0, -2.0), (3.0, -2.6)], .28); a.lines([(0, 4.6), (0, 2.4)], [(-1.2, 4.2), (-.5, 2.8)], [(1.2, 4.2), (.5, 2.8)], w=.26)
-    a.ring(0, -7.2, 1.55, .42, COL); a.light(0, -7.4, 1.05); a.line(arc(0, -7.2, 1.55, 40, 140), .42, COL)
+def _(a):   # peaks stopped at a ceiling
+    a.line([(-7, 2.6), (7, 2.6)], .75, B); h = (2.2, 4.6, 7.4, 9.4, 6.2, 8.4, 10.4, 7.2, 3.8)
+    for x, v in zip(span(-6, 6, 9), h):
+        bar(a, x, -5.6, min(1.6, -5.6 + v), .8)
+        if v > 7: bar(a, x, 3.6, 4.4 + (v - 7) * .8, .8, S)
 
 @art("squashcomp")
-def pumpkin(a):
-    for s in (1, -1): a.obj(ell(s * 5.0, -1.4, 3.8, 5.2), w=.38)
-    for s in (1, -1): a.obj(ell(s * 2.7, -1.6, 3.6, 5.8), w=.36)
-    a.obj(ell(0, -1.6, 2.9, 6.0), w=.36)
-    a.solid(blob([(-1, 4.0), (1, 4.0), (.9, 5.8), (2.4, 7.8), (.9, 7.9), (-.6, 6.2)])); a.curve([(1.4, 5.0), (3.8, 6.6), (5.4, 5.6), (4.6, 4.6), (3.9, 5.6), (5.6, 7.4)], .28, COL)
-    face = [poly([(s * 1.6, .4), (s * 5.2, 1.2), (s * 3.8, 3.0)]) for s in (1, -1)] + [poly([(-5.8, -2.4), (-3.6, -3.6), (-2.6, -2.7), (-1.4, -3.9), (0, -3.0), (1.4, -3.9), (2.6, -2.7), (3.6, -3.6), (5.8, -2.4), (3.8, -5.8), (2.6, -5.0), (1.4, -6.3), (0, -5.4), (-1.4, -6.3), (-2.6, -5.0), (-3.8, -5.8)])]
-    for f in face: a.solid(f, COL, gap=.2)
-    a.light(0, -.9, 1.1)
+def _(a):   # something round, sat on
+    for r, c in ((6.2, B), (4.6, S), (3.0, B), (1.4, B)): ringg(a, 0, 0, r, .5, c, .5)
+    for s in (1, -1): hbar(a, s * 4.4, -5.2, 5.2, 1.0); hbar(a, s * 6.2, -2.6, 2.6, .5, S)
 
 @art("gate")
-def castle(a):
-    for s in (1, -1):
-        t = rect(min(s * 4.6, s * 8.6), -8.4, max(s * 4.6, s * 8.6), 5.2); a.obj(t, w=.4)
-        for x in (5.05, 6.6, 8.15): a.solid(rect(s * x - .55, 5.1, s * x + .55, 6.7), gap=0)
-        a.solid(rect(s * 6.6 - .45, 1.2, s * 6.6 + .45, 3.2, .4), COL, gap=0); a.lines([(s * 5.1, -2), (s * 6.4, -2)], [(s * 6.8, -4), (s * 8.1, -4)], [(s * 5.1, -6), (s * 6.6, -6)], w=.22)
-    a.obj(rect(-4.6, -8.4, 4.6, 3.0), w=.36)
-    for x in (-3.4, -1.13, 1.13, 3.4): a.solid(rect(x - .62, 3.0, x + .62, 4.3), gap=0)
-    g = circ(0, -2.8, 3.3).union(rect(-3.3, -8.4, 3.3, -2.8)); a.obj(g, w=.36)
-    for x in (-2.0, 0, 2.0): a.inside(g, ln([(x, 2), (x, -7.0)], .3), COL); a.inside(g, poly([(x - .42, -6.8), (x + .42, -6.8), (x, -8.0)]), COL)
-    for y in (-2.0, -4.2, -6.2): a.inside(g.buffer(-.2), ln([(-4, y), (4, y)], .26), COL)
-    a.light(0, 7.2, 1.15); a.rays(0, 7.2, 1.7, 2.6, 8, c=COL, a0=0, skip=(5, 6, 7))
+def _(a):   # hiss on one side, silence on the other
+    r = random.Random(3)
+    for i in range(7):
+        for j in range(5):
+            y = (i - 3) * 1.85; a.dot(-6.7 + j * 1.05, y + (r.random() - .5) * 1.1, .16 + .26 * r.random(), S if (i + j) % 2 else B)
+    for x in (-1.0, .4): bar(a, x, -6.4, 6.4, .62)
+    hbar(a, 0, 2.2, 7, .62)
 
 @art("humeliminator")
-def hummingbird(a):
-    for k, (x, y, w) in enumerate(((7.6, 9.4, 2.4), (9.2, 6.6, 2.3), (9.0, 3.6, 2.0))): a.obj(leaf(-.2, 1.6, x, y, w, .6), w=.32)
-    a.obj(leaf(-.4, 1.8, 3.4, 9.6, 2.4, .6), w=.32)
-    for x, y in ((3.4, -8.6), (1.6, -9.4), (5.0, -7.2)): a.obj(leaf(.2, -2.6, x, y, 1.3, .6), COL, w=.3)
-    b = blob([(-3.4, 4.0), (-2.2, 4.9), (-.9, 4.2), (.6, 2.0), (1.6, -.6), (1.4, -3.4), (-.2, -3.2), (-2.0, -.8), (-2.8, 1.8)]); a.obj(b, w=.4, gap=.2)
-    a.inside(b, blob([(-3.4, 3.0), (-1.0, 3.0), (-.4, 1.6), (-2.2, .2), (-3.6, 1.6)]).buffer(-.2), COL)
-    a.line([(-3.2, 4.1), (-8.0, 5.4)], .26); a.dot(-2.2, 4.1, .28)
-    a.curve([(-8.6, -9.4), (-7.8, -5), (-8.4, .8)], .32)
-    for an in (60, 100, 140, 200, 240, 300, 0): x, y = at(-8.2, 2.4, 2.4, an); 
-    a.obj(leaf(-7.9, -5.4, -4.2, -6.6, 1.6), w=.28)
-    for an in (90, 45, 135, 0, 180, 225, 315): a.obj(leaf(*at(-8.2, 3.0, 1.0, an), *at(-8.2, 3.0, 2.9, an), 1.3), COL, w=.28)
-    a.light(-8.2, 3.0, 1.1)
+def _(a):   # hum everywhere but in the middle
+    c = circ(0, 0, 3.7)
+    for i in range(-3, 4): a.inside(circ(0, 0, 9).difference(c), ln(fn(lambda x: i * 1.95 + .62 * sin(x * 2.2)), .4), S)
+    ringg(a, 0, 0, 3.4, .5); a.line([(-2.1, 0), (2.1, 0)], .8, B)
 
-@art("volume")
-def gramophone(a):
-    a.obj(rect(-5.6, -9.2, 5.6, -5.4, .4), w=.42); a.solid(rect(-6.6, -10.0, 6.6, -9.1, .4)); a.line([(-4.2, -7.3), (4.2, -7.3)], .26, COL)
-    a.solid(ell(-.6, -5.0, 4.0, .55), gap=.15); a.curve([(3.2, -5.0), (4.2, -3.0), (2.6, -1.4), (.4, -1.0)], .6)
-    h = blob([(.8, -1.6), (-.6, -.8), (-3.4, 3.0), (-7.4, 5.6), (-4.6, 9.4), (.6, 10.2), (5.6, 8.0), (7.4, 3.4), (3.6, 2.6), (1.4, .2)])
-    a.obj(h, w=.42, gap=.2)
-    for x, y in ((-5.4, 8.4), (-1.8, 9.8), (2.6, 9.5), (6.2, 7.0)): a.line([(.2, .4), (x, y)], .26, COL)
-    a.obj(ell(.2, 7.0, 6.9, 2.6, -14), w=.36); a.obj(ell(.2, 6.9, 2.0, .8, -14), COL)
 
 @art("swell")
-def wave(a):
-    a.light(4.8, 6.2, 1.2); a.ring(4.8, 6.2, 1.8, .3, COL); a.rays(4.8, 6.2, 2.5, 3.5, 12, c=COL)
-    w = blob([(-9.6, -5.4), (-8.0, -1.0), (-5.0, 3.6), (-.8, 5.8), (2.6, 4.4), (3.8, 1.4), (2.4, .2), (1.9, 2.0), (.2, 2.6), (-1.6, .6), (-1.0, -2.8), (2.6, -4.8), (9.6, -5.4), (9.6, -8), (-9.6, -8)]); a.obj(w, w=.44, gap=.3)
-    for k in (1.1, 2.2, 3.3): c = LineString(smooth([(-9.6 + k * .9, -5.6), (-7.6 + k * .8, -1.4), (-4.8 + k * .6, 2.8 - k * .4), (-1.6 + k * .2, 4.6 - k * .7)])); a.inside(w.buffer(-.5), c.buffer(.14), COL if k == 2.2 else INK)
-    for k in (1.0, 2.0): a.inside(w.buffer(-.4), LineString(smooth([(-3.2 - k, -7.0), (-2.6 - k * .6, -2.6 - k * .3), (1.6 - k, -5.6 - k * .5), (9, -5.9 - k * .6)])).buffer(.13), INK)
-    a.dots([(4.4, -.2), (3.2, -1.2), (5.2, 1.4), (1.6, -1.0)], .3); a.line([(-8.6, -9.2), (8.6, -9.2)], .3, COL)
+def _(a):   # opening out of nothing
+    for i in range(-3, 4): a.fill(taper(fn(lambda x: i * 1.95 * step(x - .3, .75)), .1, 1.0), B)
 
 @art("killswitch")
-def reaper(a):
-    a.curve([(6.6, -9.4), (5.8, 0), (6.2, 8.6)], .5); bl = blob([(6.6, 9.0), (2.0, 9.8), (-3.2, 8.0), (-6.4, 4.4), (-2.4, 6.8), (2.4, 7.6), (6.6, 7.2)]); a.solid(bl, COL)
-    c = blob([(-1.4, 5.4), (1.2, 4.0), (2.4, .6), (4.4, -3.0), (4.6, -9.2), (0, -9.2), (-6.6, -9.2), (-6.0, -3.0), (-4.6, .8), (-3.6, 4.0)]); a.obj(c, w=.44, gap=.3)
-    f = blob([(-1.3, 3.6), (.6, 1.8), (.7, -.8), (-1.0, -2.2), (-2.9, -.8), (-3.0, 1.8)]); a.obj(f, w=.32); a.light(-1.15, .6, 1.15)
-    for p in ([(-3.8, -3.4), (-4.4, -8.8)], [(-1.6, -3.6), (-1.4, -8.8)], [(1.0, -3.0), (1.8, -8.8)]): a.line(p, .28)
-    a.obj(blob([(2.0, -1.2), (6.0, -1.6), (6.4, -3.0), (2.8, -3.6)]), w=.36); a.solid(rect(5.1, -3.0, 6.9, -1.6, .5), gap=.12)
+def _(a):   # cut
+    for i, y in enumerate(span(-5.4, 5.4, 7)):
+        x = y * .45; a.line([(-7, y), (x - 1.25, y)], .6, B); a.line([(x + 1.25, y), (7, y)], .6, B)
+    a.line([(-3.1, -7), (3.1, 7)], .4, S)
 
-# ---- EQ, pickups, acoustic
+# ---- EQ (the slider ones have room for a wide, low glyph; nothing like sliders in it, which would clash with the real
+# ones above; owner, 2026-12-22)
 
 @art("eq.graphic")
-def skyline(a):
-    hs = [3.0, 5.6, 4.2, 7.6, 5.0, 9.2, 6.4, 4.0, 7.0, 3.4]; x = -14.6
-    for i, h in enumerate(hs):
-        w = 2.92; g = rect(x + .12, -4.6, x + w - .12, -4.6 + h); a.obj(g, w=.3)
-        for r in range(int((h - .8) / 1.25)):
-            for q in (0, 1): a.fill(rect(x + .72 + q * .95, -5.6 + h - r * 1.25 - .35, x + 1.24 + q * .95, -5.6 + h - r * 1.25 + .3), COL if (i * 7 + r * 3 + q * 5) % 4 == 0 else INK)
-        x += w
-    a.line([(-15.4, -4.8), (15.4, -4.8)], .4); a.sky((-10, 3.6), (-12.8, 1.4), (8.4, 4.2), (12.8, 2.0))
+def _(a):   # from the lowest note to the highest
+    f = lambda x: sin(2 * pi * 5.2 * ((x + 9.5) / 19) ** 2.3 + .4)
+    for k, w, c in ((.35, .34, S), (.68, .34, S), (1, .62, B)): a.line(fn(lambda x: 3.2 * k * f(x), -9.5, 9.5, 400), w, c)
 
 @art("eq.parametric")
-def seaserpent(a):
-    for x, r in ((-9.4, 1.5), (-4.4, 2.4), (1.6, 3.2)):
-        g = circ(x, -2.2, r).difference(circ(x, -2.2, r - 1.5)).intersection(rect(-20, -2.2, 20, 9)); a.obj(g, w=.32)
-        for an in (35, 62, 90, 118, 145): px, py = at(x, -2.2, r, an); qx, qy = at(x, -2.2, r + .85, an); a.fill(poly([at(x, -2.2, r + .12, an - 10), at(x, -2.2, r + .12, an + 10), (qx, qy)]), COL)
-    n = blob([(6.0, -2.2), (6.4, .8), (7.6, 3.6), (9.8, 4.8), (12.4, 4.0), (13.4, 2.8), (12.6, 2.1), (10.0, 2.2), (9.0, .4), (8.8, -2.2)]); a.obj(n, w=.34); a.dot(10.4, 3.7, .3, COL); a.fill(poly([(8.4, 4.5), (9.8, 4.9), (8.6, 6.0)]), COL)
-    a.cut(rect(-20, -4, 20, -2.3))
-    for i, y in enumerate((-2.4, -3.5, -4.6)): a.curve([(x, y + .22 * math.sin(x * 1.2 + i * 2)) for x in np.linspace(-14 + i * 1.6, 14.4 - i * 1.6, 44)], .3)
+def _(a):   # one bell, turned up and down
+    for k, c in ((3.6, B), (2.4, B), (1.2, S), (-1.2, S), (-2.4, B), (-3.6, B)): a.line(fn(lambda x: k * bell(x, 3.0), -9.5, 9.5), .4, c)
+    a.line([(-9.5, 0), (9.5, 0)], .4, B)
 
 @art("eq.graphic10")
-def pines(a):
-    xs = np.linspace(-17.5, 17.5, 10); hs = [5.2, 7.4, 6.0, 9.4, 7.0, 8.6, 10.4, 6.6, 8.0, 5.4]
-    for i in list(range(0, 10, 2)) + list(range(1, 10, 2)):
-        x, h = xs[i], hs[i]; a.line([(x, -5.6), (x, -4.2)], .5); c = COL if i % 3 == 1 else INK
-        for k in range(3): t = h * (1 - .30 * k); g = poly([(x - 2.0 + .42 * k, -4.4 + h * .29 * k), (x + 2.0 - .42 * k, -4.4 + h * .29 * k), (x, -4.4 + h * .29 * k + h * .42)]); a.obj(g, c, w=.32)
-    a.line([(-20.5, -5.8), (20.5, -5.8)], .36)
+def _(a):   # ten bands, each running into the next
+    X = span(-11.7, 11.7, 10)
+    for i, x in enumerate(X):
+        for r, c in ((2.6, B), (1.3, S)): a.line(arc(x, -1.4, r, 0, 180, 40), .36, c)
+    a.line([(-14.3, -2.3), (14.3, -2.3)], .4, B)
 
 @art("eq.graphic15")
-def balance(a):
-    a.line([(0, 7), (0, -7.6)], .6); a.solid(rect(-3.6, -8.8, 3.6, -7.6, .4)); a.dot(0, 7.6, 1.0, COL); a.line([(-7, 5.0), (7, 5.0)], .5)
-    for s in (1, -1): a.lines([(s * 6.6, 5), (s * 9.4, -1.6)], [(s * 6.6, 5), (s * 3.8, -1.6)]); a.solid(poly(arc(s * 6.6, -1.6, 3.2, 180, 360, 24)), COL)
+def _(a):   # a whole spectrum, ridge behind ridge
+    f = lambda x, s: 3.6 * bell(x + 4 - s, 1.7) + 2.4 * bell(x - .6 - s * .5, 1.3) + 3.0 * bell(x - 5 + s, 1.5)
+    for i in range(4, -1, -1):
+        p = fn(lambda x: -4.5 + i * 1.5 + f(x, i * .5) * (1 - i * .1), -8.5, 8.5); a.cut(poly(p + [(8.5, -6), (-8.5, -6)])); a.line(p, .42, B if i % 2 == 0 else S)
 
 @art("singlecoil")
-def snail(a):
-    b = blob([(-8.8, -5.8), (-4, -4.6), (3.6, -4.8), (5.8, -2.6), (6.4, .8), (8.2, 2.2), (9.6, .6), (9.2, -2.4), (7.4, -5.2), (4, -6.6), (-6, -6.8)]); a.obj(b, w=.42)
-    for x in (8.0, 9.6): a.line([(x - .4, 2.2), (x + .4, 5.0)], .3); a.dot(x + .45, 5.3, .42)
-    a.dot(8.4, .6, .28); a.obj(circ(-.8, .8, 6.1), w=.44, gap=.2)
-    a.curve(spiral(-.8, .8, 1.7, 5.9, 2.15, 80), .42, COL); a.light(-.8, .8, 1.3); a.line([(-9.4, -7.8), (9.4, -7.8)])
+def _(a):   # windings round six poles
+    for i, k in enumerate((0, .85, 1.7)): g = rect(-6.9 + k, -3.6 + k, 6.9 - k, 3.6 - k, 3.55 - k); a.fill(g.difference(g.buffer(-.38)), B if i != 1 else S)
+    for x in span(-3.9, 3.9, 6): a.dot(x, 0, .52, B)
 
 @art("acoustic")
-def acoustic(a):
-    a.obj(rect(-.95, 1, .95, 7.6, .1), w=.3)
-    for y in (3.6, 4.7, 5.8, 6.9): a.line([(-.9, y), (.9, y)], .22)
-    a.solid(poly([(-1.1, 7.6), (1.1, 7.6), (1.5, 10), (-1.5, 10)]))
-    for s in (1, -1): a.dots([(s * 2.1, 8.3), (s * 2.2, 9.4)], .36)
-    g = blob([(0, 2.6), (3.2, 2.6), (4.0, .2), (3.2, -1.8), (4.9, -4.2), (4.7, -7.8), (2.2, -9.6), (0, -9.8), (-2.2, -9.6), (-4.7, -7.8), (-4.9, -4.2), (-3.2, -1.8), (-4.0, .2), (-3.2, 2.6)]); a.obj(g, w=.44, gap=.15)
-    a.solid(rect(-.95, 0, .95, 3), gap=.1); a.ring(0, -2.6, 1.9, .5, COL); a.light(0, -2.6, 1.25); a.solid(rect(-2.2, -7.4, 2.2, -6.6, .2), gap=0)
-    for x in (-.5, 0, .5): a.line([(x, -4.8), (x, -6.6)], .13)
-    for s in (1, -1):
-        for r in (6.4, 7.7, 9.0): a.line(arc(0, -4, r, 90 - s * 90 + 18, 90 - s * 90 - 18, 14), .3, COL)
+def _(a):   # strings over a soundhole
+    ringg(a, 0, 0, 6.6, .5); ringg(a, 0, 0, 5.5, .35, S); ringg(a, 0, 0, 4.6, .5)
+    for i, x in enumerate(span(-2.75, 2.75, 6)): a.cut(ln([(x, -7.4), (x, 7.4)], .85)); a.line([(x, -7.2), (x, 7.2)], .52 - i * .055, B)
 
 # ---- modulation
 
 @art("chorus")
-def fish(a):
-    def f(x, y, k, c):
-        b = leaf(x - 2.6 * k, y, x + 2.8 * k, y, 2.7 * k); t = poly([(x - 2.2 * k, y), (x - 4.2 * k, y + 1.5 * k), (x - 3.6 * k, y), (x - 4.2 * k, y - 1.5 * k)])
-        a.solid(t, c, gap=.1); a.obj(b, c, w=.34); a.dot(x + 1.5 * k, y + .25 * k, .24, c); a.line(arc(x + .9 * k, y, 1.1 * k, 140, 220, 10), .24, c); a.line([(x - .2 * k, y), (x - 1.4 * k, y)], .24, c)
-    f(2.6, 7.4, .9, INK); f(-4.4, 4.7, 1.0, INK); f(5.4, 3.2, .95, INK); f(-5.0, -3.2, 1.0, INK); f(4.6, -4.4, .95, INK); f(-1.0, -7.2, .9, INK)
-    b = leaf(-4.6, 0, 5.2, 0, 4.8); a.solid(poly([(-3.8, 0), (-7.4, 2.8), (-6.4, 0), (-7.4, -2.8)]), COL); a.obj(b, COL, w=.42, gap=.2); a.light(2.0, .1, 1.1)
-    for x in (.2, -1.2, -2.5): a.line(arc(x + .4, 0, 1.5 - .15 * (1 - x), 130, 230, 12), .3, COL)
-    a.dots([(8.6, .6), (9.3, 1.7), (8.9, 6.2), (-9, -.2), (-8.6, 7.4)], .24)
+def _(a):   # one voice, then three, a little apart
+    for i, c in ((-2, S), (-1, B), (0, B), (1, B), (2, S)): a.line(fn(lambda x: 3.6 * sin(x * .92 + i * .34) + i * .75), .5, c)
 
 @art("flanger")
-def jet(a):
-    sw = [poly(smooth([(-9.8, -9.0 + k * 1.5), (-4, -8.4 + k * 1.4), (.6 - k * .4, -4.4 + k * 1.1)]) + smooth([(1.0 - k * .4, -4.0 + k * 1.1), (-4, -7.8 + k * 1.4), (-9.8, -8.6 + k * 1.5)])) for k in range(3)]
-    for g in sw: a.fill(g.buffer(.12), COL)
-    T = lambda g: rot(g, -42)
-    b = blob([(0, 10), (1.0, 7), (1.25, 2), (1.1, -4.8), (0, -6.4), (-1.1, -4.8), (-1.25, 2), (-1.0, 7)])
-    w = poly([(0, 3.4), (8.6, -1.6), (8.6, -3.2), (0, -.6), (-8.6, -3.2), (-8.6, -1.6)]); t = poly([(0, -3.6), (3.4, -5.8), (3.4, -6.9), (0, -5.6), (-3.4, -6.9), (-3.4, -5.8)])
-    a.obj(T(w), w=.38, gap=.25); a.obj(T(t), w=.34, gap=.25); a.obj(T(b), w=.4, gap=.15)
-    for s in (1, -1): a.solid(T(rect(s * 4.2 - .5, -1.6, s * 4.2 + .5, 1.4, .4)))
-    x, y = at(0, 0, 1.0, 48); a.light(x, y, 1.1); a.inside(T(b).buffer(-.5), T(rect(-1, 6.6, 1, 7.6))); a.sky((-6.4, 5.4), (-3.6, 8.2), (7.4, -6.6), (4.6, -8.4))
+def _(a):   # a jet going over
+    for i in range(8): r = 2.0 + i * 1.35 + i * i * .06; a.line(arc(-6.6, -5.8, r, 4, 86, 50), .22 + i * .075, B if i % 2 else S)
 
 @art("phaser")
-def nautilus(a):
-    k = math.log(3.05) / (2 * pi); R = lambda t: .72 * math.exp(k * t); P = lambda t, f=1: (R(t) * f * math.cos(t + 2.4) + .8, R(t) * f * math.sin(t + 2.4) - .6)
-    T = 4.32 * pi; out = [P(t) for t in np.linspace(T - 2 * pi, T, 90)]; g = poly(out + [P(T - 2 * pi)]); a.obj(g, w=.44)
-    a.line([P(t) for t in np.linspace(3.0, T, 160)], .42)
-    for t in np.arange(T - .9, 5.2, -.42): p, q = P(t), P(t - 2 * pi); m = P(t - .20, .5 * (1 + 1 / 3.05)); a.line([p, m, q], .28, COL if t > T - 2 * pi else INK, True)
-    a.light(.8, -.6, 1.15)
+def _(a):   # rings out of step with themselves
+    for r in span(1.0, 6.4, 5): a.line(arc(0, .0, r, 90, 270), .55, B)
+    for r in span(1.7, 7.1, 5)[:-1]: a.line(arc(.55, 0, r, -90, 90), .55, B)
 
 @art("barberpole")
-def barber(a):
-    t = rect(-2.8, -5.8, 2.8, 5.0); a.obj(t, w=.4); i = t.buffer(-.75)
-    for k in range(-3, 5): y = k * 2.9 - 1; a.inside(i, poly([(-3, y), (3, y + 3.2), (3, y + 4.5), (-3, y + 1.3)]), COL if k % 2 else INK)
-    for y in (5.6, -6.4): a.solid(rect(-3.8, y - .6, 3.8, y + .6, .5), gap=.12)
-    a.obj(circ(0, 8.0, 1.9), w=.36); a.light(0, 8.0, 1.2); a.obj(poly(arc(0, -7.1, 2.8, 180, 360, 24)), w=.36); a.dot(0, -9.9, .4)
-    for s in (1, -1): a.line([(s * 3.8, 5.6), (s * 5.6, 5.6), (s * 5.6, -6.4), (s * 3.8, -6.4)], .4); a.lines([(s * 3.2, 8.6), (s * 4.6, 9.2)], [(s * 3.3, 7.6), (s * 5.0, 7.6)], c=COL)
+def _(a):   # stripes that never stop climbing
+    g = rect(-2.7, -5.6, 2.7, 5.6, .5)
+    for y in span(-9, 7, 7): a.inside(g, poly([(-3, y), (3, y + 3.2), (3, y + 4.7), (-3, y + 1.5)]), B)
+    for s in (1, -1): hbar(a, s * 6.6, -3.4, 3.4, .75)
+    for s in (1, -1): a.line([(s * 4.6, -4.4), (s * 4.6, 4.4)], .35, S)
 
 @art("modsweeper")
-def broom(a):
-    T = lambda g: rot(g, -38); a.ring(3.6, 3.8, 5.0, .34, COL); a.cut(T(rect(-3.4, -9.6, 3.4, 9.6)), 0)
-    a.obj(T(rect(-.5, -1.2, .5, 10.4, .4)), w=.32); b = T(blob([(-1.0, -1.6), (1.0, -1.6), (2.6, -4.4), (3.1, -9.4), (0, -9.0), (-3.1, -9.4), (-2.6, -4.4)])); a.obj(b, w=.42)
-    for x0, x1 in ((-.5, -1.7), (0, 0), (.5, 1.7)): a.line(list(T(LineString([(x0, -4.6), (x1, -8.4)])).coords), .28)
-    a.solid(T(rect(-1.5, -2.9, 1.5, -1.5, .4)), COL)
-    a.light(5.6, -4.6, 1.1); a.spark(5.6, -4.6, 2.4, .26, COL); a.cut(circ(5.6, -4.6, 1.15)); a.sky((8.0, -1.4), (3.0, -7.6), (8.6, -7.4), (-1.6, 7.2), (-7.0, 3.4), (-4.4, 5.6))
+def _(a):   # a sweep going round
+    for k in range(18): d = 90 - k * 17; a.line([at(0, 0, 1.5, d), at(0, 0, 6.6, d)], .95 * (1 - k / 19) + .1, B if k < 11 else S)
+    a.dot(0, 0, .6, B)
 
 @art("tremolo")
-def jellyfish(a):
-    for i, x in enumerate((-4.2, -2.5, -.85, .85, 2.5, 4.2)): a.curve([(x + .75 * math.sin(t * 1.25 + i * 1.1) * min(1, t / 2), .6 - t) for t in np.linspace(0, 9.4 if i in (2, 3) else 7.6 - (i in (0, 5)) * 1.4, 18)], .34, COL if i % 2 == 0 else INK)
-    b = poly(arc(0, 1.6, 6.4, 0, 180, 40, 7.2) + [(-5.4, .4), (-4.2, 1.2), (-3.1, .2), (-2.0, 1.2), (-1.0, .1), (0, 1.1), (1.0, .1), (2.0, 1.2), (3.1, .2), (4.2, 1.2), (5.4, .4)]); a.obj(b, w=.44, gap=.2)
-    a.line(arc(0, 2.4, 4.9, 20, 160, 30, 5.0), .28, COL); a.light(0, 4.4, 1.2)
-    for s in (1, -1): a.dots([(s * 2.4, 3.4), (s * 3.7, 2.6)], .34); a.lines(arc(0, 2, 8.0, 90 - s * 90 + s * 6, 90 - s * 90 + s * 34, 12), arc(0, 2, 9.3, 90 - s * 90 + s * 10, 90 - s * 90 + s * 30, 12), w=.28)
+def _(a):   # louder, quieter, louder
+    for x in span(-7, 7, 22): h = .35 + 5.2 * sin(x * pi / 4.67 + pi / 2) ** 2; bar(a, x, -h, h, .36)
 
 @art("rotary")
-def windmill(a):
-    t = poly([(-2.0, 1.6), (2.0, 1.6), (3.4, -9), (-3.4, -9)]); a.obj(t, w=.42); a.obj(rect(-.9, -9, .9, -6.2, .0).union(circ(0, -6.2, .9))); a.solid(rect(-.5, -3.6, .5, -2.4)); a.solid(poly(arc(0, 1.7, 2.3, 0, 180, 24)))
-    for k in range(4):
-        th = 45 + 90 * k + 8; g = rot(rect(.3, 2.2, 2.5, 9.6), th); a.obj(g, COL if k % 2 else INK, w=.32, gap=.2); a.line([at(0, 0, 1.2, 90 + th), at(0, 0, 9.7, 90 + th)], .36)
-        for y in (3.7, 5.2, 6.7, 8.2): a.fill(rot(rect(.4, y - .13, 2.4, y + .13), th), COL if k % 2 else INK)
-    a.light(0, 0, 1.3); a.line([(-8.4, -9.2), (8.4, -9.2)], .36)
+def _(a):   # a horn spinning
+    for k in range(6): a.fill(taper(par(lambda t: at(0, 0, 1.0 + 5.6 * t, 60 * k + 95 * t), 0, 1, 40), .25, 1.75), B if k % 2 == 0 else S)
+    a.dot(0, 0, .7, B)
 
 @art("doubler")
-def cherries(a):
-    a.curve([(-4.0, -1.0), (-3.0, 3.2), (.8, 7.8)], .42); a.curve([(4.2, -1.6), (3.6, 3.2), (.8, 7.8)], .42); a.solid(rot(rect(-.2, 7.4, 2.0, 8.6, .3), 20, .8, 7.8))
-    l = leaf(1.2, 8.0, 9.4, 6.0, 3.4); a.obj(l, w=.36); a.line([(2.2, 7.8), (7.8, 6.4)], .24); a.lines([(4.0, 7.4), (4.8, 8.4)], [(5.4, 7.0), (6.2, 7.8)], [(4.0, 7.4), (4.4, 6.2)], [(5.4, 7.0), (5.8, 5.8)], w=.22)
-    for x, y in ((-4.2, -4.6), (4.4, -5.2)): a.obj(circ(x, y, 3.9), COL, w=.46, gap=.2); a.line(arc(x, y, 2.8, 110, 165, 14), .36, COL)
-    a.light(-4.0, -4.9, 1.1); a.fill(circ(4.6, -5.5, 1.0), COL)
+def _(a):   # the same thing twice
+    for r in (4.4, 3.2, 2.0): ringg(a, -2.1, 0, r, .5, S)
+    for r in (4.4, 3.2, 2.0): a.cut(circ(2.1, 0, r + .5).difference(circ(2.1, 0, r - .5))); ringg(a, 2.1, 0, r, .5, B)
 
 @art("ringmod")
-def saturn(a):
-    p = circ(0, 0, 5.0); a.obj(p, w=.44)
-    for y, h in ((2.6, .9), (-3.0, .8)): a.inside(p.buffer(-.7), rot(rect(-6, y, 6, y + h), 22))
-    for A, B, c in ((9.6, 2.9, COL), (7.6, 2.0, INK)):
-        r = ell(0, 0, A, B).difference(ell(0, 0, A - (.75 if c == COL else .34), B - (.55 if c == COL else .30))); front = r.intersection(rect(-12, -9, 12, 0)); back = r.intersection(rect(-12, 0, 12, 9))
-        a.fill(rot(back, 22).difference(p.buffer(.25)), c); f = rot(front, 22); a.cut(f, .22); a.fill(f, c)
-    a.light(-.6, 1.3, 1.05); a.sky((-7.4, 6.2), (-3.4, 8.2), (7.2, -6.6), (3.6, -8.4), (8.4, 8.0), (-8.0, -6.8))
+def _(a):   # two rings linked
+    for r in (4.1, 3.0): ringg(a, -2.6, 0, r, .55, B)
+    over = rect(-3, 0, 7.5, 8)
+    for r in (4.1, 3.0):
+        g = circ(2.6, 0, r + .28).difference(circ(2.6, 0, r - .28)); a.cut(g.intersection(over).buffer(.25)); a.fill(g.intersection(over), S)
+        a.fill(g.difference(over).difference(circ(-2.6, 0, 4.6).difference(circ(-2.6, 0, 2.5))), S)
 
 @art("warble")
-def songbird(a):
-    a.curve([(-9.4, -6.0), (-3, -5.2), (3, -6.0), (9.4, -5.0)], .55); a.solid(leaf(5.8, -5.2, 8.6, -2.6, 1.7)); a.solid(leaf(-6.4, -5.8, -8.8, -8.4, 1.6)); a.line([(-6.8, -5.6), (-8.6, -3.6)], .3); a.solid(leaf(-8.2, -4.2, -9.4, -1.8, 1.2))
-    a.obj(poly([(-4.2, -1.2), (-9.0, -.4), (-8.6, 1.4), (-3.4, 1.6)]), w=.36)
-    b = blob([(-4.6, -.4), (-3.6, -3.4), (-.4, -4.6), (2.8, -3.0), (4.2, .4), (5.0, 3.4), (4.0, 5.8), (1.6, 6.0), (.2, 4.2), (-1.4, 2.0)]); a.obj(b, w=.44, gap=.15)
-    a.solid(poly([(4.7, 4.8), (7.2, 5.6), (4.9, 4.0)]), COL, gap=.05); a.solid(poly([(4.9, 3.8), (6.8, 3.4), (4.9, 3.2)]), COL, gap=.05); a.dot(3.0, 4.6, .36)
-    a.obj(leaf(1.6, 1.2, -5.6, -2.2, 3.0), COL, w=.36); a.lines([(.2, .4), (-3.6, -1.4)], w=.24, c=COL)
-    for x in (-.6, 1.0): a.line([(x, -4.4), (x, -5.4)], .3)
-    a.light(8.2, 8.0, 1.05); a.line([(9.2, 7.8), (9.2, 9.9)], .01); a.curve([(-6, 6.6), (-3.6, 7.6), (-1.4, 6.6), (.6, 7.8)], .3, COL); a.curve([(-7, 4.8), (-5, 5.7), (-3.2, 4.9)], .3, COL)
+def _(a):   # wobbling
+    for i, r in enumerate((1.2, 2.6, 4.0, 5.4)): a.line(pol(lambda t: r + .16 * r * sin(math.radians(t * 5) + i * .5)), .5, B if i % 2 else S)
 
 @art("slicer")
-def katana(a):
-    T = lambda g, dx=0, dy=0: rot(mv(g, dx, dy), 38); h1 = circ(0, 0, 5.4).intersection(rect(-9, 0, 9, 9)); h2 = circ(0, 0, 5.4).intersection(rect(-9, -9, 9, 0))
-    for g, d in ((h1, 1.4), (h2, -1.4)):
-        a.obj(T(g, d * .5, d), COL, w=.46); s = 1 if d > 0 else -1
-        for an in (30, 62, 90, 118, 150): a.line(list(T(LineString([at(0, 0, 1.0, s * an), at(0, 0, 4.4, s * an)]), d * .5, d).coords), .32, COL)
-    b = poly([(-10, 0), (-9, .55), (5, .55), (5, -.55), (-8.6, -.55)]); a.solid(T(b), gap=.35); a.solid(T(rect(5.0, -1.4, 5.7, 1.4, .3))); a.obj(T(rect(5.9, -.7, 10.6, .7, .3)), w=.3)
-    for x in (7, 8.2, 9.4): a.fill(T(ngon(x, 0, .42, 4)))
-    a.light(-4.8, 5.6, 1.05); a.dots([(-7.2, 3.4), (-6.6, 7.6), (5.2, -6.6), (7, -4.2)], .28, COL)
+def _(a):   # a disc in slices
+    for i, y in enumerate(span(-4.95, 4.95, 6)):
+        dx = (-1, 1)[i % 2] * 1.25; a.fill(mv(circ(0, 0, 5.9).intersection(rect(-7, y - .72, 7, y + .72)), dx, 0), B)
 
 @art("swarm")
-def honeycomb(a):
-    cs = [at(0, 0, 4.7, 60 * k) for k in range(6)]
-    for i, (x, y) in enumerate(cs): a.obj(ngon(x, y, 2.55, 6, 0 + 30), w=.36) if i % 3 else a.fill(ngon(x, y, 2.2, 6, 30), COL)
-    a.obj(ngon(0, 0, 2.55, 6, 30), COL, w=.42); a.light(0, 0, 1.2)
-    def bee(x, y, t):
-        T = lambda g: rot(mv(g, x, y), t, x, y)
-        for s in (1, -1): a.obj(T(ell(s * 1.05, .5, 1.15, .62, s * 32)), w=.22)
-        b = ell(0, 0, .8, 1.35); a.solid(T(b), COL, gap=.12); [a.cut(T(b.intersection(rect(-2, q, 2, q + .34)))) for q in (-.1, -.8)]; a.solid(T(circ(0, 1.45, .5)), gap=.05)
-    for x, y, t in ((0, 8.5, -60), (8.0, 5.8, -130), (8.2, -5.2, 150), (0, -8.6, 100), (-8.1, -5.4, 40), (-8.0, 5.6, -20)): bee(x, y, t)
+def _(a):   # everything flying round the same nothing
+    r = random.Random(12)
+    for k in range(74):
+        d, q = r.uniform(0, 360), 1.6 + 5.2 * math.sqrt(r.random()); x, y = at(0, 0, q, d); e = d + 90 + r.uniform(-22, 22)
+        a.fill(taper([at(x, y, .85, e), at(x, y, -.85, e)], .55, .12), B if k % 3 else S)
 
 @art("chaosmod")
-def attractor(a):
-    x, y, z = .1, 0, 20.; P = []
-    for i in range(9400):
+def _(a):   # an attractor
+    x, y, z, p = .1, 0, 20, []
+    for k in range(5200):
         dx, dy, dz = 10 * (y - x), x * (28 - z) - y, x * y - 8 / 3 * z; x += dx * .004; y += dy * .004; z += dz * .004
-        if i > 5200 and i % 4 == 0: P.append((x * .48, (z - 24.5) * .42))
-    n = len(P); a.line(P[:n // 2], .2); a.line(P[n // 2:], .2, COL); a.light(4.1, 1.0, 1.25); a.cut(circ(-4.1, 1.0, .9)); a.dot(-4.1, 1.0, .5)
+        if k > 1500 and k % 4 == 0: p.append((x * .36, (z - 25) * .29))
+    a.line(p, .2, B)
 
 # ---- reverb
 
 @art("reverb")
-def cathedral(a):
-    for s in (1, -1): x0, x1 = sorted((s * 4.0, s * 7.8)); a.obj(rect(x0, -9, x1, 4.4), w=.38); a.obj(poly([(x0 - .3, 4.4), (x1 + .3, 4.4), (s * 5.9, 10)]), w=.38); a.solid(rect(s * 5.9 - .65, .4, s * 5.9 + .65, 2.6).union(circ(s * 5.9, 2.6, .65)), COL, gap=0); a.solid(rect(s * 5.9 - .65, -4.6, s * 5.9 + .65, -2.4).union(circ(s * 5.9, -2.4, .65)), COL, gap=0)
-    a.obj(poly([(-4, -9), (4, -9), (4, 3.2), (0, 7.4), (-4, 3.2)]), w=.38); a.obj(circ(0, 1.6, 2.9), w=.36)
-    for k in range(8): a.fill(leaf(*at(0, 1.6, 1.3, 45 * k), *at(0, 1.6, 2.5, 45 * k), .75), COL)
-    a.light(0, 1.6, 1.15); d = poly([(-2.0, -9), (-2.0, -5.0), (0, -2.6), (2.0, -5.0), (2.0, -9)]); a.obj(d, w=.36); a.line([(0, -3.6), (0, -9)], .26); a.line([(-9.2, -9.1), (9.2, -9.1)], .42)
+def _(a):   # rings spreading over water
+    for i, r in enumerate((1.2, 2.7, 4.2, 5.7, 7.0)): ringg(a, 0, 0, r, .8 - i * .14, B if i < 3 else S, .55)
+    a.dot(0, 0, .4, B)
+
+@art("reverb.spring")
+def _(a):   # a spring
+    for y, c in ((2.6, B), (-2.6, S)): a.line(par(lambda t: (-6.2 + 12.4 * t + 1.1 * sin(t * 2 * pi * 9), y + 2.0 * cos(t * 2 * pi * 9)), 0, 1, 420), .36, c)
 
 @art("shimmer")
-def crystals(a):
-    def cr(x, h, w, t, c):
-        g = poly([(x - w, -6), (x - w, h - 2.2 * w), (x, h), (x + w, h - 2.2 * w), (x + w, -6)]); f = rot(g, t, x * .3, -7); a.obj(f, c, w=.36, gap=.2)
-        for p in ([(x - w * .3, -5.6), (x - w * .3, h - 2.6 * w), (x, h)], [(x - w, h - 2.2 * w), (x - w * .3, h - 2.6 * w), (x + w, h - 2.2 * w)]): a.line(list(rot(LineString(p), t, x * .3, -7).coords), .24, c)
-    cr(-4.6, 2.2, 1.3, 26, INK); cr(4.8, 1.4, 1.3, -28, INK); cr(-2.4, 5.0, 1.5, 12, COL); cr(2.8, 4.2, 1.5, -13, COL); cr(0, 8.6, 2.1, 0, INK)
-    a.cut(rect(-9, -9, 9, -5.4)); a.solid(blob([(-8.2, -6.0), (-5, -5.0), (0, -4.6), (5, -5.0), (8.2, -6.0), (6, -8.2), (-6, -8.2)])); a.light(.5, .8, 1.15)
-    for x, y, r in ((-6.6, 6.4, 1.3), (6.8, 6.8, 1.0), (8.6, 2.2, .8), (-8.8, 1.8, .8)): a.spark(x, y, r, .22, COL)
+def _(a):   # light going up
+    for x, y, r in ((0, -3.6, 2.9), (-3.4, .6, 2.1), (3.2, 1.6, 1.8), (-.4, 3.2, 1.5), (-2.8, 5.4, 1.0), (2.4, 5.7, .9), (5.3, 5.0, .55), (-5.6, 4.3, .55)):
+        a.fill(poly([at(x, y, r if k % 2 == 0 else r * .26, 90 + 45 * k) for k in range(8)]), B if r > 1.2 else S)
 
 @art("freeze")
-def snowflake(a):
+def _(a):   # a snowflake
     for k in range(6):
-        t = 90 + 60 * k; a.line([at(0, 0, 1.4, t), at(0, 0, 9.4, t)], .42)
-        for r, l in ((3.6, 1.9), (5.6, 2.3), (7.4, 1.5)):
-            for s in (1, -1): x, y = at(0, 0, r, t); a.line([(x, y), at(x, y, l, t + s * 52)], .36, COL if r == 5.6 else INK)
-        a.dot(*at(0, 0, 9.4, t), .42, COL)
-        a.fill(ngon(*at(0, 0, 4.4, t + 30), .55, 4, t + 30), COL)
-    a.obj(ngon(0, 0, 2.2, 6), w=.36, gap=0); a.light(0, 0, 1.2)
+        d = 90 + 60 * k; a.line([(0, 0), at(0, 0, 6.8, d)], .5, B)
+        for r, q in ((2.6, 1.5), (4.3, 1.9)):
+            for s in (1, -1): a.line([at(0, 0, r, d), at(*at(0, 0, r, d), q, d + s * 55)], .42, B if r > 3 else S)
 
 @art("bloomreverb")
-def lotus(a):
-    for x, y, w in ((9.4, 1.2, 3.4), (7.6, 4.6, 3.6), (4.6, 7.0, 3.6)):
-        for s in (1, -1): a.obj(leaf(0, -4.4, s * x, y, w, .6), w=.38)
-    a.obj(leaf(0, -4.4, 0, 8.6, 4.4, .6), COL, w=.42)
-    for s in (1, -1): a.obj(leaf(0, -4.6, s * 5.8, .6, 3.2, .6), COL, w=.4)
-    a.obj(leaf(0, -4.8, 0, 3.6, 3.6, .55), COL, w=.4); a.light(0, -1.0, 1.15)
-    for i, L in enumerate((8.4, 6.0, 3.4)): y = -6.0 - i * 1.2; a.line([(-L, y), (L, y)], .32)
-    a.dots([(0, 9.9), (-2.4, 9.2), (2.4, 9.2)], .22)
+def _(a):   # opening like a flower
+    for R, w, n, o, c in ((6.8, 3.0, 8, 0, S), (5.0, 2.4, 8, 22.5, B), (3.0, 1.5, 8, 0, B)):
+        for k in range(n): g = leaf(*at(0, 0, .8, o + 45 * k), *at(0, 0, R, o + 45 * k), w, .6); a.cut(g); a.fill(g.difference(g.buffer(-.34)), c)
+    a.dot(0, 0, .75, B)
 
 @art("gatedreverb")
-def torii(a):
-    a.fill(circ(0, 1.6, 4.4), COL); a.light(0, 1.6, 1.4); a.ring(0, 1.6, 5.4, .28, COL)
-    a.solid(poly(smooth([(-9.6, 8.4), (-5, 7.3), (0, 7.0), (5, 7.3), (9.6, 8.4)]) + smooth([(8.8, 6.2), (5, 5.5), (0, 5.3), (-5, 5.5), (-8.8, 6.2)])), gap=.3); a.solid(rect(-7.6, 3.4, 7.6, 4.5, .1), gap=.3); a.solid(rect(-.6, 4.4, .6, 5.6), gap=0)
-    for s in (1, -1): a.solid(poly([(s * 4.6, 5.4), (s * 6.0, 5.4), (s * 6.7, -8), (s * 5.1, -8)]), gap=.3)
-    for i, (y, L) in enumerate(((-5.0, 3.6), (-6.4, 4.0), (-7.8, 4.4))): a.line([(-L, y), (L, y)], .32, COL if i == 0 else INK)
-    a.line([(-9.2, -9.0), (9.2, -9.0)], .4)
+def _(a):   # spreading, then shut
+    g = rect(-8, -7, 2.6, 7)
+    for i, r in enumerate(span(1.6, 9.4, 6)): a.inside(g, ln(arc(-6.4, 0, r, -62, 62), .62), B if i % 2 == 0 else S)
+    a.dot(-6.2, 0, .55, B); bar(a, 4.2, -6.4, 6.4, 1.0); a.dots([(6.2, -3.4), (6.2, 0), (6.2, 3.4)], .22, S)
 
 @art("sympathetic")
-def harp(a):
-    B = [(-5.6, 6.8), (-2.0, 8.4), (2.0, 6.0), (6.2, 8.2)]; c = smooth(B)
-    for i, t in enumerate(np.linspace(.10, .93, 9)):
-        x, y = c[int(t * (len(c) - 1))]; f = (x + 5.6) / 11.8; yb = -8.0 + f * 12.0; a.line([(x, y), (x, yb + .5)], .2, COL if i % 2 == 0 else INK)
-    a.line([(-5.6, 7.6), (-5.6, -8.4)], .8); a.line(B, .85, INK, True); a.line([(-5.6, -8.2), (6.6, 7.4)], 1.2); a.cut(ln([(-4.9, -6.8), (6.0, 6.9)], .35)); a.solid(rect(-7.4, -9.4, -2.6, -8.2, .5))
-    a.dot(-5.6, 8.3, .95); a.light(6.9, 8.4, 1.0)
-    for r in (2.0, 3.2): a.line(arc(1.2, -5.8, r, -55, 35, 14), .3, COL)
+def _(a):   # strings ringing by themselves
+    for n, y in ((1, 5.0), (2, 1.7), (3, -1.7), (4, -5.0)):
+        for s in (1, -1): a.line(fn(lambda x: y + s * 1.25 * sin((x + 7) / 14 * pi * n)), .4, B if s > 0 else S)
 
-# ---- delay and time
+# ---- delay
 
 @art("delay")
-def pocketwatch(a):
-    a.ring(0, 8.6, 1.25, .42); a.solid(rect(-.8, 6.2, .8, 7.5, .2)); a.obj(circ(0, -1.4, 7.6), w=.5, gap=.2); a.ring(0, -1.4, 6.3, .24)
-    for k in range(12): a.line([at(0, -1.4, 5.7, 30 * k), at(0, -1.4, 4.5 if k % 3 == 0 else 5.0, 30 * k)], .4 if k % 3 == 0 else .28, COL if k % 3 == 0 else INK)
-    a.solid(poly([at(0, -1.4, .7, 215), at(0, -1.4, 4.4, 125), at(0, -1.4, .7, 35)]), gap=0); a.solid(poly([at(0, -1.4, .7, 300), at(0, -1.4, 4.9, 30), at(0, -1.4, .7, 120)]), COL, gap=0); a.light(0, -1.4, 1.2)
-    for s in (1, -1): a.lines(arc(0, -1.4, 9.0, 90 - s * 90 - 22, 90 - s * 90 + 22, 16), arc(0, -1.4, 10.1, 90 - s * 90 - 14, 90 - s * 90 + 14, 16), c=COL)
+def _(a):   # again, again, again
+    for i, x in enumerate((-4.4, .2, 3.4, 5.6, 7.0)): r = (3.0, 2.1, 1.4, .85, .45)[i]; ringg(a, x, 0, r, .75 - i * .1, B if i < 3 else S); 
+    a.dot(-4.4, 0, 1.2, B)
 
 @art("doppelganger")
-def faces(a):
-    f = [(9.4, 8.8), (5.6, 9.4), (2.9, 7.4), (2.6, 4.6), (2.9, 3.6), (1.3, .9), (2.3, .2), (1.8, -1.2), (2.4, -1.8), (1.9, -3.2), (2.6, -4.8), (4.8, -5.2), (5.4, -9.2), (9.4, -9.2)]
-    pts = [(9.4, 8.8), (5.6, 9.2)] + smooth(f[2:12]) + [(5.4, -9.2), (9.4, -9.2)]
-    for s, c in ((1, INK), (-1, COL)):
-        a.line([(s * x, y) for x, y in pts[:-1]], .46, c); a.curve([(s * 3.9, 3.4), (s * 4.9, 3.9), (s * 6.2, 3.2)], .3, c); a.solid(leaf(s * 3.9, 2.0, s * 6.0, 2.0, 1.1), c, gap=0)
-        for k in range(3): a.line(arc(s * 9.6, 2.4, 1.6 + k * 1.3, 90 if s > 0 else -90, 270 if s > 0 else 90, 20), .28, c)
-    a.light(0, 3.8, 1.2); a.rays(0, 3.8, 1.5, 2.1, 8, w=.24, c=COL, a0=22.5, skip=(1, 2, 5, 6)); a.lines([(0, 7), (0, 9.2)], [(0, -4.4), (0, -9)], w=.26)
+def _(a):   # a figure and its double
+    for s, c in ((-1, B), (1, S)):
+        for r in (1.7, .8): ringg(a, s * 3.7, 3.7, r, .45, c)
+        for r in (2.8, 1.9, 1.0): a.line([(s * 3.7 - r, -5.6), (s * 3.7 - r, -2.6)] + arc(s * 3.7, -2.6, r, 180, 0, 30) + [(s * 3.7 + r, -5.6)], .45, c)
+    for y in span(-5.6, 5.6, 9): a.dot(0, y, .22, B)
+
+@art("tapeecho")
+def _(a):   # two reels
+    for s in (1, -1):
+        for r, c in ((3.0, B), (2.2, S)): ringg(a, s * 3.6, 1.4, r, .45, c)
+        for k in range(3): a.line([at(s * 3.6, 1.4, .7, 90 + 120 * k), at(s * 3.6, 1.4, 1.7, 90 + 120 * k)], .6, B)
+    a.line([(-6.4, .1), (-3.4, -4.6), (3.4, -4.6), (6.4, .1)], .45, B)
+    for x in (-1.6, 0, 1.6): a.solid(rect(x - .45, -5.6, x + .45, -3.7, .2), B)
 
 @art("duckdelay")
-def duck(a):
-    b = blob([(-7.0, 2.0), (-4.2, .4), (.2, .6), (1.8, 2.6), (1.2, 4.8), (2.0, 7.0), (4.4, 7.6), (6.2, 6.0), (6.0, 3.6), (5.4, 1.4), (5.6, -1.8), (3.0, -4.0), (-3.6, -4.0), (-6.4, -1.8)]); a.obj(b, w=.46)
-    a.solid(blob([(5.9, 5.4), (8.8, 5.2), (9.2, 4.4), (8.0, 3.9), (5.9, 4.0)]), COL); a.dot(4.4, 5.8, .4); a.obj(blob([(-4.2, -.6), (-.6, .2), (2.4, -.6), (1.0, -2.6), (-2.4, -2.8)]), COL, w=.36); a.line([(-2.6, -1.4), (.6, -1.2)], .24, COL)
-    a.cut(rect(-9, -9, 9, -3.4))
-    for i, (L, c) in enumerate(((8.6, INK), (7.0, COL), (5.2, INK), (3.2, COL))): a.curve([(x, -3.6 - i * 1.35 + .24 * math.sin(x * 1.5 + i)) for x in np.linspace(-L, L, 30)], .34, c)
-    a.light(-5.8, 6.4, 1.15); a.ring(-5.8, 6.4, 1.7, .28, COL)
+def _(a):   # echoes ducking under the note
+    a.dot(0, 3.2, 2.3, B)
+    for i in range(5): a.line(fn(lambda x: 3.4 - i * 1.75 - (4.6 - i * .95) * bell(x, 2.9)), .5, B if i < 3 else S)
+    a.cut(circ(0, 3.2, 2.75).difference(circ(0, 3.2, 2.3)))
 
 @art("reversedelay")
-def crab(a):
-    for s in (1, -1):
-        for i, (y, q) in enumerate(((-1.8, -3.4), (-3.0, -5.6), (-4.0, -7.8))): a.line([(s * 4.6, y), (s * (8.2 - i * .7), y + .8), (s * (9.2 - i * 1.3), q)], .46)
-        a.line([(s * 4.8, .8), (s * 7.4, 2.4), (s * 7.0, 4.4)], .7); cl = blob([(s * 6.2, 4.2), (s * 4.4, 6.6), (s * 5.0, 9.4), (s * 7.0, 7.4), (s * 6.8, 9.8), (s * 9.4, 7.6), (s * 8.6, 4.6)]); a.obj(cl, COL, w=.42, gap=.1)
-        a.line([(s * 1.6, 2.6), (s * 1.8, 4.6)], .36); a.dot(s * 1.8, 5.0, .62)
-    a.obj(blob([(-6.2, .4), (-4, 2.8), (0, 3.4), (4, 2.8), (6.2, .4), (4.4, -3.8), (0, -5.0), (-4.4, -3.8)]), w=.46, gap=.15); a.light(0, 0, 1.2); a.line(arc(0, .4, 3.6, 200, 340, 24), .3); a.dots([(-3.6, 1.2), (3.6, 1.2), (-2.4, 2.0), (2.4, 2.0)], .26, COL)
+def _(a):   # swelling backwards
+    for i, x in enumerate(span(6.4, -5.0, 6)): h = .9 + i * 1.05; a.line([(x + h * .42, h), (x - h * .28, 0), (x + h * .42, -h)], .26 + i * .13, B if i > 1 else S)
 
 @art("pitchdelay")
-def ladder(a):
-    m = crescent(3.4, 5.6, 3.7, 1.9, .82, 40); a.obj(m, COL, w=.4); a.light(4.6, 6.6, 1.1)
-    p0, p1 = (-6.4, -9.4), (.4, 3.4); q0, q1 = (-3.4, -9.4), (2.2, 2.6); a.lines([p0, p1], [q0, q1], w=.46)
-    for t in np.linspace(.08, .92, 9): a.line([(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t), (q0[0] + (q1[0] - q0[0]) * t, q0[1] + (q1[1] - q0[1]) * t)], .34, COL if t > .6 else INK)
-    for x, y, k in ((5.4, -5.4, 1), (-6.2, 3.4, .8)): c = unary_union([circ(x - 2.0 * k, y, 1.2 * k), circ(x, y + .7 * k, 1.8 * k), circ(x + 2.1 * k, y, 1.2 * k), rect(x - 2.0 * k, y - 1.2 * k, x + 2.1 * k, y)]); a.obj(c, w=.36)
-    a.sky((-3.0, 8.4), (8.6, 1.0), (6.0, -1.0), (-8.2, 7.4), (8.8, 9.0), (-8.6, -2.0))
+def _(a):   # each repeat a step up
+    for i in range(6): x = -6.0 + i * 2.35; w = 1.0 - i * .1; a.fill(rect(x - w, -5.4 + i * 1.85 - .38, x + w, -5.4 + i * 1.85 + .38, .36), B); a.line([(x, -6.4 + i * 1.85 + .1), (x, -6.6)], .22, S) if i else None
 
 @art("beatrepeat")
-def heart(a):
-    H = lambda k, y=0: poly([(k * 16 * math.sin(t) ** 3, y + k * (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))) for t in np.linspace(0, 2 * pi, 120)])
-    for k, w, c in ((.58, .26, INK), (.485, .32, INK), (.39, .4, INK)): g = H(k); a.obj(g, c, w=w)
-    a.fill(H(.285), COL); a.light(0, .8, 1.35); a.cut(ln([(-10, -1.9), (10, -1.9)], .01))
-    p = [(-10, -3.0), (-3.4, -3.0), (-2.4, -1.2), (-1.2, -5.4), (.4, -.6 - .3), (1.4, -4.2), (2.2, -3.0), (10, -3.0)]; a.cut(ln(p, .95)); a.line(p, .42)
+def _(a):   # one beat stuck
+    on = {(0, 3), (1, 3), (2, 3), (3, 3), (0, 1), (2, 1), (1, 0), (3, 2)}
+    for i in range(4):
+        for j in range(4):
+            x, y = (i - 1.5) * 3.2, (j - 1.5) * 3.2; g = rect(x - 1.2, y - 1.2, x + 1.2, y + 1.2, .3); a.fill(g if (i, j) in on else g.difference(g.buffer(-.3)), B if (i, j) in on else S)
 
 @art("graincloud")
-def grain(a):
-    c = unary_union([circ(-4.4, 4.4, 2.5), circ(-.8, 6.0, 3.3), circ(3.4, 5.2, 2.7), circ(5.8, 3.8, 1.9), rect(-4.4, 1.9, 5.8, 4)]); a.obj(c, w=.44); a.light(-.4, 5.0, 1.2)
-    for x, y in ((-5.4, .2), (-3.0, -.8), (-.8, .4), (1.6, -.8), (4.0, .2), (6.0, -.8), (-4.2, -2.4), (.4, -2.2), (3.0, -2.6)): a.fill(rot(ell(x, y, .28, .6), -14, x, y), COL)
-    for x, t in ((-5.4, 8), (0, 0), (5.4, -8)):
-        T = lambda g: rot(g, t, x, -9.4); a.fill(T(ln([(x, -9.6), (x, -4.4)], .3)))
-        for k in range(3):
-            for s in (1, -1): a.solid(T(leaf(x + s * .15, -7.0 + k * 1.1, x + s * 1.3, -5.6 + k * 1.1, .85)), gap=.06)
-        a.solid(T(leaf(x, -3.9, x, -2.2, .85)), gap=.06)
+def _(a):   # a cloud of grains
+    r = random.Random(21); g = circ(-3.2, -.6, 2.9).union(circ(.4, 1.5, 3.7)).union(circ(4.0, -.8, 2.6)).union(rect(-3.2, -3.5, 4.0, -.5)); pts = []
+    for _ in range(4000):
+        x, y, q = r.uniform(-7, 7), r.uniform(-5, 6), r.choice((.18, .28, .42, .6))
+        if g.contains(Point(x, y)) and all(hyp(x - u, y - v) > q + w + .16 for u, v, w in pts): pts.append((x, y, q))
+    for x, y, q in pts: a.dot(x, y, q, B if q > .2 else S)
 
 @art("tapestop")
-def cassette(a):
-    a.obj(rect(-9, -5.8, 9, 5.8, .9), w=.46); a.obj(rect(-7.6, -2.6, 7.6, 4.6, .5), w=.3); a.fill(rect(-7.6, 3.0, 7.6, 3.7), COL); a.fill(rect(-7.6, 1.7, 7.6, 2.2), COL)
-    a.obj(rect(-5.6, -2.0, 5.6, 1.2, 1.5), w=.36, gap=.25)
-    for s in (1, -1):
-        a.ring(s * 3.8, -.4, 1.05, .36); a.rays(s * 3.8, -.4, .45, .85, 6, w=.26)
-    a.light(0, -.4, 1.15); a.obj(poly([(-5.2, -5.8), (-4.4, -3.4), (4.4, -3.4), (5.2, -5.8)]), w=.32); a.dots([(-2.9, -4.7), (2.9, -4.7)], .36); a.dots([(-8.1, 4.9), (8.1, 4.9), (-8.1, -4.9), (8.1, -4.9)], .24)
-    for s in (1, -1): a.lines([(s * 1.4, 7.4), (s * 1.4, 9.4)], [(s * 3.6, 7.4), (s * 3.6, 8.7)], [(s * 1.4, -7.4), (s * 1.4, -9.4)], [(s * 3.6, -7.4), (s * 3.6, -8.7)], w=.34, c=COL)
-    a.fill(rect(-.0, 7.4, .0, 7.4))
+def _(a):   # slowing to nothing
+    for i, c in ((1, S), (0, B), (-1, S)): a.line(fn(lambda x: i * 2.7 + (3.0 - abs(i) * 1.2) * sin(13 * (1 - exp(-(x + 7) / 4.6)) * 1.6) * exp(-(x + 7) / 9), -7, 4.4, 300), .5, c)
+    a.fill(rect(5.0, -1.1, 7.2, 1.1, .2), B)
 
 @art("bouncedelay")
-def ball(a):
-    y0 = -7.0; x = -9.0
-    for h, w in ((11.5, 6.6), (6.6, 4.8), (3.4, 3.4), (1.4, 2.2)): a.line([(x + w * t, y0 + h * 4 * t * (1 - t)) for t in np.linspace(.03, .97, 30)], .34, COL); x += w
-    a.line([(-9.6, y0 - .9), (9.6, y0 - .9)], .46); a.lines(*[[(q, y0 - 1.5), (q - .9, y0 - 2.6)] for q in np.linspace(-8.4, 9.2, 9)], w=.26)
-    a.obj(circ(-5.7, 6.2, 3.4), w=.46, gap=.35); a.light(-5.7, 6.2, 1.1)
-    for an in (0, 90, 180, 270): a.line([at(-5.7, 6.2, 1.3, an + 20), at(-5.7, 6.2, 3.2, an + 20)], .28)
-    for s in (1, -1): cx, cy = at(-5.7, 6.2, 4.4, 20 + 45 + (0 if s > 0 else 180)); a.inside(circ(-5.7, 6.2, 3.2), circ(cx, cy, 2.6).difference(circ(cx, cy, 2.32)))
-    a.ring(.0, y0 + 6.8, .9, .3); a.ring(4.1, y0 + 3.6, .7, .28)
+def _(a):   # a ball losing height
+    x = -7.0
+    for i, (w, h) in enumerate(((4.6, 8.8), (3.6, 5.6), (2.6, 3.3), (1.8, 1.8), (1.2, .9))):
+        a.line([(x + w * t, -4.6 + h * 4 * t * (1 - t)) for t in span(0, 1, 40)], .55 - i * .05, B if i < 3 else S); x += w
+    a.dot(-4.7, 4.9, 1.1, B); hbar(a, -5.6, -7, 7, .45, S)
 
 @art("patterndelay")
-def web(a):
-    n = 8; R = 9.4
-    for k in range(n): a.line([at(0, 1, 1.4, 45 * k + 22.5), at(0, 1, R, 45 * k + 22.5)], .28)
-    for r in (2.8, 4.6, 6.4, 8.2):
-        for k in range(n): A, B = at(0, 1, r, 45 * k + 22.5), at(0, 1, r, 45 * k + 67.5); m = at(0, 1, r * .82, 45 * k + 45); a.curve([A, m, B], .28, COL if r in (2.8, 6.4) else INK)
-    a.light(0, 1, 1.15); x, y = 4.6, -5.6
-    a.cut(ell(x, y, 2.9, 3.2)); 
-    for s in (1, -1):
-        for y0, dy in ((.7, 2.0), (.35, .8), (-.1, -.6), (-.5, -1.9)): a.line([(x + s * .6, y + y0), (x + s * 1.9, y + y0 + dy * .75 + .3), (x + s * 2.6, y + y0 + dy)], .28)
-    a.solid(ell(x, y - .7, 1.15, 1.5), COL, gap=.1); a.solid(circ(x, y + .95, .75), gap=.08)
+def _(a):   # a rhythm on a wheel
+    ringg(a, 0, 0, 5.4, .3, S); hits = (0, 3, 6, 8, 11, 14)
+    for k in range(16): x, y = at(0, 0, 5.4, 90 - 22.5 * k); a.solid(circ(x, y, 1.0 if k in hits else .32), B if k in hits else S, .3)
+    a.line(shut([at(0, 0, 3.6, 90 - 22.5 * k) for k in hits]), .4, B)
 
 @art("looper")
-def ouroboros(a):
-    c = [at(0, 0, 6.6, t) for t in np.linspace(70, -262, 120)]; w = np.interp(np.linspace(0, 1, 120), [0, .08, .16, .7, 1], [1.15, 1.45, 1.35, 1.15, .12]); g = unary_union([LineString(c[i:i + 2]).buffer(w[i]) for i in range(119)]); a.obj(g, w=.42)
-    for i in range(16, 104, 6): t = np.linspace(70, -262, 120)[i]; k = w[i]; a.fill(poly([at(0, 0, 6.6 + k * .55, t), at(0, 0, 6.6, t + 4.4), at(0, 0, 6.6 - k * .55, t), at(0, 0, 6.6, t - 4.4)]), COL)
-    h = rot(blob([(-1.7, 0), (-1.5, 1.7), (.2, 2.0), (2.4, 1.0), (2.9, 0), (2.4, -1.0), (.2, -2.0), (-1.5, -1.7)]), 170, 0, 0); x, y = at(0, 0, 6.6, 77); a.obj(mv(rot(h, 0), x + .4, y), w=.42, gap=.2)
-    for s in (1, -1): a.dot(x + .1, y + s * .8, .34, COL)
-    a.light(0, 0, 1.3); a.rays(0, 0, 1.9, 3.4, 12, c=COL, r2=2.7)
+def _(a):   # round and round
+    for k, c in ((1, B), (.80, S), (.60, B)): a.line(par(lambda t: (6.9 * k * cos(t) / (1 + sin(t) ** 2) * 1.0, 9.0 * k * sin(t) * cos(t) / (1 + sin(t) ** 2)), 0, 2 * pi, 220), .55, c)
 
 # ---- pitch
 
 @art("octave")
-def octopus(a):
-    for i, (p, c) in enumerate((([(2.6, -.6), (6.2, -.4), (8.6, 2.4), (7.4, 5.0), (5.9, 3.8)], INK), ([(2.4, -1.4), (6.4, -2.6), (9.2, -1.2), (9.6, -3.6)], COL), ([(1.8, -2.0), (4.6, -5.0), (7.8, -5.0), (8.6, -7.4), (6.8, -8.2)], INK), ([(.7, -2.2), (1.8, -6.0), (4.4, -8.0), (3.2, -9.6), (1.8, -8.6)], COL))):
-        for f in (lambda q: q, mir):
-            q = smooth(f(p)); w = np.linspace(1.0, .28, len(q)); g = unary_union([LineString(q[k:k + 2]).buffer(w[k]) for k in range(len(q) - 1)]); a.obj(g, c, w=.3, gap=.12)
-    b = blob([(0, 8.8), (4.0, 7.2), (4.8, 3.4), (3.0, .4), (3.2, -2.0), (0, -2.8), (-3.2, -2.0), (-3.0, .4), (-4.8, 3.4), (-4.0, 7.2)]); a.obj(b, w=.46, gap=.15)
-    for s in (1, -1): a.solid(ell(s * 1.7, .6, .8, 1.0), COL, gap=0); a.cut(circ(s * 1.7, .6, .3))
-    a.light(0, 4.8, 1.2); a.dots([(2.6, 6.0), (-2.6, 6.0), (3.2, 4.2), (-3.2, 4.2)], .26)
+def _(a):   # one wave, and the same twice as slow
+    a.line(fn(lambda x: 4.6 + 1.7 * sin((x + 7) * 2 * pi / 3.5)), .55, S); a.line(fn(lambda x: -2.6 + 3.2 * sin((x + 7) * pi / 3.5)), 1.1, B)
 
 @art("polyoctave")
-def dolls(a):
-    """Nesting dolls: one shape in three sizes, an octave apart"""
-    def doll(x, y, k, c, w):   # x its middle, y its foot
-        P = lambda u, v: (x + u * k, y + v * k)
-        body = blob([P(*q) for q in ((0, 0), (2.7, .15), (3.5, 2.8), (3.0, 5.4), (2.05, 7.2), (2.2, 9.0), (1.4, 10.9), (0, 11.5), (-1.4, 10.9), (-2.2, 9.0), (-2.05, 7.2), (-3.0, 5.4), (-3.5, 2.8), (-2.7, .15))])
-        a.obj(body, w=w, gap=.35)
-        a.obj(circ(*P(0, 9.0), 1.45 * k), c, w=w * .8)
-        for u in (-.5, .5): a.dot(*P(u, 9.1), .16 + .05 * k)
-        a.inside(body, ln([P(-1.9, 6.6), P(0, 6.0), P(1.9, 6.6)], w * .8, True), INK)
-        for t in range(6): a.fill(circ(*at(*P(0, 3.1), 1.15 * k, 60 * t + 30), .62 * k), c)
-        a.cut(circ(*P(0, 3.1), .62 * k))
-        return P(0, 3.1)
-    doll(3.9, -9.4, .92, COL, .42); doll(-4.0, -9.4, 1.55, COL, .46); doll(8.2, -9.4, .54, COL, .36)
-    a.light(-4.0, -9.4 + 3.1 * 1.55, 1.1); a.line([(-10.0, -9.6), (10.6, -9.6)], .42)
+def _(a):   # halves inside halves
+    for r, c in ((6.6, B), (3.3, B), (1.65, S), (.82, B)): ringg(a, 0, -6.6 + r, r, .28 + r * .07, c)
+    for r in (4.95, 2.45): ringg(a, 0, -6.6 + r, r, .24, S)
 
 @art("pitch")
-def balloon(a):
-    b = blob([(0, 9.6), (4.8, 7.8), (6.0, 3.6), (3.6, -.8), (1.7, -3.0), (-1.7, -3.0), (-3.6, -.8), (-6.0, 3.6), (-4.8, 7.8)]); a.obj(b, w=.46)
-    m = blob([(0, 9.4), (2.0, 7.4), (2.3, 3.4), (.8, -3.0), (-.8, -3.0), (-2.3, 3.4), (-2.0, 7.4)]).intersection(b.buffer(-.35)); a.obj(m, COL, w=.36); a.light(0, 4.4, 1.2)
-    for s in (1, -1): a.line([(s * 1.5, -3.2), (s * 1.3, -6.2)], .26)
-    a.obj(rect(-1.8, -9.0, 1.8, -6.2, .4), w=.38); a.lines([(-1.6, -7.2), (1.6, -7.2)], [(-1.6, -8.1), (1.6, -8.1)], w=.22)
-    for x, y in ((-7.4, -4.4), (6.8, -6.6)): a.line(arc(x - .9, y, .9, 0, 180, 12) + arc(x + .9, y, .9, 180, 0, 12), .3)
-    a.lines([(7.9, 3), (7.9, 6)], [(-7.9, 3), (-7.9, 6)], c=COL); a.lines([(7.1, 5.2), (7.9, 6), (8.7, 5.2)], [(-7.1, 5.2), (-7.9, 6), (-8.7, 5.2)], c=COL)
+def _(a):   # shifted up in one step
+    for i in range(6): y = -6.2 + i * 1.65; a.line([(-7, y), (-1.6, y), (1.6, y + 4.0), (7, y + 4.0)], .55, B if i % 2 else S)
 
-@art("whammy")
-def phoenix(a):
-    for s in (1, -1):
-        for i, (x, y, w) in enumerate(((3.6, 9.6, 1.7), (5.8, 8.6, 1.9), (7.6, 6.6, 2.0), (8.6, 4.0, 2.0), (8.4, 1.2, 1.9))): a.obj(leaf(s * .8, 1.0 - i * .35, s * x, y, w, .6), COL if i % 2 else INK, w=.34)
-    for x, y, c in ((-3.8, -8.4, COL), (3.8, -8.4, COL), (-1.9, -9.8, INK), (1.9, -9.8, INK), (0, -10.2, COL)): a.obj(leaf(0, -2.4, x, y, 1.6, .7), c, w=.34)
-    a.obj(blob([(0, 4.6), (1.5, 2.6), (1.9, 0), (0, -3.6), (-1.9, 0), (-1.5, 2.6)]), w=.42, gap=.15); a.solid(blob([(-.8, 4.0), (-.7, 5.8), (.5, 6.4), (1.2, 5.6), (2.6, 5.0), (1.0, 4.6), (.8, 3.8)]), gap=.1)
-    a.lines([(-.4, 6.4), (-1.6, 8.2)], [(0, 6.5), (-.4, 8.5)], w=.24, c=COL); a.obj(drop(0, -.4, .8, 2.0), COL, w=.3)
 
-@art("laserwhammy")
-def ufo(a):
-    b = poly([(-2.6, 1.2), (2.6, 1.2), (6.4, -9.6), (-6.4, -9.6)]); a.fill(b.difference(b.buffer(-.34)), COL)
-    for y in (-1.4, -3.6, -5.8, -8.0): a.inside(b, rect(-9, y - .2, 9, y + .2), COL)
-    a.cut(ell(0, -4.4, 2.0, 1.3)); a.solid(ell(0, -4.8, 1.8, .85), gap=.1); a.solid(ell(1.9, -4.2, .7, .55), gap=.05)
-    for x in (-1.1, -.4, .6, 1.2): a.line([(x, -5.2), (x + .1, -6.6)], .26)
-    d = poly(arc(0, 3.6, 3.4, 0, 180, 30, 4.2)); a.obj(d, w=.4); a.curve([(-1.9, 4.6), (-1.2, 6.2), (0, 6.7)], .28, COL)
-    a.obj(ell(0, 2.8, 8.6, 2.3), w=.46, gap=.1); a.dots([(-5.6, 2.8), (-2.8, 2.2), (0, 2.0), (2.8, 2.2), (5.6, 2.8)], .5, COL); a.sky((-7.4, 8.0), (-5.2, 6.6), (7.0, 8.6), (5.2, 6.4))
 
 @art("harmonizer")
-def angel(a):
-    for s in (1, -1):
-        for i, (x, y) in enumerate(((8.8, 7.4), (9.0, 4.4), (8.2, 1.6), (6.6, -.8))): a.obj(leaf(s * 1.0, 1.6 - i * .5, s * x, y, 2.3, .62), COL if i % 2 == 0 else INK, w=.34)
-    r = blob([(0, 3.4), (1.8, 2.2), (2.2, -1.0), (4.4, -8.8), (0, -9.6), (-4.4, -8.8), (-2.2, -1.0), (-1.8, 2.2)]); a.obj(r, w=.44, gap=.15); a.lines([(-1.0, -3), (-1.8, -8.4)], [(1.0, -3), (1.8, -8.4)], [(0, -4), (0, -8.8)], w=.26)
-    a.obj(circ(0, 5.2, 1.9), w=.42, gap=.1); a.obj(ell(0, 8.6, 2.6, .85), COL, w=.36, gap=.1); a.light(0, .6, 1.15)
-    for s in (1, -1): a.line([(s * 1.8, 1.0), (s * 1.2, -1.2), (0, -1.6)], .32)
+def _(a):   # voices moving together
+    for i, (d, c) in enumerate(((3.6, S), (0, B), (-3.6, S))):
+        a.fill(taper(fn(lambda x: d + 1.9 * sin(x * .8 - .3) + .5 * sin(x * 1.7)), 0, f=lambda t: .45 + .7 * sin(pi * 2 * t) ** 2), c if c == S else B)
 
 @art("strum")
-def pick(a):
-    p = blob([(0, 8.4), (5.2, 7.6), (7.4, 5.0), (6.0, .6), (2.4, -5.8), (0, -8.6), (-2.4, -5.8), (-6.0, .6), (-7.4, 5.0), (-5.2, 7.6)]); a.obj(p, w=.5)
-    for i, y in enumerate((-9 + 1.0, 5.6, 3.6, 1.6)): pass
-    q = p.buffer(-1.0); a.fill(q.difference(q.buffer(-.28)), COL); a.light(0, 3.2, 1.2)
-    a.rays(0, 3.2, 1.9, 3.4, 10, c=INK); a.fill(poly([(-1.5, -1.2), (1.5, -1.2), (0, -5.4)]), COL)
-    for i, x in enumerate((-8.8, -6.6, 6.6, 8.8)): a.curve([(x + .3 * math.sin(t * 2.2), -1.6 - t) for t in np.linspace(0, 7, 16)], .28)
+def _(a):   # a hand across the strings
+    for i, y in enumerate(span(5.2, -5.2, 6)): x = -3.6 + i * 1.2; a.line(fn(lambda q: y + .55 * sin((q - x) * 3.0) * exp(-max(0, q - x) / 3.0) * (q > x)), .44, B)
+    a.line([(-5.2, 6.8), (3.6, -6.8)], .7, S)
 
 @art("hardtune")
-def robotbird(a):
-    a.line([(0, 6.4), (0, 8.2)], .36); a.light(0, 8.9, 1.05)
-    a.obj(rect(-5.6, -1.8, 5.6, 6.4, 1.3), w=.46); a.solid(rect(-4.2, 2.0, 4.2, 4.6, .9), COL, gap=0); a.cut(circ(-2.2, 3.3, .75)); a.cut(circ(2.2, 3.3, .75)); a.dots([(-2.2, 3.3), (2.2, 3.3)], .36)
-    for i, x in enumerate((-3.0, -1.8, -.6, .6, 1.8, 3.0)): h = (.4, .9, 1.4, .8, 1.2, .5)[i]; a.line([(x, .1 - h / 2), (x, .1 + h / 2)], .36)
-    for s in (1, -1): a.solid(rect(min(s * 5.8, s * 7), 1.2, max(s * 5.8, s * 7), 4.0, .4)); a.lines([(s * 8.0, 2.6), (s * 9.6, 2.6)], [(s * 7.9, 4.2), (s * 9.2, 5.0)], [(s * 7.9, 1.0), (s * 9.2, .2)], c=COL)
-    a.solid(rect(-1.5, -3.2, 1.5, -2.0)); a.obj(poly([(-6.6, -8.8), (-5.6, -3.4), (5.6, -3.4), (6.6, -8.8)]), w=.44, gap=.1)
-    a.curve([(-4.4, -6.2), (-3, -4.9), (-1.5, -6.2), (0, -7.4), (1.5, -6.2), (3, -4.9), (4.4, -6.2)], .36, COL)
+def _(a):   # snapped to the grid
+    f = lambda x: 4.4 * sin(x * .62)
+    a.line(fn(f), .4, S); p = []
+    for k in range(8): x = -7 + k * 1.75; y = round(f(x + .87) / 1.7) * 1.7; p += [(x, y), (x + 1.75, y)]
+    a.line(p, .85, B)
 
 @art("detune")
-def tuningfork(a):
-    f = ln([(-2.4, 9.4), (-2.4, 1.6)], 1.3).union(ln([(2.4, 9.4), (2.4, 1.6)], 1.3)).union(ln(arc(0, 1.6, 2.4, 180, 360, 30), 1.3)).union(ln([(0, -.8), (0, -7.4)], 1.2)); a.obj(f, w=.38); a.solid(circ(0, -8.4, 1.1), COL)
-    a.light(0, 3.6, 1.15)
-    for s in (1, -1):
-        for i, r in enumerate((4.4, 5.9, 7.4)): a.curve([(s * (r + .35 * math.sin(t * 1.6 + i)), 5.6 + t * (1 - .13 * i)) for t in np.linspace(-4.2, 4.2, 16)], .32, COL if i != 1 else INK)
+def _(a):   # two of the same, a hair apart
+    g = circ(0, 0, 6.5)
+    for x in span(-6, 6, 9): a.inside(g, ln(turn([(x, -8), (x, 8)], 7), .5), S)
+    for x in span(-6, 6, 9): a.inside(g, ln(turn([(x, -8), (x, 8)], -7), .5), B)
 
 @art("retune")
-def anchor(a):
-    a.ring(0, 7.8, 1.6, .5, COL); a.light(0, 7.8, 1.1)
-    f = ln(arc(0, -.6, 7.2, 198, 342, 40), 1.5).union(rect(-.75, -8.0, .75, 5.6))
-    for s in (1, -1): f = f.union(poly([(s * 8.9, .8), (s * 4.7, -1.6), (s * 8.4, -4.2)]))
-    f = f.union(poly([(-1.4, -7.4), (1.4, -7.4), (0, -9.6)])); a.obj(f.buffer(-.1).buffer(.1), w=.46); a.obj(rect(-4.4, 3.4, 4.4, 4.9, .7), w=.42, gap=.12)
-    r = [(-6.8, 6.8), (-2.6, 1.6), (2.8, .8), (.6, -2.4), (-3.0, -3.6), (-.6, -5.4), (3.4, -4.4)]; a.cut(ln(r, 1.05, True)); a.line(r, .6, COL, True)
+def _(a):   # a tuning fork ringing
+    a.line([(-1.7, 6.0), (-1.7, 0)] + arc(0, 0, 1.7, 180, 360, 24) + [(1.7, 6.0)], .85, B); a.line([(0, -1.7), (0, -6.4)], .85, B)
+    for s in (1, -1):
+        for i, r in enumerate((1.8, 3.2, 4.6)): a.line([(s * x, y) for x, y in arc(1.7, 3.8, r, -42, 42, 24)], .5 - i * .06, B if i < 2 else S)
 
 @art("sustainer")
-def infinity(a):
-    q = [(8.6 * math.cos(t) / (1 + math.sin(t) ** 2), 9.2 * math.sin(t) * math.cos(t) / (1 + math.sin(t) ** 2)) for t in np.linspace(-pi / 2, 1.5 * pi, 140)]
-    for A, B, c in ((0, 72, INK), (68, 140, COL)): g = LineString(q[A:B]).buffer(1.15); a.obj(g, c, w=.44, gap=.2); a.line(q[A + 6:B - 6], .24, c)
-    a.light(0, 0, 1.4)
-    for s in (1, -1): a.rays(0, s * 6.0, .5, 1.7, 8, w=.26, c=COL if s > 0 else INK)
-    a.lines([(-2.6, 6.0), (-4.2, 6.0)], [(2.6, 6.0), (4.2, 6.0)], [(-2.6, -6.0), (-4.2, -6.0)], [(2.6, -6.0), (4.2, -6.0)])
-
-# ---- synths
+def _(a):   # a note that won't end
+    for i, y in enumerate(span(-4.8, 4.8, 5)): a.fill(taper([(-7 + abs(i - 2) * 1.6, y), (7, y)], .16, 1.25 - abs(i - 2) * .28), B if i in (1, 2, 3) else S)
+    a.fill(poly(arc(7, 0, .62, -90, 90, 16)), B)
 
 @art("arpeggiator")
-def cascade(a):
-    for i in range(6):
-        x, y = -7.6 + i * 3.0, -7.4 + (i if i < 4 else 6.4 - i + .6 * (i - 3)) * 3.0; w = 1.25
-        a.obj(rect(x - w, -9, x + w, y + .6), COL if i == 3 else INK, w=.38)
-        for t in np.arange(-8, y - .4, 1.1): a.line([(x - .6, t), (x + .6, t)], .2, COL if i == 3 else INK)
-    a.light(1.4, 4.9, 1.1); a.rays(1.4, 4.9, 1.6, 3.0, 9, c=COL, a0=90, r2=2.4, skip=(4, 5)); a.sky((-6.6, 4.4), (-4.8, 7.2), (7.8, 6.8), (-8.4, 8.4))
+def _(a):   # notes up and down in a line
+    p = list(zip(span(-6.6, 6.6, 7), (-5, -1.7, 1.7, 5, 1.7, -1.7, -5))); a.line(p, .35, S)
+    for x, y in p: a.solid(circ(x, y, 1.05), B, .3)
 
 @art("organ")
-def pipes(a):
-    for i, x in enumerate(np.linspace(-7.8, 7.8, 9)):
-        h = 9.0 - abs(i - 4) * 1.5; c = COL if i % 2 == 0 else INK; g = poly([(x - .75, h), (x + .75, h), (x + .75, -2.4), (x, -4.6), (x - .75, -2.4)]); a.obj(g, c, w=.34); a.fill(poly([(x - .5, -1.6), (x + .5, -1.6), (x, -.6)]), c)
-    a.cut(circ(0, 3.0, 1.5)); a.light(0, 3.0, 1.2); a.solid(rect(-9.6, -5.8, 9.6, -4.7, .3), gap=.1); a.obj(rect(-7.6, -9.4, 7.6, -5.8, .3), w=.4)
-    for x in np.linspace(-5.8, 5.8, 9): a.line([(x, -6.2), (x, -9.2)], .2)
-    for i, x in enumerate(np.linspace(-5.8, 5.8, 9)):
-        if i % 7 not in (2, 6): a.fill(rect(x - .32, -7.9, x + .32, -6.2))
+def _(a):   # pipes
+    for x, h in zip(span(-6, 6, 7), (4.0, 6.6, 9.4, 12.0, 9.4, 6.6, 4.0)):
+        g = rect(x - .72, -6, x + .72, -6 + h, .1).union(circ(x, -6 + h, .72)); a.fill(g.difference(g.buffer(-.36)), B); a.fill(rect(x - .3, -4.4, x + .3, -3.6, .1), S)
+
+# ---- synth
 
 @art("synth")
-def medusa(a):
-    for an, L in ((90, 9.2), (62, 9.4), (118, 9.4), (34, 9.4), (146, 9.4), (8, 9.0), (172, 9.0), (-18, 8.6), (198, 8.6)):
-        q = [];
-        for t in np.linspace(0, 1, 22): r = 3 + (L - 3) * t; q.append(at(0, .6, r, an + 13 * math.sin(t * 6.0) * (1 if an <= 90 else -1)))
-        a.obj(ln(q, 1.05, True), COL if (an // 28) % 2 == 0 else INK, w=.3, gap=.1); x, y = q[-1]; a.solid(circ(x, y, .82), COL if (an // 28) % 2 == 0 else INK, gap=.08)
-    f = blob([(0, 5.0), (3.4, 3.8), (4.0, .4), (2.8, -4.2), (0, -7.2), (-2.8, -4.2), (-4.0, .4), (-3.4, 3.8)]); a.obj(f, w=.46, gap=.2)
-    for s in (1, -1): a.solid(leaf(s * .7, .1, s * 3.0, .6, 1.1), gap=0); a.curve([(s * .6, 1.2), (s * 1.8, 1.9), (s * 3.1, 1.5)], .26)
-    a.lines([(0, .2), (-.6, -2.4), (.4, -2.5)], w=.24); a.solid(leaf(-1.4, -4.2, 1.4, -4.2, .8), COL, gap=0); a.light(0, 3.1, 1.05)
+def _(a):   # sine, triangle, square
+    a.line(fn(lambda x: 4.4 + 1.4 * sin(x * 2 * pi / 4.67)), .6, B); a.line([(x, 1.4 * (0, 1, 0, -1)[k % 4]) for k, x in enumerate(span(-7, 7, 13))], .6, B)
+    p = []
+    for k in range(6): x = -7 + k * 2.333; y = -4.4 + 1.4 * (-1) ** k; p += [(x, y), (x + 2.333, y)]
+    a.line(p, .6, B)
 
 @art("supersaw")
-def sawblade(a):
-    n = 14; p = []
-    for i in range(n): p += [at(0, 0, 6.6, 360 * i / n), at(0, 0, 9.2, 360 * i / n + 4), at(0, 0, 7.0, 360 * i / n + 14)]
-    g = poly(p); a.obj(g, w=.46); a.ring(0, 0, 5.2, .28)
-    for k in range(7): a.fill(rot(poly([(-.8, 2.6), (.6, 2.6), (1.4, 4.3), (-.2, 4.3)]), 360 * k / 7), COL)
-    a.ring(0, 0, 1.75, .36); a.light(0, 0, 1.25)
+def _(a):   # saws on saws
+    for i in range(5): a.line([q for k in range(4) for q in ((-7 + k * 3.3 + i * .33, -4.6 + i * 1.15), (-3.7 + k * 3.3 + i * .33, .2 + i * 1.15))][: 8], .34 + (i == 2) * .5, B if i % 2 == 0 else S)
 
 @art("fmsynth")
-def atom(a):
-    for t, c in ((90, INK), (30, COL), (150, INK)): r = rot(ell(0, 0, 9.4, 3.3).difference(ell(0, 0, 9.0, 2.9)), t); a.cut(r, .16); a.fill(r, c)
-    for t, an, c in ((90, 40, COL), (30, 200, INK), (150, 320, COL)): x, y = 9.2 * math.cos(math.radians(an)), 3.1 * math.sin(math.radians(an)); q = rot(Point(x, y), t); a.solid(circ(q.x, q.y, .85), c, gap=.2)
-    a.ring(0, 0, 1.85, .4, COL); a.light(0, 0, 1.35)
+def _(a):   # a wave inside a wave
+    for i, c in ((3.9, S), (0, B), (-3.9, S)): a.line(fn(lambda x: i + (2.0 if c == B else 1.3) * sin(x * 2.0 + 3.4 * sin(x * .9)), n=300), .5, c)
 
 @art("foldsynth")
-def crane(a):
-    a.obj(poly([(0, .6), (-6.8, 8.6), (-3.2, -1.6)]), w=.4); a.obj(poly([(0, .6), (5.2, 9.2), (2.8, -1.6)]), w=.4)
-    a.line([(-3.2, -1.6), (-3.4, 4.6)], .24); a.line([(2.8, -1.6), (3.0, 5.2)], .24)
-    a.obj(poly([(-2.4, -1.0), (-9.6, 2.6), (-3.2, -4.4)]), COL, w=.4, gap=.12); a.obj(poly([(2.4, -1.0), (8.0, 5.0), (7.6, 3.0), (3.2, -4.4)]), COL, w=.4, gap=.12); a.solid(poly([(8.0, 5.0), (9.9, 2.4), (7.6, 3.4)]), COL, gap=.05)
-    a.obj(poly([(0, 1.8), (3.6, -2.2), (0, -7.6), (-3.6, -2.2)]), w=.44, gap=.15); a.lines([(-3.4, -2.2), (0, -3.6), (3.4, -2.2)], [(0, -3.6), (0, -7.2)], w=.26); a.light(0, -1.2, 1.05)
+def _(a):   # folded paper
+    for i in range(5): d = i * 1.3; a.line([(-7, -4.2 + d), (-4.2, -.2 + d), (-1.4, -4.2 + d), (1.4, -.2 + d), (4.2, -4.2 + d), (7, -.2 + d)], .5, B if i % 2 == 0 else S)
+    for x in (-4.2, 1.4): a.line([(x, -.2), (x, 5.0)], .3, S)
 
 @art("acidsynth")
-def flask(a):
-    f = poly([(-1.5, 9.0), (1.5, 9.0), (1.5, 3.6), (6.6, -6.6), (5.4, -8.4), (-5.4, -8.4), (-6.6, -6.6), (-1.5, 3.6)]).buffer(.3); a.obj(f, w=.46); a.solid(rect(-2.4, 8.6, 2.4, 9.7, .4), gap=0)
-    i = f.buffer(-.85); a.inside(i, blob([(-9, -1.2), (-3.4, -1.0), (-1, -2.0), (1.6, -1.0), (4, -1.8), (9, -1.2), (9, -12), (-9, -12)]), COL)
-    a.cut(circ(0, -5.0, 2.35)); a.ring(0, -5.0, 2.1, .3, COL); a.light(0, -5.0, 1.2)
-    for x, y, r in ((-3.2, -3.4, .55), (3.4, -4.0, .65), (-4.0, -6.2, .4), (4.2, -6.6, .4)): a.cut(circ(x, y, r))
-    for x, y, r in ((0, 1.2, .6), (.5, 3.4, .42), (-.4, 5.4, .5), (3.6, 7.2, .6), (5.0, 4.6, .42), (-3.8, 5.6, .5)): a.ring(x, y, r, .24, COL)
+def _(a):   # squelch: a filter squeezed to a peak
+    for i in range(6): k = i / 5; a.line(fn(lambda x: -5.0 + 3.6 * step(-(x - 3.0 + 5.2 * k), 1.6) + (3.0 + 6.4 * k) * bell(x - 2.4 + 5.2 * k, .95)), .42, B if i % 2 else S)
 
 @art("stringsynth")
-def moonbow(a):
-    a.obj(crescent(-1.4, .4, 8.6, 4.4, .82, 20), w=.46); x0, y0 = -3.8, 7.6
-    tips = [(at(-1.4, .4, 8.1, t)) for t in (62, 74, 87)]
-    for i, (x, L) in enumerate(((-.6, 5.4), (1.4, 8.6), (3.4, 3.8), (5.4, 9.6), (7.4, 6.6))): top = 7.4 - .0 * i; a.line([(x, 9.4), (x, 9.4 - L)], .24); (a.solid(star(x, 9.4 - L - 1.0, 1.25, .55), COL, gap=.15) if i != 1 else None)
-    a.light(1.4, -.4, 1.15)
-    for t in (150, 175, 200, 225): x, y = at(-1.4, .4, 6.6, t); a.dot(x, y, .3, COL)
+def _(a):   # a harp of light
+    c = lambda t: (-6 + 12 * t, 5.6 - 6.8 * t + 2.2 * sin(t * pi))
+    for i, t in enumerate(span(.02, .98, 12)): x, y = c(t); a.line([(x, y), (x * .86 - .4, -6)], .3, B if i % 2 == 0 else S)
+    a.line(par(c, 0, 1, 40), .75, B); a.line([(-6.1, -6.2), (5.1, -6.2)], .75, B)
 
 @art("chipsynth")
-def joystick(a):
-    a.obj(poly([(-6.8, -3.4), (6.8, -3.4), (8.2, -8.6), (-8.2, -8.6)]).buffer(.3), w=.46); a.solid(rect(-9.2, -9.8, 9.2, -8.7, .3), gap=.1); a.obj(ell(-1.8, -4.4, 2.8, .95), w=.34)
-    a.obj(poly([(-2.3, -4.2), (-1.3, -4.2), (-.6, 3.4), (-1.6, 3.4)]), w=.32, gap=.1); a.obj(circ(-1.0, 5.6, 3.1), COL, w=.48, gap=.15); a.light(-1.0, 5.6, 1.2); a.line(arc(-1.0, 5.6, 2.1, 110, 160, 10), .3, COL)
-    a.solid(ell(4.0, -5.2, 1.2, .6), COL, gap=0); a.solid(ell(5.0, -7.0, 1.2, .6), gap=0)
-    for x, y in ((5.4, 2.6), (6.7, 2.6), (6.7, 3.9), (8.0, 3.9), (-6.6, 1.4), (-7.9, 1.4), (-7.9, 2.7), (6.7, .2), (-6.0, 7.4)): a.fill(rect(x, y, x + 1.1, y + 1.1), COL if x in (6.7, -7.9) else INK)
+def _(a):   # a note in eight bits
+    rows = ("...#####", "...#####", "...#...#", "...#...#", "...#...#", ".###.###", "####.###", ".##...#.")
+    for j, r in enumerate(rows):
+        for i, ch in enumerate(r):
+            x, y = (i - 3.5) * 1.6, (3.5 - j) * 1.6
+            if ch == "#": a.fill(rect(x - .7, y - .7, x + .7, y + .7), B)
+            elif (i + j) % 2 == 0: a.fill(rect(x - .2, y - .2, x + .2, y + .2), S)
 
 @art("theremin")
-def ghosthand(a):
-    for i, r in enumerate((3.0, 4.8, 6.6, 8.4)): a.line(arc(5.6, 3.6, r, 118, 242, 26), .3, COL if i % 2 == 0 else INK)
-    h = unary_union([ln([(-3.8, -1.4), (-1.2 + .3, 2.0)], 1.5), ln([(-4.8, -.4), (-3.0, 3.8)], 1.5), ln([(-6.1, 0), (-5.2, 4.2)], 1.5), ln([(-7.4, -.6), (-7.4, 3.2)], 1.4), ln([(-3.6, -3.4), (-.2, -2.2)], 1.5), blob([(-8.0, -.4), (-3.6, -.6), (-2.9, -3.0), (-4.2, -5.0), (-7.6, -5.0), (-8.4, -2.6)])]); a.obj(h, w=.42, gap=.3)
-    a.solid(rot(rect(-8.0, -7.0, -3.9, -5.4, .3), 0), gap=.1); a.line([(5.6, 7.6), (5.6, -5.4)], .5); a.light(5.6, 8.4, 1.05); a.obj(rect(2.0, -9.0, 9.2, -5.4, .5), w=.44, gap=.1); a.dots([(4.0, -7.2), (5.6, -7.2), (7.2, -7.2)], .45, COL)
+def _(a):   # the air round an antenna
+    a.line([(0, -6.8), (0, 6.6)], .75, B)
+    for i, r in enumerate((1.6, 3.1, 4.6, 6.1)):
+        for s in (1, -1): a.line(par(lambda t: (s * r * sin(t), 1.0 + 5.4 * cos(t) * (1 - i * .08)), .32 + i * .06, pi - .32 - i * .06, 50), .55 - i * .07, B if i < 2 else S)
 
 @art("synclead")
-def gears(a):
-    def gear(x, y, r, n, o, c, h):
-        p = []
-        for i in range(n):
-            t = 360 * i / n + o; d = 360 / n
-            p += [at(x, y, r - .55, t - d * .30), at(x, y, r + .7, t - d * .17), at(x, y, r + .7, t + d * .17), at(x, y, r - .55, t + d * .30)]
-        a.obj(poly(p), c, w=.44, gap=.1)
-        if h: a.ring(x, y, r * .55, .3, c)
-    gear(-2.8, 1.8, 5.2, 14, 0, INK, True); gear(5.0, -4.6, 3.6, 10, 9, COL, False); gear(5.8, 5.6, 2.6, 8, 10, COL, False); a.dot(5.8, 5.6, .8, COL); a.ring(5.0, -4.6, 1.5, .34, COL); a.dot(5.0, -4.6, .5, COL)
-    for k in range(5): a.fill(rot(rect(-2.8 - .22, 4.6, -2.8 + .22, 6.2), 72 * k, -2.8, 1.8))
-    a.light(-2.8, 1.8, 1.35)
+def _(a):   # started over before it's done
+    p, q = [], []
+    for k in range(3):
+        x = -7 + k * 4.667
+        for j in range(3):
+            w = (1.9, 1.9, .867)[j]; u = x + (0, 1.9, 3.8)[j]; p += [(u, -3.6), (u + w, -3.6 + 7.2 * w / 1.9)]
+        q.append(x)
+    a.line(p, .55, B)
+    for x in q + [7]: a.line([(x, -6.2), (x, 6.2)], .3, S)
 
 @art("pdsynth")
-def prism(a):
-    a.obj(poly([(0, 7.0), (6.6, -5.2), (-6.6, -5.2)]), w=.52); a.line([(-10, -1.6), (-3.2, .8)], .4)
-    for i, (y, c) in enumerate(((2.4, INK), (.9, COL), (-.6, COL), (-2.1, COL), (-3.6, INK))): a.fill(poly([(2.7 + i * .42, 1.4 - i * .72), (10, y + .42), (10, y - .42), (2.9 + i * .42, .9 - i * .72)]), c)
-    a.fill(poly([(-2.6, .9), (2.4, 1.2), (3.6, -1.6)]).intersection(rect(-9, -9, 9, 9)).difference(poly([(-1.6, .75), (2.2, .95), (3.0, -.9)])), INK); a.light(0, .3, 1.15); a.sky((-6.4, 5.8), (-4.0, 8.6), (6.8, 7.4), (-7.6, -7.6), (5.2, -8.2))
+def _(a):   # a sine pushed over, further and further
+    for i in range(6):
+        k = .5 - i * .085; ph = lambda t: .5 * t / k if t < k else .5 + .5 * (t - k) / (1 - k)
+        a.line(par(lambda t: (-7 + 14 * t, 4.9 * sin(2 * pi * ph(t))), 0, 1, 160), .3 + .06 * i, S if i < 3 else B)
 
 @art("wavetable")
-def surfer(a):
-    b = rot(leaf(0, -9.6, 0, 9.6, 5.4, .55), -28); a.obj(b, w=.48); a.line(list(rot(LineString([(0, -8.8), (0, 9.0)]), -28).coords), .24)
-    for i, y in enumerate((5.4, 4.1, -5.2)): a.inside(b.buffer(-.8), rot(rect(-4, y, 4, y + .7), -28), COL)
-    for k in range(5): a.solid(rot(ell(0, 1.15, .62, 1.0), 72 * k + 10), COL, gap=.12)
-    a.light(0, 0, .95)
-    for s in (1, -1):
-        for i in range(3): y = (5.2 - i * 1.5) * s; x = (4.6 + i * .9) * -s; a.curve([(x - 2.0 + t, y + .35 * math.sin(t * 2.4)) for t in np.linspace(-1.2, 2.6, 14)], .3, COL if i == 1 else INK)
+def _(a):   # one shape turning into another
+    for i in range(8, -1, -1):
+        k = i / 8; f = lambda x: (2.9 * (1 - k) * bell(x, 1.5) + 2.3 * k * (bell(x + 2.8, 1.0) + bell(x - 2.8, 1.0))) + .22 * sin(x * 3 + i)* bell(x, 4.5)
+        p = [(x + (i - 4) * .22, y) for x, y in fn(lambda x: -5.8 + i * 1.15 + f(x), -6, 6)]; a.cut(poly(p + [(p[-1][0], -7), (p[0][0], -7)])); a.line(p, .36, B if i % 2 == 0 else S)
 
 @art("subbass")
-def submarine(a):
-    a.obj(blob([(-8.4, 0), (-6.6, 2.8), (0, 3.3), (6, 2.8), (8.8, .2), (6, -2.6), (0, -3.2), (-6.6, -2.6)]), w=.5); a.obj(poly([(-2.6, 3.1), (-2.0, 6.0), (1.8, 6.0), (2.4, 3.1)]), w=.42); a.line([(.6, 6), (.6, 8.6), (2.4, 8.6)], .46)
-    a.light(4.4, .2, 1.15); a.ring(4.4, .2, 1.4, .3, COL)
-    for x in (.8, -2.2, -5.0): a.ring(x, .2, .9, .34, COL); a.dot(x, .2, .3, COL)
-    for s in (1, -1): a.solid(leaf(-8.8, 0, -9.6, s * 2.8, 1.0), gap=.05)
-    a.solid(poly([(-6.4, 2.9), (-7.8, 4.9), (-4.8, 3.2)]), gap=0)
-    for i, y in enumerate((-5.4, -6.8, -8.2)): L = 7.6 - i * 2.2; a.curve([(x, y + .3 * math.sin(x * 1.3 + i)) for x in np.linspace(-L, L, 30)], .32, COL if i == 1 else INK)
-    a.dots([(-6.6, 6.6), (-5.6, 8.2), (6.0, 6.2), (7.2, 8.0)], .32)
+def _(a):   # something very low moving
+    a.line(fn(lambda x: 2.4 + 3.0 * cos(x * pi / 7)), 1.7, B)
+    for i, w in enumerate((1.0, .62, .34)): a.line(fn(lambda x: -1.4 - i * 1.7 + (2.2 - i * .6) * cos(x * pi / 7)), w, B if i == 0 else S)
 
 @art("laser")
-def raygun(a):
-    a.obj(blob([(-6.8, 2.6), (-3.6, 4.8), (1.2, 4.0), (3.6, 2.4), (1.2, .6), (-3.8, .2)]), w=.46); a.obj(poly([(-4.8, .4), (-1.6, .4), (-3.4, -7.4), (-6.6, -6.8)]).buffer(.2), w=.44, gap=.1); a.line(arc(-.9, -.4, 1.5, 190, 360, 14), .34)
-    for y in (-1.8, -3.4, -5.0): a.line([(-4.6 - (-y) * .14, y), (-2.8 - (-y) * .14, y - .3)], .26)
-    for x, r in ((3.0, 1.5), (4.2, 1.25), (5.3, 1.0)): a.solid(rect(x - .3, 2.4 - r, x + .3, 2.4 + r, .28), COL, gap=.1)
-    a.light(-2.2, 2.6, 1.1); a.solid(poly([(-4.4, 4.7), (-6.4, 7.8), (-1.8, 4.9)]), gap=.05)
-    a.line([(6.4, 2.4), (10, 2.4)], .5, COL); a.lines([(6.8, 3.8), (9.2, 5.6)], [(6.8, 1.0), (9.2, -.8)], c=COL); a.sky((2.6, 7.6), (5.4, 8.8), (3.6, -4.0), (6.8, -5.6), (1.6, -7.6))
+def _(a):   # one beam split by a prism
+    a.line([(-7.2, -1.8), (-1.7, .3)], .55, B); a.line(reg(0, -.4, 3.9, 3), .55, B)
+    for i, d in enumerate(span(6, -34, 6)): a.fill(taper([(1.5, .4), at(1.5, .4, 6.2, d)], .15, .62), B if i % 2 == 0 else S)
 
 @art("drone")
-def monolith(a):
-    a.line(arc(0, 1.2, 7.4, 8, 172, 50), .34, COL); a.line(arc(0, 1.2, 8.9, 18, 162, 50), .28, COL)
-    a.fill(rect(-9.6, -6.3, 9.6, -5.9)); 
-    for x, w, h, c in ((-6.4, 1.0, 4.6, INK), (6.4, 1.0, 4.2, INK), (-3.5, 1.1, 7.0, INK), (3.5, 1.1, 6.6, INK), (0, 1.5, 10.4, INK)): a.obj(poly([(x - w, -6.2), (x - w * .85, -6.2 + h), (x + w * .85, -5.8 + h), (x + w, -6.2)]), c, w=.42, gap=.15)
-    a.light(0, 1.4, 1.0); a.line([(0, -.2), (0, -5.2)], .28, COL)
-    for i, y in enumerate((-7.3, -8.5, -9.6)): L = 7.6 - i * 2.2; a.line([(-L, y), (L, y)], .3)
+def _(a):   # a horizon
+    a.fill(circ(0, 1.6, 3.6).difference(rect(-9, -9, 9, -.2)), B)
+    for i, y in enumerate((-1.3, -2.5, -3.8, -5.2, -6.7)): hbar(a, y, -7 + i * .9, 7 - i * .9, .34 + i * .13, B if i % 2 == 0 else S)
 
 @art("harmonicpainter")
-def palette(a):
-    p = blob([(-7.8, 1.6), (-4.8, 6.4), (1.0, 7.4), (6.4, 4.8), (7.8, .4), (5.2, -2.0), (2.4, -2.2), (2.2, -5.4), (-1.6, -7.4), (-6.4, -4.4)]); a.obj(p, w=.48); a.cut(circ(-.2, -4.4, 1.3)); a.ring(-.2, -4.4, 1.15, .34)
-    for x, y, r, c in ((-5.0, -1.0, 1.1, INK), (-4.6, 2.6, 1.2, COL), (-1.6, 5.0, 1.15, INK), (5.2, 1.6, 1.15, COL)): a.fill(circ(x, y, r), c)
-    a.light(2.2, 4.6, 1.15); T = lambda g: rot(g, -40, 4.6, -5.0)
-    a.obj(T(rect(4.2, -10.4, 5.0, .4, .3)), w=.28, gap=.3); a.solid(T(rect(3.9, .5, 5.3, 1.9)), gap=.12); a.solid(T(leaf(4.6, 2.0, 4.6, 5.0, 1.7, .35)), COL, gap=.12)
-
-# ---- instruments
+def _(a):   # partials brushed in
+    r = random.Random(6)
+    for i, y in enumerate(span(-5.8, 5.8, 8)):
+        x = -7 + r.random() * 1.2
+        while x < 6.2: L = r.uniform(1.0, 4.6) * (1 - i * .07); e = min(7, x + L); a.fill(taper([(x + (e - x) * t, y + .15 * sin(pi * t)) for t in span(0, 1, 24)], 0, f=lambda t: .18 + (1.0 - i * .06) * sin(pi * min(1, t * .95 + .05)) ** .7), B if r.random() > .3 else S); x = e + r.uniform(.5, 1.3)
 
 @art("trumpet")
-def trumpet(a):
-    T = lambda g: rot(g, 20); L = lambda p, w=.5, c=INK: a.fill(T(ln(p, w)), c)
-    loop = rect(-4.4, -3.6, 3.8, 1.4, 2.2); a.fill(T(loop.difference(loop.buffer(-.55))))
-    L([(-8.8, 1.1), (4.0, 1.1)], .6); a.solid(T(poly([(-9.9, 2.1), (-8.8, 1.5), (-8.8, .7), (-9.9, .1)])), gap=0)
-    a.obj(T(poly(smooth([(3.0, 1.45), (5.4, 1.9), (7.4, 3.2), (8.8, 5.6)]) + smooth([(8.8, -3.4), (7.4, -1.0), (5.4, .3), (3.0, .75)]))), w=.48, gap=.1)
-    for x in (-2.3, -.3, 1.7): a.obj(T(rect(x - .7, -4.6, x + .7, 2.6, .3)), COL, w=.38, gap=.14); L([(x, 2.6), (x, 4.0)], .3, COL); a.fill(T(rect(x - .7, 3.9, x + .7, 4.5, .25)), COL)
-    a.light(-6.4, 5.2, 1.1); a.rays(-6.4, 5.2, 1.7, 2.8, 8, c=COL); a.sky((4.4, -5.6), (7.4, -3.0), (-7.2, -6.0))
+def _(a):   # a bell flaring
+    for i in range(-3, 4): a.line(fn(lambda x: i * (.34 + 1.75 * max(0, (x + 3.0) / 9.6) ** 2.6), -7, 6.4), .42, B if i % 2 else S)
+    a.fill(ell(6.4, 0, .85, 5.0).difference(ell(6.4, 0, .42, 4.5)), B)
 
 @art("violin")
-def violin(a):
-    b = blob([(0, 3.4), (2.6, 2.8), (3.2, 1.0), (2.0, -1.0), (2.0, -2.6), (3.8, -4.4), (3.6, -7.6), (0, -9.0), (-3.6, -7.6), (-3.8, -4.4), (-2.0, -2.6), (-2.0, -1.0), (-3.2, 1.0), (-2.6, 2.8)]); T = lambda g: rot(g, 18); a.obj(T(b), w=.48)
-    a.solid(T(poly([(-.55, -1.6), (.55, -1.6), (.42, 7.6), (-.42, 7.6)])), gap=.1); a.line(list(T(LineString(spiral(0, 8.4, .95, .15, 1.3, -90))).coords), .34)
-    for s in (1, -1): a.line(list(T(LineString([(s * .5, 7.0), (s * 1.7, 7.4)])).coords), .4); a.line(list(T(LineString(smooth([(s * 1.2, -2.6), (s * 1.9, -3.4), (s * 1.5, -4.6), (s * 2.1, -5.4)]))).coords), .28, COL)
-    a.solid(T(rect(-1.1, -4.9, 1.1, -4.4)), gap=0); a.solid(T(poly([(-.7, -8.3), (.7, -8.3), (.4, -5.4), (-.4, -5.4)])), gap=0)
-    p = [(-8.8, -5.8), (9.0, 1.0)]; a.cut(ln(p, .9)); a.line(p, .42, COL); a.line([(-8.2, -6.4), (8.6, 0)], .16, COL); a.solid(circ(-8.9, -5.9, .6), COL, gap=0)
-    a.light(6.4, 6.4, 1.1); a.rays(6.4, 6.4, 1.7, 2.7, 8, c=COL)
+def _(a):   # sound holes and strings
+    for s in (1, -1):
+        p = [(s * x, y) for x, y in ((5.6, 4.0), (5.0, 5.7), (3.9, 5.2), (3.8, 2.6), (4.2, 0), (4.6, -2.6), (4.5, -5.2), (3.4, -5.7), (2.8, -4.0))]; a.fill(taper(smooth(p), 0, f=lambda t: .3 + .85 * sin(pi * t) ** 2), B)
+        a.dot(s * 5.5, 3.9, .6, B); a.dot(s * 2.9, -3.9, .6, B); hbar(a, 0, s * 3.4, s * 5.0, .35)
+    for x in (-1.35, -.45, .45, 1.35): a.line([(x, -6.8), (x, 6.8)], .28, S)
 
 @art("piano")
-def grandpiano(a):
-    a.obj(poly(smooth([(-8.4, 0), (-7.0, 4.0), (-3.0, 7.6), (1.6, 8.8), (4.8, 8.0)]) + [(6.6, .6)]), w=.44); a.line([(3.6, 1.0), (2.8, 6.2)], .32)
-    a.lines(*[[(x, .8), (x - .5 + x * .12, .8 + h)] for x, h in ((-5.6, 1.6), (-4.0, 3.2), (-2.4, 4.0), (-.8, 4.6), (.8, 4.9))], w=.22, c=COL)
-    a.obj(poly([(-9.0, .6), (7.4, .6), (8.6, -2.2), (8.6, -3.8), (-9.0, -3.8)]), w=.48, gap=.1); a.fill(rect(-1.6, -3.4, 8.2, -1.6))
-    for x in np.linspace(-.4, 7.0, 7): a.cut(rect(x - .11, -3.4, x + .11, -1.6))
-    for x in np.linspace(-.4, 7.0, 7)[[0, 1, 3, 4, 5]]: a.cut(rect(x - .34, -2.6, x + .34, -1.6))
-    a.light(-5.4, -1.6, 1.1)
-    for x in (-7.6, 7.2, -.4): a.solid(poly([(x - .7, -3.9), (x + .7, -3.9), (x + .35, -8.6), (x - .35, -8.6)]), gap=0); a.ring(x, -9.0, .4, .26)
-    a.sky((-7.6, 7.4), (-5.0, 9.0), (8.0, 6.4), (7.6, 3.4), c=COL)
+def _(a):   # keys
+    X = span(-6, 6, 7)
+    for i, x in enumerate(X): g = rect(x - .88, -6, x + .88, 5.6, .3); a.fill(g.difference(g.buffer(-.36)), B) if i != 4 else a.fill(g, S)
+    for i in (0, 1, 3, 4, 5): x = (X[i] + X[i + 1]) / 2; a.solid(rect(x - .6, -.8, x + .6, 5.6, .2), B, .32)
 
 @art("drumtrigger")
-def drum(a):
-    s = poly([(-7.0, 1.0), (7.0, 1.0), (7.0, -6.4)] + arc(0, -6.4, 7.0, 0, -180, 30, 2.4) + [(-7.0, 1.0)]); a.obj(s, w=.48)
-    for i in range(6): x = -7 + i * 2.33; a.lines([(x + .3, -1.4 - .5 * math.sin(i / 6 * pi)), (x + 1.16, -6.6 - 1.6 * math.sin((i + .5) / 6 * pi)), (x + 2.0, -1.4 - .5 * math.sin((i + 1) / 6 * pi))], w=.3, c=COL)
-    a.obj(ell(0, 1.0, 7.4, 2.5), w=.5, gap=.1); a.light(0, 1.0, 1.1); a.line(arc(0, 1.0, 3.4, 0, 360, 40, 1.2), .24, COL)
-    a.light(0, 1.0, 1.1)
-    for q in (1, -1): p = [(q * 2.0, 2.0), (q * 8.6, 8.8)]; a.cut(ln(p, 1.1)); a.line(p, .5); a.solid(ell(q * 1.9, 1.9, .95, .65, q * 46), gap=.1)
-    for x, h in ((-1.4, 6.0), (0, 6.6), (1.4, 6.0)): a.line([(x, 4.8), (x * 1.6, h + 1.4)], .32, COL)
+def _(a):   # hit
+    ringg(a, 0, -2.4, 5.4, .55, B, .36); a.line([(-5.4, -2.4), (-5.4, -5.0)] + [(5.4 * cos(t), -5.0 + 1.95 * sin(t)) for t in span(pi, 2 * pi, 40)] + [(5.4, -2.4)], .55, B); ringg(a, 0, -2.4, 2.6, .35, S, .36); a.dot(0, -2.4, .55, B)
+    for d in (90, 65, 115, 40, 140): a.fill(taper([at(0, -2.0, 2.9, d), at(0, -2.0, 8.4 - abs(d - 90) * .04, d)], .2, .75), B if d in (90, 40, 140) else S)
 
 @art("fart")
-def skunk(a):
-    q = smooth([(3.4, -4.4), (6.6, -3.0), (7.6, 1.6), (5.6, 6.2), (1.6, 7.6), (-.6, 5.4), (1.2, 3.4)]); w = np.interp(np.linspace(0, 1, len(q)), [0, .3, .7, 1], [.7, 1.7, 2.0, .9]); t = unary_union([LineString(q[k:k + 2]).buffer(w[k]) for k in range(len(q) - 1)]); a.obj(t, w=.46); a.line(q[8:-10], .7, COL)
-    b = blob([(-5.0, -2.0), (-1.6, .2), (2.4, -.4), (4.6, -3.4), (4.4, -7.2), (-3.6, -7.2), (-5.2, -5.0)]); a.obj(b, w=.46, gap=.12); a.inside(b.buffer(-.7), blob([(-4.6, -1.4), (-1.4, -.4), (2.4, -1.0), (4.6, -3.8), (3.4, -4.4), (1.4, -2.6), (-2.0, -2.2)]), COL)
-    a.obj(blob([(-9.4, -3.8), (-7.6, -1.0), (-6.6, 1.2), (-4.6, 1.0), (-3.6, -1.2), (-4.4, -3.6), (-7.0, -4.8)]), w=.44, gap=.12); a.dot(-6.4, -1.4, .38); a.solid(circ(-9.3, -3.9, .6), gap=0)
-    for x in (-3.0, -.8, 1.6, 3.6): a.solid(rect(x - .5, -8.6, x + .5, -7.0, .3), gap=0)
-    a.light(-4.2, 6.6, 1.1)
-    for i, (x, y) in enumerate(((-8.2, 4.2), (-6.6, 6.6))): a.curve([(x + .5 * math.sin(k * 1.7), y + k - .4) for k in np.linspace(-.6, 2.6, 12)], .32, COL)
-
-# ---- the rest
+def _(a):   # a puff
+    for x, y, r, d in ((3.6, .8, 3.0, 200), (-.6, -1.0, 2.0, 170), (-3.6, -.2, 1.3, 190), (-5.8, .5, .7, 180)): a.line([at(x, y, r * (1 - t * .8), d + 560 * t) for t in span(0, 1, 90)], .35 + r * .12, B)
+    for y, x0 in ((-4.6, -4.4), (4.4, -3.8)): a.line(fn(lambda x: y + .4 * sin(x * 2), x0, x0 + 5.5), .4, S)
 
 @art("midiout")
-def bottle(a):
-    T = lambda g: rot(g, -24); b = poly([(-2.6, -7.0), (2.6, -7.0), (2.6, 2.0), (1.2, 4.6), (1.2, 7.0), (-1.2, 7.0), (-1.2, 4.6), (-2.6, 2.0)]).buffer(.4); a.obj(T(b), w=.48); a.solid(T(rect(-1.1, 7.6, 1.1, 9.2, .2)), gap=.1)
-    a.obj(T(rect(-1.7, -5.8, 1.7, 1.8, .5)), COL, w=.34); c = T(Point(0, -2.0)); a.light(c.x, c.y, 1.1); a.lines(list(T(LineString([(-.9, .6), (.9, .6)])).coords), list(T(LineString([(-.9, -4.6), (.9, -4.6)])).coords), w=.28, c=COL)
-    a.cut(rect(-11, -12, 11, -6.2).intersection(blob([(-10, -6.2), (-5, -5.2), (0, -6.2), (5, -5.4), (10, -6.2), (10, -12), (-10, -12)])))
-    for i, y in enumerate((-6.0, -7.4, -8.8)): L = 9.4 - i * 2; a.curve([(x, y + .4 * math.sin(x * 1.1 + i * 1.5)) for x in np.linspace(-L, L, 34)], .36, COL if i == 1 else INK)
-    a.sky((-7, 5.4), (-4.6, 8.0), (8.2, 2.0), (-7.4, 1.2))
-
-@art("filter")
-def funnel(a):
-    a.obj(poly([(-8.0, 4.0), (8.0, 4.0), (1.4, -3.0), (1.4, -6.4), (-1.4, -5.2), (-1.4, -3.0)]).buffer(.2), w=.48); a.obj(ell(0, 4.2, 8.2, 1.7), w=.48, gap=.05); a.light(0, 0, 1.15); a.line(arc(0, 2.2, 5.2, 200, 340, 20, 1.2), .26)
-    for x, y in ((-4.4, 7.6), (-1.6, 8.8), (1.4, 7.4), (4.2, 8.8), (0, 6.6)): (a.fill(circ(x, y, .7), COL) if x in (-1.6, 1.4) else a.fill(rot(rect(x - .6, y - .6, x + .6, y + .6), 20, x, y)) if x != 0 else None)
-    for y in (-7.4, -9.2): a.fill(drop(0, y, .5, 1.1), COL)
-    a.lines([(-7.4, -1.6), (-5.4, -3.6)], [(7.4, -1.6), (5.4, -3.6)])
-
-@art("robotfilter")
-def robot(a):
-    a.obj(rect(-6.4, -5.6, 6.4, 5.0, .8), w=.5); a.line([(0, 5.0), (0, 7.0)], .4); a.light(0, 8.0, 1.05); a.line([(-1.6, 8), (-2.8, 8)], c=COL); a.line([(1.6, 8), (2.8, 8)], c=COL)
-    for s in (1, -1): a.obj(circ(s * 2.9, 1.6, 1.9), w=.42); a.fill(circ(s * 2.9, 1.6, .95), COL); a.solid(rect(min(s * 6.7, s * 7.9), -2.2, max(s * 6.7, s * 7.9), 1.8, .3), gap=0); a.line([(s * 8.0, -.2), (s * 9.4, -.2)], .6)
-    a.obj(rect(-4.2, -4.2, 4.2, -1.8, .3), w=.36); a.lines(*[[(x, -2.0), (x, -4.0)] for x in (-2.8, -1.4, 0, 1.4, 2.8)], w=.3)
-    a.solid(rect(-2.6, -7.0, 2.6, -5.9), gap=.1); a.line([(-6.8, -9.4), (-5.4, -7.8), (5.4, -7.8), (6.8, -9.4)], .46); a.dots([(-5.4, 4.1), (5.4, 4.1), (-5.4, -4.7), (5.4, -4.7)], .24)
-
-@art("wah")
-def cryingeye(a):
-    e = poly(smooth([(-9, 2.6), (-5, 5.8), (0, 7.0), (5, 5.8), (9, 2.6)]) + smooth([(9, 2.6), (5, 0), (0, -1.0), (-5, 0), (-9, 2.6)])[1:]); a.obj(e, w=.5)
-    a.obj(circ(0, 3.2, 3.2), COL, w=.44, gap=0); a.fill(circ(0, 3.2, 1.5)); a.cut(circ(.6, 3.9, .5))
-    for x, y, x1, y1 in ((-7.0, 6.0, -8.4, 7.8), (-3.8, 7.6, -4.6, 9.7), (0, 8.2, 0, 10.4), (3.8, 7.6, 4.6, 9.7), (7.0, 6.0, 8.4, 7.8)): a.line([(x, y), (x1, y1)], .42)
-    for x, y, r, h in ((0, -5.4, 1.6, 3.8), (-4.0, -3.8, .9, 2.2), (4.0, -3.8, .9, 2.2)): a.obj(drop(x, y, r, h), COL, w=.38); 
-    a.fill(drop(0, -8.8, .5, 1.1), COL)
-
-@art("autowah")
-def baby(a):
-    """a mouth that opens by itself: a singing crocodile"""
-    a.obj(poly([(-8.8, 1.0), (-7.4, 5.0), (-4.6, 6.6), (-2.6, 5.4), (1.0, 5.2), (6.6, 7.6), (8.6, 6.8), (8.4, 5.4), (0, 1.4)]).buffer(-.3).buffer(.3), w=.48)
-    a.obj(poly([(-8.8, .8), (0, 1.0), (8.0, -3.4), (8.6, -5.0), (7.0, -5.6), (-1.0, -4.4), (-6.6, -5.0)]).buffer(-.3).buffer(.3), w=.48, gap=0)
-    for i in range(5): t = .14 + i * .19; x, y = 0 + 8.4 * t, 1.4 + 4.0 * t; a.fill(poly([(x, y + .1), (x + 1.2, y + .65), (x + 1.0, y - 1.2)])); x, y = 0 + 8.0 * t, 1.0 - 4.4 * t; a.fill(poly([(x, y - .1), (x + 1.2, y - .75), (x + 1.0, y + 1.0)]))
-    a.solid(circ(-4.6, 4.4, 1.15), COL, gap=0); a.cut(ell(-4.6, 4.4, .25, .8)); a.dot(7.4, 6.4, .3)
-    for x, y in ((-6.6, -1.4), (-4.4, -2.6), (-2.2, -1.4), (-4.4, -.4), (-.2, -2.8)): a.fill(ngon(x, y, .62, 4), COL)
-    for r in (2.4, 4.0): a.line(arc(5.0, .6, r, -24, 24, 14), .36, COL)
-
-@art("talkbox")
-def lips(a):
-    u = blob([(-8.2, .6), (-4.4, 3.8), (-1.6, 5.0), (0, 4.0), (1.6, 5.0), (4.4, 3.8), (8.2, .6), (4.2, -4.0), (0, -5.4), (-4.2, -4.0)]); a.obj(u, COL, w=.6); m = blob([(-6.4, .7), (-2.6, 2.4), (0, 1.9), (2.6, 2.4), (6.4, .7), (3.0, -2.2), (0, -2.9), (-3.0, -2.2)]); a.obj(m, COL, w=.42, gap=0)
-    i = m.buffer(-.42); a.inside(i, rect(-8, .7, 8, 4)); [a.cut(rect(x - .11, .5, x + .11, 3)) for x in (-3.6, -2.2, -.75, .75, 2.2, 3.6)]
-    a.inside(i, ell(0, -2.9, 2.6, 1.5), COL); a.lines([(-1.6, 7.0), (-2.6, 9.2)], [(1.6, 7.0), (2.6, 9.2)], [(-4.8, 5.8), (-6.8, 7.4)], [(4.8, 5.8), (6.8, 7.4)], [(-1.6, -7.0), (-2.6, -9.2)], [(1.6, -7.0), (2.6, -9.2)], [(-4.8, -5.8), (-6.8, -7.4)], [(4.8, -5.8), (6.8, -7.4)], w=.36)
+def _(a):   # the socket
+    a.line(arc(0, 0, 6.3, -76, 256, 90), .65, B); a.fill(rect(-1.1, -6.8, 1.1, -5.2, .3), B)
+    for d in (0, 45, 90, 135, 180): a.dot(*at(0, 0, 3.7, d), .85, B)
+    for r in (1.9,): a.line(arc(0, 0, r, 0, 180), .35, S)
 
 @art("sampler")
-def butterflynet(a):
-    """a specimen under glass: a butterfly in a jar"""
-    a.obj(rect(-6.0, -9.0, 6.0, 6.4, 1.8), w=.48); a.solid(rect(-5.0, 6.8, 5.0, 8.6, .4), gap=.1); a.line([(-4.4, 4.6), (-4.4, 1.0)], .3)
+def _(a):   # a sound between two marks
+    r = random.Random(8)
+    for i, x in enumerate(span(-6.8, 6.8, 21)): h = .4 + 4.2 * abs(sin(i * .62)) * (.55 + .45 * r.random()); bar(a, x, -h, h, .38, B if abs(x) < 3.9 else S)
+    for s in (1, -1): a.line([(s * 2.9, 6.4), (s * 4.45, 6.4), (s * 4.45, -6.4), (s * 2.9, -6.4)], .55, B); 
+
+# ---- filter and wah
+
+@art("filter")
+def _(a):   # closing down
+    for i in range(6): a.line(fn(lambda x: 4.4 - 9.6 * step(x - 4.6 + i * 1.75, 1.35) + 1.5 * bell(x - 3.0 + i * 1.75, 1.0)), .3 + i * .07, B if i % 2 else S)
+
+@art("robotfilter")
+def _(a):   # a face in straight lines
+    for i, k in enumerate((0, 1.0)): g = rect(-5.6 + k, -4.8 + k, 5.6 - k, 4.6 - k, .5); a.fill(g.difference(g.buffer(-.42)), B if i == 0 else S)
+    for s in (1, -1): a.fill(rect(s * 2.0 - 1.0, .5, s * 2.0 + 1.0, 2.1, .1), B); bar(a, s * 6.6, -1.4, 1.6, .7)
+    for x in span(-2.6, 2.6, 6): bar(a, x, -2.6, -1.0, .4)
+    a.line([(0, 4.6), (0, 6.2)], .5, B); a.dot(0, 6.7, .65, B)
+
+
+
+
+
+# ---- the spare pedals, by number: emblems of their own
+
+SPARES = []
+
+
+def spare(f):
+    SPARES.append(f)
+    art(f"pedal-{len(SPARES)}")(f)
+    return f
+
+@spare
+def _(a):   # sunburst
+    for k in range(24): a.fill(taper([at(0, 0, 2.6, k * 15), at(0, 0, 6.8 if k % 2 == 0 else 5.0, k * 15)], .95, .12), B if k % 2 == 0 else S)
+    ringg(a, 0, 0, 1.6, .5)
+@spare
+def _(a):   # ridges
+    for i in range(5, -1, -1):
+        r = random.Random(i + 40); q = [(-7, 0)] + [(x + r.uniform(-.5, .5), r.uniform(.4, 3.6) * (1 - abs(x) / 9)) for x in span(-5.6, 5.6, 7)] + [(7, 0)]; p = [(x, y - 5.6 + i * 1.6) for x, y in q]
+        a.cut(poly(p + [(7, -7), (-7, -7)])); a.line(p, .42, B if i % 2 == 0 else S)
+@spare
+def _(a):   # triangles in triangles, turning
+    for i in range(6): a.line(turn(reg(0, 0, 7.0 * .74 ** i, 3), i * 13), .55 - i * .04, B if i % 2 == 0 else S)
+@spare
+def _(a):   # a cube in hatching
+    c = [at(0, 0, 6.4, 90 + 60 * k) for k in range(6)]
+    for i in range(7):
+        t = i / 6; m = lambda p, q, t=t: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+        a.line([m(c[1], c[2]), m((0, 0), c[3])], .4, B); a.line([m(c[0], c[1]), m(c[5], (0, 0))], .4, S)
+        if i in (0, 6): a.line([m((0, 0), c[5]), m(c[3], c[4])], .4, B)
+    a.line([(0, 0), c[3], c[4], c[5], (0, 0)], .4, B)
+@spare
+def _(a):   # a great wave
+    for i in range(6): r = 6.4 - i * 1.05; a.line(par(lambda t: at(.6 + i * .25, -.6, r * (1 - .32 * t), 205 - 235 * t), 0, 1, 70), .75 - i * .07, B if i % 2 == 0 else S)
+    a.line(fn(lambda x: -6.2 + .5 * sin(x * 1.6)), .5, B)
+@spare
+def _(a):   # a square spiral
+    p, x, y, L, d = [(0, 0)], 0, 0, 1.55, 0
+    for k in range(15): x += L * (1, 0, -1, 0)[d]; y += L * (0, 1, 0, -1)[d]; p.append((x, y)); d = (d + 1) % 4; L += .775 if k % 1 == 0 else 0
+    xs, ys = [q[0] for q in p], [q[1] for q in p]; mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2; a.line([((u - mx) * .98, (v - my) * .98) for u, v in p], .7, B)
+@spare
+def _(a):   # a nova
+    for k in range(4): a.fill(poly([at(0, 0, 6.9 if j % 2 == 0 else .75, 45 * j / 1 * .5 * 2 + k * 90 / 4) for j in range(8)][:8]).difference(circ(0, 0, 1.6)), B if k == 0 else S) if k in (0, 2) else None
+    ringg(a, 0, 0, 1.1, .4); ringg(a, 0, 0, 4.4, .25, S)
+@spare
+def _(a):   # honeycomb
+    for q in range(-2, 3):
+        for r in range(-2, 3):
+            if abs(q + r) <= 2: x, y = 2.55 * (q + r / 2), 2.2 * r; g = ngon(x, y, 1.28, 6); k = max(abs(q), abs(r), abs(q + r)); a.fill(g if k < 1 or k == 2 and (q - r) % 3 == 0 else g.difference(g.buffer(-.32)), B if k < 2 or (q - r) % 3 == 0 else S)
+@spare
+def _(a):   # a trefoil
+    for k, c in ((1.0, B), (.82, S), (.64, B)): a.line(par(lambda t: (2.25 * k * (sin(t) + 2 * sin(2 * t)), 2.25 * k * (cos(t) - 2 * cos(2 * t))), 0, 2 * pi, 240), .42, c)
+@spare
+def _(a):   # a scope's figure
+    a.line(par(lambda t: (6.6 * sin(3 * t + .5), 6.2 * sin(4 * t)), 0, 2 * pi, 420), .4, B)
+@spare
+def _(a):   # a rose window
+    for k, c in ((6.8, S), (5.0, B), (3.2, B)): a.line(pol(lambda t: k * abs(cos(math.radians(t * 2.5))) + .02, 500), .4, c)
+@spare
+def _(a):   # a flame
+    for i, k in enumerate((1, .72, .44)): a.line(smooth([(x * k, -6.4 + (y + 6.4) * k) for x, y in ((0, -6.4), (3.9, -4.4), (4.3, -.6), (2.4, 1.8), (2.2, 4.2), (.4, 6.8), (-.6, 3.4), (-3.0, 1.4), (-4.4, -1.6), (-3.6, -5.0))], True) + [(0, -6.4)], .6, B if i != 1 else S)
+@spare
+def _(a):   # one filled bolt in a ring (never two or more thin bolts side by side: that is a hate symbol)
+    bolt = [(1.9, 6.4), (-3.3, -.9), (-.5, -.9), (-1.9, -6.4), (3.3, 1.2), (.5, 1.2)]
+    a.fill(circ(0, 0, 6.3).difference(circ(0, 0, 5.8)).difference(poly(bolt).buffer(.9)), S)
+    a.fill(poly(bolt), B)
+@spare
+def _(a):   # the moon's month
+    for i, x in enumerate(span(-5.8, 5.8, 5)): r = 1.35; g = circ(x, 0, r); a.fill(g if i == 2 else g.difference(circ(x + (i - 2) * -.62 * (1.6 if abs(i - 2) == 1 else .75) * -1, 0, r)), B); 
+    for s in (1, -1): a.line(arc(0, s * -7.0, 10.6, s * 90 - 33, s * 90 + 33, 50), .45, B); a.line(arc(0, s * -7.0, 11.8, s * 90 - 26, s * 90 + 26, 50), .32, S)
+@spare
+def _(a):   # a ringed planet
+    g = circ(0, 0, 3.7)
+    for y in span(-3.2, 3.2, 6): a.inside(g, ln(turn([(-5, y), (5, y)], 18), .55), B)
+    for r, c in ((6.9, B), (5.7, S)): h = rot(ell(0, 0, r + .22, r * .3 + .22).difference(ell(0, 0, r - .22, r * .3 - .22)), 18); f = h.intersection(rot(rect(-9, -9, 9, 0), 18)); a.cut(f.buffer(.28)); a.fill(f, c); a.fill(h.difference(g.buffer(.3)), c)
+@spare
+def _(a):   # fletching
+    a.line([(0, -6.8), (0, 6.6)], .5, B)
+    for i, y in enumerate(span(-5.6, 4.4, 7)):
+        for s in (1, -1): w = 4.6 - abs(i - 2.2) * .62; a.fill(taper([(0, y), (s * w, y + w * .62)], .85, .15), B if i % 2 == 0 else S)
+@spare
+def _(a):   # scales
+    for j in range(5):
+        for i in range(-3, 4):
+            x, y = i * 2.4 + (j % 2) * 1.2, -4.6 + j * 2.1
+            if abs(x) < 6.2:
+                for r in (1.15, .6): a.line(arc(x, y, r, 0, 180, 20), .38, B if r > 1 else S)
+@spare
+def _(a):   # diamonds, linked
+    for x in (-3.4, 3.4, 0):
+        for r in (4.0, 2.9): g = poly(sq(x, 0, r, 0)[:-1]); h = g.difference(g.buffer(-.42, join_style=2)); a.cut(h.buffer(.24)) if x == 0 else None; a.fill(h, B if x == 0 else S)
+    a.fill(poly(sq(0, 0, 1.5, 0)[:-1]), B)
+@spare
+def _(a):   # a bulging checkerboard
+    w = lambda x, y: (lambda r: (x * (1.32 - .32 * r * r), y * (1.32 - .32 * r * r)))(min(1.25, hyp(x, y) / 6))
+    for i in range(-4, 4):
+        for j in range(-4, 4):
+            if (i + j) % 2 == 0 and hyp(i + .5, j + .5) < 4.4: e = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]; a.fill(poly([w((e[k][0] + (e[(k + 1) % 4][0] - e[k][0]) * t) * 1.45, (e[k][1] + (e[(k + 1) % 4][1] - e[k][1]) * t) * 1.45) for k in range(4) for t in span(0, .8, 5)]), B)
+@spare
+def _(a):   # a globe
+    ringg(a, 0, 0, 6.4, .5)
+    for k in (.36, .74): a.fill(ell(0, 0, 6.4 * k + .18, 6.4).difference(ell(0, 0, 6.4 * k - .18, 6.36)), B)
+    for y in (-3.8, 0, 3.8): q = math.sqrt(6.4 ** 2 - y * y); a.line(fn(lambda x: y - .10 * y * (1 - (x / q) ** 2) * 1.6, -q, q), .34, S)
+@spare
+def _(a):   # a spirograph
+    a.line(par(lambda t: (3.9 * cos(t) + 2.8 * cos(3.6 * t), 3.9 * sin(t) - 2.8 * sin(3.6 * t)), 0, 10 * pi, 900), .28, B)
+@spare
+def _(a):   # an hourglass, stepped
+    for i, y in enumerate(span(-6.2, 6.2, 11)): w = .5 + abs(y) * .92; hbar(a, y, -w, w, .62, B if i % 2 == 0 else S)
+@spare
+def _(a):   # a storm's eye
+    for k in range(3): a.fill(taper(par(lambda t: at(0, 0, 1.1 + 5.8 * t, 120 * k + 250 * t), 0, 1, 80), .3, 1.25), B if k else S)
+    ringg(a, 0, 0, .7, .4)
+@spare
+def _(a):   # a paper fan
+    for k in range(13): d = 18 + 12 * k; a.fill(taper([at(0, -5.2, 1.2, d), at(0, -5.2, 10.4, d)], .2, 1.45), B if k % 2 == 0 else S)
+    a.cut(circ(0, -5.2, 5.3).difference(circ(0, -5.2, 4.7))); a.dot(0, -5.2, .8, B)
+@spare
+def _(a):   # a crown
+    for x, h in zip(span(-6, 6, 9), (8.4, 5.2, 7.2, 5.6, 11, 5.6, 7.2, 5.2, 8.4)): bar(a, x, -4.0, -4.6 + h, .66); a.dot(x, -4.6 + h + 1.1, .42, B) if h > 6 else None
+    hbar(a, -5.6, -6.4, 6.4, .8)
+@spare
+def _(a):   # a shield
+    for i, k in enumerate((1, .76, .52, .28)): a.line(shut(smooth([(-5.6 * k, 5.6 * k), (0, 6.4 * k), (5.6 * k, 5.6 * k)]) + smooth([(5.4 * k, 0), (3.6 * k, -3.9 * k), (0, -6.8 * k)]) + smooth([(-3.6 * k, -3.9 * k), (-5.4 * k, 0), (-5.6 * k, 5.6 * k)])), .55, B if i % 2 == 0 else S)
+@spare
+def _(a):   # a leaf's veins
+    g = leaf(-5.6, -5.6, 6.2, 6.2, 8.2, .5); a.fill(g.difference(g.buffer(-.42)), B); a.line([(-6.8, -6.8), (5.4, 5.4)], .5, B)
+    for t in span(-3.8, 3.4, 6): a.inside(g, ln([(t, t), (t + .6, t + 5.4)], .36), S); a.inside(g, ln([(t, t), (t + 5.4, t + .6)], .36), S)
+@spare
+def _(a):   # a skull, barely
+    a.line([(-2.9, -2.6), (-4.0, -1.8), (-5.2, 1.0)] + arc(0, 1.4, 5.2, 180, 0, 50) + [(5.2, 1.0), (4.0, -1.8), (2.9, -2.6)], .65, B)
+    for s in (1, -1): a.fill(ell(s * 2.2, .8, 1.45, 1.6, s * 12), B)
+    for x in span(-2.9, 2.9, 5): bar(a, x, -6.2, -2.7, .55)
+    a.fill(poly([(0, -.6), (.7, -1.8), (-.7, -1.8)]), S)
+@spare
+def _(a):   # plus signs, growing
+    for i in range(-2, 3):
+        for j in range(-2, 3): r = 1.2 * (1 - .28 * max(abs(i), abs(j))); x, y = i * 2.9, j * 2.9; a.lines([(x - r, y), (x + r, y)], [(x, y - r), (x, y + r)], w=.62 * r + .1, c=B if max(abs(i), abs(j)) < 2 else S)
+@spare
+def _(a):   # quarter turns
+    r = random.Random(17)
+    for i in range(4):
+        for j in range(4):
+            x, y = (i - 2) * 3.2, (j - 2) * 3.2; q = r.random() > .5
+            for cx, cy, d in (((0, 0, 0), (3.2, 3.2, 180)) if q else ((3.2, 0, 90), (0, 3.2, 270))): a.line(arc(x + cx, y + cy, 1.6, d, d + 90, 16), .62, B)
+@spare
+def _(a):   # squares turning in on themselves
+    for i in range(9): a.line(sq(0, 0, 8.4 * .81 ** i, 45 + i * 11), .46 - i * .02, B if i % 2 == 0 else S)
+@spare
+def _(a):   # a pyramid of triangles
+    def t(x, y, r, n):
+        if n == 0: a.fill(ngon(x, y, r * .9, 3), B if y < 1 else S if y < 0 else B); return
+        for k in range(3): t(*at(x, y, r / 2, 90 + 120 * k), r / 2, n - 1)
+    t(0, -1.4, 7.6, 3)
+@spare
+def _(a):   # a sunflower's seeds
+    for k in range(1, 92): a.dot(*at(0, 0, .70 * math.sqrt(k), k * 137.508), .13 + .0034 * k, B if k % 3 else S)
+@spare
+def _(a):   # a round meter
+    for k in range(36): h = 1.4 + 2.6 * abs(sin(k * .52)) * (1 if k % 3 else .6); d = k * 10; a.line([at(0, 0, 2.6, d), at(0, 0, 2.6 + h, d)], .42, B if k % 3 else S)
+@spare
+def _(a):   # orbits
+    for k in range(3): a.fill(rot(ell(0, 0, 6.8, 2.5).difference(ell(0, 0, 6.4, 2.1)), 60 * k + 30), B if k != 1 else S)
+    a.dot(0, 0, 1.1, B); a.dots([at(0, 0, 6.6, 30), at(0, 0, 6.6, 150), at(0, 0, 6.6, 270)], .6, B)
+@spare
+def _(a):   # wings
     for s in (1, -1):
-        a.obj(blob([(s * .3, -.6), (s * 2.0, 2.6), (s * 4.3, 2.8), (s * 4.4, .2), (s * 2.0, -1.4)]), COL, w=.38); a.obj(blob([(s * .3, -1.4), (s * 2.8, -1.9), (s * 3.9, -3.8), (s * 2.4, -5.6), (s * .8, -3.8)]), COL, w=.38)
-        a.dot(s * 3.1, 1.4, .45, COL); a.dot(s * 2.4, -3.8, .4, COL); a.curve([(s * .1, .8), (s * .7, 2.8), (s * 1.6, 4.4)], .22)
-    a.solid(ell(0, -1.8, .55, 3.0), gap=.1); a.line([(-4.4, -7.6), (4.4, -7.6)], .34); a.light(0, 4.6, 1.05) if False else None
-    a.light(0, -.6, 1.0)
-
-
-# ---- the spare pedals, by number
-
-SPARES = {}
-
-
-def spare(n):
-    def add(f):
-        SPARES[n] = f
-        ART[f"pedal-{n}"] = f
-        return f
-    return add
-
-
-@spare(1)
-def raven(a):
-    a.fill(circ(1.4, 2.6, 5.6).difference(circ(1.4, 2.6, 5.2)), COL)
-    b = blob([(-7.0, 5.0), (-4.4, 7.2), (-1.8, 6.4), (.4, 3.4), (4.0, -.6), (8.6, -6.4), (5.0, -4.6), (1.6, -4.8), (-2.6, -2.6), (-4.0, .8), (-4.2, 3.8)]); a.solid(b, gap=.3); a.light(-3.4, 5.5, .95)
-    a.solid(poly([(-4.6, 6.6), (-8.8, 4.6), (-4.4, 4.5)]).buffer(.15), gap=.0)
-    for i in range(3): a.cut(ln([(-1.8 + i * .9, 2.6 - i * .9), (1.0 + i * 1.1, -.2 - i * 1.0), (3.8 + i * 1.1, -3.4 - i * .7)], .26, True))
-    for x in (.2, 1.8): a.line([(x, -4.2), (x, -7.0), (x - 1.0, -7.6)], .34)
-    a.curve([(-9.0, -7.8), (-2, -7.4), (4, -8.0), (9.0, -7.6)], .5); a.line([(4.0, -7.9), (6.6, -9.6)], .34); a.line([(-6.4, -7.7), (-8.0, -5.6)], .34)
-
-@spare(2)
-def wolf(a):
-    f = poly([(-6.6, 9.0), (-3.2, 5.4), (3.2, 5.4), (6.6, 9.0), (6.4, 2.6), (8.0, -1.2), (4.6, -3.0), (2.2, -7.4), (0, -8.6), (-2.2, -7.4), (-4.6, -3.0), (-8.0, -1.2), (-6.4, 2.6)]).buffer(-.2).buffer(.2); a.obj(f, w=.48)
-    for s in (1, -1): a.solid(poly([(s * 5.4, 7.2), (s * 3.6, 5.0), (s * 5.4, 3.4)]), gap=0); a.solid(leaf(s * 1.3, .4, s * 4.2, 2.0, 1.3), COL, gap=0); a.line([(s * 6.0, -1.4), (s * 3.0, -1.6), (s * 1.3, -5.0)], .3)
-    a.solid(poly([(-1.3, -5.6), (1.3, -5.6), (.6, -7.2), (-.6, -7.2)]).buffer(.15), gap=0); a.line([(0, -.4), (0, -4.6)], .26); a.light(0, 3.4, 1.05)
-
-@spare(3)
-def scorpion(a):
+        for i in range(6): a.fill(taper([(s * x, y) for x, y in smooth([(.7, 1.6 - i * .9), (3.4, 2.6 - i * 1.25), (6.9 - i * .75, 5.2 - i * 1.9)])], .3, .95 - i * .06), B if i % 2 == 0 else S)
+    bar(a, 0, -5.6, 3.0, .7)
+@spare
+def _(a):   # a tornado
+    for i, y in enumerate(span(6.0, -6.2, 9)): r = 6.4 * (1 - i / 9.4) ** 1.25; x = .9 * sin(i * .8); a.line([(x + r * cos(t), y + r * .2 * sin(t)) for t in span(pi * .82, pi * 2.35, 50)], .62 - i * .03, B if i % 2 == 0 else S)
+@spare
+def _(a):   # a comet
+    a.dot(3.9, 3.9, 2.0, B); ringg(a, 3.9, 3.9, 2.75, .3, S)
+    for i, d in enumerate((-2.0, -1.0, 0, 1.0, 2.0)): L = 11.6 - abs(d) * 2.0; a.fill(taper([(3.4 + d * 1.05 - 1.5, 3.4 - d * 1.05 - 1.5), (3.4 + d * 1.2 - L * .7, 3.4 - d * 1.2 - L * .7)], .85, .1), B if i % 2 == 0 else S)
+@spare
+def _(a):   # a butterfly's curve
+    a.line(par(lambda t: (sin(t) * (exp(cos(t)) - 2 * cos(4 * t) - sin(t / 12) ** 5) * 1.95, cos(t) * (exp(cos(t)) - 2 * cos(4 * t) - sin(t / 12) ** 5) * 1.95 - 1.6), 0, 6 * pi, 900), .3, B)
+@spare
+def _(a):   # horns
     for s in (1, -1):
-        for y0, x1, y1, x2, y2 in ((.6, 4.6, 1.0, 6.2, -1.0), (-.6, 4.8, -1.2, 6.0, -3.4), (-1.8, 4.4, -3.4, 5.0, -5.6)): a.line([(s * 1.2, y0), (s * x1, y1), (s * x2, y2)], .42)
-        a.line([(s * 1.2, 2.2), (s * 3.8, 3.4), (s * 4.4, 5.2)], .6); a.obj(blob([(s * 3.6, 5.0), (s * 3.0, 7.4), (s * 4.2, 9.6), (s * 4.9, 7.4), (s * 6.0, 9.2), (s * 6.8, 7.0), (s * 5.6, 5.0)]), COL, w=.42, gap=.08)
-    a.obj(blob([(0, 4.0), (1.9, 2.8), (1.9, 0), (1.2, -3.0), (-1.2, -3.0), (-1.9, 0), (-1.9, 2.8)]), w=.46, gap=.12)
-    q = smooth([(0, -3.2), (.4, -5.4), (-1.4, -7.4), (-4.6, -7.4), (-7.0, -5.2), (-7.4, -2.2)])
-    for k in range(0, len(q) - 6, 9): a.solid(circ(*q[k], .95 - k * .004), gap=.14)
-    a.solid(poly([(-8.2, -2.4), (-6.6, -2.4), (-6.0, 1.0)]).buffer(.2), COL, gap=.1); a.light(0, 1.6, 1.0); a.lines([(-1.2, -1.2), (1.2, -1.2)], w=.26)
+        for i, k in enumerate((1, .74, .48)): a.fill(taper([(s * x * k, -4.4 + (y + 4.4) * k) for x, y in smooth([(0, -4.4), (3.6, -4.0), (6.2, -.8), (6.3, 3.0), (4.4, 6.2)])], 1.1 * k + .2, .15), B if i != 1 else S)
+    a.dot(0, -6.2, .7, B)
+@spare
+def _(a):   # a web
+    d = [k * 45 + 10 for k in range(8)]
+    for q in d: a.line([(0, 0), at(0, 0, 7.0, q)], .34, S)
+    for r in (1.7, 3.3, 4.9, 6.5):
+        for k in range(8): p, q = at(0, 0, r, d[k]), at(0, 0, r, d[k] + 45); m = at(0, 0, r * .78, d[k] + 22.5); a.curve([p, m, q], .4, B)
+@spare
+def _(a):   # a shell
+    a.line(par(lambda t: at(-1.0, -.6, .34 * exp(.168 * t), math.degrees(t)), 0, 5.75 * pi, 260), .5, B)
+    for k in range(17): t = 2 * pi + k * .69; r = .34 * exp(.168 * t); q = r * exp(-.168 * 2 * pi); a.line([at(-1.0, -.6, q + .1, math.degrees(t)), at(-1.0, -.6, r - .1, math.degrees(t) + 7)], .3, S)
+@spare
+def _(a):   # a helix
+    for k in span(-6.4, 6.4, 13): w = 3.3 * sin(k * .72); a.line([(-w, k), (w, k)], .34, S)
+    for s in (1, -1): a.line([(s * 3.3 * sin(y * .72), y) for y in span(-6.8, 6.8, 90)], .75, B)
+@spare
+def _(a):   # a cut stone
+    t = [(-3.6, 4.6), (3.6, 4.6)]; m = [(-6.6, 1.4), (-2.6, 1.4), (2.6, 1.4), (6.6, 1.4)]; b = (0, -6.4)
+    a.line([m[0], t[0], t[1], m[3], b, m[0]], .55, B); a.line([m[0], m[3]], .5, B); a.lines([m[1], b], [m[2], b], w=.4, c=B); a.lines([t[0], m[1], (0, 4.6), m[2], t[1]], w=.36, c=S)
+@spare
+def _(a):   # a tide coming in
+    for i in range(6): a.fill(taper(fn(lambda x: -5.6 + i * 2.2 + (1.5 - i * .2) * sin(x * (.7 + i * .16) + i)), 0, f=lambda t: .15 + (1.05 - i * .1) * abs(sin(pi * (t * 2 + i * .3)))), B if i % 2 == 0 else S)
+@spare
+def _(a):   # a target, pulled aside
+    for i in range(6): r = 6.6 - i * 1.15; ringg(a, i * .62 * .8, i * .5 * .8, r, .55 - i * .03, B if i % 2 == 0 else S)
+@spare
+def _(a):   # an arch of bricks
+    for r, n, o in ((6.3, 9, 0), (4.6, 7, 0), (2.9, 5, 0)):
+        for k in range(n): d = 180 * k / n; a.fill(poly(arc(0, -4.4, r + .62, d + 2.2, d + 180 / n - 2.2, 8) + arc(0, -4.4, r - .62, d + 180 / n - 2.8, d + 2.8, 8)), B if (k + int(r)) % 2 == 0 else S)
+    hbar(a, -5.4, -6.9, 6.9, .6)
+@spare
+def _(a):   # a needle and thread of light
+    for i in range(9): x = -6.4 + i * 1.6; a.line([(x, -6.2), (6.4 - i * 1.6, 6.2)], .34, B if i % 2 == 0 else S)
+    for s in (1, -1): hbar(a, s * 6.6, -6.8, 6.8, .5)
+@spare
+def _(a):   # curtains of light
+    for i, x in enumerate(span(-6.6, 6.6, 15)): y = 1.6 * sin(x * .8); bar(a, x, -4.0 + y - 1.0 * cos(x), 3.4 + y * 1.1 + 1.4 * sin(x * 1.7 + 1), .42, B if i % 3 else S)
 
-@spare(4)
-def spade(a):
-    a.obj(rect(-6.4, -9.0, 6.4, 9.0, 1.2), w=.48); s = blob([(0, 5.6), (1.8, 3.0), (4.4, .4), (3.6, -2.4), (.8, -1.8), (-.8, -1.8), (-3.6, -2.4), (-4.4, .4), (-1.8, 3.0)]); a.obj(s, COL, w=.48); a.solid(poly([(0, -1.6), (1.6, -5.0), (-1.6, -5.0)]), COL, gap=0); a.light(0, .6, 1.15)
-    for k in (1, -1): a.fill(rot(ln([(-5.1, 5.6), (-4.4, 7.8), (-3.7, 5.6)], .3).union(ln([(-4.9, 6.3), (-3.9, 6.3)], .26)), 0 if k > 0 else 180, 0, 0))
+# ---- treadles with knobs: beside the board, in the column under the knobs (the plain ones have no glyph)
 
-@spare(5)
-def shipwheel(a):
-    for k in range(8): t = 45 * k + 90; a.line([at(0, 0, 1.6, t), at(0, 0, 9.4, t)], .5); a.solid(rot(rect(-.6, 7.4, .6, 9.8, .5), 45 * k), COL if k % 2 else INK, gap=.1)
-    r = circ(0, 0, 6.6).difference(circ(0, 0, 4.9)); a.cut(r); a.ring(0, 0, 6.4, .42); a.ring(0, 0, 5.0, .34)
-    for k in range(8): a.dot(*at(0, 0, 5.7, 45 * k + 22.5), .3, COL)
-    a.obj(circ(0, 0, 2.0), w=.42, gap=0); a.light(0, 0, 1.2)
-
-@spare(6)
-def rose(a):
-    a.line([(0, -.4), (.4, -5), (-.4, -9.8)], .5, s=True)
-    for s, y, x, y1 in ((1, -6.6, 6.0, -3.8), (-1, -7.6, -6.2, -5.2)): l = leaf(0, y, x, y1, 2.8); a.obj(l, w=.38); a.line([(s * 1.2, y + (y1 - y) * .2), (x * .8, y + (y1 - y) * .8)], .24)
-    for r, n, o, c, w in ((5.4, 5, 0, COL, .44), (3.8, 5, 36, COL, .4)):
-        for k in range(n): a.obj(circ(*at(0, 4.2, r * .42, 72 * k + o + 90), r * .62), c, w=w)
-    a.cut(circ(0, 4.2, 2.6)); a.line(spiral(0, 4.2, 1.45, 2.7, 1.5, 40), .36, COL); a.light(0, 4.2, 1.1)
-
-@spare(7)
-def cobra(a):
-    h = blob([(0, 9.2), (2.4, 8.0), (5.6, 4.6), (5.6, .8), (2.8, -2.8), (2.0, -5.4), (-2.0, -5.4), (-2.8, -2.8), (-5.6, .8), (-5.6, 4.6), (-2.4, 8.0)]); 
-    for y, L in ((-8.4, 7.2), (-6.4, 5.6)): a.obj(rect(-L, y - 1.1, L, y + 1.1, 1.05), w=.44, gap=.1)
-    a.obj(h, w=.48, gap=.1); i = h.buffer(-1.0); b = rect(-1.5, -6, 1.5, 4.8); 
-    for y in (-4.4, -3.2, -2.0, -.8, .4, 1.6): a.inside(i, ln([(-1.3, y), (1.3, y)], .36), COL)
-    for s in (1, -1): a.solid(leaf(s * 2.7, .4, s * 3.7, 4.4, 1.4), COL, gap=0); a.solid(leaf(s * .5, 6.2, s * 1.7, 7.0, .7), gap=0)
-    a.light(0, 4.2, 1.05); a.line([(0, 9.2), (0, 9.3)], .01)
-
-@spare(8)
-def coffin(a):
-    g = poly([(-2.8, 9.4), (2.8, 9.4), (5.4, 4.6), (3.4, -9.4), (-3.4, -9.4), (-5.4, 4.6)]); a.obj(g, w=.5); q = g.buffer(-1.05, join_style=2); a.fill(q.difference(q.buffer(-.26, join_style=2)))
-    a.solid(rect(-.5, -4.4, .5, 6.6, .2), COL, gap=0); a.solid(rect(-2.4, 2.4, 2.4, 3.4, .2), COL, gap=0); a.light(0, 2.9, 1.2)
-    for x, y in ((-7.4, 7.6), (7.6, 5.4)):
-        a.fill(blob([(x, y + .5), (x + .7, y + .9), (x + 2.0, y + .8), (x + 1.4, y - .5), (x + .6, y - .1), (x, y - .8), (x - .6, y - .1), (x - 1.4, y - .5), (x - 2.0, y + .8), (x - .7, y + .9)]))
-
-@spare(9)
-def dice(a):
-    for x, y, t, p in ((-3.8, 3.2, 14, ((-1.9, 1.9), (1.9, -1.9), (1.9, 1.9), (-1.9, -1.9))), (3.8, -4.2, -20, ((-1.9, 1.9), (1.9, -1.9)))):
-        a.obj(rot(rect(x - 4.0, y - 4.0, x + 4.0, y + 4.0, 1.1), t), w=.48, gap=.3)
-        for dx, dy in p: q = affinity.rotate(Point(x + dx, y + dy), t, origin=(x, y)); a.dot(q.x, q.y, .75, COL)
-    a.light(-3.8, 3.2, 1.05); a.dot(3.8, -4.2, .75, COL); a.lines([(3.0, 7.6), (4.6, 9.4)], [(4.6, 5.8), (6.8, 7.2)], [(-4.6, -5.4), (-6.8, -6.8)], [(-3.0, -7.2), (-4.4, -9.0)])
-
-@spare(10)
-def cactus(a):
-    a.fill(circ(5.4, 5.6, 2.4).difference(circ(5.4, 5.6, 2.05)), COL); a.light(5.4, 5.6, 1.1)
-    g = ln([(0, -8), (0, 7.0)], 3.6).union(ln([(0, -2.4), (-5.0, -2.4), (-5.0, 2.6)], 2.3)).union(ln([(0, -4.6), (4.6, -4.6), (4.6, -.4)], 2.3)); a.obj(g, w=.48, gap=.2)
-    for x in (-.7, .7): a.line([(x, -7.4), (x, 7.2)], .24)
-    a.lines([(-5, -1.6), (-5, 2.4)], [(4.6, -3.8), (4.6, -.6)], w=.24)
-    for x, y, t in ((0, 9.0, 0), (-5, 4.0, 10), (4.6, 1.0, -10)):
-        for k in (-40, 0, 40): a.solid(leaf(x, y - .3, *at(x, y - .3, 1.7, 90 + k), .8), COL, gap=.04)
-    a.fill(rect(-9, -9.4, 9, -8.6, .4)); a.lines([(-7.4, -7.2), (-7.0, -8.6)], [(7.0, -7.0), (6.6, -8.6)], [(7.8, -7.6), (7.4, -8.6)])
-
-@spare(11)
-def bat(a):
-    w = poly(smooth([(0, 2.6), (3.0, 4.2), (6.0, 7.4), (9.8, 6.0)]) + smooth([(9.8, 6.0), (9.4, 1.0), (8.6, -3.2)])[1:] + smooth([(8.6, -3.2), (6.8, -.8), (5.0, -3.6)])[1:] + smooth([(5.0, -3.6), (3.4, -1.4), (1.4, -4.6)])[1:] + [(0, -3)]); a.obj(both(w), w=.48)
-    for s in (1, -1): a.lines([(s * 6.0, 6.6), (s * 8.3, -2.2)], [(s * 5.8, 6.4), (s * 5.0, -2.8)], [(s * 5.6, 6.2), (s * 1.9, -1.0)], w=.28, c=COL)
-    a.obj(blob([(0, 3.6), (1.5, 1.6), (1.4, -2.4), (0, -5.4), (-1.4, -2.4), (-1.5, 1.6)]), w=.44, gap=.12); a.obj(poly([(-2.0, 7.2), (-1.0, 5.4), (1.0, 5.4), (2.0, 7.2), (1.9, 3.8), (0, 2.4), (-1.9, 3.8)]).buffer(.15), w=.42, gap=.1); a.dots([(-.75, 4.4), (.75, 4.4)], .32, COL); a.light(0, -.6, 1.0)
-
-@spare(12)
-def volcano(a):
-    m = poly([(-9.4, -8), (-2.8, 2.4), (-1.2, 1.6), (0, 2.6), (1.3, 1.6), (2.8, 2.4), (9.4, -8)]); a.obj(m, w=.5)
-    a.solid(poly(smooth([(-2.4, 2.4), (-2.6, -1.0), (-3.0, -3.6), (-1.9, -3.8), (-1.2, -1.4)]) + smooth([(-.6, -1.2), (-.4, -5.2), (.7, -5.4), (.8, -1.4)]) + smooth([(1.4, -1.0), (2.2, -2.6), (3.2, -2.4), (2.4, 2.4)])).buffer(.1), COL, gap=.15)
-    for p in ([(-1.2, 3.8), (-2.4, 6.4), (-4.8, 6.6)], [(1.2, 3.8), (2.4, 6.4), (4.8, 6.6)]): a.line(p, .5, COL, True)
-    a.light(0, 6.0, 1.15); a.line([(0, 3.4), (0, 4.6)], .5, COL); a.dots([(-6.0, 5.6), (6.0, 5.6), (-3.2, 8.6), (3.2, 8.6), (0, 8.8)], .42, COL); a.lines([(-6.6, -6.6), (-4.6, -4.0)], [(6.6, -6.6), (5.0, -4.4)])
-
-@spare(13)
-def mountains(a):
-    a.obj(circ(3.8, 5.6, 2.9), COL, w=.42); a.light(3.8, 5.6, 1.15)
-    for x, y, w, c in ((5.0, 3.4, 5.4, INK), (-3.0, 7.6, 7.2, INK)):
-        g = poly([(x - w, -6), (x, y), (x + w, -6)]); a.obj(g, c, w=.48, gap=.2); h = (y + 6) * .34; q = w * .34; a.solid(poly([(x, y - .35), (x + q, y - h), (x + q * .45, y - h * .8), (x + .1, y - h * 1.25), (x - q * .45, y - h * .8), (x - q, y - h)]).intersection(g.buffer(-.2)), gap=0)
-    a.cut(rect(-11, -7, 11, -5.8)); a.line([(-9.6, -5.9), (9.6, -5.9)], .46)
-    for i, y in enumerate((-7.3, -8.6)): L = 7.4 - 2.4 * i; a.line([(-L, y), (L, y)], .34, COL if i == 0 else INK)
-
-@spare(14)
-def compass(a):
-    a.obj(circ(0, 0, 9.0), w=.5); a.ring(0, 0, 7.4, .26)
-    for k in range(4): a.solid(rot(poly([(0, 1), (.9, 1.6), (0, 5.0), (-.9, 1.6)]), 45 + 90 * k), gap=0)
-    for k in range(4): g = rot(poly([(0, 7.0), (1.7, 1.7), (0, 0), (-1.7, 1.7)]), 90 * k); a.obj(g, COL if k % 2 == 0 else INK, w=.36, gap=.1); a.fill(rot(poly([(0, 7.0), (1.7, 1.7), (0, 0)]), 90 * k), COL if k % 2 == 0 else INK)
-    for k in range(24): a.line([at(0, 0, 7.8, 15 * k), at(0, 0, 8.4, 15 * k)], .2)
-    a.light(0, 0, 1.25)
-
-@spare(15)
-def keyart(a):
-    T = lambda g: rot(g, -38); a.obj(T(circ(0, 5.4, 3.9)), w=.52); 
-    a.obj(T(rect(-.8, -9.0, .8, 1.8, .3)), w=.44, gap=.05); a.solid(T(rect(-1.5, .6, 1.5, 1.7, .3)), COL, gap=.12)
-    a.obj(T(poly([(.7, -4.4), (3.4, -4.4), (3.4, -5.8), (2.3, -5.8), (2.3, -6.8), (3.4, -6.8), (3.4, -8.4), (.7, -8.4)])), COL, w=.42, gap=0)
-    p = T(Point(0, 5.4)); a.light(p.x, p.y, 1.2); a.ring(p.x, p.y, 2.2, .3, COL); a.sky((-6.4, 3.4), (-4.0, 6.4), (5.4, -3.0), (7.6, -6.4), (-7.8, -1.0))
-
-@spare(16)
-def dragonfly(a):
-    for s in (1, -1): a.obj(leaf(s * .5, 4.0, s * 9.6, 6.6, 2.7, .62), w=.42); a.obj(leaf(s * .5, 2.9, s * 8.8, .6, 2.9, .6), COL, w=.42); a.line([(s * 1.8, 4.3), (s * 8.0, 6.1)], .24); a.line([(s * 1.8, 2.6), (s * 7.2, 1.1)], .24, COL); a.solid(circ(s * .85, 7.0, .85), COL, gap=.05)
-    a.obj(ell(0, 3.6, 1.35, 2.5), w=.44, gap=.1)
-    for i in range(8): a.solid(rect(-.55 + .02 * i, .4 - i * 1.25 - .5, .55 - .02 * i, .4 - i * 1.25 + .5, .25), INK if i % 3 else COL, gap=.05)
-    a.light(0, 3.8, .95)
-
-@spare(17)
-def mushroom(a):
-    a.obj(poly(smooth([(-1.8, .4), (-1.6, -3.6), (-2.6, -8.0)]) + smooth([(2.6, -8.0), (1.6, -3.6), (1.8, .4)])), w=.48)
-    a.obj(poly(arc(0, .4, 7.6, 0, 180, 40, 7.8) + smooth([(-7.6, .4), (-4, -.8), (0, -1.1), (4, -.8), (7.6, .4)])), w=.5, gap=.1); a.light(0, 4.4, 1.2)
-    for x, y, r in ((-4.0, 2.6, 1.1), (4.0, 2.8, 1.2), (-2.4, 6.2, .75), (2.7, 6.2, .6), (0, 1.0, .7)): a.solid(circ(x, y, r), COL, gap=0)
-    g = poly(arc(5.6, -5.0, 2.6, 0, 180, 24, 2.8)); a.obj(rect(5.0, -8.2, 6.2, -4.8), w=.36); a.obj(g, COL, w=.42, gap=.1); a.line([(-8, -8.4), (8.6, -8.4)], .44); a.lines([(-5.6, -8.2), (-6.4, -6.2)], [(-4.8, -8.2), (-4.6, -5.8)], w=.34)
-
-@spare(18)
-def candle(a):
-    f = blob([(0, 9.8), (1.4, 7.4), (1.9, 5.2), (0, 3.4), (-1.9, 5.2), (-1.4, 7.4)]); a.obj(f, COL, w=.46); a.light(0, 5.6, 1.05)
-    a.rays(0, 5.6, 3.4, 5.2, 12, c=COL, r2=4.4, skip=(5, 6, 7)); a.line([(0, 3.2), (0, 2.0)], .32)
-    a.obj(rect(-2.4, -6.4, 2.4, 1.8, .4), w=.48); a.solid(poly([(-2.3, 1.7), (2.3, 1.7), (2.3, -1.6), (1.5, -1.6), (1.5, -.2), (.5, -.2), (.5, -3.0), (-.4, -3.0), (-.4, 0), (-1.4, 0), (-1.4, -.9), (-2.3, -.9)]).buffer(-.12).buffer(.12), gap=0)
-    a.obj(poly([(-6.2, -5.4), (6.2, -5.4), (4.0, -8.4), (-4.0, -8.4)]).buffer(.2).difference(rect(-2.6, -6, 2.6, -5)), w=.44, gap=.1); a.ring(7.4, -6.2, 1.2, .42); a.line([(-3, -9.3), (3, -9.3)], .5)
-
-@spare(19)
-def hotpepper(a):
-    b = smooth([(-3.8, 5.4), (0, 5.8), (4.0, 3.4), (5.4, -1.6), (2.8, -6.0), (-2.8, -8.8)]); w = np.interp(np.linspace(0, 1, len(b)), [0, .15, .45, .8, 1], [1.6, 2.5, 2.4, 1.2, .12]); a.obj(unary_union([LineString(b[k:k + 2]).buffer(w[k]) for k in range(len(b) - 1)]), COL, w=.5)
-    a.line([(1.6, 6.2), (4.4, 4.2), (5.9, 1.0)], .34, COL, True); a.solid(blob([(-5.4, 7.6), (-2.8, 7.8), (-2.2, 5.4), (-3.2, 3.2), (-5.6, 3.6), (-6.2, 5.6)]), gap=.1); a.line([(-5.6, 6.0), (-7.6, 7.2), (-8.0, 9.6)], .7, s=True); a.light(2.0, 2.2, 1.1)
-    for x, y in ((-6.6, -1.6), (-4.0, -1.0), (-1.4, -2.4)): a.curve([(x + .5 * math.sin(k * 1.6), y + k) for k in np.linspace(-3.6, 0, 14)], .32)
-
-@spare(20)
-def ship(a):
-    a.obj(blob([(-8.6, -2.6), (-6.0, -3.2), (6.0, -3.2), (9.2, -1.8), (6.8, -6.6), (-6.4, -6.6)]), w=.5)
-    for x in (-4.8, -1.8, 1.2, 4.2): a.dot(x, -4.8, .5, COL)
-    a.lines([(-3.6, -3.2), (-3.6, 7.6)], [(2.6, -3.2), (2.6, 8.8)], w=.44)
-    for x, y0, y1, w, c in ((-3.6, 2.2, 6.6, 2.5, INK), (-3.6, -2.4, 1.6, 2.9, COL), (2.6, 3.2, 7.8, 2.6, COL), (2.6, -2.4, 2.6, 3.0, INK)): a.obj(poly([(x - w, y0)] + smooth([(x - w, y0), (x - w * .55, (y0 + y1) / 2), (x - w * .8, y1)]) + [(x + w * .8, y1)] + smooth([(x + w * .8, y1), (x + w * 1.2, (y0 + y1) / 2), (x + w, y0)])), c, w=.38, gap=.08)
-    a.solid(poly([(2.8, 8.4), (5.2, 9.2), (2.8, 10)]), gap=0); a.light(2.7, .2, 1.05); a.lines([(5.6, -1.6), (8.8, 3.4)])
-    a.cut(rect(-11, -9, 11, -6.0))
-    for i, y in enumerate((-6.2, -7.6, -9.0)): L = 9.4 - i * 2; a.curve([(x, y + .36 * math.sin(x * 1.3 + i * 1.7)) for x in np.linspace(-L, L, 36)], .36, COL if i == 1 else INK)
-
-@spare(21)
-def shark(a):
-    a.obj(poly(smooth([(-7.8, -8.6), (-6.4, -2.4), (-3.2, 5.0), (0, 9.4), (3.2, 5.0), (6.4, -2.4), (7.8, -8.6)])), w=.5); m = blob([(0, 1.6), (3.6, -1.0), (5.0, -6.6), (0, -8.2), (-5.0, -6.6), (-3.6, -1.0)]); a.cut(rect(-9, -11, 9, -8.2)); a.obj(m, w=.42, gap=0)
-    for k in range(9):
-        t = np.linspace(168, 12, 9)[k]; x, y = 3.9 * math.cos(math.radians(t)), -4.8 + 5.5 * math.sin(math.radians(t)); d = math.atan2(-4.8 - y, -x); a.fill(poly([(x + .75 * math.cos(d + pi / 2), y + .75 * math.sin(d + pi / 2)), (x - .75 * math.cos(d + pi / 2), y - .75 * math.sin(d + pi / 2)), (x + 1.7 * math.cos(d), y + 1.7 * math.sin(d))]))
-    for x in np.linspace(-3.4, 3.4, 6): a.fill(poly([(x - .6, -7.6), (x + .6, -7.6), (x, -6.0)]))
-    a.light(0, -3.4, 1.15); a.ring(0, -3.4, 1.5, .32, COL)
-    for s in (1, -1): a.dot(s * 2.9, 2.4, .48, COL); a.lines([(s * 7.8, 3), (s * 7.8, 6)], [(s * 9.4, 0), (s * 9.4, 3.4)], c=COL)
-
-@spare(22)
-def horseshoe(a):
-    o = LineString([(4.6, -7.4), (5.4, -4.0)] + arc(0, 1.8, 6.4, -28, 208, 50) + [(-5.4, -4.0), (-4.6, -7.4)]); a.obj(o.buffer(1.75, cap_style=2), w=.5)
-    for t in (-10, 20, 50, 130, 160, 190): a.solid(rot(rect(-.32, -.6, .32, .6), t - 90, 0, 0).buffer(0) if False else mv(rot(rect(-.32, -.6, .32, .6), t, 0, 0), *at(0, 1.8, 6.4, t)), COL, gap=0)
-    for s in (1, -1): a.solid(rect(min(s * 3.0, s * 6.4), -8.8, max(s * 3.0, s * 6.4), -7.6, .3), gap=.05)
-    a.light(0, 1.6, 1.15)
-    for k in range(4): a.solid(rot(leaf(0, 3.0, 0, 5.2, 1.7), 45 + 90 * k, 0, 1.6), COL, gap=.05)
-
-@spare(23)
-def bolt(a):
-    a.obj(poly([(2.4, 9.8), (-5.0, -.4), (-.8, -.4), (-2.8, -9.8), (5.4, 1.8), (1.0, 1.8), (4.4, 9.8)]), COL, w=.54); a.light(.1, .7, 1.05)
-    for s in (1, -1):
-        for y, x0, x1 in ((4.4, 6.0, 8.6), (1.8, 7.0, 9.8), (-.8, 6.4, 8.8)): a.line([(s * x0, y * s), (s * x1, y * s)], .36)
-    a.lines([(-6.4, -6.4), (-4.8, -4.8)], [(6.8, 7.8), (5.4, 6.4)])
-
-@spare(24)
-def crossedbones(a):
-    for t in (40, -40): g = unary_union([rect(-6.6, -.75, 6.6, .75), circ(-7.2, 1.0, 1.35), circ(-7.2, -1.0, 1.35), circ(7.2, 1.0, 1.35), circ(7.2, -1.0, 1.35)]).buffer(-.15).buffer(.15); a.obj(rot(g, t), w=.46, gap=.2)
-    a.cut(circ(0, 0, 2.9)); a.obj(circ(0, 0, 2.7), COL, w=.48, gap=0); a.light(0, 0, 1.25)
-    a.sky((0, 7.4), (0, 5.4), (0, -7.4), (0, -5.4), c=COL)
-
-@spare(25)
-def cat(a):
-    a.obj(crescent(1.0, 1.2, 8.4, 3.6, .84, 30), COL, w=.44)
-    b = blob([(-3.8, 4.2), (-1.2, 4.0), (.4, 1.0), (1.4, -2.6), (.6, -7.2), (-5.4, -7.2), (-5.4, -3.0), (-4.6, .6)]); b = b.union(blob([(-5.4, 6.0), (-2.6, 7.0), (0, 6.0), (.2, 3.6), (-2.6, 2.2), (-5.6, 3.6)])).union(poly([(-5.4, 5.0), (-5.5, 9.0), (-3.0, 6.6)])).union(poly([(.1, 5.0), (.2, 9.0), (-2.3, 6.6)])); a.solid(b, gap=.3)
-    a.line([(.2, -6.8), (3.8, -6.4), (4.6, -3.4), (3.0, -2.4)], .8, s=True)
-    for x in (-4.0, -1.3): a.cut(ell(x, 4.7, .62, .8)); a.fill(ell(x, 4.7, .22, .6), COL)
-    a.light(4.4, 3.2, 1.1); a.line([(-8, -7.6), (7, -7.6)], .5)
-
-@spare(26)
-def frog(a):
-    b = blob([(0, 4.4), (6.0, 3.4), (8.2, -.6), (6.0, -4.6), (0, -6.0), (-6.0, -4.6), (-8.2, -.6), (-6.0, 3.4)]); 
-    for s in (1, -1): a.obj(circ(s * 4.4, 4.8, 2.6), w=.48); a.fill(ell(s * 4.4, 5.0, 1.5, .62), COL)
-    a.obj(b, w=.5, gap=0); a.fill(rect(-1.5, 4.0, 1.5, 4.6)) if False else None
-    for s in (1, -1): a.cut(ell(s * 4.4, 4.4, 1.7, 1.2)); a.fill(ell(s * 4.4, 4.9, 1.4, .6), COL); a.dot(s * 1.0, 1.0 + .6, .24)
-    a.curve([(-6.4, -.8), (-3.4, -2.6), (0, -3.1), (3.4, -2.6), (6.4, -.8)], .42); a.light(0, 7.4, 1.05) if False else None
-    a.line([(0, -2.9), (.6, -6.4), (-1.6, -8.8)], .9, COL, True); a.light(0, -.4, 1.0)
-    for s in (1, -1): a.dots([(s * 5.6, 1.2), (s * 4.4, .2), (s * 6.4, -.2)], .3, COL)
-
-@spare(27)
-def scarab(a):
-    a.obj(ell(0, 7.6, 2.5, 2.3), COL, w=.44); a.light(0, 7.8, 1.05)
-    for s in (1, -1):
-        for p in ([(2.4, 2.4), (5.4, 4.2), (5.2, 7.2)], [(3.6, -1.6), (7.0, -1.4), (8.2, -3.6)], [(3.0, -4.6), (5.8, -6.4), (5.4, -9.0)]): a.line([(s * x, y) for x, y in p], .5)
-    a.obj(blob([(0, 5.0), (2.6, 3.8), (3.0, 2.0), (-3.0, 2.0), (-2.6, 3.8)]), w=.46, gap=.1)
-    b = blob([(0, 2.0), (3.8, .8), (4.4, -3.2), (2.2, -7.4), (0, -8.4), (-2.2, -7.4), (-4.4, -3.2), (-3.8, .8)]); a.obj(b, w=.5, gap=.1); a.line([(0, 1.6), (0, -8.0)], .34)
-    for s in (1, -1):
-        for x in (1.5, 2.9): a.inside(b.buffer(-.9), ln([(s * x * .8, 2), (s * x, -3), (s * x * .6, -8)], .3, True), COL)
-
-@spare(28)
-def dragonclaw(a):
-    """a serpent dragon's head"""
-    a.obj(blob([(-8.8, .6), (-7.4, 3.0), (-3.6, 3.4), (-1.6, 5.8), (2.0, 6.0), (5.4, 3.2), (6.8, -1.6), (5.6, -8.6), (1.4, -8.6), (.8, -4.4), (-1.4, -2.2), (-5.6, -1.4)]), w=.5)
-    for p in ([(1.2, 6.0), (5.2, 9.6), (3.6, 5.0)], [(4.0, 4.4), (8.4, 6.2), (5.8, 2.6)], [(5.9, 1.8), (9.6, 1.6), (6.7, -.8)], [(6.6, -2.4), (9.4, -4.4), (6.4, -5.0)]): a.solid(poly(p), COL, gap=.05)
-    a.solid(leaf(-3.2, 2.0, -.2, 3.2, 1.2), COL, gap=0); a.dot(-7.6, 1.4, .35); a.curve([(-8.4, -.2), (-4.6, .2), (-1.8, -.6)], .3)
-    for x in (-7.0, -5.6, -4.2): a.fill(poly([(x - .4, -.1), (x + .5, 0), (x, -1.1)]))
-    a.light(2.8, .8, 1.1)
-    for y in (-3.6, -5.4, -7.2): a.line([(1.6, y), (3.2, y - .5)], .28)
-    a.curve([(-9.4, -2.4), (-7.2, -3.6), (-7.4, -5.6), (-4.6, -6.6), (-4.8, -8.8)], .46, COL); a.curve([(-9.8, -4.8), (-8.8, -6.4), (-7.4, -8.2)], .38, COL)
-
-@spare(29)
-def bow(a):
-    T = lambda g: rot(g, -45); L = lambda p, w=.4, c=INK: a.fill(T(ln(p, w)), c)
-    a.fill(T(ln([(-6.6, -1.0), (-6.0, 2.0), (-2.6, 4.4), (0, 4.8), (2.6, 4.4), (6.0, 2.0), (6.6, -1.0), (7.6, -1.4)], .85, True)).union(T(ln([(-6.6, -1.0), (-7.6, -1.4)], .7)))); L([(-6.6, -1.0), (0, -6.0), (6.6, -1.0)], .24)
-    a.cut(T(ln([(0, -7), (0, 9)], .9))); L([(0, -8.6), (0, 7.4)], .4); a.solid(T(poly([(0, 10), (1.6, 6.8), (0, 7.5), (-1.6, 6.8)])), COL, gap=0)
-    for y in (-6.6, -7.6, -8.6): L([(-1.3, y - 1.0), (0, y), (1.3, y - 1.0)], .34, COL)
-    c = T(Point(0, 0)); a.light(c.x, c.y, 1.1); a.ring(c.x, c.y, 1.6, .3, COL)
-
-@spare(30)
-def sunface(a):
-    for k in range(16): t = 22.5 * k; a.obj(rot(poly([(-1.3, 5.4), (1.3, 5.4), (0, 9.8 if k % 2 == 0 else 8.4)]), t), COL if k % 2 == 0 else INK, w=.4, gap=.05)
-    a.obj(circ(0, 0, 5.4), w=.5, gap=.1)
-    for s in (1, -1): a.line(arc(s * 2.1, .2, 1.1, 200, 340, 12), .38); a.line(arc(s * 2.1, 1.0, 1.4, 40, 140, 12), .32); a.dot(s * 3.6, -1.2, .5, COL)
-    a.lines([(0, .4), (0, -1.0)], w=.3); a.line(arc(0, -1.6, 1.9, 205, 335, 14), .42); a.light(0, 3.0, 1.05)
-
-@spare(31)
-def openhand(a):
-    f = unary_union([ln([(-2.3, -1), (-2.5, 6.0)], 2.0), ln([(0, -1), (0, 7.8)], 2.0), ln([(2.3, -1), (2.5, 6.0)], 2.0), blob([(-3.2, .4), (-5.4, 2.4), (-6.8, 1.4), (-5.2, -3.0), (-3.4, -5.6), (-3.2, -2)]), blob([(3.2, .4), (5.4, 2.4), (6.8, 1.4), (5.2, -3.0), (3.4, -5.6), (3.2, -2)]), blob([(-3.3, 1.2), (3.3, 1.2), (3.8, -4.4), (0, -7.4), (-3.8, -4.4)])]); a.obj(f, w=.5)
-    for x, y in ((-1.2, 1.0), (1.2, 1.0)): a.line([(x, y), (x, 5.4)], .3)
-    a.obj(leaf(-3.0, -2.4, 3.0, -2.4, 3.3), COL, w=.44, gap=.1); a.light(0, -2.4, 1.05)
-    for x, y in ((-2.5, 6.0), (0, 7.8), (2.5, 6.0)): a.dot(x, y, .42, COL)
-    a.lines([(-1.6, -8.4), (-2.2, -9.8)], [(0, -8.6), (0, -10)], [(1.6, -8.4), (2.2, -9.8)], c=COL)
-
-@spare(32)
-def feather(a):
-    f = blob([(0, 9.8), (3.8, 7.8), (4.6, 3.6), (2.8, -1.6), (0, -5.2), (-2.8, -1.6), (-4.6, 3.6), (-3.8, 7.8)]); T = lambda g: rot(g, -16); a.obj(T(f), w=.48)
-    for k in range(5): y = -3.2 + k * 1.35; [a.fill(T(ln([(0, y), (s * (1.2 + k * .42), y + 1.6)], .28))) for s in (1, -1)]
-    a.fill(T(ln([(0, 3.0), (0, -9.8)], .44)))
-    c = T(Point(0, 5.2)); a.solid(T(ell(0, 5.2, 2.7, 3.2)), COL, gap=.2); a.cut(T(ell(0, 5.2, 2.1, 2.6)).difference(T(ell(0, 5.1, 1.8, 2.0)))); a.light(c.x, c.y, 1.25)
-    a.sky((-6.8, 6.6), (-5.6, 8.4), (6.6, -3.0), (5.2, -5.4), (-6.2, -3.6))
-
-@spare(33)
-def tree(a):
-    a.fill(poly(smooth([(-1.0, 2.0), (-1.2, -2.6), (-3.4, -5.4)]) + [(0, -4.4)] + smooth([(3.4, -5.4), (1.2, -2.6), (1.0, 2.0)])))
-    for s in (1, -1):
-        a.line([(0, -1.4), (s * 3.2, 1.6), (s * 5.4, 2.0)], .6, s=True); a.line([(0, .6), (s * 2.0, 4.0), (s * 4.0, 5.2)], .55, s=True); a.line([(0, 2.4), (s * .9, 5.4), (s * 1.6, 7.6)], .5, s=True)
-        for p in ([(0, -4.6), (4.0, -6.2), (7.2, -5.8)], [(0, -4.6), (2.4, -7.4), (5.0, -8.8)], [(0, -4.6), (.7, -7.4), (1.3, -9.8)]): a.line([(s * x, y) for x, y in p], .42, s=True)
-    for i, (x, y) in enumerate(((5.8, 2.0), (7.2, 3.4), (7.2, .8), (4.4, 5.4), (6.0, 6.0), (4.8, 7.4), (1.8, 8.0), (3.4, 8.8), (4.0, 3.2), (2.6, 5.9))):
-        for s in (1, -1): a.solid(leaf(s * x, y - .7, s * (x + .5), y + 1.2, 1.1), COL if i % 2 == 0 else INK, gap=.05)
-    a.solid(leaf(0, 7.8, 0, 9.9, 1.2), gap=0); a.light(0, 3.4, 1.1)
-
-@spare(34)
-def chalice(a):
-    a.obj(poly(smooth([(-5.0, 5.4), (-4.6, 1.2), (-1.0, -2.0)]) + smooth([(1.0, -2.0), (4.6, 1.2), (5.0, 5.4)])), w=.5); a.obj(ell(0, 5.4, 5.1, 1.2), COL, w=.44, gap=0); a.obj(poly([(-.7, -2), (.7, -2), (.8, -6.6), (-.8, -6.6)]), w=.36, gap=0); a.solid(ell(0, -3.8, 1.6, .9), COL, gap=.1); a.obj(poly(smooth([(-.8, -6.2), (-1.6, -7.4), (-4.2, -8.6)]) + smooth([(4.2, -8.6), (1.6, -7.4), (.8, -6.2)])), w=.46, gap=0)
-    a.light(0, 1.6, 1.15); a.rays(0, 1.6, 1.6, 2.3, 8, w=.26, c=COL)
-    for s in (1, -1): a.line([(s * 4.9, 4.4), (s * 7.4, 3.6), (s * 6.6, .8), (s * 3.8, .2)], .42, s=True)
-    a.dots([(-1.8, 7.8), (.4, 9.0), (2.0, 7.6)], .4, COL)
-
-@spare(35)
-def lantern(a):
-    a.line(arc(0, 6.2, 3.4, 10, 170, 24), .5); a.solid(poly([(-4.0, 4.6), (4.0, 4.6), (2.0, 6.8), (-2.0, 6.8)]), gap=.08); a.obj(poly([(-4.0, 4.2), (4.0, 4.2), (4.8, -5.4), (-4.8, -5.4)]), w=.5, gap=0); a.solid(rect(-5.6, -7.2, 5.6, -5.6, .4), gap=.05)
-    for x in (-2.4, 2.4): a.line([(x * .9, 4.2), (x * 1.1, -5.4)], .28)
-    f = blob([(0, 3.0), (1.3, .6), (1.7, -1.8), (0, -3.6), (-1.7, -1.8), (-1.3, .6)]); a.cut(f, .1); a.obj(f, COL, w=.44, gap=.1); a.light(0, -1.4, 1.0)
-    for s in (1, -1): a.lines([(s * 6.2, 1.8), (s * 8.8, 3.0)], [(s * 6.4, -.6), (s * 9.4, -.6)], [(s * 6.2, -3.0), (s * 8.8, -4.2)], c=COL)
-
-@spare(36)
-def padlock(a):
-    a.fill(LineString([(-3.6, 1), (-3.6, 4.6)] + arc(0, 4.6, 3.6, 180, 0, 30) + [(3.6, 1)]).buffer(.95, cap_style=2).difference(LineString([(-3.6, 1), (-3.6, 4.6)] + arc(0, 4.6, 3.6, 180, 0, 30) + [(3.6, 1)]).buffer(.5, cap_style=2)))
-    a.obj(rect(-6.4, -8.4, 6.4, 1.8, 1.2), w=.5); a.light(0, -2.0, 1.15); a.ring(0, -2.0, 1.55, .4, COL); a.fill(poly([(-.55, -3.6), (.55, -3.6), (1.0, -6.4), (-1.0, -6.4)]), COL); a.dots([(-5.0, .4), (5.0, .4), (-5.0, -7.0), (5.0, -7.0)], .34)
-    for s in (1, -1): a.lines([(s * 7.8, -.6), (s * 9.6, .2)], [(s * 7.8, -3.4), (s * 9.8, -3.4)], [(s * 7.8, -6.2), (s * 9.6, -7.0)], c=COL)
-
-@spare(37)
-def bomb(a):
-    a.obj(circ(-1.2, -2.4, 6.4), w=.54); a.solid(rot(rect(1.6, 3.0, 5.0, 5.0, .2), -40, 3.3, 4.0), gap=.08); a.line([(4.0, 5.0), (5.4, 7.2), (7.4, 6.4)], .4, s=True)
-    a.light(8.0, 6.2, .95) if False else None
-    a.rays(7.8, 6.6, .9, 2.4, 8, c=COL, r2=1.7); a.line(arc(-1.2, -2.4, 4.8, 120, 175, 14), .4)
-    a.light(-1.2, -2.4, 1.15); a.ring(-1.2, -2.4, 2.0, .34, COL)
-    for t in (0, 90, 180, 270): a.line([at(-1.2, -2.4, 1.6, t), at(-1.2, -2.4, 3.2, t)], .34, COL)
-
-@spare(38)
-def trident(a):
-    a.line([(0, -9.8), (0, 5.4)], .7); a.solid(poly([(0, 10), (1.5, 6.4), (.4, 7.0), (.4, 5), (-.4, 5), (-.4, 7.0), (-1.5, 6.4)]), COL, gap=0)
-    for s in (1, -1): a.line([(0, .6), (s * 3.6, 1.2), (s * 4.6, 5.0)], .7, s=True); a.solid(poly([(s * 4.8, 9.2), (s * 6.2, 5.4), (s * 5.0, 6.0), (s * 4.9, 4.4), (s * 4.1, 4.5), (s * 4.3, 6.1), (s * 3.2, 5.7)]), COL, gap=0)
-    a.light(0, .2, 1.1); a.ring(0, .2, 1.55, .36)
-    for s in (1, -1):
-        q = [(s * 1.4, -9.0), (s * -1.6, -7.2), (s * 1.6, -5.2), (s * -1.0, -3.4)]
-    a.cut(ln([(2.2, -9.0), (-2.2, -7.0), (2.2, -4.8), (-2.0, -2.8)], .7, True)); a.line([(2.2, -9.0), (-2.2, -7.0), (2.2, -4.8), (-2.0, -2.8)], .42, COL, True)
-    for s in (1, -1): a.curve([(s * (5.0 + .3 * math.sin(k * 2)), -8 + k) for k in np.linspace(0, 5.4, 14)], .32)
-
-@spare(39)
-def telescope(a):
-    T = lambda g: rot(g, 32, 0, 1)
-    a.lines([(0, 0), (-4.4, -9.2)], [(0, 0), (4.4, -9.2)], [(0, 0), (0, -9.0)], w=.5); a.solid(circ(0, -.2, .9), gap=.1)
-    a.obj(T(rect(2.2, -.6, 8.2, 3.4, .3)), w=.5, gap=.1); a.solid(T(rect(8.0, -1.0, 9.0, 3.8, .2)), gap=.06); a.obj(T(rect(-3.4, 0, 2.4, 2.8, .2)), COL, w=.44, gap=.1); a.obj(T(rect(-7.0, .5, -3.2, 2.3, .2)), w=.42, gap=.1)
-    a.light(-5.2, 6.2, 1.05); a.spark(-5.2, 6.2, 2.6, .28, COL); a.cut(circ(-5.2, 6.2, 1.1)); a.sky((-1.6, 8.6), (-7.8, 3.0), (7.4, -1.6), (-8.4, 9.0), (6.4, -4.4))
-
-@spare(40)
-def alien(a):
-    h = blob([(0, 9.0), (4.8, 7.6), (6.6, 3.2), (4.6, -2.0), (1.6, -6.8), (-1.6, -6.8), (-4.6, -2.0), (-6.6, 3.2), (-4.8, 7.6)]); a.obj(h, w=.52)
-    for s in (1, -1): a.solid(blob([(s * .9, .6), (s * 2.4, 3.2), (s * 5.0, 3.8), (s * 5.0, 1.6), (s * 3.2, -.8), (s * 1.2, -1.0)]), COL, gap=0); a.fill(leaf(s * .3, -3.0, s * .5, -2.0, .3))
-    a.line([(-1.1, -4.6), (1.1, -4.6)], .32); a.light(0, 6.0, 1.05)
-    for s in (1, -1): a.line([(s * 7.6, 7.6), (s * 8.8, 8.6)], .34); a.line([(s * 8.2, 4.6), (s * 9.8, 4.8)], .34)
-    a.lines([(-2.6, -8.0), (-5.6, -9.4)], [(2.6, -8.0), (5.6, -9.4)], w=.44)
-
-@spare(41)
-def astronaut(a):
-    a.obj(circ(0, 1.6, 7.4), w=.52); a.obj(rect(-5.6, -1.8, 5.6, 5.4, 3.2), COL, w=.48, gap=0); a.line(arc(-1.6, 2.4, 2.9, 110, 165, 12), .4, COL); a.light(1.4, 1.4, 1.15); a.sky((-2.6, .2), (4.0, 3.4))
-    for s in (1, -1): a.solid(rect(min(s * 7.2, s * 9.0), -.4, max(s * 7.2, s * 9.0), 3.6, .6), gap=.08)
-    a.obj(poly([(-5.6, -5.6), (5.6, -5.6), (7.4, -9.4), (-7.4, -9.4)]).buffer(.2), w=.46, gap=.1); a.dots([(-2.4, -7.6), (0, -7.6), (2.4, -7.6)], .5, COL); a.line([(8.2, 3.8), (8.2, 8.6)], .34); a.dot(8.2, 9.0, .5, COL)
-
-@spare(42)
-def helix(a):
-    w = pi / 5.4
-    f = lambda t, s: 3.9 * s * math.sin(t * w)
-    for t in np.arange(-9.0, 9.1, 1.2):
-        if abs(f(t, 1)) > 1.2: a.line([(f(t, 1), t), (f(t, -1), t)], .3, COL if round((t + 9) / 1.2) % 2 else INK)
-    def strand(s, y0, y1): return [(f(t, s), t) for t in np.linspace(y0, y1, max(2, int((y1 - y0) * 8)))]
-    a.line(strand(-1, -9.6, 9.6), .84, COL); a.cut(ln(strand(1, -9.6, 9.6), 1.4)); a.line(strand(1, -9.6, 9.6), .84)
-    for k in (-1, 1): y = 5.4 * k; a.cut(ln(strand(-1, y - 1.0, y + 1.0), 1.4)); a.line(strand(-1, y - 1.5, y + 1.5), .84, COL)
-    a.light(0, 0, 1.2)
-
-@spare(43)
-def viking(a):
-    for s in (1, -1): a.obj(blob([(s * 5.0, 3.0), (s * 7.6, 3.6), (s * 8.4, 6.0), (s * 7.6, 9.6), (s * 10.0, 6.4), (s * 9.6, 2.4), (s * 7.4, .4), (s * 5.4, .4)]), COL, w=.46)
-    a.obj(poly(arc(0, .6, 5.9, 0, 180, 40, 7.4)), w=.5, gap=.1); a.obj(rect(-1.0, .6, 1.0, 7.8), w=.36, gap=0); a.obj(rect(-6.6, -1.0, 6.6, 1.2, .3), w=.46, gap=.08)
-    a.dots([(-5.2, .1), (-2.8, .1), (2.8, .1), (5.2, .1)], .38, COL); a.light(0, .1, 1.1)
-    for s in (1, -1): a.solid(poly([(s * 6.2, -1.3), (s * 3.0, -1.3), (s * 3.6, -5.4), (s * 5.4, -6.8)]), gap=.05)
-    a.solid(poly([(-.8, -1.4), (.8, -1.4), (.5, -5.0), (-.5, -5.0)]), gap=.05)
-    for x in (-2.0, 0, 2.0): a.curve([(x, -6.0), (x * .8 + .3, -7.6), (x * .5, -9.4)], .4, COL)
-
-@spare(44)
-def whale(a):
-    b = blob([(-8.4, .6), (-5.6, 3.8), (-1.0, 3.6), (3.0, .6), (6.0, .6), (7.4, 3.6), (8.2, .4), (6.0, -2.6), (2.0, -4.2), (-5.0, -4.2), (-8.0, -2.2)]); a.obj(b, w=.52); a.obj(blob([(7.2, 3.0), (4.6, 5.2), (5.6, 6.8), (7.6, 5.4), (9.8, 6.8), (10, 5.0)]), w=.46, gap=.05)
-    for k in (.0, .9, 1.8): a.inside(b.buffer(-.7), ln([(-9, -1.4 - k), (-5, -1.8 - k * .9), (-1.0, -1.0 - k)], .28, True), COL)
-    a.dot(-4.8, .8, .4); a.obj(leaf(-1.6, -2.6, 2.2, -6.4, 2.0), w=.42, gap=.1)
-    a.light(-3.2, 6.4, 1.05); a.line([(-3.2, 4.2), (-3.2, 5.0)], .4, COL)
-    for s in (1, -1): a.line([(-3.2 + s * 1.2, 7.4), (-3.2 + s * 2.6, 8.6), (-3.2 + s * 3.8, 7.0)], .44, COL, True)
-    a.curve([(x, -7.6 + .36 * math.sin(x * 1.3)) for x in np.linspace(-8.6, 8.6, 34)], .38); a.curve([(x, -9.0 + .36 * math.sin(x * 1.3 + 1.6)) for x in np.linspace(-6, 6, 28)], .38, COL)
-
-@spare(45)
-def turtle(a):
-    for s in (1, -1): a.obj(leaf(s * 3.0, 3.0, s * 8.4, 7.6, 2.8), w=.46); a.obj(leaf(s * 3.0, -4.0, s * 6.8, -8.0, 2.4), w=.46)
-    a.obj(ell(0, 7.6, 1.8, 2.3), w=.46); a.dots([(-.8, 8.2), (.8, 8.2)], .26); a.solid(poly([(-.6, -6.6), (.6, -6.6), (0, -9.2)]), gap=0)
-    b = ell(0, -.4, 5.6, 6.6); a.obj(b, w=.52, gap=.12); i = b.buffer(-.75)
-    h = ngon(0, -.4, 2.7, 6); a.obj(h, COL, w=.44, gap=0)
-    for k in range(6): a.inside(i, ln([at(0, -.4, 2.7, 60 * k + 30), at(0, -.4, 8, 60 * k + 30)], .4), COL)
-    a.light(0, -.4, 1.15)
-
-@spare(46)
-def teapotgenie(a):
-    """a genie's lamp"""
-    a.obj(blob([(-9.4, 1.2), (-6.4, -.4), (-3.4, 1.2), (2.6, 1.2), (5.2, -.8), (3.4, -4.4), (-1.0, -5.4), (-4.4, -3.8), (-7.0, -.8)]), w=.5); a.obj(poly(smooth([(-3.0, 1.4), (-2.0, 2.8), (0, 3.2), (2.0, 2.8), (2.6, 1.4)])), w=.42, gap=0); a.dot(0, 3.9, .55, COL)
-    a.line([(4.6, .4), (7.6, 1.4), (8.0, -1.6), (4.4, -2.6)], .6, s=True); a.solid(poly([(-2.0, -5.4), (1.0, -5.4), (2.4, -7.2), (-3.4, -7.2)]), gap=0); a.solid(rect(-4.4, -8.4, 3.4, -7.3, .3), gap=.08)
-    a.light(-.4, -1.6, 1.1); a.line([(-9.0, 2.2), (-9.4, 4.6), (-6.0, 5.6), (-5.6, 8.0), (-1.4, 8.8), (1.4, 7.2), (4.2, 9.0)], .5, COL, True); a.line([(-7.8, 2.4), (-7.4, 4.0), (-3.6, 4.6), (-3.0, 6.4), (.4, 6.4)], .34, COL, True); a.sky((6.4, 5.8), (4.4, 4.0), (8.4, 8.0))
-
-@spare(47)
-def fox(a):
-    f = poly([(-7.6, 9.2), (-3.4, 4.8), (3.4, 4.8), (7.6, 9.2), (7.4, 1.6), (0, -8.4), (-7.4, 1.6)]).buffer(-.25).buffer(.25); a.obj(f, w=.52)
-    for s in (1, -1): a.solid(poly([(s * 6.5, 7.0), (s * 4.4, 4.8), (s * 6.4, 3.0)]), COL, gap=0); a.solid(poly([(s * 6.5, 1.3), (s * 3.4, .2), (s * .8, -6.4)]), COL, gap=0); a.solid(leaf(s * 1.6, .9, s * 3.8, 2.2, .95), gap=0)
-    a.solid(circ(0, -6.8, 1.0), gap=.1); a.light(0, 3.0, 1.05); a.line([(0, 1.0), (0, -4.6)], .28)
-
-@spare(48)
-def wingedwheel(a):
-    for s in (1, -1):
-        for i, (x, y, w) in enumerate(((9.8, 6.4, 2.0), (9.6, 3.8, 1.9), (8.8, 1.4, 1.8), (7.6, -.8, 1.6))): a.obj(leaf(s * 2.4, -.4 - i * .7, s * x, y, w, .6), COL if i % 2 == 0 else INK, w=.38)
-    a.obj(circ(0, -2.0, 5.2), w=.62, gap=.15); a.ring(0, -2.0, 3.8, .3)
-    for k in range(8): a.line([at(0, -2.0, 1.5, 45 * k), at(0, -2.0, 3.8, 45 * k)], .32)
-    a.light(0, -2.0, 1.15); a.solid(star(0, 7.0, 2.0, .85), gap=0); a.lines([(-4, -8.6), (4, -8.6)], [(-2, -9.8), (2, -9.8)])
-
-@spare(49)
-def spider(a):
-    a.line([(0, 10), (0, 4)], .3)
-    for s in (1, -1):
-        for p in ([(1.2, 2.6), (4.6, 6.4), (6.6, 2.6)], [(1.6, 1.8), (6.2, 3.0), (8.8, -1.6)], [(1.6, .8), (6.0, -.8), (7.6, -6.0)], [(1.2, .2), (4.0, -3.2), (4.2, -8.8)]): a.line([(s * x, y) for x, y in p], .44)
-    a.obj(circ(0, 1.8, 2.0), w=.48, gap=.12); a.obj(ell(0, -3.6, 3.2, 3.9), COL, w=.52, gap=.12); a.dots([(-.7, 2.5), (.7, 2.5)], .3, COL); a.light(0, -3.6, 1.1); a.fill(poly([(-1.1, -5.2), (1.1, -5.2), (0, -6.6)]), COL)
+@art("whammy")
+def _(a):   # dive and climb
+    for i in range(7): a.fill(taper(par(lambda t: (-6.0 + 11.6 * t - i * .0 + i * .22, -8.6 + i * .75 + (17 - i * 1.7) * t ** (2.6 - i * .1)), 0, 1, 60), .22, .95), B if i % 2 == 0 else S)
+@art("laserwhammy")
+def _(a):   # a beam bent upward
+    for i, d in enumerate(span(100, 20, 7)): a.fill(taper([(-5.4, -7.5), at(-5.4, -7.5, 15.5 - abs(i - 2) * 1.2, d)], .15, .85), B if i % 2 == 0 else S)
+    ringg(a, -5.4, -7.5, 1.3, .4); 
+@art("autowah")
+def _(a):   # the peak sweeping on its own
+    for i in range(6): k = i / 5; a.line(fn(lambda x: -8.2 + i * 2.2 + (4.2 + 1.4 * sin(k * pi)) * bell(x + 4.0 - 8 * k, 1.35)), .5, B if i % 2 == 0 else S)
+@art("talkbox")
+def _(a):   # lips, talking
+    up = lambda x, k: k * (1 - (x / 7.2) ** 2) - 1.1 * k / 3.4 * bell(x, 1.1)
+    for k, c in ((4.6, B), (3.3, S), (2.0, B)):
+        a.line(fn(lambda x: up(x, k), -7.1, 7.1), .55, c); a.line(fn(lambda x: -k * 1.12 * (1 - (x / 7.2) ** 2), -7.1, 7.1), .55, c)
+    for x in span(-3.4, 3.4, 7): h = .95 * (1 - (x / 5.4) ** 2); bar(a, x, -h, h, .4)
 
 
 def draw(name):
@@ -1415,8 +948,7 @@ def sheet(path, names, cols=8, cell=300):
     for i, n in enumerate(names):
         a = draw(n); k = (cell - 24) / 20.4
         ink, col = raster(a, k, (-10.2, -10.2, 10.2, 10.2), 2)
-        im = Image.new("RGB", ink.size, (17, 17, 19)); im.paste((205, 205, 200), (0, 0), ink); im.paste(hues[i % 6], (0, 0), col)
-        if a.led: d = ImageDraw.Draw(im); x, y = (a.led[0] + 10.2) * k, (10.2 - a.led[1]) * k; r = .95 * k; d.ellipse((x - r, y - r, x + r, y + r), fill=hues[i % 6], outline=(255, 255, 255), width=2)
+        im = Image.new("RGB", ink.size, (17, 17, 19)); h = hues[i % 6]; im.paste(tuple(v * 45 // 100 for v in h), (0, 0), ink); im.paste(hues[i % 6], (0, 0), col)
         x, y = i % cols * cell + 12, i // cols * (cell + 18) + 16; c.paste(im, (x, y)); ImageDraw.Draw(c).text((x, y - 14), n, fill=(150, 150, 150))
     c.save(path)
 

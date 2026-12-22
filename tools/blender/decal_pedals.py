@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The pedals (owner, 2026-12-22): dark neutral enclosures, each with a decal of its own in bold lines, bone and one
-colour (pedal_art.py), the colour, the knobs' pointers and the dots round them lit while the block is on. The shapes are
+"""The pedals (owner, 2026-12-22): dark enclosures in eleven finishes (pedal_finishes.py), each with a glyph of its own in
+a colour of its own (pedal_art.py, palette()), the glyph, the knobs' pointers and the dots round them lit while the block
+is on. The shapes are
 the alien pedals' before them: stompboxes of four kinds, square DI boxes, treadles, slider EQs and a rack unit.
 Units: cm; x right, z up, the face toward -y.
 
@@ -11,8 +12,8 @@ Units: cm; x right, z up, the face toward -y.
 
 An image is the pedal unlit, with no knob pointers and no names (the plugin prints those). Beside it go "-pointer" (a knob's
 pointer, or an EQ's slider cap), "-glow" (what the LED adds) and "-lights" (what everything else lit adds), the last two
-divided by the LED's colour, which the plugin multiplies back; and a treadle's rocking frames. The colour in a treadle's
-decal is always lit, since it moves with the board. Needs bpy, Pillow, NumPy, SciPy, Shapely and fontTools.
+divided by the LED's colour, which the plugin multiplies back; and a treadle's rocking frames. The
+boards of treadles have no glyph. Needs bpy, Pillow, NumPy, SciPy, Shapely and fontTools.
 """
 import argparse
 import json
@@ -31,6 +32,7 @@ from PIL import Image, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pedal_art  # noqa: E402
+import pedal_finishes  # noqa: E402
 import render_amp as ra  # noqa: E402
 
 pi = math.pi
@@ -38,71 +40,63 @@ ROOT = ra.ROOT
 
 # ---- the pedals ------------------------------------------------------------------------------------------------------
 
-# LED colours; the light a colour throws is worked out from it (light_of())
-HUES = dict(blue="3aa8ff", lime="b4f03c", violet="a070ff", orange="ff8a2c", pink="ff4f9a", teal="2fe6c0", red="ff3b3b",
-            gold="ffc23a", ice="9fe4ff", magenta="e65cff", green="4fe66a", cobalt="4f74ff")
-
-# every block type's pedal, apedal-<n> by its place here (never reorder): shape, knobs, colour
+# every block type's pedal, apedal-<n> by its place here (never reorder): shape and knobs; the colours are palette()'s
 TYPES = [r.split() for r in """
-studiodi di 3 red|valvedi di 2 orange|optodi ditall 3 gold|hifipreamp diwide 7 violet|tubepreamp di 5 orange
-britishpreamp diwide 7 magenta|driverdi diwide 6 red|dualdrive ditall 7 blue|moderndrive diwide 9 lime|crossoverdrive di 6 gold
-boost compact 2 orange|overdrive compact 3 orange|distortion wedge 3 red|fuzz compact 2 magenta|gatedfuzz compact 3 green
-envdrive barrow 3 red|bitcrusher compact 3 lime|jawari compact 3 gold|compressor compact 3 blue|diodebridge compact 3 ice
-consolecomp wedge 3 red|optoleveler compact 3 violet|optostomp compact 2 gold|fetlimiter compact 3 red|squashcomp compact 2 orange
-gate compact 3 cobalt|humeliminator compact 2 teal|volume volume 0 lime|swell compact 2 blue|killswitch compact 3 red
-eq.graphic compact 3 gold|eq.parametric compact 3 teal|acoustic wedge 3 gold|chorus wedge 3 blue|flanger compact 3 violet
-phaser compact 1 orange|barberpole compact 3 red|modsweeper compact 3 magenta|tremolo wedge 3 teal|rotary compact 3 gold
-doubler wedge 3 pink|ringmod compact 3 orange|warble compact 3 gold|slicer compact 3 lime|swarm wedge 3 gold
-chaosmod compact 3 magenta|reverb compact 3 violet|reverb.spring compact 3 lime|shimmer compact 3 ice|freeze compact 2 ice
-bloomreverb compact 3 pink|gatedreverb compact 3 red|sympathetic compact 3 violet|delay compact 3 blue|doppelganger barrow 3 teal
-tapeecho compact 3 blue|duckdelay compact 3 gold|reversedelay compact 3 orange|pitchdelay barrow 3 ice|beatrepeat compact 3 pink
-graincloud compact 3 violet|tapestop compact 2 pink|bouncedelay compact 3 lime|patterndelay compact 3 teal|looper barrow 2 green
-octave compact 2 violet|polyoctave compact 3 cobalt|pitch compact 3 red|whammy sidetreadle 2 orange|laserwhammy sidetreadle 3 lime
-harmonizer compact 3 gold|strum compact 3 teal|hardtune compact 3 blue|detune compact 3 magenta|retune compact 2 cobalt
-sustainer wedge 3 orange|arpeggiator compact 3 lime|organ compact 3 violet|synth compact 3 green|supersaw compact 3 red
-fmsynth compact 3 teal|foldsynth compact 3 pink|acidsynth compact 3 lime|stringsynth compact 3 ice|chipsynth compact 2 red
-theremin compact 2 violet|synclead compact 3 orange|pdsynth compact 3 magenta|wavetable compact 3 teal|subbass compact 3 gold
-laser barrow 3 red|drone barrow 3 violet|harmonicpainter compact 3 pink|trumpet wedge 3 gold|violin compact 3 orange
-piano barrow 3 blue|drumtrigger compact 3 red|fart wedge 3 lime|midiout compact 3 green|filter wedge 3 orange
-robotfilter compact 3 red|wah treadle 0 cobalt|autowah sidetreadle 3 green|talkbox sidetreadle 3 pink|sampler compact 3 orange
-eq.graphic10 eq10 3 green|eq.graphic15 rack 3 red|singlecoil compact 3 blue
+studiodi di 3|valvedi di 2|optodi ditall 3|hifipreamp diwide 7|tubepreamp di 5
+britishpreamp diwide 7|driverdi diwide 6|dualdrive ditall 7|moderndrive diwide 9|crossoverdrive di 6
+boost compact 2|overdrive compact 3|distortion wedge 3|fuzz compact 2|gatedfuzz compact 3
+envdrive barrow 3|bitcrusher compact 3|jawari compact 3|compressor compact 3|diodebridge compact 3
+consolecomp wedge 3|optoleveler compact 3|optostomp compact 2|fetlimiter compact 3|squashcomp compact 2
+gate compact 3|humeliminator compact 2|volume volume 0|swell compact 2|killswitch compact 3
+eq.graphic compact 3|eq.parametric compact 3|acoustic wedge 3|chorus wedge 3|flanger compact 3
+phaser compact 1|barberpole compact 3|modsweeper compact 3|tremolo wedge 3|rotary compact 3
+doubler wedge 3|ringmod compact 3|warble compact 3|slicer compact 3|swarm wedge 3
+chaosmod compact 3|reverb compact 3|reverb.spring compact 3|shimmer compact 3|freeze compact 2
+bloomreverb compact 3|gatedreverb compact 3|sympathetic compact 3|delay compact 3|doppelganger barrow 3
+tapeecho compact 3|duckdelay compact 3|reversedelay compact 3|pitchdelay barrow 3|beatrepeat compact 3
+graincloud compact 3|tapestop compact 2|bouncedelay compact 3|patterndelay compact 3|looper barrow 2
+octave compact 2|polyoctave compact 3|pitch compact 3|whammy sidetreadle 2|laserwhammy sidetreadle 3
+harmonizer compact 3|strum compact 3|hardtune compact 3|detune compact 3|retune compact 2
+sustainer wedge 3|arpeggiator compact 3|organ compact 3|synth compact 3|supersaw compact 3
+fmsynth compact 3|foldsynth compact 3|acidsynth compact 3|stringsynth compact 3|chipsynth compact 2
+theremin compact 2|synclead compact 3|pdsynth compact 3|wavetable compact 3|subbass compact 3
+laser barrow 3|drone barrow 3|harmonicpainter compact 3|trumpet wedge 3|violin compact 3
+piano barrow 3|drumtrigger compact 3|fart wedge 3|midiout compact 3|filter wedge 3
+robotfilter compact 3|wah treadle 0|autowah sidetreadle 3|talkbox sidetreadle 3|sampler compact 3
+eq.graphic10 eq10 3|eq.graphic15 rack 3|singlecoil compact 3
 """.strip().replace("\n", "|").split("|")]
 
 # the spare ones, pedal-<n>, for NAM pedal captures
 SPARE = [r.split() for r in """
-compact 3 violet|screamer 3 orange|screamer 2 red|barrow 2 red|screamer 3 blue|compact 3 pink|compact 3 green|screamer 3 violet
-compact 2 red|compact 3 gold|barrow 3 magenta|screamer 3 orange|compact 3 ice|barrow 3 orange|wedge 3 gold|compact 3 teal
-wedge 3 red|screamer 3 gold|compact 3 red|compact 3 cobalt|compact 3 ice|compact 2 lime|screamer 3 gold|barrow 3 red
-compact 3 violet|barrow 3 lime|wedge 2 teal|barrow 3 green|compact 3 blue|compact 3 gold|screamer 3 magenta|screamer 3 teal
-barrow 3 green|compact 3 red|compact 3 orange|compact 3 violet|compact 3 orange|compact 3 teal|screamer 3 ice|barrow 3 lime
-screamer 3 blue|compact 3 green|screamer 3 orange|compact 3 blue|compact 3 teal|compact 2 gold|compact 3 orange|compact 3 red
-compact 2 violet
+compact 3|screamer 3|screamer 2|barrow 2|screamer 3|compact 3|compact 3|screamer 3
+compact 2|compact 3|barrow 3|screamer 3|compact 3|barrow 3|wedge 3|compact 3
+wedge 3|screamer 3|compact 3|compact 3|compact 3|compact 2|screamer 3|barrow 3
+compact 3|barrow 3|wedge 2|barrow 3|compact 3|compact 3|screamer 3|screamer 3
+barrow 3|compact 3|compact 3|compact 3|compact 3|compact 3|screamer 3|barrow 3
+screamer 3|compact 3|screamer 3|compact 3|compact 3|compact 2|compact 3|compact 3
+compact 2
 """.strip().replace("\n", "|").split("|")]
 
-# paint: near-black to charcoal and gray, none lighter (owner, 2026-12-22: "a bit darker" than a sample's .023):
-# colour, metallic, roughness, texture
-BODIES = [
-    ((.0022, .0022, .0024), .35, .34, "powder"),
-    ((.0058, .0058, .0062), .35, .42, "powder"),
-    ((.0105, .0106, .0112), .35, .42, "powder"),
-    ((.0030, .0030, .0031), .15, .55, "powder"),
-    ((.0130, .0131, .0138), .75, .40, "brushed"),
-    ((.0070, .0070, .0076), .80, .36, "brushed"),
-    ((.0120, .0118, .0118), .25, .50, "powder"),
-    ((.0040, .0041, .0045), .60, .30, "satin"),
-]
+# the block types' categories (BlockRegistry's): each has its stretch of the hue circle (OKLCH degrees), so pedals of a kind
+# look related and no two are the same; the EQs "purple/pinkish/reddish" (owner, 2026-12-22)
+CATEGORIES = {k: ((a, b), v.split()) for k, (a, b, v) in dict(
+    distortion=(14, 38, "boost overdrive distortion fuzz gatedfuzz envdrive bitcrusher jawari"),
+    di=(60, 88, "studiodi valvedi optodi hifipreamp tubepreamp britishpreamp driverdi dualdrive moderndrive crossoverdrive"),
+    wah=(98, 116, "wah autowah talkbox filter robotfilter"),
+    eq=(343, 364, "eq.graphic eq.parametric acoustic eq.graphic10 eq.graphic15 singlecoil"),
+    modulation=(158, 190, "chorus flanger phaser barberpole modsweeper tremolo rotary doubler ringmod warble slicer swarm chaosmod"),
+    delay=(200, 230, "delay doppelganger tapeecho duckdelay reversedelay pitchdelay beatrepeat graincloud tapestop bouncedelay patterndelay looper"),
+    dynamics=(240, 268, "compressor diodebridge consolecomp optoleveler optostomp fetlimiter squashcomp gate humeliminator volume swell killswitch"),
+    reverb=(278, 298, "reverb reverb.spring shimmer freeze bloomreverb gatedreverb sympathetic"),
+    pitch=(302, 317, "octave polyoctave pitch whammy laserwhammy harmonizer strum hardtune detune retune sustainer"),
+    synth=(321, 341, "arpeggiator organ synth supersaw fmsynth foldsynth acidsynth stringsynth chipsynth theremin synclead pdsynth wavetable "
+                     "subbass laser drone harmonicpainter trumpet violin piano drumtrigger fart midiout sampler"),
+).items()}
+COLOURS = {"compressor": "3aa8ff"}   # settled by the owner
+LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0)}
+SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
+LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5, hammertone=1.5)   # whose light parts are light already
 KNOBS = ["black", "silver", "black"]
-TYPE_LOOKS = {  # the ones the owner has settled: the four samples, and the satin black Noise Gate and Single Coil
-    "tapeecho": dict(body=((.0060, .0060, .0064), .35, .42, "powder"), knob="black"),
-    "reverb.spring": dict(body=((.0022, .0022, .0024), .35, .34, "powder"), knob="silver"),
-    "optoleveler": dict(body=((.0120, .0121, .0128), .35, .40, "powder"), knob="black"),
-    "tubepreamp": dict(body=((.0026, .0025, .0026), .35, .36, "powder"), knob="silver", fs_side=-1),
-    "gate": dict(body=((.0024, .0024, .0025), .1, .50, "satin"), knob="black"),
-    "singlecoil": dict(body=((.0024, .0024, .0025), .1, .50, "satin"), knob="black"),
-}
-# decals kept as masks, from the samples the owner approved (180 px/cm): scale, centre x and z, and the LED's x and z
-MASKS = {"tapeecho": (1, 0, 5.95, 0, 8.30), "reverb.spring": (.93, 0, 5.92, 0, 8.88), "optoleveler": (1, 0, 6.35, 0, 6.35),
-         "tubepreamp": (1.13, 0, 5.86, 0, 8.50)}
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}  # instead of knobs
 
 SHAPES = {  # width, length, depth, the front edge's radius, corner radius, pixels a cm
@@ -118,17 +112,46 @@ ROCK_FRAMES, ROCK_HEEL, ROCK_TOE = 9, 12.0, -7.0   # kRockFrames in BlockImages.
 TILT = 20.0                                 # treadles are seen from this much lower, from the heel (owner, 2026-12-10)
 
 
+def oklch(l, c, h):
+    """An sRGB hex colour, as strong as the screen can show it up to c"""
+    while True:
+        a, b = c * math.cos(math.radians(h)), c * math.sin(math.radians(h))
+        L, M, S = ((l + p * a + q * b) ** 3 for p, q in ((.3963377774, .2158037573), (-.1055613458, -.0638541728), (-.0894841775, -1.2914855480)))
+        rgb = (4.0767416621 * L - 3.3077115913 * M + .2309699292 * S, -1.2684380046 * L + 2.6097574011 * M - .3413193965 * S,
+               -.0041960863 * L - .7034186147 * M + 1.7076147010 * S)
+        if all(-.0005 <= v <= 1.0005 for v in rgb): break
+        c -= .002
+    return "".join(f"{round(255 * (12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055)):02x}" for v in (min(1, max(0, v)) for v in rgb))
+
+
+def palette():
+    """Every pedal's colour: a category's spread over its hues, neighbours apart in lightness too; the spares round the circle"""
+    out = {}
+    tones = ((.74, .19), (.83, .15), (.67, .22), (.78, .11))
+    for (a, b), types in CATEGORIES.values():
+        n = len(types)
+        for i, t in enumerate(types): out[t] = COLOURS.get(t) or oklch(*tones[i % 4], a + (b - a) * ((i * 5 if n % 5 else i * 7) % n + .5) / n)
+    for i in range(len(SPARE)): out[f"pedal-{i + 1}"] = oklch(*((.71, .16), (.80, .13), (.64, .19), (.87, .09))[i % 4], 7 + i * 137.508)
+    assert len(set(out.values())) == len(out)
+    return out
+
+
 def pedal_specs():
-    out, last = {}, None
+    out, last, bag, colours = {}, None, [], palette()
     rows = [(f"apedal-{i + 1}", *r) for i, r in enumerate(TYPES)] + [(f"pedal-{i + 1}", f"pedal-{i + 1}", *r) for i, r in enumerate(SPARE)]
-    for mid, art, shape, n, hue in rows:
-        rnd = random.Random(mid + "-decal")
-        body = rnd.choice([b for b in BODIES if b is not last])
-        last = body
-        spec = dict(art=art, type=art if mid[0] == "a" else None, shape=shape, n=int(n), led=HUES[hue], body=body,
+    for mid, art, shape, n in rows:
+        rnd = random.Random(mid + "-glyph")
+        fits = lambda f: f != last and not (f == "stage" and shape in TREADLES)
+        while not any(fits(f) for f in bag): bag += rnd.sample(pedal_finishes.FINISHES, 11)
+        finish = next(f for f in bag if fits(f))
+        bag.remove(finish)
+        last = finish
+        spec = dict(art=art, type=art if mid[0] == "a" else None, shape=shape, n=int(n), led=colours[art], finish=finish,
+                    shade=rnd.choice(SHADES), tint=rnd.choice([0, 0, 0, .14, .20, .27]), seed=rnd.randrange(1 << 30),
                     knob=rnd.choice(KNOBS), fs_side=rnd.choice([1, -1]), toggles=rnd.choice([1, 2, 2, 3]),
                     sliders=SLIDERS.get(art, 0))
-        spec.update(TYPE_LOOKS.get(art, {}))
+        spec["shade"] = min(spec["shade"], LIGHTEST.get(finish, 9))
+        spec.update(LOOKS.get(art, {}))
         out[mid] = spec
     return out
 
@@ -246,6 +269,7 @@ class Pedal:
         elif spec["sliders"]: self.eq()
         elif shape.startswith("di"): self.di()
         else: self.stompbox()
+        self.paint()
 
     # ---- materials
 
@@ -268,19 +292,17 @@ class Pedal:
             ra.bump_from(m, n.outputs[0], strength, dist)
         return m
 
-    def glow(self, name, strength, always=False):
+    def glow(self, name, strength):
         m = ra.principled(name, tuple(.02 + .10 * v for v in self.light), roughness=.4)
         b = ra.bsdf(m)
         b.inputs["Emission Color"].default_value = (*self.light, 1)
         b.inputs["Emission Strength"].default_value = strength
-        if not always: self.glows.append(b)
+        self.glows.append(b)
         return m
 
     def materials(self):
-        col, metal, rough, tex = self.spec["body"]
-        bump = {"powder": (34, .20, .010, (1, 1, 1)), "brushed": (14, .16, .006, (22, 1, .35)), "satin": None}[tex]
         m = self.mat
-        self.body = m("body", col, metal, rough, bump=bump)
+        self.body = m("body", (.005, .005, .005), .35, .42)   # paint() finishes it
         self.steel = m("steel", (.62, .64, .68), 1, .20)
         self.satin = m("satin", (.50, .52, .56), 1, .33, aniso=.75)
         self.black = m("blackmetal", (.030, .032, .038), 1, .30)
@@ -291,6 +313,40 @@ class Pedal:
         self.ptr = self.glow("ptr", 1.7)
         self.lens = self.glow("led", 1.9)
         ra.bsdf(self.lens).inputs["Coat Weight"].default_value = 1
+
+    def paint(self):
+        """The body's finish: the maps over its face, seen from the front"""
+        s, sp = self.px / 100, self.spec
+        c = self.light
+        tint = [(1 - sp["tint"] + sp["tint"] * v * 3 / sum(c)) * q for v, q in zip(c, (1, 1, 1.05))]
+        x, _, z, _ = self.switch
+        p = pedal_finishes.Paint(self.W * s, self.L * s, self.corner * s, sp["seed"], sp["shade"], tint, (x * s, z * s))
+        getattr(p, sp["finish"])()
+        colour, rough, metal, height, top = p.maps()
+        nt, b = self.body.node_tree, ra.bsdf(self.body)
+        N, link = lambda k: nt.nodes.new("ShaderNode" + k), nt.links.new
+        co, sep, u, v, uv = N("TexCoord"), N("SeparateXYZ"), N("MapRange"), N("MapRange"), N("CombineXYZ")
+        link(co.outputs["Object"], sep.inputs[0])
+        for i, (q, axis, d) in enumerate(((u, "X", self.W / 2), (v, "Z", self.L / 2))):
+            q.inputs["From Min"].default_value, q.inputs["From Max"].default_value = -d, d
+            link(sep.outputs[axis], q.inputs[0])
+            link(q.outputs[0], uv.inputs[i])
+        def tex(name, a):
+            a = np.repeat(a[..., None], 3, 2) if a.ndim == 2 else a
+            im = bpy.data.images.new(name, a.shape[1], a.shape[0], float_buffer=True)
+            im.colorspace_settings.name = "Non-Color"
+            im.pixels.foreach_set(np.dstack([a, np.ones(a.shape[:2])]).astype(np.float32).ravel())
+            im.update()
+            im.pack()
+            t = N("TexImage")
+            t.image, t.extension = im, "EXTEND"
+            link(uv.outputs[0], t.inputs[0])
+            return t.outputs[0]
+        for name, a, to in (("colour", colour, "Base Color"), ("rough", rough, "Roughness"), ("metal", metal, "Metallic")): link(tex(name, a), b.inputs[to])
+        bump = N("Bump")
+        bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 1, top / s
+        link(tex("height", height), bump.inputs["Height"])
+        link(bump.outputs[0], b.inputs["Normal"])
 
     # ---- parts
 
@@ -348,22 +404,15 @@ class Pedal:
         lathe("stomp", at([(.385, .60), (.385, 1.12)] + fillet(.385, 1.12, .33, 1.18, 6) + [(.20, 1.195), (0, 1.20)]), self.satin, x, F, z)
         self.switch = (x, F, z, .93 * k)
 
-    def decal(self, box, y=None, always=False, scale=.33):
-        """The decal, as big as `box` (x0, z0, x1, z1) lets it; returns where its LED goes, if it has a place for one"""
-        name, y = self.spec["art"], self.face if y is None else y
-        if name in MASKS:
-            s, cx, cz, lx, lz = MASKS[name]
-            masks = [Image.open(os.path.join(HERE, "decals", f"{name}-{k}.png")).convert("L") for k in ("ink", "col")]
-            w, h = masks[0].width * s / 180, masks[0].height * s / 180
-            led = (lx, lz)
-        else:
-            a = pedal_art.draw(name)
-            x0, y0, x1, y1 = a.bounds()
-            k = min(scale, (box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0))
-            w, h = (x1 - x0) * k, (y1 - y0) * k
-            cx, cz = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-            masks = pedal_art.raster(a, 2.4 * self.px * k, (x0, y0, x1, y1), 3)
-            led = a.led and (cx + (a.led[0] - (x0 + x1) / 2) * k, cz + (a.led[1] - (y0 + y1) / 2) * k)
+    def decal(self, box, scale=.27):
+        """The glyph in the middle of `box` (x0, z0, x1, z1), as big as it fits, at most `scale` cm a unit"""
+        name, y = self.spec["art"], self.face
+        a = pedal_art.draw(name)
+        x0, y0, x1, y1 = a.bounds()
+        k = min(scale, (box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0))
+        w, h = (x1 - x0) * k, (y1 - y0) * k
+        cx, cz = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        masks = pedal_art.raster(a, 2.4 * self.px * k, (x0, y0, x1, y1), 3)
         bpy.ops.mesh.primitive_plane_add(size=1, location=(cx, y - .004, cz), rotation=(pi / 2, 0, 0))
         ob = bpy.context.object
         ob.name, ob.scale = "decal", (w, h, 1)
@@ -386,14 +435,12 @@ class Pedal:
         def paint(b, base, metal, rough, light, strength):
             for k, v in (("Base Color", (*base, 1)), ("Metallic", metal), ("Roughness", rough), ("Emission Color", (*light, 1)), ("Emission Strength", strength)):
                 b.inputs[k].default_value = v
-        paint(ink, (.60, .59, .56), .25, .38, (1, .98, .93), .085)
-        paint(col, [.02 + .35 * v for v in self.light], 0, .4, self.light, 1.0)
-        if not always: self.glows.append(col)
+        paint(ink, [.004 + .055 * v for v in self.light], 0, .4, self.light, .14)   # the soft tone
+        paint(col, [.005 + .16 * v for v in self.light], 0, .4, self.light, .62)
+        self.glows += [ink, col]
         for a, b in ((tex[0].outputs[0], m1.inputs[0]), (clear.outputs[0], m1.inputs[1]), (ink.outputs[0], m1.inputs[2]), (tex[1].outputs[0], m2.inputs[0]),
                      (m1.outputs[0], m2.inputs[1]), (col.outputs[0], m2.inputs[2]), (m2.outputs[0], o.inputs[0])): nt.links.new(a, b)
         ob.data.materials.append(m)
-        self.decal_ob = ob
-        return led
 
     def name(self, x, z, w, h=.58): self.name_box = (x - w / 2, z - h / 2, x + w / 2, z + h / 2)
 
@@ -422,8 +469,8 @@ class Pedal:
             half = W / 2 - .38
             box = (-half, z + 1.22, half, top)
             self.name(0, .80, W - 1.4)
-        led = self.decal(box, scale=.31)
-        self.led(*led)
+        self.led(0, box[3] - .28)
+        self.decal((box[0], box[1] + .08, box[2], box[3] - .78))
         self.row(n, kz, {1: 0, 2: 2.6, 3: 1.87 if shape != "barrow" else 1.72}[n])
 
     def di(self):
@@ -439,17 +486,14 @@ class Pedal:
             z -= self.kr * 3.35
         top = z + self.kr * (3.35 - 1.625) - .42
         self.footswitch(sd * (W / 2 - 1.8), 2.05)
-        if self.spec["art"] in MASKS:   # the picture across the middle, the name beside the switch
-            self.name(-sd * .75, 2.05, 6.4, .8)
-            led = self.decal(None)
-        else:   # the picture beside the switch, the toggles over it, the name under it
-            x0, x1 = -W / 2 + .7, W / 2 - 3.45
-            box = (x0, 1.85, x1, top) if sd > 0 else (-x1, 1.85, -x0, top)
-            led = self.decal(box, scale=.36)
-            self.name((box[0] + box[2]) / 2, 1.02, x1 - x0 - .2, .72)
-            tz0, tz1 = 3.95, top - .3
-            for k in range(min(self.spec["toggles"], int((tz1 - tz0) / 1.25) + 1)): self.toggle(sd * (W / 2 - 1.8), tz1 - k * 1.3, k % 2 == 0)
-        self.led(*led)
+        x = sd * (W / 2 - 1.8)   # the glyph beside the switch, the LED and the toggles over it, the name under it
+        self.led(x, 3.44)
+        x0, x1 = -W / 2 + .7, W / 2 - 3.45
+        box = (x0, 1.85, x1, top) if sd > 0 else (-x1, 1.85, -x0, top)
+        self.decal(box, scale=.36)
+        self.name((box[0] + box[2]) / 2, 1.02, x1 - x0 - .2, .72)
+        tz0, tz1 = 4.55, top - .75
+        for k in range(min(self.spec["toggles"], int((tz1 - tz0) / 1.3) + 1)): self.toggle(x, tz1 - k * 1.3, k % 2 == 0)
 
     def toggle(self, x, z, up):
         F, s = self.face, 1 if up else -1
@@ -519,8 +563,9 @@ class Pedal:
         self.slider_bank(at, L - .9, 1.75, (.9, .5), .5, ((at[-2] + at[-1]) / 2,))
 
     def treadle(self):
-        """A board end to end on its axle, a rubber pad with the decal on it; one with knobs has them in a column on the right,
-        over a big footswitch"""
+        """A board end to end on its axle, a rubber pad ribbed from end to end on it (no glyph there: owner,
+        2026-12-22, "they typically wouldn't be having something like that"); one with knobs has a column on the right:
+        the knobs, the glyph, the name, the LED and a big footswitch"""
         shape, W, L, F = self.spec["shape"], self.W, self.L, self.face
         self.case()
         side = shape == "sidetreadle"
@@ -532,22 +577,19 @@ class Pedal:
         rw, rl = hw - (.75 if shape != "volume" else .6), hl - 1.0
         parts.append(slab("rubberpad", x, z, rw, rl, f - .9, f - 1.22, .12, .5, self.rubber))
         top = f - 1.22
-        art = 2 * rw - .5
-        for s in (-1, 1):   # ribs at both ends, the picture between them
-            for k in range(9): parts.append(ra.box("rib", (2 * rw - .7, .16, .20), (x, top - .03, z + s * (rl - .55 - k * .46)), .06, self.rubber, 3))
-        always = True
-        self.decal((x - art / 2, z - 5.9, x + art / 2, z + 5.9), y=top, always=always, scale=.42)
-        parts.append(self.decal_ob)
+        ribs = int(2 * (rl - .55) / .46) + 1
+        for k in range(ribs): parts.append(ra.box("rib", (2 * rw - .7, .16, .20), (x, top - .03, z + (k - (ribs - 1) / 2) * .46), .06, self.rubber, 3))
         for s in (-1, 1): ra.box("rail", (.35, .5 + lift, L - 1.6), (x + s * (hw + .05), F - .3 - lift / 2, z), .15, self.black, 3)
         axle = (x, f, .3 + (L - .6) * .36)
         ra.box("axle", (w + .3, .9, .9), (x, F - .2 - lift, axle[2]), .4, self.satin, 4)
         if side:
             cx = (-W / 2 + w + W / 2) / 2
-            self.kr = 1.2
-            z0 = L - 4.2
-            for k in range(self.spec["n"]): self.knob(cx, z0 - k * 4.3)
-            self.name(cx, z0 - (self.spec["n"] - 1) * 4.3 - 3.4, 4.0, .72)
-            self.led(cx, 6.1, k=1.6)
+            self.kr = .94
+            z0, pitch = L - 2.6, 3.55
+            for k in range(self.spec["n"]): self.knob(cx, z0 - k * pitch)
+            self.decal((cx - 1.8, 8.8, cx + 1.8, z0 - (self.spec["n"] - 1) * pitch - 2.5))
+            self.name(cx, 7.75, 4.2, .72)
+            self.led(cx, 6.15, k=1.6)
             self.footswitch(cx, 3.5, 1.4)
         else: self.switch = (0, F, L - 5.5, 3.2)
         self.pivot = bpy.data.objects.new("pivot", None)
@@ -750,7 +792,7 @@ def render(mid, spec, out):
         share = np.clip((.52 * k * p.px - np.hypot(xx + .5 - lx, yy + .5 - ly)) / (.2 * k * p.px), 0, 1)[..., None]
         gx0, gy0, gx1, gy1 = max(x0, int(round(lx - box))), max(y0, int(round(ly - box))), min(x1, int(round(lx + box))), min(y1, int(round(ly + box)))
         eight((add * share)[gy0:gy1, gx0:gx1]).save(os.path.join(out, f"{mid}-glow.webp"), "WEBP", lossless=True, method=6)
-        if not p.pivot: eight((add * (1 - share))[y0:y1, x0:x1]).save(os.path.join(out, f"{mid}-lights.webp"), "WEBP", quality=92, method=6)
+        eight((add * (1 - share))[y0:y1, x0:x1]).save(os.path.join(out, f"{mid}-lights.webp"), "WEBP", quality=92, method=6)
         glow = (fx(gx0), fy(gy0), (gx1 - gx0) / w, (gy1 - gy0) / h)
         (ax, ay), (bx, by) = p.at(p.name_box[0], p.face, p.name_box[3]), p.at(p.name_box[2], p.face, p.name_box[1])
         name, ink = (fx(ax), fy(ay), (bx - ax) / w, (by - ay) / h), "0xdedcd6u"

@@ -1,7 +1,7 @@
 # Pedal image prompts (Krea-2)
 
 > **Retired (2026-12-10).** The pedal photos made from these prompts were replaced by Blender renders in both looks
-> (Architecture decisions log 34), and those on 2026-12-22 by the decal pedals (log 48): a new pedal gets a picture in
+> (Architecture decisions log 34), and those on 2026-12-22 by the glyph pedals (log 51): a new pedal gets a glyph in
 > `tools/blender/pedal_art.py` and a line in `decal_pedals.py`, which renders and installs it. `tools/prepare_block_image.py` and `resources/blocks/` are gone. What
 > follows is kept as the record of the photos.
 
