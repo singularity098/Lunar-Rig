@@ -33,3 +33,6 @@ stops with an error if a patch no longer applies.
 Tests in `tests/NamBlockTests.cpp`: "a model file with fewer weights...", "a model config with a missing key or
 impossible sizes...", "a WaveNet whose layer arrays don't fit together..." and "every NAM Core example model still
 loads with our patches".
+
+When a patch doesn't apply because the checkout has an older version of our patches, CMake resets the submodule and
+applies them all afresh; what it had is saved as `<build>/NeuralAmpModelerCore-before-reset.patch`.

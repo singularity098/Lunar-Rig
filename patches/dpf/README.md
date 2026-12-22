@@ -16,3 +16,6 @@ stops with an error if a patch no longer applies.
   8 ms; the timer callback does the same after its idle work (its redraws can leave events queued, which then waited
   a whole tick: the owner saw 21 ms worst gaps at ~80 frames/s). In a test host with a 30 ms timer and 125 Hz mouse motion, frames went from 33/s to 53-66/s under software
   OpenGL (llvmpipe, ~16 ms a frame); with a GPU it should keep up with the mouse. Worth offering upstream.
+
+When a patch doesn't apply because the checkout has an older version of our patches, CMake resets the submodule and
+applies them all afresh; what it had is saved as `<build>/DPF-before-reset.patch`.

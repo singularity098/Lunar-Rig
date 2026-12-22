@@ -46,27 +46,52 @@ endif()
 # Dependencies
 
 # Our patches to submodules (patches/<name>/, see the README there), applied to the submodule's checkout once, in
-# name order, skipping ones already applied. --ignore-whitespace lets them apply to a Windows checkout with CRLF line
-# endings. NAM Core's (bounds-checked weight loading) is a safety fix and applies everywhere; DPF's only change Linux
-# code (guarded, so applying them on macOS is harmless) and are skipped on Windows, as before.
+# name order, skipping ones already applied. When one doesn't apply, the checkout probably has an older version of our
+# patches (even a reworded comment in a patch does it), so it's reset (its changes are
+# saved in the build folder first) and all of them are applied afresh. --ignore-whitespace lets them apply to a Windows checkout with CRLF line endings.
+# NAM Core's (bounds-checked weight loading) is a safety fix and applies everywhere; DPF's only change Linux code
+# (guarded, so applying them on macOS is harmless) and are skipped on Windows, as before.
 find_package(Git REQUIRED)
-function(lunar_rig_apply_patches submodule patch_dir)
-  file(GLOB patches ${CMAKE_CURRENT_SOURCE_DIR}/patches/${patch_dir}/*.patch)
-  list(SORT patches)
+function(lunar_rig_try_patches dir patches failed_patch)
+  set(${failed_patch} "" PARENT_SCOPE)
   foreach(patch ${patches})
     execute_process(COMMAND ${GIT_EXECUTABLE} apply --ignore-whitespace --reverse --check ${patch}
-                    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/deps/${submodule}
-                    RESULT_VARIABLE applied OUTPUT_QUIET ERROR_QUIET)
+                    WORKING_DIRECTORY ${dir} RESULT_VARIABLE applied OUTPUT_QUIET ERROR_QUIET)
     if(NOT applied EQUAL 0)
       execute_process(COMMAND ${GIT_EXECUTABLE} apply --ignore-whitespace ${patch}
-                      WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/deps/${submodule}
-                      RESULT_VARIABLE failed)
+                      WORKING_DIRECTORY ${dir} RESULT_VARIABLE failed ERROR_VARIABLE error)
       if(NOT failed EQUAL 0)
-        message(FATAL_ERROR "Can't apply ${patch} to deps/${submodule} (was the submodule updated?)")
+        message(STATUS "${patch} doesn't apply:\n${error}")
+        set(${failed_patch} ${patch} PARENT_SCOPE)
+        return()
       endif()
       message(STATUS "Applied ${patch}")
     endif()
   endforeach()
+endfunction()
+function(lunar_rig_apply_patches submodule patch_dir)
+  set(dir ${CMAKE_CURRENT_SOURCE_DIR}/deps/${submodule})
+  file(GLOB patches ${CMAKE_CURRENT_SOURCE_DIR}/patches/${patch_dir}/*.patch)
+  list(SORT patches)
+  lunar_rig_try_patches(${dir} "${patches}" failed_patch)
+  # only a real submodule checkout: without its own .git, these commands would act on this repository
+  if(failed_patch AND EXISTS ${dir}/.git)
+    set(backup ${CMAKE_CURRENT_BINARY_DIR}/${submodule}-before-reset.patch)
+    message(STATUS "Resetting deps/${submodule} to apply our patches afresh (what it had is in ${backup})")
+    execute_process(COMMAND ${GIT_EXECUTABLE} add -N . WORKING_DIRECTORY ${dir})   # so the diff has new files too
+    execute_process(COMMAND ${GIT_EXECUTABLE} diff --binary WORKING_DIRECTORY ${dir}
+                    OUTPUT_FILE ${backup} RESULT_VARIABLE failed)
+    execute_process(COMMAND ${GIT_EXECUTABLE} reset -q WORKING_DIRECTORY ${dir})
+    if(NOT failed EQUAL 0)
+      message(FATAL_ERROR "Can't save deps/${submodule}'s changes to ${backup}, so it wasn't reset")
+    endif()
+    execute_process(COMMAND ${GIT_EXECUTABLE} checkout -q -- . WORKING_DIRECTORY ${dir})
+    execute_process(COMMAND ${GIT_EXECUTABLE} clean -fdq WORKING_DIRECTORY ${dir})
+    lunar_rig_try_patches(${dir} "${patches}" failed_patch)
+  endif()
+  if(failed_patch)
+    message(FATAL_ERROR "Can't apply ${failed_patch} to deps/${submodule} (was the submodule updated?)")
+  endif()
 endfunction()
 if(NOT WIN32)
   lunar_rig_apply_patches(DPF dpf)

@@ -21,12 +21,12 @@ jobs:
             version="$(sed -n 's/^project(LunarRig VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)-$(git rev-parse --short HEAD)"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Submodules are cached (keyed on their pinned commits) so GitLab, which hosts Eigen and is sometimes
-      # overloaded, is only contacted when a submodule changes
+      # Submodules are cached (keyed on their pinned commits and on our patches, which the cached checkouts already
+      # have applied) so GitLab, which hosts Eigen and is sometimes overloaded, is only contacted when one changes
       - name: Submodule cache key
         id: submodules
         shell: bash
-        run: echo "key=$(git ls-tree HEAD deps | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$(git ls-tree HEAD deps patches | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
@@ -104,12 +104,12 @@ jobs:
             version="$(sed -n 's/^project(LunarRig VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)-$(git rev-parse --short HEAD)"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Submodules are cached (keyed on their pinned commits) so GitLab, which hosts Eigen and is sometimes
-      # overloaded, is only contacted when a submodule changes
+      # Submodules are cached (keyed on their pinned commits and on our patches, which the cached checkouts already
+      # have applied) so GitLab, which hosts Eigen and is sometimes overloaded, is only contacted when one changes
       - name: Submodule cache key
         id: submodules
         shell: bash
-        run: echo "key=$(git ls-tree HEAD deps | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$(git ls-tree HEAD deps patches | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
@@ -168,12 +168,12 @@ jobs:
             version="$(sed -n 's/^project(LunarRig VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)-$(git rev-parse --short HEAD)"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Submodules are cached (keyed on their pinned commits) so GitLab, which hosts Eigen and is sometimes
-      # overloaded, is only contacted when a submodule changes
+      # Submodules are cached (keyed on their pinned commits and on our patches, which the cached checkouts already
+      # have applied) so GitLab, which hosts Eigen and is sometimes overloaded, is only contacted when one changes
       - name: Submodule cache key
         id: submodules
         shell: bash
-        run: echo "key=$(git ls-tree HEAD deps | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$(git ls-tree HEAD deps patches | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
