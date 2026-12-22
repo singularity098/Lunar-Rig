@@ -50,7 +50,7 @@ CabLook cabLook(std::string_view key);
 
 // The built-in images (BlockImages.hpp; owner, 2026-12-10: pedals, real amps and cabinets, nothing else): the
 // pedals rendered by tools/blender/decal_pedals.py ("apedal-<n>", each block type's; "pedal-<n>", the generic ones),
-// and the amps and cabinets rendered after real makers' by render_lineup.py and render_amp.py ("head-<n>", "combo-<n>",
+// and the amps and cabinets rendered after real makers' by gear_lineup.py ("head-<n>", "combo-<n>",
 // "hstack-<n>", "r<size>-<n>", and the Darksun "darksun-<n>", "dscombo-<n>", "dsstack-<n>").
 
 // The rendered cabinets' sizes (ids "r<size>-<n>"), in the picker's order: bass cabs, then guitar cabs

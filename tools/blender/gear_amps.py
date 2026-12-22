@@ -381,9 +381,9 @@ STACKS = [
     stack(11, 8, "Falke VX4 on a 4x12"), stack(12, 14, "Aurum SLX on a 4x12"),
     stack(13, 9, "Wolfram Uberdruck on a croc 4x12"), stack(14, 13, "Harlan BE-100 on a 4x12"),
     stack(15, 11, "Rampart RX on a carpet 4x12"), stack(16, 12, "Hawkmoor Custom on a 4x12"),
-    stack(17, 18, "Oberon on a 2x12"), stack(18, 25, "Granite on a 1x12"),
-    stack(20, 10, "Halvern Ironheart on a 4x12"), stack(21, 38, "Bastion SVX on an 8x10"),
-    stack(22, 32, "Galleon 800 on a 4x10"),
+    stack(17, 18, "Oberon on a 2x12"), stack(18, 24, "Granite on a 1x12"),
+    stack(20, 10, "Halvern Ironheart on a 4x12"), stack(21, 36, "Bastion SVX on an 8x10"),
+    stack(22, 31, "Galleon 800 on a 4x10"),
     # the metal half stacks (2026-12-10)
     stack(23, 41, "Hellforge Furnace on a diamond plate 4x12"), stack(25, 42, "Mortis Requiem on a 4x12"),
     stack(26, 42, "Mortis Requiem Chrome on a 4x12"), stack(27, 43, "Ravenscar Nightfall on a croc 4x12"),

@@ -582,6 +582,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     cache = os.path.join(out, "cache")
     kinds = args.kinds or ["heads", "combos", "cabs", "stacks"]
+    if args.install or args.faces_only:
+        sys.exit("render_lineup.py: history; gear_lineup.py makes and installs the plugin's amps and cabinets (2026-12-22)")
     # the plugin's pedals are others (owner, 2026-12-10, 2026-12-22: decal_pedals.py); these are for looking at
     if "pedals" in kinds and (args.install or args.faces_only):
         sys.exit("render_lineup.py: the lineup's pedals aren't installed any more (decal_pedals.py makes them)")

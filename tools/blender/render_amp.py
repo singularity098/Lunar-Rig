@@ -1172,6 +1172,8 @@ def main():
     ap.add_argument("--install", action="store_true")
     ap.add_argument("--faces-only", action="store_true", help="write the faces from the JSONs in --out, no render")
     args = ap.parse_args(argv)
+    if args.install:
+        sys.exit("render_amp.py: history; gear_lineup.py makes and installs the plugin's amps and cabinets (2026-12-22)")
     if args.faces_only:
         infos = []
         for mid in args.ids or list(MODELS):
