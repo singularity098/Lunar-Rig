@@ -268,7 +268,7 @@ if(APPLE)
 endif()
 
 # The built-in speaker cabinet images for IR blocks: resources/cabs/ (made by tools/prepare_cab_images.py and
-# tools/blender/render_alien.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
+# tools/blender/render_lineup.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
 # are committed
 file(GLOB XYTHOS_CAB_IMAGES CONFIGURE_DEPENDS resources/cabs/*.webp resources/cabs/thumbs/*.webp)
 set(XYTHOS_CAB_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/CabImages.cpp)
@@ -280,7 +280,7 @@ add_custom_command(
   COMMENT "Embedding the cab images"
   VERBATIM)
 # The built-in generic pedal images for NAM pedals and pedals awaiting their own photo: resources/pedals/ (made by
-# tools/prepare_pedal_images.py), the same way
+# tools/blender/decal_pedals.py), the same way
 file(GLOB XYTHOS_PEDAL_IMAGES CONFIGURE_DEPENDS resources/pedals/*.webp resources/pedals/thumbs/*.webp)
 set(XYTHOS_PEDAL_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalImages.cpp)
 add_custom_command(
@@ -300,8 +300,9 @@ add_custom_command(
   DEPENDS ${XYTHOS_AMP_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the amp head images"
   VERBATIM)
-# The rendered heads' pointers and lit lamps: resources/amps/parts/ (tools/blender/render_amp.py --install)
-file(GLOB XYTHOS_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp)
+# The rendered heads' pointers and lit lamps: resources/amps/parts/ (tools/blender/render_amp.py --install),
+# and the rendered pedals' pointers and lights (decal_pedals.py)
+file(GLOB XYTHOS_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp resources/amps/parts/thumbs/*.webp)
 set(XYTHOS_AMP_PART_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpPartImages.cpp)
 add_custom_command(
   OUTPUT ${XYTHOS_AMP_PART_IMAGES_CPP}
@@ -312,7 +313,7 @@ add_custom_command(
   VERBATIM)
 
 # The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"
-# (tools/blender/render_alien.py --install), with thumbs/ for the chain's tiles
+# (tools/blender/decal_pedals.py), with thumbs/ for the chain's tiles
 file(GLOB XYTHOS_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp resources/pedals/rock/thumbs/*.webp)
 set(XYTHOS_PEDAL_ROCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalRockImages.cpp)
 add_custom_command(

@@ -168,7 +168,7 @@ std::string defaultCabImage(std::string_view key, std::string_view fileName, con
 
 std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids)
 {
-    // the generic alien pedals, in their numbers' order, so a new image (a higher number) only changes some files'
+    // the generic pedals, in their numbers' order, so a new image (a higher number) only changes some files'
     // picks, never the order
     const std::vector<std::string> sorted = cabImagesOfSize(ids, "pedal");
     if (sorted.empty())

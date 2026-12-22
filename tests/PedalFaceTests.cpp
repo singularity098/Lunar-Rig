@@ -51,7 +51,7 @@ TEST_CASE("pedal face knobs turn real knob parameters, with short names")
 
 namespace {
 
-// A pedal of the lineup (render_lineup.py) or an alien one (render_alien.py; owner, 2026-12-10): rendered alike
+// A pedal (tools/blender/decal_pedals.py; owner, 2026-12-22)
 bool lineupLike(const std::string& id)
 {
     return id.starts_with("apedal-") || id.starts_with("pedal-");
@@ -124,7 +124,7 @@ TEST_CASE("every built-in pedal image has a face, and every face an image")
     CHECK(lineupPedals() == static_cast<int>(renderedPedalFaces().size()));
 }
 
-TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apart")
+TEST_CASE("every pedal has its knobs, a footswitch, its LED and name, apart")
 {
     const std::filesystem::path images = XYTHOS_PEDAL_IMAGES;
     const std::filesystem::path parts = std::filesystem::path(XYTHOS_AMP_IMAGES) / "parts";
@@ -211,12 +211,17 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
         else
             CHECK(std::filesystem::exists(parts / (id + "-on.webp")));
         if (std::filesystem::exists(parts / (id + "-lights.webp"))) // tinted with the LED's colour, drawn with its glow
+        {
             CHECK(sprites->led != 0);
+            CHECK(std::filesystem::exists(parts / "thumbs" / (id + "-lights.webp"))); // for the tiles and lists
+        }
         if (sprites->dots > 0.0f && !face->knobs.empty()) // the dots clear the knob and the next one's dots
         {
             CHECK(sprites->dots > face->knobs[0].radius);
             for (size_t k = 1; k < face->knobs.size(); ++k)
-                CHECK(face->knobs[k].x - face->knobs[k - 1].x > 2.0f * sprites->dots);
+                CHECK(std::hypot(face->knobs[k].x - face->knobs[k - 1].x,
+                                 (face->knobs[k].y - face->knobs[k - 1].y) * aspect)
+                      > 2.0f * sprites->dots);
         }
         if (!rocker)
             CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
@@ -239,7 +244,7 @@ TEST_CASE("every alien pedal has its knobs, a footswitch, its LED and name, apar
     }
 }
 
-TEST_CASE("each pedal block type has an alien pedal of its own, or none yet")
+TEST_CASE("each pedal block type has a pedal of its own, or none yet")
 {
     std::vector<std::string> seen;
     int count = 0;

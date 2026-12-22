@@ -18,7 +18,7 @@ struct BuiltinImage
 // the tiles and lists; generated at build time by cmake/EmbedBlockImages.cmake.
 
 // The built-in speaker cabinet images, which IR blocks show (FileLooks.hpp, defaultCabImage()), by image id: "<size>-<n>",
-// e.g. "4x12-3". CabImages.cpp is generated from resources/cabs/ (tools/blender/render_alien.py, render_lineup.py).
+// e.g. "4x12-3". CabImages.cpp is generated from resources/cabs/ (tools/blender/render_lineup.py).
 BuiltinImage builtinCabImage(const char* id);
 BuiltinImage builtinCabThumb(const char* id);
 const std::vector<std::string>& builtinCabIds();
@@ -37,15 +37,16 @@ BuiltinImage builtinAmpThumb(const char* id);
 const std::vector<std::string>& builtinAmpIds();
 
 // The rendered heads' moving parts (PedalFaces.hpp, AmpSprites), by name: "<id>-pointer", "<id>-on". AmpPartImages.cpp
-// is generated the same way, from resources/amps/parts/ (tools/blender/render_amp.py --install); no thumbnails.
+// is generated the same way, from resources/amps/parts/ (tools/blender/render_amp.py --install); only the
+// pedals' "<id>-lights" have thumbnails.
 BuiltinImage builtinAmpPartImage(const char* name);
 BuiltinImage builtinAmpPartThumb(const char* name);
 const std::vector<std::string>& builtinAmpPartIds();
 
 // The treadles' rocking frames (owner, 2026-12-10), "<id>-<k>", k from 0 (heel down) to kRockFrames - 1 (toe down),
 // each the whole pedal cut like its own image: PedalRockImages.cpp (resources/pedals/rock/), generated the same way
-// (tools/blender/render_alien.py --install); no thumbnails.
-inline constexpr int kRockFrames = 9; // gear_pedals.ROCK_FRAMES
+// (tools/blender/decal_pedals.py), with thumbnails for the chain's tiles.
+inline constexpr int kRockFrames = 9; // decal_pedals.ROCK_FRAMES
 BuiltinImage builtinPedalRockImage(const char* name);
 BuiltinImage builtinPedalRockThumb(const char* name);
 const std::vector<std::string>& builtinPedalRockIds();

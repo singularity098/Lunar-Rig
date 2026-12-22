@@ -754,7 +754,7 @@ def render(mid, spec, out):
         glow = (fx(gx0), fy(gy0), (gx1 - gx0) / w, (gy1 - gy0) / h)
         (ax, ay), (bx, by) = p.at(p.name_box[0], p.face, p.name_box[3]), p.at(p.name_box[2], p.face, p.name_box[1])
         name, ink = (fx(ax), fy(ay), (bx - ax) / w, (by - ay) / h), "0xdedcd6u"
-    sprites = f'{{ "{mid}", {half:.5f}f, {f(*glow)}, {f(*name)}, {ink}, 0x{spec["led"] if has_led else "000000"}u'
+    sprites = f'{{ "{mid}", {half:.5f}f, {f(*glow)}, {f(*name)}, {ink}, 0x{spec["led"]}u'
     sprites += f", {p.dots * p.px / w:.4f}f }}," if knobs else " },"
     with open(os.path.join(out, f"{mid}.json"), "w") as o:
         json.dump(dict(kind="pedal", id=mid, size=[w, h], cpp_face=face, cpp_sprites=sprites), o, indent=1)
