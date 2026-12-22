@@ -842,3 +842,11 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       through the block images' cache (at most six kept) and the tiles and lists use thumbnails
       (`resources/amps/parts/thumbs/`). A treadle has no `-lights`: its decal moves with the board, so its colour is in
       the rocking frames, always lit. Lists and the image choosers show pedals lit (`listLed()`), so their colour shows.
+49. **Amps and cabinets modelled part by part, samples** (owner, 2026-12-22: "redraw an amplifier, combo, cabinet, half
+    stack"). `tools/blender/gear_studio.py` makes four, a Monarch Plexi 100, a Ventura Silverface, a slanted Monarch
+    4x12 and an Ironclad Dual Tyrant half stack, for the owner to judge; nothing in `resources/` or the plugin has
+    changed. The photo textures' seams, the hard shadow over the panels' names and the corners over the switches go:
+    vinyl, cloth and brushed metal are generated with exact repeats, and corners, jacks, toggles, the jewel and the
+    knobs are modelled. The camera is raised but its image plane stays parallel to the front, so the top shows while
+    the knobs stay round. The passes and files are `render_amp.py`'s (pointer, lit patch, face), so the UI could use
+    them as they are. If the owner takes them, the lineup's makers (`gear_amps.py`) get this builder.
