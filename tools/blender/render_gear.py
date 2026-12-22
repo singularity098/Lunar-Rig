@@ -408,6 +408,8 @@ def main():
                          "render_amp.py --install: resources/amps/ (combos, stacks), resources/pedals/, the parts in "
                          "resources/amps/parts/, the faces in src/ui/PedalFaces.cpp")
     args = ap.parse_args(argv)
+    if args.install:
+        sys.exit("render_gear.py: history; gear_lineup.py makes and installs the plugin's amps and cabinets (2026-12-22)")
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     cache = os.path.join(out, "cache")

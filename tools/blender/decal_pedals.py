@@ -77,22 +77,27 @@ screamer 3|compact 3|screamer 3|compact 3|compact 3|compact 2|compact 3|compact 
 compact 2
 """.strip().replace("\n", "|").split("|")]
 
-# the block types' categories (BlockRegistry's): each has its stretch of the hue circle (OKLCH degrees), so pedals of a kind
-# look related and no two are the same; the EQs "purple/pinkish/reddish" (owner, 2026-12-22)
-CATEGORIES = {k: ((a, b), v.split()) for k, (a, b, v) in dict(
-    distortion=(14, 38, "boost overdrive distortion fuzz gatedfuzz envdrive bitcrusher jawari"),
-    di=(60, 88, "studiodi valvedi optodi hifipreamp tubepreamp britishpreamp driverdi dualdrive moderndrive crossoverdrive"),
-    wah=(98, 116, "wah autowah talkbox filter robotfilter"),
-    eq=(343, 364, "eq.graphic eq.parametric acoustic eq.graphic10 eq.graphic15 singlecoil"),
-    modulation=(158, 190, "chorus flanger phaser barberpole modsweeper tremolo rotary doubler ringmod warble slicer swarm chaosmod"),
-    delay=(200, 230, "delay doppelganger tapeecho duckdelay reversedelay pitchdelay beatrepeat graincloud tapestop bouncedelay patterndelay looper"),
-    dynamics=(240, 268, "compressor diodebridge consolecomp optoleveler optostomp fetlimiter squashcomp gate humeliminator volume swell killswitch"),
-    reverb=(278, 298, "reverb reverb.spring shimmer freeze bloomreverb gatedreverb sympathetic"),
-    pitch=(302, 317, "octave polyoctave pitch whammy laserwhammy harmonizer strum hardtune detune retune sustainer"),
-    synth=(321, 341, "arpeggiator organ synth supersaw fmsynth foldsynth acidsynth stringsynth chipsynth theremin synclead pdsynth wavetable "
-                     "subbass laser drone harmonicpainter trumpet violin piano drumtrigger fart midiout sampler"),
-).items()}
-COLOURS = {"compressor": "3aa8ff"}   # settled by the owner
+# every block type's colour, picked for what it is (owner, 2026-12-22: no longer a hue per category, "everything is the same
+# looking"; each EQ its own): neighbours in Add Block's lists, which go by category as these lines do, are never alike
+COLOURS = {k: v for k, v in (p.split(":") for p in """
+studiodi:ff5a4d valvedi:ffc04a optodi:9be15d hifipreamp:46c8ff tubepreamp:ff7a2e britishpreamp:5b8cff driverdi:ffd83d
+dualdrive:c77dff moderndrive:35e0c0 crossoverdrive:ff6fa8
+boost:ffd23f overdrive:3fd06a distortion:ff7f1f fuzz:ff4a3d gatedfuzz:b06bff envdrive:38c6e8 bitcrusher:a4f03c jawari:e8a13a
+compressor:3aa8ff diodebridge:ff5f52 consolecomp:ffb84a optoleveler:6ee7a0 optostomp:ff8a5c fetlimiter:7f8cff squashcomp:ff78c0
+gate:4fe0d0 humeliminator:ffe14a volume:8fd0ff swell:b48cff killswitch:ff3b3b
+eq.graphic:ff5fb0 eq.parametric:ffab3d eq.graphic10:3fd4f0 eq.graphic15:ff4a44 singlecoil:7fe0a0 acoustic:e8c084
+chorus:4ab0ff flanger:c06bff phaser:ff9430 barberpole:ff5a64 modsweeper:ffd84a tremolo:3fe0b0 rotary:e09a58 doubler:8a9bff
+ringmod:ff6ad0 warble:5fe0e8 slicer:b5ee42 swarm:ffb52e chaosmod:9d7bff
+reverb:5f9dff reverb.spring:5fe08c shimmer:ffe28a freeze:9fe8ff bloomreverb:ff86b8 gatedreverb:ff7048 sympathetic:34c9b4
+delay:4fe08a doppelganger:b57aff tapeecho:ffae42 duckdelay:ffd640 reversedelay:ff5c8c pitchdelay:7aa0ff beatrepeat:ff8438
+graincloud:bcd8ff tapestop:ff4b42 bouncedelay:b4ee4a patterndelay:35d8d0 looper:e46bff
+octave:d8a066 polyoctave:58b6ff pitch:f070d8 whammy:ff3d38 laserwhammy:62ff5a harmonizer:c68cff strum:ffbf45 hardtune:44e6e0
+detune:ff8f7a retune:8fe36a sustainer:ff6a2a
+arpeggiator:5ce0ff organ:d98a4a synth:ff5fae supersaw:7c8cff fmsynth:3fe0a8 foldsynth:ff9a56 acidsynth:d8f032 stringsynth:e8a0ff
+chipsynth:6fdc5a theremin:ffcf70 synclead:ff4f4f pdsynth:b26cff wavetable:38b8ff subbass:6478ff laser:ff3a6a drone:ff8a3a
+harmonicpainter:4ee8c8 trumpet:ffc83a violin:e07848 piano:efe6d0 drumtrigger:ff6b5a fart:a6c84a midiout:5ad0c0 sampler:ff8fd0
+filter:6ec8ff robotfilter:8fe8d8 wah:ffcc33 autowah:ffa04a talkbox:ff5a7a
+""".split())}
 LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0)}
 SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
 LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5, hammertone=1.5)   # whose light parts are light already
@@ -125,12 +130,8 @@ def oklch(l, c, h):
 
 
 def palette():
-    """Every pedal's colour: a category's spread over its hues, neighbours apart in lightness too; the spares round the circle"""
-    out = {}
-    tones = ((.74, .19), (.83, .15), (.67, .22), (.78, .11))
-    for (a, b), types in CATEGORIES.values():
-        n = len(types)
-        for i, t in enumerate(types): out[t] = COLOURS.get(t) or oklch(*tones[i % 4], a + (b - a) * ((i * 5 if n % 5 else i * 7) % n + .5) / n)
+    """Every pedal's colour: the block types' from COLOURS, the spares round the hue circle; none twice"""
+    out = {r[0]: COLOURS[r[0]] for r in TYPES}
     for i in range(len(SPARE)): out[f"pedal-{i + 1}"] = oklch(*((.71, .16), (.80, .13), (.64, .19), (.87, .09))[i % 4], 7 + i * 137.508)
     assert len(set(out.values())) == len(out)
     return out

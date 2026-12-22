@@ -18,7 +18,7 @@ struct BuiltinImage
 // the tiles and lists; generated at build time by cmake/EmbedBlockImages.cmake.
 
 // The built-in speaker cabinet images, which IR blocks show (FileLooks.hpp, defaultCabImage()), by image id: "<size>-<n>",
-// e.g. "4x12-3". CabImages.cpp is generated from resources/cabs/ (tools/blender/render_lineup.py).
+// e.g. "4x12-3". CabImages.cpp is generated from resources/cabs/ (tools/blender/gear_lineup.py).
 BuiltinImage builtinCabImage(const char* id);
 BuiltinImage builtinCabThumb(const char* id);
 const std::vector<std::string>& builtinCabIds();
@@ -37,7 +37,7 @@ BuiltinImage builtinAmpThumb(const char* id);
 const std::vector<std::string>& builtinAmpIds();
 
 // The rendered heads' moving parts (PedalFaces.hpp, AmpSprites), by name: "<id>-pointer", "<id>-on". AmpPartImages.cpp
-// is generated the same way, from resources/amps/parts/ (tools/blender/render_amp.py --install); only the
+// is generated the same way, from resources/amps/parts/ (tools/blender/gear_lineup.py install); only the
 // pedals' "<id>-lights" have thumbnails.
 BuiltinImage builtinAmpPartImage(const char* name);
 BuiltinImage builtinAmpPartThumb(const char* name);

@@ -1,24 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Amps and cabinets modelled part by part (owner, 2026-12-22: a head, a combo, a cabinet and a half stack redrawn), to
-replace the ones gear_amps.py builds from boxes and photos:
+"""The parts the amps and cabinets are built from (owner, 2026-12-22): textures, materials, geometry, the light and the
+camera. gear_lineup.py has the lineup, puts the parts together, renders and installs them.
 
-    python3 tools/blender/gear_studio.py [head combo cab stack] [--out DIR] [--samples N] [--preview]
-
-    head   Monarch Plexi 100           combo  Ventura Silverface, 2x12
-    cab    Monarch 4x12, slanted       stack  Ironclad Dual Tyrant on a 4x12
-
-What differs from render_amp.py's: the coverings, cloths and brushed metal are generated here (exact repeats, so no
-seams) rather than photos; the cloth is stretched over its own baffle and lets the speakers behind it show faintly (black cloth; the bright ones hide them);
-corners are stamped caps with their screws, cut to the front's opening; knobs are turned and fluted, jacks, toggles
-and the jewel lamp modelled; and the camera is a view camera: raised, but its image plane parallel to the front, so the
-top and the handle show while knobs stay round and their pointers turn in the image plane, as the plugin needs.
-
-The passes and the files written are render_amp.py's (the head with its knobs' pointers left out, the pointer, the lit
-patch, the face's JSON). Nothing is installed into resources/ yet: --out only. Units: cm, the front facing -y.
+The coverings, cloths and brushed metal are generated (exact repeats, so no seams); the cloth is stretched over its own
+baffle and lets the speakers behind it show faintly; corners are stamped caps with their screws, cut to the front's
+opening; knobs are turned and fluted, jacks, toggles and the jewel lamp modelled; and the camera is a view camera: raised,
+but its image plane parallel to the front, so the top and the handle show while knobs stay round and their pointers turn
+in the image plane, as the plugin needs. Units: cm, the front facing -y.
 """
-import argparse
-import json
 import math
 import os
 import sys
@@ -79,6 +69,81 @@ def levant(n=1536, cells=46, seed=3):
     return np.clip(0.88 * h + 0.24 * (periodic_noise(n, 60, 260, seed + 2) - 0.5), 0, 1)
 
 
+def croc(n=1536, cols=11, rows=16, seed=9):
+    """A crocodile's belly: rows of rounded tiles, each row's joints its own, wrinkles across them"""
+    rng = np.random.default_rng(seed)
+    y, x = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(n) + 0.5) / n, indexing="ij")
+    y = (y + (periodic_noise(n, 1, 7, seed + 1) - 0.5) * 0.045) * rows
+    x = x + (periodic_noise(n, 1, 9, seed + 2) - 0.5) * 0.05
+    r = np.floor(y).astype(int) % rows
+    joints = np.sort((np.arange(cols)[None, :] + rng.uniform(-0.27, 0.27, (rows, cols)) + rng.random((rows, 1))) / cols % 1, 1)
+    d = np.full((n, n), 9.0)
+    for c in range(cols):
+        q = np.abs(x - joints[r, c]) % 1
+        d = np.minimum(d, np.minimum(q, 1 - q))
+    fy = y - np.floor(y)
+    e = np.minimum(d * cols * 1.4, np.minimum(fy, 1 - fy))
+    h = np.clip(e / 0.2, 0, 1)
+    h = np.sqrt(np.clip(1 - (1 - h) ** 2, 0, 1))
+    return np.clip(0.86 * h + 0.3 * (periodic_noise(n, 20, 150, seed + 3) - 0.5), 0, 1)
+
+
+def snake(n=1200, cols=30, rows=20):
+    """Overlapping scales, each raised at its lower end"""
+    y, x = np.meshgrid((np.arange(n) + 0.5) / n * rows, (np.arange(n) + 0.5) / n * cols, indexing="ij")
+    best = np.zeros((n, n))
+    for dy in range(-1, 3):
+        r = np.floor(y) + dy
+        sx = x + 0.5 * (r % 2)
+        u = (sx - np.floor(sx) - 0.5) / 0.52
+        w = (y - r) / 1.0      # from the scale's own top
+        inside = np.abs(u) ** 1.7 + np.abs(w / 1.05) ** 2.2
+        h = np.where((w > -1) & (inside < 1), (0.35 + 0.65 * np.clip((w + 1) / 2, 0, 1)) * np.clip(1 - inside, 0, 1) ** 0.22, 0)
+        best = np.maximum(best, h)
+    return np.clip(best + 0.12 * (periodic_noise(n, 80, 300, 61) - 0.5), 0, 1)
+
+
+def quilt(n=1024, k=26):
+    """The British combos' diamond vinyl: a fine lattice of pyramids"""
+    y, x = np.meshgrid((np.arange(n) + 0.5) / n * k, (np.arange(n) + 0.5) / n * k, indexing="ij")
+    a, b = np.abs((x + y) % 1 - 0.5), np.abs((x - y) % 1 - 0.5)
+    h = 1 - np.maximum(a, b) * 2
+    return np.clip(0.9 * np.clip(h * 1.8, 0, 1) + 0.15 * (periodic_noise(n, 60, 250, 71) - 0.5), 0, 1)
+
+
+def lattice(n=1024, k=8):
+    """The British combos' cloth: thin light diamonds over a dark weave"""
+    c, h, o = weave([(0.017, 0.017, 0.018)] * 64, [(0.013, 0.013, 0.014)] * 64, jitter=0.2)
+    y, x = np.meshgrid((np.arange(n) + 0.5) / n * k, (np.arange(n) + 0.5) / n * k, indexing="ij")
+    d = np.minimum(np.abs((x + y * 0.5) % 1 - 0.5), np.abs((x - y * 0.5) % 1 - 0.5))
+    line = np.clip((0.045 - d) / 0.02, 0, 1)[..., None]
+    return srgb(c * (1 - line) + line * 0.075 * (0.3 + 0.7 * h[..., None])), h, o * (1 - line[..., 0])
+
+
+def punched(n=1024, cols=14, rows=16):
+    """A steel sheet with round holes, close packed: (colour, height, open)"""
+    y, x = np.meshgrid((np.arange(n) + 0.5) / n * rows, (np.arange(n) + 0.5) / n * cols, indexing="ij")
+    d = np.full((n, n), 9.0)
+    for dy in (-1, 0, 1):
+        r = np.floor(y) + dy
+        sx = x - 0.5 * (r % 2)
+        d = np.minimum(d, np.hypot(sx - np.floor(sx) - 0.5, (y - r - 0.5) * 0.875))
+    rim = np.clip((d - 0.36) / 0.07, 0, 1)
+    return np.full((n, n, 3), 0.27) * rim[..., None], rim, np.clip((0.375 - d) / 0.03, 0, 1)
+
+
+def wire(n=1024, k=18):
+    """Woven wire on the bias: (colour, height, open)"""
+    y, x = np.meshgrid((np.arange(n) + 0.5) / n * k, (np.arange(n) + 0.5) / n * k, indexing="ij")
+    u, w = x + y, x - y
+    a, b = np.abs(u % 1 - 0.5), np.abs(w % 1 - 0.5)
+    r = 0.17
+    ha = np.sqrt(np.clip(1 - (a / r) ** 2, 0, 1)) * (0.7 + 0.3 * np.cos(np.pi * (np.floor(u) + w + 0.5)))
+    hb = np.sqrt(np.clip(1 - (b / r) ** 2, 0, 1)) * (0.7 - 0.3 * np.cos(np.pi * (np.floor(w) + u + 0.5)))
+    h = np.maximum(ha, hb)
+    return np.repeat((0.12 + 0.2 * h)[..., None], 3, -1), h, np.clip((0.12 - h) / 0.12, 0, 1)
+
+
 def weave(warp, weft, basket=1, px=16, flecks=0.0, seed=5, jitter=0.12, dyed=None):
     """A cloth from its threads' colours (linear RGB, one row a thread): over-under in `basket`-wide groups, each thread
     round. Returns the colour, the height, and how open it is (the holes between threads)"""
@@ -133,18 +198,32 @@ def make_textures(cache):
         c, h, o = weave(*a, **kw)
         return srgb(c), h, o
 
-    rng = np.random.default_rng(11)
-    k, w, g = (0.014, 0.014, 0.015), (0.60, 0.57, 0.50), (0.17, 0.165, 0.15)
+    # the coverings: heights only
     need("levant", lambda: (None, levant(), None))
-    # salt and pepper: black and bone threads two and two, each pair crossing in a basket
-    need("pepper", lambda: cloth([k] * 112, [k] * 112, basket=2, jitter=0.18,
-                                 dyed=[(0.04, k), (0.30, g), (0.66, w)]))
-    # the American silver cloth: silver lurex ribs with turquoise strands between
-    s, t, d = (0.44, 0.45, 0.46), (0.05, 0.24, 0.34), (0.20, 0.21, 0.225)
-    need("silver", lambda: cloth([s, s, d, s, s, t] * 16, [s, d] * 48, basket=1, flecks=0.16, jitter=0.16))
-    # black jute: coarse, its threads of uneven blacks
-    jut = [tuple(np.array((0.024, 0.024, 0.025)) * f) for f in rng.uniform(0.45, 1.7, 80)]
+    need("croc", lambda: (None, croc(), None))
+    need("snake", lambda: (None, snake(), None))
+    need("quilt", lambda: (None, quilt(), None))
+    need("carpet", lambda: (None, np.clip(0.5 + 1.5 * (periodic_noise(1024, 70, 330, 31) - 0.5)
+                                          + 0.6 * (periodic_noise(1024, 6, 40, 32) - 0.5), 0, 1), None))
+    need("paint", lambda: (None, np.clip((periodic_noise(1024, 25, 90, 41) - 0.44) * 4, 0, 1), None))
+    need("grain", lambda: (None, np.clip(0.5 + 1.2 * (periodic_noise(1024, 8, 300, 51, stretch=(1.0, 26.0)) - 0.5)
+                                         + 0.5 * (periodic_noise(1024, 2, 9, 52, stretch=(1.0, 5.0)) - 0.5), 0, 1), None))
+    # the cloths, black to charcoal (owner, 2026-12-22): linear colours of their threads
+    v = lambda x: (x, x, x * 1.04)
+    rng = np.random.default_rng(11)
+    jut = [tuple(np.array(v(0.024)) * f) for f in rng.uniform(0.45, 1.7, 80)]
     need("jute", lambda: cloth(jut, jut[::-1], basket=1, jitter=0.35))
+    need("ash", lambda: cloth([v(0.006)] * 112, [v(0.006)] * 112, basket=2, jitter=0.18,     # salt and pepper, burnt
+                              dyed=[(0.22, v(0.006)), (0.42, v(0.03)), (0.36, v(0.105))]))
+    need("graphite", lambda: cloth([v(0.075), v(0.075), v(0.03), v(0.075), v(0.075), v(0.012)] * 16,  # ribbed lurex
+                                   [v(0.07), v(0.03)] * 48, basket=1, flecks=0.12, jitter=0.16))
+    need("stripe", lambda: cloth(([v(0.012)] * 9 + [v(0.085)] * 2 + [v(0.012)] + [v(0.05)]) * 8, [v(0.013)] * 104,
+                                 basket=1, jitter=0.16))
+    need("basket", lambda: cloth([v(0.034)] * 72, [v(0.021)] * 72, basket=3, jitter=0.16))
+    need("lattice", lambda: lattice())
+    # what isn't cloth: a punched steel sheet, and woven wire
+    need("punched", lambda: punched())
+    need("wire", lambda: wire())
 
     def brushed():
         a = periodic_noise(1024, 45, 460, 21, stretch=(55.0, 1.0))
@@ -195,19 +274,20 @@ def tile_node(m, path, tile, box=True, colorspace="Non-Color"):
     return t
 
 
-def vinyl(tex, color, tile=12.0, bump=0.8):
-    m = ra.principled("vinyl", hx(color), roughness=0.5)
+def vinyl(tex, color, tile=12.0, bump=0.8, name="levant", rough=(0.72, 0.36), depth=0.035, coat=0.0):
+    """A covering: a colour over one of the generated heights, duller in its creases"""
+    m = ra.principled("vinyl", hx(color), roughness=0.5, coat=coat)
     b, nt = ra.bsdf(m), m.node_tree
     b.inputs["Specular IOR Level"].default_value = 0.42
-    t = tile_node(m, tex["levant"][1], tile)
-    ra.bump_from(m, t.outputs["Color"], bump, 0.035)
-    nt.links.new(ramp(nt, t.outputs["Color"], 0.1, 0.9, 0.72, 0.36), b.inputs["Roughness"])
+    t = tile_node(m, tex[name][1], tile)
+    ra.bump_from(m, t.outputs["Color"], bump, depth)
+    nt.links.new(ramp(nt, t.outputs["Color"], 0.1, 0.9, *rough), b.inputs["Roughness"])
     return m
 
 
-def cloth_material(tex, name, tile, open_=0.10, holes=0.75, sheen=0.25):
+def cloth_material(tex, name, tile, open_=0.10, holes=0.75, sheen=0.25, metal=False):
     """A grille cloth: its threads' colour and height, and see-through at its holes (and a little all over)"""
-    m = ra.principled("cloth", (0, 0, 0), roughness=0.72)
+    m = ra.principled("cloth", (0, 0, 0), roughness=0.4 if metal else 0.72, metallic=1.0 if metal else 0.0)
     nt, b = m.node_tree, ra.bsdf(m)
     col, hgt, hol = tex[name]
     c = tile_node(m, col, tile, False, "sRGB")
@@ -263,12 +343,14 @@ class Mats:
         self.chrome = p("chrome", (0.86, 0.87, 0.89), metallic=1.0, roughness=0.1)
         self.steel = p("steel", (0.62, 0.62, 0.64), metallic=1.0, roughness=0.26)
         self.zinc = p("zinc", (0.42, 0.42, 0.44), metallic=1.0, roughness=0.36)
-        self.gasket = p("gasket", hx("837d73"), roughness=0.85)
+        self.nickel = p("nickel", (0.26, 0.265, 0.28), metallic=1.0, roughness=0.15)       # black nickel: dark, bright edges
+        self.gunmetal = p("gunmetal", (0.085, 0.088, 0.095), metallic=1.0, roughness=0.3)
+        self.gasket = p("gasket", hx("7c7c7c"), roughness=0.85)
         self.black = p("black_plastic", hx("060606"), roughness=0.32, coat=0.2)
         self.satin = p("black_satin", hx("050505"), roughness=0.5)
         self.rubber = p("rubber", hx("080808"), roughness=0.75)
         self.hole = p("hole", (0.001, 0.001, 0.001), roughness=0.95)
-        self.cone = p("cone", hx("6a655d"), roughness=0.8)
+        self.cone = p("cone", hx("626263"), roughness=0.8)
         self.wood = p("baffle", hx("060505"), roughness=0.9)
 
 
@@ -530,7 +612,7 @@ def jack(x, y, z, mats, metal=None):
 def jewel(x, y, z, r, spec, mats, head):
     """A faceted jewel lamp in a chrome bezel"""
     lathe("lamp_bezel", [(r * 1.42, 0), (r * 1.42, 0.12), (r * 1.3, 0.34), (r * 1.12, 0.42), (r * 1.02, 0.36),
-                         (r * 1.0, 0.05)], x, y, z, mats.chrome, cap1=False)
+                         (r * 1.0, 0.05)], x, y, z, mats.nickel, cap1=False)
     lathe("lamp_seat", [(r * 1.02, 0.02), (r, 0.04)], x, y, z, mats.steel)
     rings = [(r * 0.99, 0.12), (r * 0.94, 0.42), (r * 0.66, 0.72), (r * 0.3, 0.86)]
     n, loops = 12, []
@@ -553,35 +635,50 @@ def jewel(x, y, z, r, spec, mats, head):
     head.lamp_centre = ((x, y - 0.4, z), r * 1.3)
 
 
-def knob(style, x, y, z, r, mats, tex, head, line="f2f2ee"):
+def knob(style, x, y, z, r, mats, tex, head, line="f2f2ee", cap="3c3d40"):
     """A knob, and its pointer, which the plugin turns"""
     ink = ra.principled("pointer", hx(line), roughness=0.45)
     if style == "capped":      # the British one: a fluted black body on a flared skirt, a spun metal cap
         top = 2.0
         lathe("knob", [(r * 1.0, 0.05), (r * 1.0, 0.3), (r * 0.92, 0.5), (r * 0.86, 0.7), (r * 0.82, 1.7),
                        (r * 0.78, 1.86), (r * 0.7, 1.9)], x, y, z, mats.black, flute=(28, 0.06, 0.6, 1.75), auto=40)
-        cap = ra.spun_material("knob_cap", hx("d9b564"), roughness=0.24)
+        cap = ra.spun_material("knob_cap", hx(cap), roughness=0.24)
         nt = cap.node_tree      # its rings about our lathe's axis, y (render_amp.py's cylinders have it along z)
         sep = next(n for n in nt.nodes if n.type == "SEPXYZ")
         comb = next(n for n in nt.nodes if n.type == "COMBXYZ")
         nt.links.new(sep.outputs["Z"], comb.inputs["Y"])
         lathe("knob_cap", [(r * 0.62, 1.84), (r * 0.62, 1.95), (r * 0.58, top)], 0, 0, 0, cap).location = (x, y, z)
-        p0, p1, w = r * 0.12, r * 0.58, 0.12
-        ink = ra.principled("pointer", hx("0a0806"), roughness=0.5)
+        p0, p1, w = r * 0.12, r * 0.58, 0.14
     elif style == "skirted":   # the American one: a wide skirt, a slim fluted grip, a white line down both
         top = 1.95
         lathe("knob_skirt", [(r * 1.0, 0.08), (r * 1.0, 0.2), (r * 0.95, 0.3), (r * 0.7, 0.52), (r * 0.62, 0.62)],
               x, y, z, mats.black, auto=30)
         lathe("knob_grip", [(r * 0.6, 0.5), (r * 0.56, 1.7), (r * 0.53, 1.84), (r * 0.46, 1.92), (r * 0.44, 1.88)],
               x, y, z, mats.black, flute=(18, 0.09, 0.45, 1.75), auto=40)
-        lathe("knob_disc", [(r * 0.44, 1.86), (r * 0.43, 1.9)], x, y, z, mats.steel)
+        lathe("knob_disc", [(r * 0.44, 1.86), (r * 0.43, 1.9)], x, y, z, mats.gunmetal)
         # the line on the skirt; the pointer's own plane is the front of the disc
         p0, p1, w = r * 0.1, r * 0.5, 0.13
         ln = plate("pointer_skirt", 0.13, r * 0.3, 0.05, y - 0.3, y - 0.47, x, z + r * 0.79, ink, 0.01)
         ln.rotation_euler = (0, 0, 0)
+    elif style == "metal":     # machined from the bar: a straight knurled side, a bright chamfer, a spun face
+        top = 1.75
+        lathe("knob", [(r * 0.98, 0.05), (r * 0.98, 1.6)], x, y, z, mats.gunmetal, flute=(48, 0.05, 0.25, 1.45), auto=40)
+        lathe("knob_edge", [(r * 0.98, 1.58), (r * 0.9, 1.71)], x, y, z, mats.nickel, cap1=False)
+        face = ra.spun_material("knob_face", hx("3a3c40"), roughness=0.3)
+        nt = face.node_tree
+        sep = next(n for n in nt.nodes if n.type == "SEPXYZ")
+        comb = next(n for n in nt.nodes if n.type == "COMBXYZ")
+        nt.links.new(sep.outputs["Z"], comb.inputs["Y"])
+        lathe("knob_face", [(r * 0.9, 1.7), (r * 0.88, top)], 0, 0, 0, face).location = (x, y, z)
+        p0, p1, w = r * 0.3, r * 0.82, 0.16
+    elif style == "domed":     # a smooth soft-touch dome on a thin skirt
+        top = 1.8
+        lathe("knob", [(r, 0.05), (r, 0.22), (r * 0.93, 0.32), (r * 0.84, 0.4), (r * 0.8, 1.3), (r * 0.74, 1.6),
+                       (r * 0.6, 1.74), (r * 0.3, 1.79)], x, y, z, mats.satin, auto=40)
+        p0, p1, w = r * 0.16, r * 0.66, 0.17
     else:                      # "ribbed": a chunky black grip with a chrome ring at its foot, a painted line
         top = 1.9
-        lathe("knob_ring", [(r * 1.02, 0.02), (r * 1.02, 0.28), (r * 0.96, 0.36)], x, y, z, mats.chrome)
+        lathe("knob_ring", [(r * 1.02, 0.02), (r * 1.02, 0.28), (r * 0.96, 0.36)], x, y, z, mats.nickel)
         lathe("knob", [(r * 0.9, 0.3), (r * 0.88, 1.55), (r * 0.84, 1.78), (r * 0.74, 1.88), (r * 0.4, 1.9)],
               x, y, z, mats.black, flute=(20, 0.1, 0.25, 1.6), auto=40)
         p0, p1, w = r * 0.22, r * 0.82, 0.16
@@ -678,7 +775,7 @@ def slant(z_break, k, D):
             v.co.y += k * up * min(1.0, max(0.0, (D / 2 - v.co.y) / (D * 0.6)))
 
 
-# ---- the four -------------------------------------------------------------------------------------------------------
+# ---- a scene --------------------------------------------------------------------------------------------------------
 
 
 class Bench:
@@ -694,255 +791,25 @@ class Bench:
         self.bold = ra.jost(cache, 760)
 
     def controls(self, spec, x0, x1, face, zc, r, style, ink, label_size=0.92, numbers=True, label_z=None, line=None,
-                 mark_r=0.55):
+                 mark_r=0.55, cap="3c3d40", label_ink=None):
         """The five knobs, evenly from x0 to x1, with their scales and names"""
         self.head.knob_radius = r
         label_z = label_z if label_z is not None else zc + r + 1.85
         for i, lab in enumerate(spec["labels"]):
             x = x0 + (x1 - x0) * i / 4
-            knob(style, x, face, zc, r, self.m, self.tex, self.head, line=line or "f2f2ee")
+            knob(style, x, face, zc, r, self.m, self.tex, self.head, line=line or "f2f2ee", cap=cap)
             scale_marks(x, face - 0.004, zc, r + mark_r, self.label, ink, numbers)
-            ra.text(lab, self.label, label_size, x, face - 0.004, label_z, ink, spacing=1.08)
+            ra.text(lab, self.label, label_size, x, face - 0.004, label_z, label_ink or ink, spacing=1.08)
 
     def power(self, spec, xs, face, zc, ink, label_z, lamp_r=0.72, size=0.62):
         """The jewel, standby and power, at xs"""
         jewel(xs[0], face, zc, lamp_r, spec, self.m, self.head)
-        for x, lab in zip(xs[1:], ("STANDBY", "POWER")):
+        for x, lab in zip(xs[1:], ("STANDBY", "POWER") if len(xs) > 2 else ("POWER",)):
             bat_toggle(x, face, zc, self.m, self.head)
             ra.text(lab, self.label, size, x, face - 0.004, label_z, ink, spacing=1.06)
-        self.head.switch = ((xs[2], face - 1.0, zc), 1.5)
-        self.head.on_box = (xs[0] - 2.4, zc - 2.9, xs[2] + 1.7, zc + 2.3)
+        self.head.switch = ((xs[-1], face - 1.0, zc), 1.5)
+        self.head.on_box = (xs[0] - 2.4, zc - 2.9, xs[-1] + 1.7, zc + 2.3)
         self.head.face_y = face
-
-
-HEAD = dict(name="PLEXI 100", code="M-1959", lamp="ff2a1a", ink="141008", style_tags="crunch highgain",
-            labels=("PRESENCE", "BASS", "MIDDLE", "TREBLE", "VOLUME"), px=1600)
-COMBO = dict(name="SILVERFACE", code="VS-212", lamp="ff2a1a", ink="1d4f86", style_tags="clean jazz",
-             labels=("VOLUME", "BASS", "MIDDLE", "TREBLE", "REVERB"), px=1400)
-CAB = dict(name="4x12", px=1100)
-STACK = dict(name="DUAL TYRANT", code="IC-DT", lamp="ff2a1a", ink="e6e6e6", style_tags="highgain extreme",
-             labels=("GAIN", "BASS", "MIDDLE", "TREBLE", "MASTER"), px=1200)
-
-
-def monarch_badge(b, size, x, y, z):
-    white = ra.principled("badge_white", hx("f3f1ea"), roughness=0.3, coat=0.4)
-    gold = ra.principled("badge_gold", hx("d8ae58"), metallic=1.0, roughness=0.24)
-    return script_badge("Monarch", gc.font(b.cache, "Satisfy-Regular.ttf"), size, x, y, z, white, gold)
-
-
-def build_head(spec, tex, cache):
-    b = Bench(tex, cache)
-    m = b.m
-    W, D, H, z0, F = 74, 26, 27.5, 1.4, -13
-    skin = vinyl(tex, "060606")
-    gold = brushed(tex, "e6bd66", 0.38)
-    brass = ra.principled("brass", hx("d3a850"), metallic=1.0, roughness=0.22)
-    piping = ra.principled("piping", hx("e9e4d4"), roughness=0.42, coat=0.2)
-    _, op = shell(W, D, H, z0, 2.3, 3.4, skin)
-    ow, oh, ozc, floor = op
-    top, bot = ozc + oh / 2, ozc - oh / 2
-    # the gold panel along the top, near the front so the lip barely shades it
-    ph = 8.9
-    face = F + 1.0
-    plate("panel", ow - 0.12, ph, 0.12, floor, face, 0, top - ph / 2 - 0.05, gold, 0.06)
-    ink = ra.principled("ink", hx(spec["ink"]), roughness=0.55)
-    zc = top - ph / 2 - 0.85
-    lz = zc + 3.45
-    # printed lines round the panel, as the plexiglass ones had
-    for zz in (top - 0.62, top - ph + 0.5):
-        plate("rule", ow - 1.6, 0.09, 0.02, face + 0.01, face - 0.006, 0, zz, ink, 0.004)
-    x = -ow / 2 + 2.0
-    ra.text(spec["name"], b.bold, 1.25, x, face - 0.004, zc + 0.55, ink, align="LEFT", spacing=1.04)
-    ra.text("SUPER LEAD  ·  M-1959", b.label, 0.62, x, face - 0.004, zc - 0.65, ink, align="LEFT", spacing=1.1)
-    for k, (jx, lab) in enumerate(((-ow / 2 + 14.0, "I"), (-ow / 2 + 17.0, "II"))):
-        jack(jx, face, zc, m)
-        ra.text(lab, b.label, 0.62, jx, face - 0.004, zc - 1.75, ink)
-    ra.text("INPUTS", b.label, 0.8, -ow / 2 + 15.5, face - 0.004, lz, ink, spacing=1.08)
-    b.controls(spec, -12.6, 17.0, face, zc, 1.75, "capped", ink, label_z=lz)
-    b.power(spec, (ow / 2 - 9.6, ow / 2 - 6.2, ow / 2 - 2.9), face, zc, ink, lz, size=0.68)
-    # the cloth below, in white piping
-    gh = oh - ph - 0.75
-    gz = bot + gh / 2 + 0.1
-    baffle(ow - 1.3, gh - 1.2, gz, F + 2.7, cloth_material(tex, "pepper", 15.0, 0.02, 0.3), m)
-    tube_rect("piping", ow - 0.75, gh - 0.6, 0.55, F + 1.65, gz, 0.3, piping)
-    tube_rect("panel_trim", ow - 0.4, ph - 0.2, 0.3, face + 0.03, top - ph / 2 - 0.05, 0.11, brass)
-    monarch_badge(b, 6.6, -ow / 2 + 2.6, F + 1.55, gz + 1.6)
-    corner_caps(W, D, H, z0, m.black, m, op)
-    strap_handle(z0 + H, 21, m, vinyl(tex, "070707", 7.0, 0.4), brass)
-    for sx in (-1, 1):
-        foot(sx * (W / 2 - 6), F + 4.5, z0, m)
-    return b.scene, b.head
-
-
-def build_combo(spec, tex, cache):
-    b = Bench(tex, cache)
-    m = b.m
-    W, D, H, z0, F = 67, 26, 50, 1.4, -13
-    skin = vinyl(tex, "060607", 10.0)
-    _, op = shell(W, D, H, z0, 2.0, 14.0, skin)    # deep enough for the speakers
-    ow, oh, ozc, floor = op
-    top, bot = ozc + oh / 2, ozc - oh / 2
-    ph = 8.6
-    face = F + 1.2
-    alu = brushed(tex, "c9ccd0", 0.36)
-    plate("panel", ow - 0.12, ph, 0.12, floor, face, 0, top - ph / 2 - 0.05, alu, 0.08)
-    ink = ra.principled("ink", hx(spec["ink"]), roughness=0.5)
-    zc = top - ph / 2 - 0.85
-    lz = zc + 3.3
-    x = -ow / 2 + 1.8
-    ra.text("Silverface", gc.font(cache, "Yellowtail-Regular.ttf"), 2.3, x, face - 0.004, zc + 0.45, ink, align="LEFT")
-    ra.text("DUAL TWELVE  ·  85 W", b.label, 0.55, x + 0.1, face - 0.004, zc - 1.25, ink, align="LEFT", spacing=1.08)
-    for jx, lab in ((-ow / 2 + 12.2, "1"), (-ow / 2 + 15.0, "2")):
-        jack(jx, face, zc, m)
-        ra.text(lab, b.label, 0.62, jx, face - 0.004, zc - 1.75, ink)
-    ra.text("INPUT", b.label, 0.8, -ow / 2 + 13.6, face - 0.004, lz, ink, spacing=1.08)
-    b.controls(spec, -11.2, 15.0, face, zc, 1.65, "skirted", ink, label_z=lz, label_size=0.86)
-    b.power(spec, (ow / 2 - 9.0, ow / 2 - 5.8, ow / 2 - 2.7), face, zc, ink, lz, size=0.62)
-    # the cloth, in the aluminium trim silverfaces had
-    gh = oh - ph - 0.6
-    gz = bot + gh / 2 + 0.05
-    r = 14.3
-    baffle(ow - 1.5, gh - 1.4, gz, F + 3.0, cloth_material(tex, "silver", 13.0, 0.16, 0.6), m,
-           speakers=[(-ow / 4 + 0.2, gz, r), (ow / 4 - 0.2, gz, r)])
-    trim = ra.principled("trim", (0.78, 0.79, 0.81), metallic=1.0, roughness=0.22)
-    tube_rect("trim", ow - 0.8, gh - 0.7, 0.5, F + 1.95, gz, 0.33, trim)
-    # the script: chrome on black, its tail run under it
-    bx, bz = -ow / 2 + 3.4, gz + gh / 2 - 5.4
-    font = gc.font(cache, "Yellowtail-Regular.ttf")
-    script_badge("Ventura", font, 7.4, bx, F + 1.75, bz, m.chrome, m.black, grow=0.1, tilt=0.1, extrude=0.2, round_=0.17)
-    tail = []
-    for k in range(40):
-        t = k / 39
-        tail.append((bx + 1.6 + 16.5 * t, bz - 2.75 + 1.75 * t + 0.5 * math.sin(t * math.pi), 0.24 * math.sin(
-            math.pi * min(1, 0.08 + t * 0.92)) ** 0.6 + 0.02))
-    for mat, grow, y in ((m.black, 0.1, F + 1.75), (m.chrome, 0.0, F + 1.45)):
-        loops = []
-        for tx, tz, tr in tail:
-            loops.append([(tx, y - (0.1 if u > 0 else -0.1), tz + s * (tr + grow))
-                          for s, u in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-        bridge("tail", loops, mat, auto=30)
-    corner_caps(W, D, H, z0, m.chrome, m, op, reach=1.9, rad=2.8)
-    strap_handle(z0 + H, 22, m, vinyl(tex, "080808", 7.0, 0.4), m.chrome)
-    for sx in (-1, 1):
-        foot(sx * (W / 2 - 6), F + 4.5, z0, m)
-    return b.scene, b.head
-
-
-def cabinet(b, W, D, H, z0, cloth, skin, piping, speakers_r, corner_mat, frame=2.6, mullion=False, cap=(2.4, 3.4)):
-    """A 4x12's box, cloth, speakers, piping, corners and feet; returns the opening"""
-    m, F = b.m, -D / 2
-    _, op = shell(W, D, H, z0, frame, 13.0, skin, side=40)    # the speakers stand inside
-    ow, oh, ozc, _ = op
-    q = 0.247
-    baffle(ow - 1.4, oh - 1.4, ozc, F + 2.4, cloth, m, side=40,
-           speakers=[(sx * ow * q, ozc + sz * oh * q, speakers_r) for sx in (-1, 1) for sz in (-1, 1)])
-    if piping:
-        tube_rect("piping", ow - 0.7, oh - 0.7, 0.6, F + 1.35, ozc, 0.34, piping, side=40)
-    corner_caps(W, D, H, z0, corner_mat, m, op, reach=cap[0], rad=cap[1])
-    return op
-
-
-def build_cab(spec, tex, cache):
-    b = Bench(tex, cache)
-    W, D, H, z0 = 76, 36, 74, 1.6
-    piping = ra.principled("piping", hx("e9e4d4"), roughness=0.42, coat=0.2)
-    op = cabinet(b, W, D, H, z0, cloth_material(tex, "pepper", 15.0, 0.12, 0.6), vinyl(tex, "060606"), piping, 14.6,
-                 b.m.black)
-    ow, oh, ozc, _ = op
-    word, edge = monarch_badge(b, 9.6, 0, -D / 2 + 1.15, ozc + oh / 2 - 7.2)
-    w = ra.text_width(edge)
-    for t in (word, edge):
-        t.location.x = -w / 2
-    slant(z0 + H * 0.5, math.tan(math.radians(11)), D)
-    for sx in (-1, 1):
-        foot(sx * (W / 2 - 7), -D / 2 + 5, z0, b.m, 2.0, 1.7)
-    return b.scene, None
-
-
-def build_stack(spec, tex, cache):
-    b = Bench(tex, cache)
-    m = b.m
-    W, D, H, z0 = 76, 36, 76, 5.2
-    skin = vinyl(tex, "050505", 13.0, 1.0)
-    jute = cloth_material(tex, "jute", 14.0, 0.11, 0.5, 0.1)
-    op = cabinet(b, W, D, H, z0, jute, skin, None, 14.8, m.chrome, frame=3.0, cap=(2.5, 3.6))
-    ow, oh, ozc, _ = op
-    F = -D / 2
-
-    letters = ra.principled("letters", hx("dfe1e4"), roughness=0.35, coat=0.3)
-
-    def badge(cx, cz, w, h, y):   # an engraved steel plate held by two screws
-        plate("badge_plate", w, h, 0.35, y + 0.25, y, cx, cz, brushed(tex, "c4c6ca", 0.26), 0.07)
-        plate("badge_field", w - 0.5, h - 0.5, 0.2, y + 0.01, y - 0.012, cx, cz, m.satin, 0.004)
-        ra.text("IRONCLAD", gc.font(cache, "BlackOpsOne-Regular.ttf"), h * 0.7, cx, y - 0.05, cz, letters,
-                extrude=0.05, bevel=0.02, spacing=1.1)
-        for s in (-1, 1):
-            screw(cx + s * (w / 2 - 0.85), y - 0.012, cz, 0.3, m, 0.5 * s)
-    badge(0, ozc + oh / 2 - 4.6, 21, 3.7, F + 1.1)
-    for sx in (-1, 1):   # casters: a fork and a wheel each
-        for y in (F + 6,):
-            x = sx * (W / 2 - 7.5)
-            bpy.ops.mesh.primitive_cylinder_add(radius=2.3, depth=1.9, vertices=64, location=(x, y, 2.3),
-                                                rotation=(0, math.pi / 2, 0))
-            w_ = ra.named("wheel", m.rubber)
-            bv = w_.modifiers.new("b", "BEVEL")
-            bv.width, bv.segments, bv.limit_method = 0.4, 4, "ANGLE"
-            bpy.ops.object.shade_auto_smooth(angle=math.radians(40))
-            for s in (-1, 1):
-                plate("fork", 0.3, 3.4, 0.1, y + 1.4, y - 1.6, x + s * 1.25, z0 - 1.6, m.zinc, 0.05)
-            plate("fork_top", 4.6, 0.4, 0.1, y + 2.4, y - 2.4, x, z0 - 0.15, m.zinc, 0.05)
-
-    # the head: a steel tread plate across its front, vents above it, the black panel below
-    hz = z0 + H + 1.5
-    HW, HD, HH = 74, 27, 27.5
-    HF = -HD / 2 - 1.0     # its front a little back from the cabinet's
-    before = set(b.scene.objects)
-    _, hop = shell(HW, HD, HH, hz, 2.4, 3.2, skin)
-    hw, hh, hzc, floor = hop
-    f = -HD / 2
-    bot, top = hzc - hh / 2, hzc + hh / 2
-    ph = 9.4
-    face = f + 1.1
-    panel = ra.principled("panel", hx("070707"), metallic=0.6, roughness=0.42)
-    plate("panel", hw - 0.12, ph, 0.12, floor, face, 0, bot + ph / 2 + 0.05, panel, 0.07)
-    ink = ra.principled("ink", hx(spec["ink"]), roughness=0.5)
-    zc = bot + ph / 2 - 0.65
-    lz = zc + 3.45
-    x = -hw / 2 + 2.0
-    red = ra.principled("accent", hx("d8231a"), roughness=0.45)
-    ra.text("DUAL TYRANT", b.bold, 1.3, x, face - 0.004, zc + 0.55, ink, align="LEFT", spacing=1.05)
-    ra.text("100 W  ·  ALL TUBE", b.label, 0.6, x, face - 0.004, zc - 0.7, red, align="LEFT", spacing=1.12)
-    jack(-hw / 2 + 16.4, face, zc, m)
-    ra.text("INPUT", b.label, 0.8, -hw / 2 + 16.4, face - 0.004, lz, ink, spacing=1.08)
-    b.controls(spec, -13.0, 16.4, face, zc, 1.6, "ribbed", ink, numbers=False, label_z=lz)
-    b.power(spec, (hw / 2 - 9.6, hw / 2 - 6.2, hw / 2 - 2.9), face, zc, ink, lz, size=0.66)
-    # the tread plate, and a slotted vent strip along the top
-    vh = 3.4
-    sh = hh - ph - vh - 0.5
-    sz = bot + ph + 0.3 + sh / 2
-    steel = ra.principled("tread", (0.60, 0.61, 0.63), metallic=1.0, roughness=0.24)
-    plate("sheet", hw - 0.12, sh, 0.12, floor, f + 1.0, 0, sz, steel, 0.08)
-    lozenges(hw - 0.3, sh - 0.2, 0, sz, f + 1.0, steel, clear=(24, 4.4))
-    vz = top - vh / 2 - 0.05
-    plate("vent_back", hw - 0.2, vh, 0.1, floor, floor - 0.2, 0, vz, m.hole)
-    nbar = 46
-    for k in range(nbar):
-        plate("vent_bar", 0.62, vh, 0.1, floor - 0.1, f + 1.2, (k - (nbar - 1) / 2) * hw / nbar, vz, m.satin, 0.12)
-    # a black boss in the steel for the badge
-    badge(0, sz, 24, 4.4, f + 0.55)
-    corner_caps(HW, HD, HH, hz, m.chrome, m, hop, reach=2.2, rad=3.1)
-    strap_handle(hz + HH, 21, m, vinyl(tex, "070707", 7.0, 0.4), m.chrome)
-    for sx in (-1, 1):
-        foot(sx * (HW / 2 - 6), f + 4.5, hz, m)
-    dy = HF - f
-    for ob in set(b.scene.objects) - before:
-        ob.location.y += dy
-    h = b.head
-    h.knob_centres = [(x_, y_ + dy, z_) for x_, y_, z_ in h.knob_centres]
-    h.switch = ((h.switch[0][0], h.switch[0][1] + dy, h.switch[0][2]), h.switch[1])
-    h.lamp_centre = ((h.lamp_centre[0][0], h.lamp_centre[0][1] + dy, h.lamp_centre[0][2]), h.lamp_centre[1])
-    h.face_y += dy
-    return b.scene, h
 
 
 # ---- the light and the camera ---------------------------------------------------------------------------------------
@@ -1012,72 +879,3 @@ def studio(scene, head, width_cm, height_cm, centre, box=None):
     scene.render.resolution_x = ra.WIDTH_PX
     scene.render.resolution_y = int(round(ra.WIDTH_PX * h / w))
     return ob
-
-
-BUILDERS = {"head": (HEAD, build_head), "combo": (COMBO, build_combo), "cab": (CAB, build_cab),
-            "stack": (STACK, build_stack)}
-
-
-def compose(out, mid, bg=(10, 10, 12)):
-    """What the plugin shows: the render, its pointers at a few settings, the lamp lit"""
-    from PIL import Image
-    im = Image.open(os.path.join(out, f"studio-{mid}.webp")).convert("RGBA")
-    face = os.path.join(out, f"studio-{mid}.json")
-    if os.path.exists(face):
-        with open(face) as f:
-            info = json.load(f)
-        on = Image.open(os.path.join(out, f"studio-{mid}-on.webp")).convert("RGBA")
-        x, y, w, h = info["on"] if "on" in info else info["on_box"]
-        on = on.resize((max(1, round(w * im.width)), max(1, round(h * im.height))), Image.LANCZOS)
-        im.alpha_composite(on, (round(x * im.width), round(y * im.height)))
-        ptr = Image.open(os.path.join(out, f"studio-{mid}-pointer.webp")).convert("RGBA")
-        size = round(2 * info["pointer"]["half"] * im.width)
-        ptr = ptr.resize((size * 2, size * 2), Image.LANCZOS)
-        for (_, fx, fy, _), v in zip(info["knobs"], (0.62, 0.5, 0.42, 0.66, 0.35)):
-            p = ptr.rotate(135 - 270 * v, Image.BICUBIC).resize((size, size), Image.LANCZOS)
-            im.alpha_composite(p, (round(fx * im.width - size / 2), round(fy * im.height - size / 2)))
-    back = Image.new("RGBA", (im.width + 80, im.height + 80), (*bg, 255))
-    back.alpha_composite(im, (40, 40))
-    path = os.path.join(out, f"{mid}-shown.png")
-    back.convert("RGB").save(path)
-    return path
-
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("which", nargs="*")
-    ap.add_argument("--out", default="studio-renders")
-    ap.add_argument("--samples", type=int, default=48)
-    ap.add_argument("--preview", action="store_true")
-    args = ap.parse_args()
-    out = args.out = os.path.abspath(args.out)
-    os.makedirs(out, exist_ok=True)
-    cache = os.path.join(out, "cache")
-    tex = make_textures(cache)
-    ra.studio, ra.lamp_material = studio, lamp_material
-    for mid in args.which or list(BUILDERS):
-        spec, build = BUILDERS[mid]
-        ra.WIDTH_PX = spec["px"]
-        name = f"studio-{mid}"
-        if mid == "cab":
-            import render_lineup as rl
-            from PIL import Image
-            scene, _ = build(spec, tex, cache)
-            studio(scene, None, 0, 0, None)
-            rl.setup_render(scene, args, 16)
-            png = os.path.join(out, f"{name}.png")
-            ra.render(scene, png)
-            a = np.asarray(Image.open(png)).astype(np.float32)
-            a /= 65535.0 if a.max() > 255 else 255.0
-            ys, xs = np.nonzero(a[..., 3] > 0.002)
-            a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-            Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(
-                os.path.join(out, f"{name}.webp"), "WEBP", quality=94, method=6, exact=True)
-        else:
-            base, on, ptr, face = ra.render_model(name, spec, args, tex, cache, build)
-            ra.finish(name, spec, base, on, ptr, face, out, False, "amp")
-        print("rendered", compose(out, mid), flush=True)
-
-
-if __name__ == "__main__":
-    main()

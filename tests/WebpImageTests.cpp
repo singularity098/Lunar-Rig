@@ -36,7 +36,7 @@ TEST_CASE("every built-in cab image and thumbnail decodes, at its size")
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // all rendered (render_lineup.py, "r<size>-<n>"), at their rendered size, at least 600
+        // all rendered (gear_lineup.py, "r<size>-<n>"), at their rendered size, at least 600
         // px long; their thumbnails 320 px on the long side
         const bool rendered = true;
         for (const auto& [path, longest] : { std::pair { entry.path(), 896u },
@@ -65,7 +65,7 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // all rendered (render_gear.py, render_lineup.py), at their rendered size, at least 700 px
+        // all rendered (gear_lineup.py), at their rendered size, at least 700 px
         // high, and some (the round and wide ones) about as wide; their thumbnails 384 px high
         // A rack unit (the 15-band EQ; owner, 2026-12-11) is the exception: 2U by 19 inches, at least 2000 px wide
         // and its thumbnail 768 px wide

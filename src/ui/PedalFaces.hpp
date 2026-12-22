@@ -77,8 +77,8 @@ const std::vector<PedalFace>& renderedPedalFaces();
 // The rendered amps' faces (resources/amps/), by image id: five knobs turning the NAM block's Input, Bass, Middle,
 // Treble and Output, and the power switch, which turns the block on or off. No LEDs: their knobs and lamp are part of
 // the render (AmpSprites). The Darksun heads, combos and half stacks ("darksun-<n>", "dscombo-<n>", "dsstack-<n>";
-// tools/blender/render_amp.py, render_gear.py; owner, 2026-12-08), the lineup's ("head-<n>", "combo-<n>", "hstack-<n>";
-// render_lineup.py).
+// tools/blender/gear_lineup.py; owner, 2026-12-08, 2026-12-22), and the other makers' ("head-<n>", "combo-<n>",
+// "hstack-<n>").
 // nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
 const std::vector<PedalFace>& renderedAmpFaces();

@@ -1410,7 +1410,7 @@ struct GearMaker {
 };
 
 // Each rendered head's, combo's, cabinet's and half stack's maker (tools/blender/gear_amps.py; written by
-// render_lineup.py --install)
+// gear_lineup.py install)
 const std::vector<GearMaker>& gearMakers()
 {
     static const std::vector<GearMaker> table = {

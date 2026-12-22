@@ -878,3 +878,26 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       laid over the face from the front, in pixels' scale so the grain is the same size on a treadle as on a stompbox.
       Seven shades from black to charcoal; half the pedals have a slight tint of the glyph's colour, except where the
       paint is worn to the metal. Neighbours never share a finish.
+52. **Every amp and cabinet rebuilt, dark** (owner, 2026-12-22, of log 49's samples: "These look pretty great. Can we redo
+    all of our gear this way then? ... the whole app to have a black/dark/charcoal aesthetic with some highlight
+    colors. Cabs I guess shouldn't have highlight colors really, but maybe the heads should, some of them"). All 148: 37
+    heads, 32 combos, 34 half stacks and 45 cabinets, their ids, makers, names and sizes kept, so what users picked and the
+    defaults still hold. (The images are being rendered; until they're installed the plugin shows the old ones, and the
+    pedals their old colours.) `tools/blender/gear_lineup.py` has the looks and puts `gear_studio.py`'s parts together:
+    - Makers differ by covering (levant, coarse, crocodile, snakeskin, diamond, carpet, speckled paint, black-stained
+      wood), panel (satin, gunmetal, graphite, black chrome, dark bronze), front (cloth, punched steel, woven wire, tread
+      plate, slats), knobs, piping and lettering, no longer by colour. The orange, red, tweed, cream, blue and walnut gear
+      is gone; names that said such a colour changed (Tweed Deluxe is Deluxe 112, Silverface is Coldface, the Chrome heads
+      are II).
+    - 23 heads and 20 combos have a thin highlight (`ACCENTS`); a half stack has its
+      head's. The lamp takes the highlight's colour.
+    - All the coverings and cloths are generated, so the Krea-2 textures are no longer used for what the plugin shows.
+      Speakers show faintly through cloth and plainly through steel.
+    - The faces, pointers and lit patches are measured from the renders as before; no UI code changed.
+    - Three half stacks had been on another cabinet than they said (Bastion's 8x10, Galleon's 4x10, Granite's 1x12): fixed.
+53. **A colour for each pedal, not for its category** (owner, 2026-12-22: "I asked for the categories of pedals to all share a
+    similar hue by category, but now I don't like how that looks when scrolling through it. Everything is the same
+    looking"). `decal_pedals.py`'s `COLOURS` gives each block type one that suits it: the Overdrive green, the Fuzz red, the
+    Ducking Delay yellow, the Freeze ice, the Trumpet brass, the Piano ivory. The four EQs are pink, amber, cyan and red.
+    None twice, and none like its neighbours in Add Block's lists. Replaces log 51's hue ranges; the glyphs, finishes and
+    the spare pedals (already round the whole circle) stay.
