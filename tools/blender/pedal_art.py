@@ -644,13 +644,20 @@ def octopus(a):
     a.light(0, 4.8, 1.2); a.dots([(2.6, 6.0), (-2.6, 6.0), (3.2, 4.2), (-3.2, 4.2)], .26)
 
 @art("polyoctave")
-def stairs(a):
-    n = 11
-    for k in range(n):
-        an = 200 + 34 * k; y = -8.2 + k * 1.5; x = 5.4 * math.cos(math.radians(an)); a.solid(poly([(-.0, y - .35), (0, y + .35), (x, y + .75), (x * 1.02, y - .75)]) if abs(x) > 1 else rect(-.8, y - .5, .8, y + .5), COL if k % 3 == 1 else INK, gap=.16)
-        if k: ax = 5.4 * math.cos(math.radians(an - 34)); a.line([(ax, y - 1.5 + 2.4), (x, y + 2.4)], .28)
-        a.line([(x, y), (x, y + 2.4)], .24)
-    a.line([(0, -9.4), (0, 8.6)], .5); a.light(0, 9.2, 1.1); a.line([(-6.6, -9.6), (6.6, -9.6)], .42)
+def dolls(a):
+    """Nesting dolls: one shape in three sizes, an octave apart"""
+    def doll(x, y, k, c, w):   # x its middle, y its foot
+        P = lambda u, v: (x + u * k, y + v * k)
+        body = blob([P(*q) for q in ((0, 0), (2.7, .15), (3.5, 2.8), (3.0, 5.4), (2.05, 7.2), (2.2, 9.0), (1.4, 10.9), (0, 11.5), (-1.4, 10.9), (-2.2, 9.0), (-2.05, 7.2), (-3.0, 5.4), (-3.5, 2.8), (-2.7, .15))])
+        a.obj(body, w=w, gap=.35)
+        a.obj(circ(*P(0, 9.0), 1.45 * k), c, w=w * .8)
+        for u in (-.5, .5): a.dot(*P(u, 9.1), .16 + .05 * k)
+        a.inside(body, ln([P(-1.9, 6.6), P(0, 6.0), P(1.9, 6.6)], w * .8, True), INK)
+        for t in range(6): a.fill(circ(*at(*P(0, 3.1), 1.15 * k, 60 * t + 30), .62 * k), c)
+        a.cut(circ(*P(0, 3.1), .62 * k))
+        return P(0, 3.1)
+    doll(3.9, -9.4, .92, COL, .42); doll(-4.0, -9.4, 1.55, COL, .46); doll(8.2, -9.4, .54, COL, .36)
+    a.light(-4.0, -9.4 + 3.1 * 1.55, 1.1); a.line([(-10.0, -9.6), (10.6, -9.6)], .42)
 
 @art("pitch")
 def balloon(a):
@@ -914,7 +921,6 @@ def skunk(a):
     for x in (-3.0, -.8, 1.6, 3.6): a.solid(rect(x - .5, -8.6, x + .5, -7.0, .3), gap=0)
     a.light(-4.2, 6.6, 1.1)
     for i, (x, y) in enumerate(((-8.2, 4.2), (-6.6, 6.6))): a.curve([(x + .5 * math.sin(k * 1.7), y + k - .4) for k in np.linspace(-.6, 2.6, 12)], .32, COL)
-    a.curve([(-1.8 + .5 * math.sin(k * 1.7), 6.0 + k) for k in np.linspace(-1.6, 2.4, 12)], .32, COL)
 
 # ---- the rest
 
