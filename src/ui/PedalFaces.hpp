@@ -99,6 +99,9 @@ struct AmpSprites {
     // A rendered pedal: its power LED's colour (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
     // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with this colour.
     unsigned led = 0;
+    // Dots round each knob, lit up to its value in the LED's colour (owner, 2026-12-22: the Tape Echo's): the radius
+    // they sit at, a fraction of the image's width; 0 for none.
+    float dots = 0.0f;
 };
 
 // A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them
