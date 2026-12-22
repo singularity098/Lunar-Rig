@@ -901,3 +901,18 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     Ducking Delay yellow, the Freeze ice, the Trumpet brass, the Piano ivory. The four EQs are pink, amber, cyan and red.
     None twice, and none like its neighbours in Add Block's lists. Replaces log 51's hue ranges; the glyphs, finishes and
     the spare pedals (already round the whole circle) stay.
+54. **Pedal hardware, mixed** (owner, 2026-12-22: "we see identical stomp switches, identical knobs, identical box dimensions,
+    and identical input/output jacks and power input jacks, and identical led lights, and the placement of all of these
+    things are usually identical too ... This would really make it feel like they are all unique").
+    `tools/blender/pedal_hardware.py`:
+    - 12 stompbox enclosures (sharp, pillow, broad, squat, tall, slim, corners cut off, edges bevelled...), each pedal's a
+      few millimetres off its kind's; the DI boxes, the EQs and the treadles' lengths vary too.
+    - 10 knobs (knurled black and silver, chicken head, soft dome, fluted, skirted, bar, faceted, gunmetal with a dot, one
+      with a lit collar), 8 footswitches, 6 LEDs, 4 jacks and 3 power inlets, 3 EQ slider caps. What turns on a knob (a
+      chicken head's nose, a bar) is in its pointer part.
+    - Placement: ten knob arrangements, some with a big knob and small ones; the footswitch off centre on wide boxes; the LED
+      under the knobs, over or beside the switch; jacks on the sides at several heights or on top; the name at the bottom,
+      the top or over the switch.
+    - `outfit()` deals each from a shuffled deck, not what the two pedals before got, the block types and the spares apart,
+      so a new type at the end of `TYPES` changes no other. The glyphs, colours and finishes are as they were.
+    - The UI: a pedal's pointer and dots are its first knob's, scaled by each knob's radius to it.

@@ -85,7 +85,8 @@ const std::vector<PedalFace>& renderedAmpFaces();
 
 // What moves on a rendered head, rendered with it (resources/amps/parts/): its knobs' pointer, "<id>-pointer", drawn
 // turned over each knob (the head image has the knobs without their pointers), a square `pointerHalf` (a fraction of
-// the image's width) each side of the knob's centre; and "<id>-on", the lamp lit and the switches on, laid over
+// the image's width) each side of the knob's centre (the first knob's; others by their
+// radius to its); and "<id>-on", the lamp lit and the switches on, laid over
 // (onX, onY, onW, onH) of the image (fractions of its width and height) while the block is on. The rendered combos and
 // half stacks ("dscombo-<n>", "dsstack-<n>") have the same. A rendered pedal ("apedal-<n>", "pedal-<n>") also has where the UI
 // prints the block's name (nameX, nameY, nameW, nameH, fractions of the image; nameH is the text's height) and the
@@ -101,7 +102,7 @@ struct AmpSprites {
     // (its glyph and its pointers' glow; a treadle without knobs has none) over the whole image.
     unsigned led = 0;
     // Dots round each knob, lit up to its value in the LED's colour (owner, 2026-12-22: every knob's): the radius
-    // they sit at, a fraction of the image's width; 0 for none.
+    // they sit at round the first knob (others by their radius to its), a fraction of the image's width; 0 for none.
     float dots = 0.0f;
 };
 

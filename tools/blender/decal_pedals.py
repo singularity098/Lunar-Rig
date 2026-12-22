@@ -2,8 +2,8 @@
 # Copyright (c) 2026 singularity098
 """The pedals (owner, 2026-12-22): dark enclosures in eleven finishes (pedal_finishes.py), each with a glyph of its own in
 a colour of its own (pedal_art.py, palette()), the glyph, the knobs' pointers and the dots round them lit while the block
-is on. The shapes are
-the alien pedals' before them: stompboxes of four kinds, square DI boxes, treadles, slider EQs and a rack unit.
+is on. Stompboxes, square DI boxes, treadles, slider EQs and a rack unit; the enclosures, knobs, footswitches, LEDs and
+jacks and where they sit are pedal_hardware.py's, mixed so that no two near each other are alike.
 Units: cm; x right, z up, the face toward -y.
 
     python3 tools/blender/decal_pedals.py render OUTDIR [--only ID ...] [--samples N] [--skip-done] [--shard K/N]
@@ -24,7 +24,6 @@ import shutil
 import sys
 
 import bpy
-import bmesh  # noqa: E402  (after bpy, which brings it)
 import numpy as np
 from mathutils import Vector
 from PIL import Image, ImageFilter
@@ -33,7 +32,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pedal_art  # noqa: E402
 import pedal_finishes  # noqa: E402
+import pedal_hardware  # noqa: E402
 import render_amp as ra  # noqa: E402
+from pedal_hardware import fillet, hexnut, lathe, slab, thread  # noqa: E402
 
 pi = math.pi
 ROOT = ra.ROOT
@@ -44,37 +45,37 @@ ROOT = ra.ROOT
 TYPES = [r.split() for r in """
 studiodi di 3|valvedi di 2|optodi ditall 3|hifipreamp diwide 7|tubepreamp di 5
 britishpreamp diwide 7|driverdi diwide 6|dualdrive ditall 7|moderndrive diwide 9|crossoverdrive di 6
-boost compact 2|overdrive compact 3|distortion wedge 3|fuzz compact 2|gatedfuzz compact 3
-envdrive barrow 3|bitcrusher compact 3|jawari compact 3|compressor compact 3|diodebridge compact 3
-consolecomp wedge 3|optoleveler compact 3|optostomp compact 2|fetlimiter compact 3|squashcomp compact 2
-gate compact 3|humeliminator compact 2|volume volume 0|swell compact 2|killswitch compact 3
-eq.graphic compact 3|eq.parametric compact 3|acoustic wedge 3|chorus wedge 3|flanger compact 3
-phaser compact 1|barberpole compact 3|modsweeper compact 3|tremolo wedge 3|rotary compact 3
-doubler wedge 3|ringmod compact 3|warble compact 3|slicer compact 3|swarm wedge 3
-chaosmod compact 3|reverb compact 3|reverb.spring compact 3|shimmer compact 3|freeze compact 2
-bloomreverb compact 3|gatedreverb compact 3|sympathetic compact 3|delay compact 3|doppelganger barrow 3
-tapeecho compact 3|duckdelay compact 3|reversedelay compact 3|pitchdelay barrow 3|beatrepeat compact 3
-graincloud compact 3|tapestop compact 2|bouncedelay compact 3|patterndelay compact 3|looper barrow 2
-octave compact 2|polyoctave compact 3|pitch compact 3|whammy sidetreadle 2|laserwhammy sidetreadle 3
-harmonizer compact 3|strum compact 3|hardtune compact 3|detune compact 3|retune compact 2
-sustainer wedge 3|arpeggiator compact 3|organ compact 3|synth compact 3|supersaw compact 3
-fmsynth compact 3|foldsynth compact 3|acidsynth compact 3|stringsynth compact 3|chipsynth compact 2
-theremin compact 2|synclead compact 3|pdsynth compact 3|wavetable compact 3|subbass compact 3
-laser barrow 3|drone barrow 3|harmonicpainter compact 3|trumpet wedge 3|violin compact 3
-piano barrow 3|drumtrigger compact 3|fart wedge 3|midiout compact 3|filter wedge 3
-robotfilter compact 3|wah treadle 0|autowah sidetreadle 3|talkbox sidetreadle 3|sampler compact 3
-eq.graphic10 eq10 3|eq.graphic15 rack 3|singlecoil compact 3
+boost stomp 2|overdrive stomp 3|distortion stomp 3|fuzz stomp 2|gatedfuzz stomp 3
+envdrive stomp 3|bitcrusher stomp 3|jawari stomp 3|compressor stomp 3|diodebridge stomp 3
+consolecomp stomp 3|optoleveler stomp 3|optostomp stomp 2|fetlimiter stomp 3|squashcomp stomp 2
+gate stomp 3|humeliminator stomp 2|volume volume 0|swell stomp 2|killswitch stomp 3
+eq.graphic eq 3|eq.parametric eq 3|acoustic stomp 3|chorus stomp 3|flanger stomp 3
+phaser stomp 1|barberpole stomp 3|modsweeper stomp 3|tremolo stomp 3|rotary stomp 3
+doubler stomp 3|ringmod stomp 3|warble stomp 3|slicer stomp 3|swarm stomp 3
+chaosmod stomp 3|reverb stomp 3|reverb.spring stomp 3|shimmer stomp 3|freeze stomp 2
+bloomreverb stomp 3|gatedreverb stomp 3|sympathetic stomp 3|delay stomp 3|doppelganger stomp 3
+tapeecho stomp 3|duckdelay stomp 3|reversedelay stomp 3|pitchdelay stomp 3|beatrepeat stomp 3
+graincloud stomp 3|tapestop stomp 2|bouncedelay stomp 3|patterndelay stomp 3|looper stomp 2
+octave stomp 2|polyoctave stomp 3|pitch stomp 3|whammy sidetreadle 2|laserwhammy sidetreadle 3
+harmonizer stomp 3|strum stomp 3|hardtune stomp 3|detune stomp 3|retune stomp 2
+sustainer stomp 3|arpeggiator stomp 3|organ stomp 3|synth stomp 3|supersaw stomp 3
+fmsynth stomp 3|foldsynth stomp 3|acidsynth stomp 3|stringsynth stomp 3|chipsynth stomp 2
+theremin stomp 2|synclead stomp 3|pdsynth stomp 3|wavetable stomp 3|subbass stomp 3
+laser stomp 3|drone stomp 3|harmonicpainter stomp 3|trumpet stomp 3|violin stomp 3
+piano stomp 3|drumtrigger stomp 3|fart stomp 3|midiout stomp 3|filter stomp 3
+robotfilter stomp 3|wah treadle 0|autowah sidetreadle 3|talkbox sidetreadle 3|sampler stomp 3
+eq.graphic10 eq10 3|eq.graphic15 rack 3|singlecoil stomp 3
 """.strip().replace("\n", "|").split("|")]
 
 # the spare ones, pedal-<n>, for NAM pedal captures
 SPARE = [r.split() for r in """
-compact 3|screamer 3|screamer 2|barrow 2|screamer 3|compact 3|compact 3|screamer 3
-compact 2|compact 3|barrow 3|screamer 3|compact 3|barrow 3|wedge 3|compact 3
-wedge 3|screamer 3|compact 3|compact 3|compact 3|compact 2|screamer 3|barrow 3
-compact 3|barrow 3|wedge 2|barrow 3|compact 3|compact 3|screamer 3|screamer 3
-barrow 3|compact 3|compact 3|compact 3|compact 3|compact 3|screamer 3|barrow 3
-screamer 3|compact 3|screamer 3|compact 3|compact 3|compact 2|compact 3|compact 3
-compact 2
+stomp 3|stomp 3|stomp 2|stomp 2|stomp 3|stomp 3|stomp 3|stomp 3
+stomp 2|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3
+stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 2|stomp 3|stomp 3
+stomp 3|stomp 3|stomp 2|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3
+stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 3
+stomp 3|stomp 3|stomp 3|stomp 3|stomp 3|stomp 2|stomp 3|stomp 3
+stomp 2
 """.strip().replace("\n", "|").split("|")]
 
 # every block type's colour, picked for what it is (owner, 2026-12-22: no longer a hue per category, "everything is the same
@@ -101,12 +102,10 @@ filter:6ec8ff robotfilter:8fe8d8 wah:ffcc33 autowah:ffa04a talkbox:ff5a7a
 LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0)}
 SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
 LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5, hammertone=1.5)   # whose light parts are light already
-KNOBS = ["black", "silver", "black"]
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}  # instead of knobs
 
-SHAPES = {  # width, length, depth, the front edge's radius, corner radius, pixels a cm
-    "compact": (6.8, 12.2, 3.6, .40, .66, 100), "wedge": (6.8, 12.2, 3.6, .14, .30, 100),
-    "barrow": (6.1, 11.2, 3.2, .55, .95, 104), "screamer": (7.4, 12.4, 4.4, .75, .95, 100),
+SHAPES = {  # width, length, depth, the front edge's radius, corner radius, pixels a cm; a stompbox has one of pedal_hardware.BOXES
+    "eq": (6.8, 12.2, 3.6, .40, .66, 100),
     "di": (12.0, 12.0, 4.6, .40, .60, 90), "diwide": (13.4, 11.6, 4.6, .40, .60, 88), "ditall": (11.4, 12.8, 4.6, .40, .60, 88),
     "volume": (9.0, 25.0, 6.0, .7, .9, 54), "treadle": (10.4, 25.0, 6.0, .7, .9, 54),
     "sidetreadle": (15.4, 25.0, 6.0, .7, .9, 54), "eq10": (11.6, 12.2, 3.9, .40, .60, 90), "rack": (48.3, 8.9, .5, .06, .12, 50),
@@ -149,11 +148,12 @@ def pedal_specs():
         last = finish
         spec = dict(art=art, type=art if mid[0] == "a" else None, shape=shape, n=int(n), led=colours[art], finish=finish,
                     shade=rnd.choice(SHADES), tint=rnd.choice([0, 0, 0, .14, .20, .27]), seed=rnd.randrange(1 << 30),
-                    knob=rnd.choice(KNOBS), fs_side=rnd.choice([1, -1]), toggles=rnd.choice([1, 2, 2, 3]),
+                    fs_side=rnd.choice([1, -1]), toggles=rnd.choice([1, 2, 2, 3]),
                     sliders=SLIDERS.get(art, 0))
         spec["shade"] = min(spec["shade"], LIGHTEST.get(finish, 9))
         spec.update(LOOKS.get(art, {}))
         out[mid] = spec
+    pedal_hardware.outfit(out, SHAPES, TREADLES)
     return out
 
 
@@ -168,97 +168,15 @@ def light_of(led):
 # ---- building one ----------------------------------------------------------------------------------------------------
 
 
-def fillet(r0, h0, r1, h1, k=5):
-    """A convex quarter round from (r0, h0) up and in to (r1, h1)"""
-    return [(r1 + (r0 - r1) * math.cos(pi / 2 * i / k), h0 + (h1 - h0) * math.sin(pi / 2 * i / k)) for i in range(k + 1)]
-
-
-def finish(bm, name, m, loc=(0, 0, 0), angle=38):
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    ob = bpy.data.objects.new(name, me)
-    bpy.context.collection.objects.link(ob)
-    ob.location = loc
-    me.materials.append(m)
-    bpy.context.view_layer.objects.active = ob
-    bpy.ops.object.select_all(action="DESELECT")
-    ob.select_set(True)
-    bpy.ops.object.shade_auto_smooth(angle=math.radians(angle))
-    return ob
-
-
-def loft(name, rings, m, cx, cz, caps=(True, True), angle=38, seg=14):
-    """Rounded rectangles (half width, half height, corner radius, y) joined back to front"""
-    def rrect(hw, hh, r):
-        r = max(1e-3, min(r, hw, hh))
-        return [(x + r * math.cos(math.radians(a + 90 * i / seg)), z + r * math.sin(math.radians(a + 90 * i / seg)))
-                for x, z, a in ((hw - r, hh - r, 0), (r - hw, hh - r, 90), (r - hw, r - hh, 180), (hw - r, r - hh, 270))
-                for i in range(seg + 1)]
-    bm = bmesh.new()
-    vs = [[bm.verts.new((x, y, z)) for x, z in rrect(w, h, r)] for w, h, r, y in rings]
-    n = len(vs[0])
-    for a, b in zip(vs, vs[1:]):
-        for i in range(n):
-            bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
-    if caps[0]: bm.faces.new(vs[0])
-    if caps[1]: bm.faces.new(vs[-1])
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
-    return finish(bm, name, m, (cx, 0, cz), angle)
-
-
-def slab(name, x, z, hw, hh, back, front, edge, corner, m):
-    """A rounded box from y `back` to `front`, its front edge rounded"""
-    rings = [(hw, hh, corner, back)] + [(hw - edge * (1 - math.cos(a)), hh - edge * (1 - math.cos(a)), corner - edge * .6 * (1 - math.cos(a)),
-             front + edge * (1 - math.sin(a))) for a in np.linspace(0, pi / 2, 10)]
-    return loft(name, rings, m, x, z)
-
-
-def lathe(name, prof, m, x, y, z, n=128, axis="y", ripple=None, angle=38):
-    """A profile of (radius, height above y toward the viewer) spun; ripple(r, h, k) scales the k-th column's radius"""
-    bm = bmesh.new()
-    rows = []
-    for r, h in prof:
-        if r <= 1e-6:
-            rows.append([bm.verts.new((0, -h, 0))])
-            continue
-        rows.append([bm.verts.new((r * q * math.cos(2 * pi * k / n), -h, r * q * math.sin(2 * pi * k / n)))
-                     for k in range(n) for q in ((ripple(r, h, k) if ripple else 1),)])
-    for a, b in zip(rows, rows[1:]):
-        for k in range(n):
-            j = (k + 1) % n
-            f = list(dict.fromkeys([a[k % len(a)], a[j % len(a)], b[j % len(b)], b[k % len(b)]]))
-            if len(f) > 2: bm.faces.new(f)
-    ob = finish(bm, name, m, (x, y, z), angle)
-    ob.rotation_euler = {"y": (0, 0, 0), "x+": (0, 0, pi / 2), "x-": (0, 0, -pi / 2), "z": (-pi / 2, 0, 0)}[axis]
-    return ob
-
-
-def hexnut(name, R, h, m, x, y, z, axis="y", rot=0.0):
-    def rip(r, hh, k):
-        a = 2 * pi * k / 120 + rot
-        return min(1.0, math.cos(pi / 6) / math.cos((a % (pi / 3)) - pi / 6) * R / r)
-    return lathe(name, [(0, 0), (R, 0), (R, h * .90), (R * .955, h), (0, h)], m, x, y, z, 120, axis, rip, 25)
-
-
-def thread(z0, z1, r, p=.055):
-    out, h = [], z0
-    while h < z1:
-        out += [(r, h), (r - .02, h + p / 2)]
-        h += p
-    return out
-
-
-class Pedal:
+class Pedal(pedal_hardware.Hardware):
     """One pedal's scene, and what the passes need: its pointers, its lit materials, where everything is"""
 
     def __init__(self, mid, spec):
         self.mid, self.spec = mid, spec
-        self.W, self.L, self.T, self.edge, self.corner, self.px = SHAPES[spec["shape"]]
+        self.W, self.L, self.T, self.edge, self.corner, self.px, self.make = spec["dims"]
         self.face = -self.T / 2
         self.light = light_of(spec["led"])
-        self.glows, self.pointers, self.knobs, self.sliders = [], [], [], []
+        self.glows, self.pointers, self.knobs, self.radii, self.sliders = [], [], [], [], []
         self.led_at = self.switch = self.name_box = self.pivot = None
         self.kr = .62
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -314,6 +232,7 @@ class Pedal:
         self.ptr = self.glow("ptr", 1.7)
         self.lens = self.glow("led", 1.9)
         ra.bsdf(self.lens).inputs["Coat Weight"].default_value = 1
+        self.hardware_materials()
 
     def paint(self):
         """The body's finish: the maps over its face, seen from the front"""
@@ -321,7 +240,7 @@ class Pedal:
         c = self.light
         tint = [(1 - sp["tint"] + sp["tint"] * v * 3 / sum(c)) * q for v, q in zip(c, (1, 1, 1.05))]
         x, _, z, _ = self.switch
-        p = pedal_finishes.Paint(self.W * s, self.L * s, self.corner * s, sp["seed"], sp["shade"], tint, (x * s, z * s))
+        p = pedal_finishes.Paint(self.W * s, self.L * s, self.corner * s, sp["seed"], sp["shade"], tint, (x * s, z * s), "cut" in self.make)
         getattr(p, sp["finish"])()
         colour, rough, metal, height, top = p.maps()
         nt, b = self.body.node_tree, ra.bsdf(self.body)
@@ -351,59 +270,7 @@ class Pedal:
 
     # ---- parts
 
-    def case(self):
-        r, e, hw, hh, F = [], self.edge, self.W / 2, self.L / 2, self.face
-        r = [(hw - .12, hh - .12, self.corner - .1, self.T / 2), (hw, hh, self.corner, self.T / 2 - .12)]
-        for a in np.linspace(0, pi / 2, 14):
-            d = e * (1 - math.cos(a))
-            r.append((hw - d, hh - d, self.corner - d * .6, F + e * (1 - math.sin(a))))
-        loft("body", r, self.body, 0, hh)
-
-    def jacks(self):
-        for s, ax in ((-1, "x-"), (1, "x+")):
-            x, z, y = s * self.W / 2, self.L - 4.05, 0
-            lathe("jwasher", [(0, 0), (.62, 0), (.62, .05), (.58, .07), (0, .07)], self.satin, x, y, z, 96, ax)
-            hexnut("jnut", .56, .20, self.steel, x + s * .07, y, z, ax)
-            lathe("jbush", [(0, .2)] + thread(.2, .46, .42) + [(.40, .48), (.25, .48), (.25, .2)], self.steel, x, y, z, 96, ax, angle=15)
-        lathe("dc", [(0, 0), (.62, 0), (.62, .06), (.52, .10), (.52, .34)] + fillet(.52, .34, .46, .40, 3) + [(.33, .40), (.33, 0)],
-              self.rubber, 0, 0, self.L, 96, "z")
-
-    def knob(self, x, z, face=None):
-        F, R = self.face if face is None else face, self.kr
-        k = R / .62
-        style = self.spec["knob"]
-        side, cap = self.satin if style == "silver" else self.black, self.spun
-        def at(pr): return [(r * k, h * k) for r, h in pr]
-        lathe("shadow", at([(0, 0), (.67, 0), (.67, .015), (0, .015)]), self.dark, x, F, z)
-        def knurl(r, h, i): return 1 - (.035 * (.5 + .5 * math.cos(2 * pi * i / 6)) if .10 * k < h < .93 * k and r > .5 * k else 0)
-        lathe("knob", at([(.60, .03), (.62, .05), (.62, .085), (.62, .11), (.62, .92), (.62, .94)]), side, x, F, z, 288, ripple=knurl, angle=22)
-        lathe("chamfer", at([(.62, .94), (.62, .955), (.555, 1.02)]), self.steel, x, F, z, 160, angle=20)
-        lathe("cap", at([(.555, 1.02), (.53, 1.02), (.515, 1.005), (0, .985)]), cap, x, F, z, 160)
-        self.pointers.append([ra.box("pointer", (.062 * k, .03, .36 * k), (x, F - 1.0 * k, z + .345 * R), .012, self.ptr, 2)])
-        self.knobs.append((x, F - 1.02 * k, z))
-        for i in range(11):   # unlit: the UI lights them up to the value (AmpSprites::dots)
-            t = math.radians(225 - 27 * i)
-            q = (.034 if i in (0, 5, 10) else .024) * k
-            lathe("tick", [(0, 0), (q, 0), (q * .7, .012), (0, .012)], self.gray, x + self.dots * math.cos(t), F - .001, z + self.dots * math.sin(t), 20)
-
-    @property
-    def dots(self): return self.kr * 1.266
-
-    def led(self, x, z, face=None, k=1.0):
-        F = self.face if face is None else face
-        def at(pr): return [(r * k, h * k) for r, h in pr]
-        lathe("ledbezel", at([(.25, 0), (.25, .05)] + fillet(.25, .05, .20, .10, 4) + [(.165, .10), (.15, .03)]), self.steel, x, F, z)
-        lathe("led", at([(.15, .02)] + [(.15 * math.cos(pi / 2 * i / 10), .05 + .10 * math.sin(pi / 2 * i / 10)) for i in range(11)]), self.lens, x, F, z, 64)
-        self.led_at, self.led_r = (x, F, z), .15 * k
-
-    def footswitch(self, x, z, k=1.0):
-        F = self.face
-        def at(pr): return [(r * k, h * k) for r, h in pr]
-        lathe("washer", at([(.93, 0), (.93, .04), (.90, .07), (.5, .07)]), self.spun, x, F, z)
-        hexnut("nut", .80 * k, .30 * k, self.steel, x, F - .07 * k, z, rot=pi / 6)
-        lathe("bush", at(thread(.36, .62, .50) + [(.50, .63), (.47, .66), (.38, .66)]), self.steel, x, F, z, 96, angle=15)
-        lathe("stomp", at([(.385, .60), (.385, 1.12)] + fillet(.385, 1.12, .33, 1.18, 6) + [(.20, 1.195), (0, 1.20)]), self.satin, x, F, z)
-        self.switch = (x, F, z, .93 * k)
+    DOTS = 1.266   # the dots round a knob, in its radii (the plugin scales them, and the pointer, by the knob's radius to the first's)
 
     def decal(self, box, scale=.27):
         """The glyph in the middle of `box` (x0, z0, x1, z1), as big as it fits, at most `scale` cm a unit"""
@@ -450,50 +317,102 @@ class Pedal:
     def row(self, n, z, pitch, x=0):
         for i in range(n): self.knob(x + (i - (n - 1) / 2) * pitch, z)
 
+    def knob_group(self, top, room):
+        """The knobs as the pedal's layout has them, `room` to each side of the middle, their dots below `top`; what turns
+        the most important control first, unless they're alike. Returns how low they reach, their names too"""
+        n, how, D, k, s = self.spec["n"], self.spec["layout"], self.DOTS, self.spec["ksize"], self.spec["side"]
+        def row(r, gap=.12):   # as big as they fit, spread
+            most = {2: 2.9, 3: 2.35}[n]
+            while (2 * room - 2 * D * r) / (n - 1) < 2 * D * r + gap: r -= .01
+            return r, min(most, (2 * room - 2 * D * r) / (n - 1))
+        if n == 1:
+            r = 1.0 * k
+            at = [(0 if how == "solo" else -s * (room - D * r - .1), 0, r)]
+        elif n == 2:
+            if how == "hero": at = [(-s * (room - D * .92), 0, .92), (s * (room - D * .56 - .05), -.42, .56)]
+            else:
+                r, p = row(.68 * k)
+                if how == "wide": p = 2 * (room - D * r)
+                dz = .42 if how == "diag" else 0
+                at = [(-p / 2, s * dz, r), (p / 2, -s * dz, r)]
+        elif how in ("row", "arc", "vee"):
+            r, p = row(.62 * k)
+            dz = dict(row=0, arc=.42, vee=-.42)[how]
+            at = [(-p, 0, r), (0, dz, r), (p, 0, r)]
+        elif how == "crown":   # a big one between two small ones
+            r = .54
+            b = min(.86, (room - 2 * D * r - .06) / D)
+            at = [(0, 0, b)] + [(q * (room - D * r), -.36, r) for q in (-1, 1)]
+        elif how == "hero":    # a big one beside two small ones, one over the other
+            b = min(.98, (2 * room - 2 * D * .54 - .1) / 2 / D)
+            at = [(-s * (room - D * b), 0, b)] + [(s * (room - D * .54), q * 1.0, .54) for q in (1, -1)]
+        else:                  # two over one, or one over two
+            r, q = .60 * k, 1 if how == "tri" else -1
+            p = min(1.55, room - D * r)
+            at = [(-p, q * .93, r), (p, q * .93, r), (0, -q * .93, r)] if q > 0 else [(0, .93, r), (-p, -.93, r), (p, -.93, r)]
+        z0 = top - max(z + D * r for _, z, r in at)
+        self.kr = at[0][2]
+        for x, z, r in at: self.knob(x, z0 + z, r)
+        self.group = [(x, z0 + z, r) for x, z, r in at]
+        return min(z0 + z - r * 1.625 - .2 * r / .62 for _, z, r in at)
+
     def stompbox(self):
-        shape, n, W, L = self.spec["shape"], self.spec["n"], self.W, self.L
+        sp, W, L = self.spec, self.W, self.L
         self.case()
         self.jacks()
-        self.kr = {1: .80, 2: .68, 3: .62}[n] * (.93 if shape == "barrow" else 1)
-        kz = L - 1.68 + (.08 if shape == "barrow" else 0)
-        top = kz - self.kr * 1.625 - .36
-        if shape == "screamer":   # a square pad for a switch
-            slab("padgap", 0, 2.72, 2.62, 1.50, self.face + .1, self.face - .03, .02, .42, self.dark)
-            slab("pad", 0, 2.72, 2.52, 1.40, self.face, self.face - .55, .22, .40, self.black)
-            for k in range(6): ra.box("rib", (3.9, .07, .09), (0, self.face - .56, 1.82 + k * .36), .03, self.rubber, 2)
-            self.switch = (0, self.face, 2.72, 1.45)
-            box = (-3.25, 4.55, 3.25, top)
-            self.name(0, .74, 5.6)
-        else:
-            z = 2.42 if shape != "barrow" else 2.36
-            self.footswitch(0, z)
-            half = W / 2 - .38
-            box = (-half, z + 1.22, half, top)
-            self.name(0, .80, W - 1.4)
-        self.led(0, box[3] - .28)
-        self.decal((box[0], box[1] + .08, box[2], box[3] - .78))
-        self.row(n, kz, {1: 0, 2: 2.6, 3: 1.87 if shape != "barrow" else 1.72}[n])
+        flat = W / 2 - max(.42, self.edge + .06)   # half the flat of the face
+        rs, name, place = self.SWITCH_R[sp["switch"]], sp["name_at"], sp["led_place"]
+        low = max(.5, self.edge + .1)              # the lowest anything goes
+        z = low + rs + (.12 if name != "bottom" else .72) + sp["drop"]
+        if name == "bottom": self.name(0, low + .29, min(W - 1.4, 2 * flat))
+        fx = sp["fs_x"]
+        self.footswitch(fx, z)
+        bottom = z + rs + .28
+        if name == "over":
+            self.name(0, bottom + .30, min(W - 1.4, 2 * flat))
+            bottom += .78
+        top = L - max(.72, self.edge + .22)
+        if name == "top":
+            self.name(0, top - .22, min(W - 1.4, 2 * flat))
+            top -= .74
+        under = self.knob_group(top, flat) - .2
+        side = -math.copysign(1, fx) if fx else sp["side"]
+        out = side * (rs + (flat - rs) * .60)                  # an LED beside the switch
+        if fx: out = (side * flat + fx - math.copysign(rs, fx)) / 2
+        if place == "under":
+            self.led(0, under - .24)
+            under -= .84
+        elif place == "above":
+            self.led(fx, bottom + .16)
+            bottom += .70
+        elif place == "between":
+            x, zk, r = self.group[0]
+            self.led(0 if len(self.group) > 1 else -x * .95, zk)
+        else: self.led(out, z + (rs * .62 if place == "shoulder" else 0))
+        half = W / 2 - max(.38, self.edge * .8)
+        self.decal((-half, bottom + .06, half, under - .06))
 
     def di(self):
         n, W, L, sd = self.spec["n"], self.W, self.L, self.spec["fs_side"]
         self.case()
         self.jacks()
         rows = [n] if n <= 6 else [(n + 1) // 2, n // 2]
-        self.kr = {1: .76, 2: .60}[len(rows)] if n < 6 or len(rows) == 2 else .68
+        self.kr = ({1: .76, 2: .60}[len(rows)] if n < 6 or len(rows) == 2 else .68) * min(1, self.spec["ksize"])
         pitch = min((W - 1.5) / max(rows), 2.6)
         z = L - 1.25 - self.kr * .55
+        while self.kr * 2 * self.DOTS + .18 > pitch: self.kr -= .01
         for q in rows:
             self.row(q, z, pitch)
             z -= self.kr * 3.35
         top = z + self.kr * (3.35 - 1.625) - .42
-        self.footswitch(sd * (W / 2 - 1.8), 2.05)
+        self.footswitch(sd * (W / 2 - 1.8), 1.95 + self.spec["drop"])
         x = sd * (W / 2 - 1.8)   # the glyph beside the switch, the LED and the toggles over it, the name under it
-        self.led(x, 3.44)
+        self.led(x, self.switch[2] + self.switch[3] + .46)
         x0, x1 = -W / 2 + .7, W / 2 - 3.45
         box = (x0, 1.85, x1, top) if sd > 0 else (-x1, 1.85, -x0, top)
         self.decal(box, scale=.36)
         self.name((box[0] + box[2]) / 2, 1.02, x1 - x0 - .2, .72)
-        tz0, tz1 = 4.55, top - .75
+        tz0, tz1 = self.led_at[2] + 1.0, top - .75
         for k in range(min(self.spec["toggles"], int((tz1 - tz0) / 1.3) + 1)): self.toggle(x, tz1 - k * 1.3, k % 2 == 0)
 
     def toggle(self, x, z, up):
@@ -511,10 +430,9 @@ class Pedal:
             slab("track", x, (top + bottom) / 2, plate / 2, (top - bottom) / 2 + .15, F + .05, F - .05, .02, plate * .35, self.dark)
             ra.box("slot", (plate * .30, .05, top - bottom), (x, F - .045, (top + bottom) / 2), .02, self.mat("slot", (.0005, .0005, .0005), 0, .9), 2)
             z = (top + bottom) / 2
-            body = slab("cap", x, z, cw / 2, ch / 2, F - .10, F - .66, .06, .08, self.black)
-            line = ra.box("capline", (cw * .84, .03, max(.05, ch * .16)), (x, F - .665, z), 0, self.ptr)
-            self.pointers.append([body, line])
+            self.pointers.append(self.slider_cap(x, z, cw, ch, F))
             self.knobs.append((x, F - .66, z))
+            self.radii.append(0)
             self.sliders.append((x, t0, t1))
         ticks = []
         for a, b in zip([at[0] - pitch] + at, at + [at[-1] + pitch]):
@@ -578,8 +496,9 @@ class Pedal:
         rw, rl = hw - (.75 if shape != "volume" else .6), hl - 1.0
         parts.append(slab("rubberpad", x, z, rw, rl, f - .9, f - 1.22, .12, .5, self.rubber))
         top = f - 1.22
-        ribs = int(2 * (rl - .55) / .46) + 1
-        for k in range(ribs): parts.append(ra.box("rib", (2 * rw - .7, .16, .20), (x, top - .03, z + (k - (ribs - 1) / 2) * .46), .06, self.rubber, 3))
+        rib = self.spec["rib"]
+        ribs = int(2 * (rl - .55) / rib) + 1
+        for k in range(ribs): parts.append(ra.box("rib", (2 * rw - .7, .16, .20), (x, top - .03, z + (k - (ribs - 1) / 2) * rib), .06, self.rubber, 3))
         for s in (-1, 1): ra.box("rail", (.35, .5 + lift, L - 1.6), (x + s * (hw + .05), F - .3 - lift / 2, z), .15, self.black, 3)
         axle = (x, f, .3 + (L - .6) * .36)
         ra.box("axle", (w + .3, .9, .9), (x, F - .2 - lift, axle[2]), .4, self.satin, 4)
@@ -773,9 +692,9 @@ def render(mid, spec, out):
         q = int(math.ceil(p.kr * p.px * 2.05))
         eight(ptr[cy - q:cy + q + 1, cx - q:cx + q + 1], "RGBA").save(os.path.join(out, f"{mid}-pointer.webp"), "WEBP", lossless=True, method=6, exact=True)
         half = (q + .5) / w
-        for k in p.knobs if not p.sliders else ():
+        for k, r in zip(p.knobs, p.radii) if not p.sliders else ():
             x, y = (round(v) for v in p.at(*k))
-            knobs.append(f'{{ "", {f(fx(x), fy(y), p.kr * p.px / w)} }}')
+            knobs.append(f'{{ "", {f(fx(x), fy(y), r * p.px / w)} }}')
         for (x, t, b), (_, y, _) in zip(p.sliders, p.knobs):
             (X, T), (_, B) = p.at(x, y, t), p.at(x, y, b)
             sliders.append(f'{{ "", {f(fx(round(X)), fy(T), fy(B), p.kr / .62 * p.px / w)} }}')
@@ -798,7 +717,7 @@ def render(mid, spec, out):
         (ax, ay), (bx, by) = p.at(p.name_box[0], p.face, p.name_box[3]), p.at(p.name_box[2], p.face, p.name_box[1])
         name, ink = (fx(ax), fy(ay), (bx - ax) / w, (by - ay) / h), "0xdedcd6u"
     sprites = f'{{ "{mid}", {half:.5f}f, {f(*glow)}, {f(*name)}, {ink}, 0x{spec["led"]}u'
-    sprites += f", {p.dots * p.px / w:.4f}f }}," if knobs else " },"
+    sprites += f", {p.kr * p.DOTS * p.px / w:.4f}f }}," if knobs else " },"
     with open(os.path.join(out, f"{mid}.json"), "w") as o:
         json.dump(dict(kind="pedal", id=mid, size=[w, h], cpp_face=face, cpp_sprites=sprites), o, indent=1)
     shutil.rmtree(os.path.join(raw, mid), ignore_errors=True)
@@ -821,7 +740,7 @@ def picture(mid, spec, out):
         t = ra.text((spec["type"] or "Clean Screamer").upper(), jost, z1 - z0, (x0 + x1) / 2, p.face - .004, (z0 + z1) / 2, lab, spacing=1.2)
         if ra.text_width(t) > x1 - x0: t.data.size *= (x1 - x0) / ra.text_width(t)
     for i, (x, y, z) in enumerate(p.knobs if not p.sliders else ()):
-        ra.text(("GAIN", "TONE", "LEVEL", "BASS", "MID", "TREB", "MIX", "DRIVE", "HIGH")[i], jost, .235 * p.kr / .62, x, p.face - .004, z - p.kr * 1.625, lab, spacing=1.2)
+        ra.text(("GAIN", "TONE", "LEVEL", "BASS", "MID", "TREB", "MIX", "DRIVE", "HIGH")[i], jost, .235 * p.radii[i] / .62, x, p.face - .004, z - p.radii[i] * 1.625, lab, spacing=1.2)
     p.scene.camera = p.cam
     lit_and_lights(p, path["on"], path["light"])
     size = tuple(round(v / SS) for v in (p.scene.render.resolution_x, p.scene.render.resolution_y))

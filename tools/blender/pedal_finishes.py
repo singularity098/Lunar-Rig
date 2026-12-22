@@ -19,14 +19,15 @@ def ss(a, b, x):
 
 
 class Paint:
-    def __init__(self, W, L, corner, seed, shade, tint, switch):
-        """`shade` darkens or lightens the paint, `tint` its colour (about 1 each), `switch` is where the footswitch is"""
+    def __init__(self, W, L, corner, seed, shade, tint, switch, cut=False):
+        """`shade` darkens or lightens the paint, `tint` its colour (about 1 each), `switch` is where the footswitch is; `cut`: corners cut off straight"""
         self.W, self.L, self.seed, self.shade, self.tint, self.switch = W, L, seed, shade, np.array(tint, np.float32), switch
         self.w, self.h = int(W * P), int(L * P)
         Z, X = np.mgrid[0:self.h, 0:self.w].astype(np.float32)
         self.X, self.Z = (X + .5) / P - W / 2, (Z + .5) / P
         qx, qz = np.abs(self.X) - (W / 2 - corner), np.abs(self.Z - L / 2) - (L / 2 - corner)
         self.edge = -(np.hypot(np.maximum(qx, 0), np.maximum(qz, 0)) + np.minimum(np.maximum(qx, qz), 0) - corner)   # cm in
+        if cut: self.edge = np.minimum(-np.maximum(qx, qz) + corner, (corner - qx - qz) / 2 ** .5)
         self.height = np.zeros((self.h, self.w), np.float32)
         self.metalled = np.zeros_like(self.height)   # where the paint is off: no tint there
         self.base()

@@ -218,10 +218,11 @@ TEST_CASE("every pedal has its knobs, a footswitch, its LED and name, apart")
         if (sprites->dots > 0.0f && !face->knobs.empty()) // the dots clear the knob and the next one's dots
         {
             CHECK(sprites->dots > face->knobs[0].radius);
-            for (size_t k = 1; k < face->knobs.size(); ++k)
-                CHECK(std::hypot(face->knobs[k].x - face->knobs[k - 1].x,
-                                 (face->knobs[k].y - face->knobs[k - 1].y) * aspect)
-                      > 2.0f * sprites->dots);
+            const float reach = sprites->dots / face->knobs[0].radius; // knobs may differ in size on one pedal
+            for (size_t k = 0; k < circles.size() - 1; ++k)
+                for (size_t j = k + 1; j < circles.size() - 1; ++j) // the last is the footswitch
+                    CHECK(std::hypot(circles[k].x - circles[j].x, circles[k].y - circles[j].y)
+                          > (circles[k].r + circles[j].r) * reach);
         }
         if (!rocker)
             CHECK(std::filesystem::exists(parts / (id + "-pointer.webp")));
