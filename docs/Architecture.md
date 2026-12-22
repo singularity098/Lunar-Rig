@@ -882,8 +882,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     all of our gear this way then? ... the whole app to have a black/dark/charcoal aesthetic with some highlight
     colors. Cabs I guess shouldn't have highlight colors really, but maybe the heads should, some of them"). All 148: 37
     heads, 32 combos, 34 half stacks and 45 cabinets, their ids, makers, names and sizes kept, so what users picked and the
-    defaults still hold. (The images are being rendered; until they're installed the plugin shows the old ones, and the
-    pedals their old colours.) `tools/blender/gear_lineup.py` has the looks and puts `gear_studio.py`'s parts together:
+    defaults still hold. `tools/blender/gear_lineup.py` has the looks and puts `gear_studio.py`'s parts together:
     - Makers differ by covering (levant, coarse, crocodile, snakeskin, diamond, carpet, speckled paint, black-stained
       wood), panel (satin, gunmetal, graphite, black chrome, dark bronze), front (cloth, punched steel, woven wire, tread
       plate, slats), knobs, piping and lettering, no longer by colour. The orange, red, tweed, cream, blue and walnut gear

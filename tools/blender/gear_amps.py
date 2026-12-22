@@ -375,7 +375,7 @@ def stack(head_i, cab_i, caption):
 STACKS = [
     stack(0, 0, "Monarch Plexi on a 4x12"), stack(1, 1, "Monarch Sovereign on a 4x12"),
     stack(2, 2, "Monarch Regent on a white 4x12"), stack(3, 3, "Saffron Overlord on a 4x12"),
-    stack(5, 4, "Talon 6060 on a 4x12"), stack(6, 15, "Talon 6060 Red on a red 4x12"),
+    stack(5, 4, "Talon 6060 on a 4x12"), stack(6, 4, "Talon 6060 Red on a 4x12"),
     stack(7, 5, "Rift III on a 4x12"), stack(8, 6, "Ironclad Dual Tyrant on a 4x12"),
     stack(9, 19, "Ironclad Mark on a walnut 2x12"), stack(10, 7, "Stahl Inferno on a 4x12"),
     stack(11, 8, "Falke VX4 on a 4x12"), stack(12, 14, "Aurum SLX on a 4x12"),
@@ -387,7 +387,7 @@ STACKS = [
     # the metal half stacks (2026-12-10)
     stack(23, 41, "Hellforge Furnace on a diamond plate 4x12"), stack(25, 42, "Mortis Requiem on a 4x12"),
     stack(26, 42, "Mortis Requiem Chrome on a 4x12"), stack(27, 43, "Ravenscar Nightfall on a croc 4x12"),
-    stack(28, 7, "Stahlwerk 7 on a 4x12"), stack(29, 4, "Talon 6060 Blackout on a 4x12"),
+    stack(28, 7, "Stahlwerk 7 on a 4x12"), stack(29, 15, "Talon 6060 Blackout on a blackout 4x12"),
     stack(30, 10, "Halvern Ironheart Chrome on a 4x12"),
 ]
 
