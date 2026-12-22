@@ -92,7 +92,7 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             else
                 CHECK(img.height == height);
             CHECK(img.width > std::min(img.height, height) / 3);
-            CHECK(img.width < img.height * 6 / 5);
+            CHECK(img.width < img.height * 5 / 4); // the widest is a DI box (their sizes vary; owner, 2026-12-22)
         }
     }
     CHECK(count >= 49);

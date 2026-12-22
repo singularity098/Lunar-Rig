@@ -80,7 +80,7 @@ Real-gear look (owner, 2026-12-08: the alien theme is to go; pedals, amps and ca
 transparent background): `tools/blender/render_amp.py [ids] [--preview] [--install]` renders the Darksun amp heads
 (six models in its `MODELS`: size, panel finish, knob style, printed names, piping, corners, lamp), straight on, with
 their pointers and lit lamp as separate parts the UI moves (Architecture decisions log 28). It uses the owner's
-Krea-2 textures in `tools/blender/textures/` (tolex, grille cloth, brushed metal; made seamless or cropped by the
+Krea-2 textures in `tools/blender/textures/` (deleted 2026-12-22, Architecture decisions log 55; tolex, grille cloth, brushed metal; made seamless or cropped by the
 script) and Jost for the lettering (needs Pillow and fontTools besides bpy). `--install` writes the WebPs into
 `resources/amps/` (+ `thumbs/`, `parts/`) and the faces into `src/ui/PedalFaces.cpp`. A full render of all six takes
 about 40 minutes on 4 cores; `--preview` about a minute.

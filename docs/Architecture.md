@@ -915,3 +915,9 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     - `outfit()` deals each from a shuffled deck, not what the two pedals before got, the block types and the spares apart,
       so a new type at the end of `TYPES` changes no other. The glyphs, colours and finishes are as they were.
     - The UI: a pedal's pointer and dots are its first knob's, scaled by each knob's radius to it.
+55. **Old images out of the repository** (owner, 2026-12-22: "clean all of the old images out from the git history on github, to
+    save space", then the Krea-2 textures too: "I have backups of all that stuff anyway"). `tools/blender/textures/` (74 files,
+    38 MB) is deleted: only the retired render scripts read it (`render_amp.py`, `render_gear.py`, `render_lineup.py`,
+    `render_alien.py`, whose own renders therefore no longer run; `gear_lineup.py` and `decal_pedals.py` import parts of them
+    that need no textures). Then the history was rewritten (`git filter-repo`) without any image that isn't in the current
+    tree, so commit ids from before changed; an older clone must be cloned afresh, never merged or pushed.
