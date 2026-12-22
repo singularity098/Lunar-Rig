@@ -690,7 +690,8 @@ def render(mid, spec, out):
         ptr = load(path["pointer"], size)
         cx, cy = (int(round(v)) for v in p.at(kx, ky, kz))
         q = int(math.ceil(p.kr * p.px * 2.05))
-        eight(ptr[cy - q:cy + q + 1, cx - q:cx + q + 1], "RGBA").save(os.path.join(out, f"{mid}-pointer.webp"), "WEBP", lossless=True, method=6, exact=True)
+        ptr = np.pad(ptr, ((q, q), (q, q), (0, 0)))   # a big knob near the edge: the square may reach past the image
+        eight(ptr[cy:cy + 2 * q + 1, cx:cx + 2 * q + 1], "RGBA").save(os.path.join(out, f"{mid}-pointer.webp"), "WEBP", lossless=True, method=6, exact=True)
         half = (q + .5) / w
         for k, r in zip(p.knobs, p.radii) if not p.sliders else ():
             x, y = (round(v) for v in p.at(*k))

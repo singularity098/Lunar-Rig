@@ -1,7 +1,8 @@
 # Real gear: the textures for Krea-2
 
 History since 2026-12-22: the amps and cabinets are `tools/blender/gear_lineup.py`'s, with generated textures, and the
-pedals `decal_pedals.py`'s; nothing the plugin shows uses these photos any more.
+pedals `decal_pedals.py`'s; nothing the plugin shows uses these photos any more, and `tools/blender/textures/` was deleted the same day (the owner has
+backups; Architecture decisions log 55).
 
 The owner's plan (2026-12-09): every amp head, combo, cabinet and pedal in Lunar Rig rendered in Blender
 (`tools/blender/render_amp.py`, `tools/blender/render_gear.py`), the way the Darksun heads are, replacing the
