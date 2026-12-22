@@ -5903,11 +5903,13 @@ private:
                     if (std::strcmp(type->params[p].name, knob.param) == 0)
                         param = p;
             const float cx = r.x + knob.x * r.w, cy = r.y + knob.y * r.h, kr = knob.radius * r.w;
+            // a pedal's knobs may differ in size: the pointer and the dots are the first one's
+            const float relative = knob.radius / face->knobs[0].radius;
             // the rendered pointer, turned like the face knobs (pointing up at the middle of the range)
             const auto drawPointer = [&](float n) {
                 if (pointer == nullptr)
                     return;
-                const float half = sprites->pointerHalf * r.w;
+                const float half = sprites->pointerHalf * r.w * relative;
                 save();
                 translate(cx, cy);
                 rotate((std::clamp(n, 0.0f, 1.0f) - 0.5f) * 1.5f * static_cast<float>(M_PI));
@@ -5931,7 +5933,7 @@ private:
             {
                 drawPointer(n);
                 if (sprites->dots > 0.0f && kr >= 8.0f)
-                    drawKnobDots(cx, cy, sprites->dots * r.w, n, rgbColor(pedalLed(*sprites)), led == Led::On);
+                    drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, rgbColor(pedalLed(*sprites)), led == Led::On);
             }
             else
                 drawFaceKnob(cx, cy, kr, n, face->rim);

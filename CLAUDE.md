@@ -152,7 +152,7 @@ tools/blender/        Blender renders (pip install bpy, and shapely for the peda
                       extract_alien_glyphs.py (the old generic pedal photos' symbols, alien_glyphs/, and colours, alien_colours.json);
                       render_lineup.py makes the amps and cabinets only.
                       The plugin's pedals since 2026-12-22: decal_pedals.py (builds, renders, installs), pedal_art.py (every pedal's
-                      glyph) on pedal_art_kit.py, pedal_finishes.py (the paint); gear_alien.py and render_alien.py are history
+                      glyph) on pedal_art_kit.py, pedal_finishes.py (the paint), pedal_hardware.py (enclosures, knobs, switches, LEDs, jacks); gear_alien.py and render_alien.py are history
                       The plugin's amps and cabinets since 2026-12-22: gear_lineup.py (every maker's dark look, the accents, the builders;
                       renders, installs) on gear_studio.py (generated coverings, cloths and metals, the parts, the light, the raised view
                       camera). It takes names, sizes and ids from gear_amps.py, render_amp.py's MODELS and render_gear.py's COMBOS and
@@ -342,12 +342,16 @@ The file browser opens in the host's working directory. Final checks happen in R
   looking"; each EQ a different one); bodies black to
   charcoal, some tinted very slightly towards the glyph, never saturated, always dark; eleven finishes the owner picked
   (`pedal_finishes.py`: hammertone, crinkle, grit, flake, brushed, burst, smoke, halftone, edgewear, scratches, stage;
-  the last two subtle, smoke only a faint haze); an EQ's glyph never looks like sliders, which clash with its real ones; no windows, no maker lettering, the body shapes kept. The Compressor's glyph (lines pinched
+  the last two subtle, smoke only a faint haze); an EQ's glyph never looks like sliders, which clash with its real ones; no windows, no maker lettering. The hardware is
+  mixed (owner, 2026-12-22: "identical stomp switches, identical knobs, identical box dimensions ... and the placement";
+  Architecture decisions log 54): `pedal_hardware.py` has 12 stompbox enclosures, 10 knobs, 8 footswitches, 6 LEDs, 4 jacks,
+  3 power inlets and 3 slider caps, and `outfit()` deals them, and where they sit (knobs in ten arrangements, mixed sizes),
+  so that pedals near each other differ. The Compressor's glyph (lines pinched
   together) and the glyph styles (fine lines, bold, tapered, dashes, angular, dots, net, bars, two-tone, porthole, waves,
   rings) are the owner's picks. A new pedal: a glyph unlike the others in `pedal_art.py` (`@art("typeId")`; preview with
   `python3 tools/blender/pedal_art.py OUT.png typeId`), its colour in `COLOURS`, unlike its neighbours' in Add Block's list,
   and a line at the end of `TYPES`
-  (shape, knobs; the id is its place, never reorder), then `decal_pedals.py render OUTDIR --only typeId`, `install OUTDIR
+  (shape, `stomp` for a stompbox, and knobs; the id is its place, never reorder), then `decal_pedals.py render OUTDIR --only typeId`, `install OUTDIR
   --only typeId`, and reconfigure CMake. `LOOKS` sets a pedal's finish, shade or tint by hand; adding to `TYPES` moves the
   spares' finishes along, so don't re-render those without need. Several run at once with `--shard K/N` (all 157 take
   about an hour on four cores). The image is the pedal unlit; `<id>-glow` (the LED) and `<id>-lights` (the glyph, the
