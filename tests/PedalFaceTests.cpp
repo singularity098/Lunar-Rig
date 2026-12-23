@@ -135,7 +135,6 @@ TEST_CASE("every amp image has five knobs for the NAM tone controls, a switch, a
         CHECK(part("-glow.webp"));
         CHECK(part("-lights.webp"));
         CHECK(std::filesystem::exists(images / "parts" / "thumbs" / (id + "-lights.webp")));
-        CHECK(part("-meteor.webp") == (sprites->meteorHalf > 0.0f));
     }
     CHECK(count == static_cast<int>(renderedAmpFaces().size()));
     CHECK(count + static_cast<int>(renderedPedalFaces().size()) == static_cast<int>(allAmpSprites().size()));

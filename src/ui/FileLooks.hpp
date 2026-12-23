@@ -86,6 +86,9 @@ std::string ampKeyOf(std::string_view path, std::string_view hash);
 // The amp a NAM amp model shows until the user picks another, by its ampKeyOf(): a head, or for a model of an amp with
 // its cab a half stack, or a combo when `fileName` says it's one (comboInName()): always the same amp (number) for the
 // same key. An empty key gets the first. "" if `ids` has none.
+// An amp image's ID as the UI shows it, so amps can be told apart in words (owner, 2026-12-23): "H3" for "lhead-3", a head,
+// "C3" its combo, "S3" its half stack; empty for anything else. A number is never used for another amp
+std::string ampLabel(std::string_view id);
 std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids);
 std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName = {});
 
