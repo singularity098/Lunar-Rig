@@ -58,7 +58,7 @@ in ─► Input level ─► Hum Eliminator ─┬─► Retune ─► Chain (up
                                      └─► boost ─► Tuner analysis (dry input)
 ```
 
-- **Global pedals** (decisions log 45): the **Hum Eliminator** (first, since retuning would hide the hum's mains period) and **Retune** (the capo until 2026-12-21, decisions log 41: Shift in semitones, Fine in cents, Timbre; `blocks/RetuneBlock.*`, `dsp/CapoShifter.hpp`; 0 passes straight through) are blocks outside the chain, in every preset. The tuner reads the input after the Hum Eliminator and before Retune, and global bypass passes the input untouched. The global Bass/Middle/Treble tone stack is gone (2026-12-21).
+- **Global pedals** (decisions log 45): the **Hum Eliminator** (first, since retuning would hide the hum's mains period) and **Retune** (the capo until 2026-12-21, decisions log 41: Shift in semitones, Fine in cents, Timbre, Mode; `blocks/RetuneBlock.*`, `dsp/RetuneShifter.hpp` on `dsp/CapoShifter.hpp`, chords by `dsp/PartialModel.*`, decisions log 66; 0 passes straight through) are blocks outside the chain, in every preset. The tuner reads the input after the Hum Eliminator and before Retune, and global bypass passes the input untouched. The global Bass/Middle/Treble tone stack is gone (2026-12-21).
 - **Global bypass** passes the input straight to the output (meters keep running).
 - **Tuner mute** silences the guitar path only; the metronome stays audible.
 - **Metronome** is mixed in before the limiter, so clicks cannot clip the output.
@@ -1047,3 +1047,40 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     copied by hand still has them (about 1.8 MB). Named Regolith 3844: the amp image they show (13) and the Moon's distance
     (384,400 km); the owner didn't want a real maker's name or number in the plugin, so neither the files' names nor their
     metadata say what was captured, and nothing here does either. The weights are untouched (`tools/prepare_builtin_nams.py`).
+66. **Retune's chords, partial by partial** (owner, 2026-12-23: after the note network, "can we do the same with the retuning
+    feature ... polychrome hypertune ... could we even make that an optional polyphonic mode"). Retune only; the pitch blocks
+    keep the `CapoShifter` (one voice of the new one costs about 8-10% of a core).
+    - What was left of the warble: the `CapoShifter` is exact (resampling) until it splices, and a splice is inaudible in a
+      single note, whose waveform repeats, but a chord's doesn't, and some of its strings land out of phase wherever the splice
+      goes. No tuning helps that.
+    - `PartialModel`: every 64 samples (at 48 kHz) an 8192-point FFT of the last 100 ms through a window that rises over 100 ms
+      and falls over 8, read 4 ms from its end: 6.7 ms late in all (the HQ mode of decisions log 42 needed 25 to 150). A spectrum
+      read that near a window's end smears each partial over its neighbours; so each partial's level and slope (its decay, and
+      its exact frequency from the phase's slope) are fitted by least squares against the smear's known shape, loudest first, and
+      carried from hop to hop. Its mirror image at the negative frequency is part of the shape (a low E: -29 dB of stray sound
+      without, -57 with). New partials are peaks of what the known ones leave. What's left over moves and turns with the partial
+      nearest it. The tables come from the window in closed form (geometric sums), for four windows, the shorter ones for the
+      first 100 ms after an attack.
+    - `RetuneShifter`: notes start on the `CapoShifter`'s tap, so attacks are as soon as before (3 ms down); splices that match
+      (0.92, over 10 and 35 ms) are taken; where the best is poorer the model takes over, if `error()` is under -24 dB, with
+      each partial in the phase the tap had it in (`align()`), so nothing is heard; else the splice is taken as before. An
+      attack, or `error()` over -14 dB, goes back to the tap. `error()` is how badly the model foretells the newest 2.7 ms, which
+      its window hardly shows the fit: judged on the samples it was fitted to, a short window looked fine and wasn't. So Poly
+      needs no switch from the player: single notes stay on the splices by themselves.
+    - Measured three ways. Scenes made partial by partial, then again at the new pitch (the right answer known; eight, at -5, -2
+      and +2; distance of log spectra at 1024 and 8192 points, clean and through a high-gain amp): 30.9 before, 26.4 now, Rubber
+      Band's offline R3 34.3. The owner's recordings (14 clips) against themselves played at another tape speed, each moment
+      compared with the same moment (a shift with nothing wrong but its timing): tone at -5 semitones 21.6 -> 20.5, at -2 15.1 ->
+      14.2, at +2 15.4 -> 15.2; ringing chords gain most (high-string chords at -5 26.0 -> 19.0, open G 18.2 -> 14.8, sustained
+      notes at -2 11.7 -> 9.1), chugs and fast picking are as they were (the model never gets its turn), and a few clips are up
+      to 0.7 worse at -5 (power chords, a fingered bass line, slow arpeggios), at +2 up to 1.7 (the arpeggios, a pentatonic run). Ringing chords in the
+      unit tests: 7 to 23 dB less stray sound. Rubber Band as the judge, as in decisions log 41, put both level: it smears
+      notes itself, and scored worse than the `CapoShifter` where the answer is known.
+    - Tried and dropped: the model alone (much worse right after every pick: its window still holds the last note); passing what
+      no partial explains through unshifted; frequencies from the phase between hops (jittery); going back to the tap when the
+      sound repeats again (26 -> 28); landing on the newest input whatever the phase; a neural network for the sound itself (not
+      tried: the partials are an exact answer once found, and the note network hears a chord too late to help its attack).
+    - CPU: 8-10% of a core (2% spliced), 20 to 38% of a 64-sample buffer at worst; the model only runs once a splice came out
+      poor. Stereo input whose sides differ takes a model each.
+    - The Mode control (Retune's popup): Poly, the default, also for projects from before it (an unused slot was saved as 0), or
+      Classic, everything spliced as before. Timbre works in both. Tests: `tests/RetuneShifterTests.cpp`.
