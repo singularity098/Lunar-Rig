@@ -8649,24 +8649,28 @@ private:
             drawUpdateBanner(redo.x + redo.w + 16.0f, metro.x - 12.0f, by, bh, *update);
     }
 
-    // The logo (LogoImage.cpp: the open ring and the wordmark), its left edge at x and centred on y, ending by maxRight
+    // The logo (LogoImage.cpp: the moon and the wordmark), its left edge at x and centred on y, ending by maxRight
     // if it can (down to 70% of its size); returns where it ends. Its images have room around them, so it's drawn a
-    // little past the bar's padding. The Iris theme shows the ring in its own gradient, the logo as the owner picked it
-    // (2026-12-22); the others tint it with the highlight colour (owner, 2026-10-30), with a gradient on, the
-    // gradient's colour where it sits.
+    // little past the bar's padding. The Iris theme shows the moon's sliver and the meteor's light in their own
+    // colours, the logo as the owner picked it (2026-12-23); the others tint them with the highlight colour (owner,
+    // 2026-10-30), with a gradient on, the gradient's colour where they sit. The dark moon and the meteor stay as they
+    // are.
     float drawLogo(float x, float y, float maxRight)
     {
-        // the image's height, margins included: capitals 21.6 px high, the ring 56 across
+        // the image's height, margins included: capitals 21.6 px high, the moon 48 across
         constexpr float kLogoHeight = 68.4f;
         if (!fLogoTried)
         {
             fLogoTried = true;
+            loadImage(fLogoMoon, kLogoMoon, kLogoMoonSize);
             loadImage(fLogoMark, kLogoMark, kLogoMarkSize);
             loadImage(fLogoMarkIris, kLogoMarkIris, kLogoMarkIrisSize);
+            loadImage(fLogoMeteor, kLogoMeteor, kLogoMeteorSize);
             loadImage(fLogoWordmark, kLogoWordmark, kLogoWordmarkSize);
         }
         const Size<uint> size = fLogoWordmark.getSize();
-        if (!fLogoMark.isValid() || !fLogoMarkIris.isValid() || !fLogoWordmark.isValid() || size.getHeight() == 0)
+        if (!fLogoMoon.isValid() || !fLogoMark.isValid() || !fLogoMarkIris.isValid() || !fLogoMeteor.isValid()
+            || !fLogoWordmark.isValid() || size.getHeight() == 0)
         {
             fontSize(24.0f);
             fillColor(theme::text);
@@ -8679,26 +8683,29 @@ private:
         const ink::Theme& look = ink::themeNamed(fSettings.theme);
         const bool iris = look.name == "Iris";
         Paint mark = imagePattern(x, top, w, h, 0.0f, iris ? fLogoMarkIris : fLogoMark, 1.0f);
-        // (a theme with the logo's own colours tints the ring and the white wordmark with them: Glacier; the ring's
-        // centre is 76 of the image's 152 units across, resources/logo/lunar-rig.svg's viewBox)
+        // (a theme with the logo's own colours tints the sliver and the white wordmark with them: Glacier; the moon's
+        // centre is 67 of the image's 152 units across, resources/logo/lunar-rig.svg's viewBox)
         const auto rgb = [](ink::Rgb c) { return Color(c.r, c.g, c.b); };
         if (!iris)
             mark.innerColor = mark.outerColor = look.logoTint ? rgb(look.logoMark)
-                                                              : highlightAt(x + h * 76.0f / 152.0f, y);
+                                                              : highlightAt(x + h * 67.0f / 152.0f, y);
         Paint word = imagePattern(x, top, w, h, 0.0f, fLogoWordmark, 1.0f);
         if (look.logoTint)
             word.innerColor = word.outerColor = rgb(look.logoText);
+        const auto draw = [&](const Paint& layer) {
+            beginPath();
+            rect(x, top, w, h);
+            fillPaint(layer);
+            fill();
+        };
+        draw(imagePattern(x, top, w, h, 0.0f, fLogoMoon, 1.0f));
+        draw(mark);
+        draw(imagePattern(x, top, w, h, 0.0f, fLogoMeteor, 1.0f));
         // the letters' strokes are 2.1 of those 152 units wide: under about 1.5 pixels they'd come out gray, so
-        // they (and the ring) are drawn twice there, which brightens the thin lines without changing their shape
-        const int passes = h * uiScale() < 110.0f ? 2 : 1;
-        for (int pass = 0; pass < passes; ++pass)
-            for (const Paint& layer : { mark, word })
-            {
-                beginPath();
-                rect(x, top, w, h);
-                fillPaint(layer);
-                fill();
-            }
+        // they're drawn twice there, which brightens the thin lines without changing their shape
+        draw(word);
+        if (h * uiScale() < 110.0f)
+            draw(word);
         return x + w - h * 0.06f; // less the image's margin on the right
     }
 
@@ -14186,7 +14193,7 @@ private:
     bool fDefaultPending = false; // the default preset may still be loaded (a new instance)
     NanoImage fBackground;
     bool fBackgroundTried = false;
-    NanoImage fLogoMark, fLogoMarkIris, fLogoWordmark;
+    NanoImage fLogoMoon, fLogoMark, fLogoMarkIris, fLogoMeteor, fLogoWordmark;
     bool fLogoTried = false;
     bool fDimControls = false; // drawing a bypassed block's controls (dimmed())
     std::vector<MigratedSlot> fMigratedSlots; // the host's chain had blocks without their later controls (slots; kMigrations)

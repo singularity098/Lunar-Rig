@@ -115,35 +115,45 @@ TEST_CASE("the background image decodes, and other data isn't taken for a WebP")
 
 TEST_CASE("the logo's layers decode, the same size, with their transparency")
 {
-    RgbaImage mark, wordmark;
+    RgbaImage moon, mark, iris, meteor, wordmark;
+    REQUIRE(decodeWebp(kLogoMoon, kLogoMoonSize, moon));
     REQUIRE(decodeWebp(kLogoMark, kLogoMarkSize, mark));
+    REQUIRE(decodeWebp(kLogoMarkIris, kLogoMarkIrisSize, iris));
+    REQUIRE(decodeWebp(kLogoMeteor, kLogoMeteorSize, meteor));
     REQUIRE(decodeWebp(kLogoWordmark, kLogoWordmarkSize, wordmark));
     // drawn over each other, so they line up
-    CHECK(mark.width == wordmark.width);
-    CHECK(mark.height == wordmark.height);
-    CHECK(mark.width > 3 * mark.height); // the ring beside the wordmark
+    for (const RgbaImage* layer : { &moon, &iris, &meteor, &wordmark })
+    {
+        CHECK(layer->width == mark.width);
+        CHECK(layer->height == mark.height);
+        CHECK(layer->pixels[3] == 0); // a corner is clear, so the bar shows through
+    }
+    CHECK(mark.width > 3 * mark.height); // the moon beside the wordmark
     CHECK(mark.height >= 256);           // sharp at the top bar's size at 3-4x scaling
     REQUIRE(mark.pixels.size() == size_t(mark.width) * mark.height * 4);
-    CHECK(mark.pixels[3] == 0); // a corner is clear, so the bar shows through
-    CHECK(wordmark.pixels[3] == 0);
-    // the ring is white, so tinting it gives the highlight colour; it has no letters, the wordmark no ring
+    CHECK(mark.pixels[3] == 0);
+    // the sliver is white, so tinting it gives the highlight colour; the wordmark has no moon
     const auto at = [](const RgbaImage& img, double x, double y) { // in lunar-rig.svg's viewBox, 152 units high
         const double scale = img.height / 152.0;
         return &img.pixels[(size_t(y * scale) * img.width + size_t(x * scale)) * 4];
     };
-    constexpr double kRimX = 118.8, kRimY = 33.2; // where the rim is thickest, at the upper right
+    constexpr double kRimX = 31.1, kRimY = 113.7;     // where the sliver is thickest, at the lower left
+    constexpr double kStrikeX = 91.6, kStrikeY = 53.2; // where the meteor lands, on the dark side
     CHECK(at(mark, kRimX, kRimY)[3] > 200);
     CHECK(at(mark, kRimX, kRimY)[0] > 240);
     CHECK(at(mark, kRimX, kRimY)[2] > 240);
-    CHECK(at(mark, 76, 76)[3] == 0);     // nothing inside
-    CHECK(at(mark, 31.4, 120.6)[3] < 40); // and it fades out opposite, at the lower left
+    CHECK(at(mark, 60, 100)[3] < 20);                                        // the ground far from the strike is dark
+    CHECK(at(mark, kStrikeX - 8, kStrikeY + 8)[3] > at(mark, 60, 100)[3] + 30); // and lit near it
     CHECK(at(wordmark, kRimX, kRimY)[3] == 0);
-
-    // the Iris theme's ring, in its own gradient: blue where it's thickest
-    RgbaImage iris;
-    REQUIRE(decodeWebp(kLogoMarkIris, kLogoMarkIrisSize, iris));
-    CHECK(iris.width == mark.width);
-    CHECK(iris.height == mark.height);
+    // the moon is solid and almost black
+    CHECK(at(moon, 60, 100)[3] == 255);
+    CHECK(int(at(moon, 60, 100)[0]) + at(moon, 60, 100)[1] + at(moon, 60, 100)[2] < 90);
+    CHECK(at(moon, 200, 76)[3] == 0);
+    // the meteor is white, its head at the strike
+    CHECK(at(meteor, kStrikeX, kStrikeY)[3] > 240);
+    CHECK(at(meteor, kStrikeX, kStrikeY)[0] > 230);
+    CHECK(at(meteor, 60, 100)[3] == 0);
+    // the Iris theme's sliver, in its own gradient: blue where it's thickest
     CHECK(at(iris, kRimX, kRimY)[3] > 200);
     CHECK(at(iris, kRimX, kRimY)[2] > at(iris, kRimX, kRimY)[0] + 100);
 }
