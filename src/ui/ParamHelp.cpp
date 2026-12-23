@@ -1555,6 +1555,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "Gives back the pick attack that retuning softens, which you hear most on palm mutes and fast picking. At "
       "each attack it mixes in the click of your unshifted pick for a few milliseconds, too short to hear as out of "
       "tune. 0% is the plain shifted sound; 100%, the default, gives the attack back in full." },
+    { "retune", "Mode",
+      "How it shifts. Poly keeps ringing chords clean and steady: once a chord can't be shifted seamlessly in one "
+      "piece, each of its overtones is shifted on its own. Classic is the older way, which warbles a little on "
+      "chords but uses less CPU. Attacks come just as fast in both." },
 
     // Arpeggiator
     { "arpeggiator", "Chord",
@@ -2603,7 +2607,7 @@ constexpr TypeHelp kTypeHelp[] = {
     { "retune",
       "A virtual capo and drop tuner for the whole rig, always there whatever the preset: shifts everything you play, "
       "chords too, up or down by whole semitones before the chain, so you can play in Eb, drop D shapes or capo "
-      "positions without retuning. Set Retune in the bottom bar; its button opens the pedal, with Fine and Timbre. "
+      "positions without retuning. Set Retune in the bottom bar; its button opens the pedal, with Fine, Timbre and Mode. "
       "It runs after the Hum Eliminator and the tuner, and adds no latency to report." },
     { "arpeggiator",
       "Turns a held note or chord into a moving arpeggio, stepping through the notes of a chord in a pattern, in "

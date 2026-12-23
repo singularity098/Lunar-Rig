@@ -225,6 +225,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/metronome/Metronome.cpp
   src/engine/tuner/PitchDetector.cpp
   src/engine/dsp/NoteNetWeights.cpp
+  src/engine/dsp/PartialModel.cpp
   src/engine/tuner/Tuner.cpp
   src/engine/Params.cpp
   src/state/ChainExchange.cpp
@@ -466,6 +467,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/RealTrackingTests.cpp
     tests/RasterImageTests.cpp
     tests/ResamplerTests.cpp
+    tests/RetuneShifterTests.cpp
     tests/ReverbBlockTests.cpp
     tests/SettingsTests.cpp
     tests/SynthTests.cpp
