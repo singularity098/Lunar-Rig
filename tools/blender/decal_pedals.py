@@ -66,6 +66,7 @@ piano stomp 3|drumtrigger stomp 3|fart stomp 3|midiout stomp 3|filter stomp 3
 robotfilter stomp 3|wah treadle 0|autowah sidetreadle 3|talkbox sidetreadle 3|sampler stomp 3
 eq.graphic10 eq10 3|eq.graphic15 rack 3|singlecoil stomp 3
 """.strip().replace("\n", "|").split("|")]
+GONE = {"drumtrigger"}   # removed block types (owner, 2026-12-23): they keep their places here, so the others keep their looks
 
 # the spare ones, pedal-<n>, for NAM pedal captures
 SPARE = [r.split() for r in """
@@ -166,7 +167,7 @@ def pedal_specs():
         out[mid] = spec
     assert not any(s["finish"] == "hammertone" for s in out.values()), "give it a finish in LOOKS"
     pedal_hardware.outfit(out, SHAPES, TREADLES)
-    return out
+    return {m: s for m, s in out.items() if s["type"] not in GONE}
 
 
 def light_of(led):

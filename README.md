@@ -59,7 +59,7 @@ No GitHub account needed:
 | Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
 | Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
 | Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Sustainer |
-| Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Trumpet, Violin, Piano, Drum Trigger, Fart, MIDI Out |
+| Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Trumpet, Violin, Piano, Fart, MIDI Out |
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |
 
@@ -168,6 +168,7 @@ Lunar Rig is built on:
 - [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org/) and [nlohmann/json](https://github.com/nlohmann/json)
 - [DPF](https://github.com/DISTRHO/DPF), the DISTRHO Plugin Framework (ISC), with NanoVG
 - [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [stb_image](https://github.com/nothings/stb) (public domain/MIT, decoding your own images), [dr_libs](https://github.com/mackron/dr_libs) (public domain/MIT-0: dr_wav, dr_flac, dr_mp3, reading the Sampler's samples) and [doctest](https://github.com/doctest/doctest) (MIT)
+- The Trumpet and Violin are made from recordings in Versilian Studios' [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), and the Piano from their [Versilian Community Sample Library](https://github.com/sgossner/VCSL) (both CC0)
 - The [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License)
 - Tones from [TONE3000](https://www.tone3000.com), through its API; the TONE3000 logos in `resources/tone3000/` are TONE3000's trademarks, not covered by Lunar Rig's license
 

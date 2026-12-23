@@ -323,7 +323,8 @@ private:
                     setLoadedValue(value.param, value.value);
                 chain->pedals[kHumPedal] = hum->config;
             }
-            if (!slots.empty() || capo || hum)
+            const bool drums = retireDrumTriggers(*chain);
+            if (!slots.empty() || capo || hum || drums)
             {
                 converted = chain->toJson();
                 fNotifyPending.store(true, std::memory_order_release);
@@ -431,6 +432,7 @@ private:
         if (loaded)
         {
             retirePolyChips(loaded->preset.chain);
+            retireDrumTriggers(loaded->preset.chain);
             capo = retireCapos(loaded->preset.chain); // a preset from before the global capo, with a Capo block
             hum = retireHumEliminators(loaded->preset.chain); // ... or before the global Hum Eliminator, with one
         }

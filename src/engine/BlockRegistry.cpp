@@ -185,7 +185,6 @@ const BlockRegistry& BlockRegistry::builtin()
         &kTrumpetBlockDescriptor,
         &kViolinBlockDescriptor,
         &kPianoBlockDescriptor,
-        &kDrumTriggerBlockDescriptor,
         &kFartBlockDescriptor,
         &kSamplerBlockDescriptor,
         &kMidiOutBlockDescriptor,

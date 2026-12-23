@@ -3,18 +3,15 @@
 
 #pragma once
 
+#include "engine/dsp/InstrumentFiles.hpp"
+
 #include <cstddef>
 #include <cstdint>
 
 namespace lunarrig {
 
-struct EmbeddedFile {
-    const unsigned char* data;
-    size_t size;
-};
-
 // The Fart pedal's samples: the WAVs in resources/farts/ (tools/prepare_fart_samples.py), embedded at build time by
-// cmake/EmbedFartSamples.cmake. {nullptr, 0} for an id that isn't there.
+// cmake/EmbedSamples.cmake. {nullptr, 0} for an id that isn't there.
 EmbeddedFile builtinFartSample(const char* id);
 
 // A sample's 16-bit mono PCM, read from its WAV (little-endian; not aligned, so read it with pcmSample())

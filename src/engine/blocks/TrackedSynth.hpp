@@ -35,6 +35,8 @@ public:
         fMaxFrames = maxFrames;
         fInput.prepare(sampleRate);
         fMix.prepare(sampleRate);
+        fReferenceRise = 1.0f - EnvelopeFollower::coef(sampleRate, 40.0);
+        fReferenceFall = static_cast<float>(std::pow(10.0, -0.5 / 20.0 / sampleRate));
         updateAmp();
         updateGlide();
         prepareVoice();
@@ -79,9 +81,12 @@ public:
             const float target = note.on ? level : 0.0f;
             fAmp += (target - fAmp) * (target > fAmp ? fAmpAttack : fAmpRelease);
             note.amp = fAmp;
+            followPicks(note.envelope, note.on);
+            note.reference = fReference;
 
             float left, right;
             render(note, left, right);
+            finish(left, right);
             output(io, numChannels, i, left, right);
         }
     }
@@ -92,6 +97,7 @@ public:
         fTrackedHz = 0.0;
         fTargetHz = fHz = 110.0;
         fAmp = 0.0f;
+        fReference = kFirstReference;
         resetVoice();
         for (PolyVoice& voice : fPolyVoices)
             voice = PolyVoice {};
@@ -103,6 +109,9 @@ public:
     }
 
 protected:
+    // -24 dBFS, a guitar straight into an interface, until you've played; and never under -50, noise
+    static constexpr float kFirstReference = 0.063f, kLeastReference = 0.003f;
+
     struct Note {
         double hz = 110.0;   // with glide and octave
         double target = 110.0; // the tracked note (with the octave), without glide
@@ -112,13 +121,24 @@ protected:
         bool on = false;     // a note is sounding
         bool onset = false;  // a new pick, this sample
         bool back = false;   // the last note again, with no pick heard (NoteTracker::Note)
+        float reference = 0.06f; // the envelope of your hard picks lately: how hard a note is played is its
+                                 // envelope against it, whatever the guitar's output or the input's gain
     };
+
+    // For instruments that play a note by how hard it's picked against your hard picks: how loud the whole instrument is
+    // for a guitar this hot, so it's as loud as the guitar and what's before the block still turns it up and down (1
+    // for a guitar straight into an interface; like the other synths, no louder from -12 dBFS up)
+    static float loudness(const Note& note) { return std::min(note.reference, 0.25f) / kFirstReference; }
 
     virtual void prepareVoice() {}
     virtual void resetVoice() {}
     virtual void render(const Note& note, float& left, float& right) = 0;
     // The pitch to play for a tracked pitch (the chip synth snaps it to semitones)
     virtual double targetHz(double tracked) { return tracked; }
+    // After the voices are added up (or the one, in Mono), on this synth alone: what they share, such as a room
+    virtual void finish(float& /*left*/, float& /*right*/) {}
+    // Poly: true while the synth still sounds after its note's Release (a ringing piano string), so its voice plays on
+    virtual bool ringing() const { return false; }
     // Poly: another instance of the synth, for a voice (Voiced<> makes them)
     virtual std::unique_ptr<TrackedSynth> makeVoice() const { return nullptr; }
     // Poly: gives a voice (an instance made by makeVoice(), never configured itself) what this synth's configure()
@@ -165,8 +185,6 @@ protected:
     }
 
     void setPickFilter(float ms) { fInput.setPickFilter(ms); }
-    // The synth is added to the dry signal instead of replacing it by Mix (the Drone Keeper)
-    void setAddsToDry(bool adds) { fAddsToDry = adds; }
     void setTrack(float choice) { fInput.setTrackRig(choice); }
 
 public:
@@ -234,20 +252,7 @@ private:
     void output(float* const* io, uint32_t numChannels, uint32_t i, float left, float right)
     {
         const float mix = fMix.next();
-        if (fAddsToDry)
-        {
-            // the synth under the guitar, which always passes (Mix is the synth's level)
-            if (numChannels == 1)
-            {
-                io[0][i] += 0.5f * (left + right) * mix;
-            }
-            else
-            {
-                io[0][i] += left * mix;
-                io[1][i] += right * mix;
-            }
-        }
-        else if (numChannels == 1)
+        if (numChannels == 1)
         {
             io[0][i] = io[0][i] * (1.0f - mix) + 0.5f * (left + right) * mix;
         }
@@ -274,12 +279,12 @@ private:
             if (singleSound())
                 singleStarts();
             const float gain = fInput.polyGain();
-            float left = 0.0f, right = 0.0f;
+            float left = 0.0f, right = 0.0f, loudest = 0.0f;
             for (int v = 0; v < kVoices; ++v)
             {
                 PolyVoice& voice = fPolyVoices[static_cast<size_t>(v)];
                 TrackedSynth* synth = voiceSynth(v);
-                if (!synth || (!voice.on && voice.amp == 0.0f))
+                if (!synth || (!voice.on && voice.amp == 0.0f && !synth->ringing()))
                     continue;
                 voice.hz += (voice.targetHz - voice.hz) * fGlideCoef;
                 Note note;
@@ -290,6 +295,9 @@ private:
                 note.dt = note.hz / fSampleRate;
                 note.envelope = voice.level * kPolyEnvelope * gain;
                 note.on = voice.on;
+                note.reference = fReference;
+                if (note.on)
+                    loudest = std::max(loudest, note.envelope);
                 const float level = std::min(1.0f, note.envelope * 4.0f);
                 const float target = note.on ? level : 0.0f;
                 voice.amp += (target - voice.amp) * (target > voice.amp ? fAmpAttack : fAmpRelease);
@@ -301,7 +309,11 @@ private:
                 left += l;
                 right += r;
             }
-            output(io, numChannels, i, left * kPolyLevel, right * kPolyLevel);
+            followPicks(loudest, loudest > 0.0f);
+            left *= kPolyLevel;
+            right *= kPolyLevel;
+            finish(left, right);
+            output(io, numChannels, i, left, right);
         }
     }
 
@@ -414,6 +426,15 @@ private:
         return best;
     }
 
+    // The level of your hard picks: up to a louder one in some 40 ms, down half a dB a second while you play
+    void followPicks(float envelope, bool on)
+    {
+        if (!on)
+            return;
+        fReference = envelope > fReference ? fReference + (envelope - fReference) * fReferenceRise
+                                           : std::max(kLeastReference, fReference * fReferenceFall);
+    }
+
     void updateAmp()
     {
         fAmpAttack = 1.0f - EnvelopeFollower::coef(fSampleRate, std::max(1.0f, fAttackMs));
@@ -432,8 +453,8 @@ private:
     double fGlideCoef = 1.0;
     float fAmp = 0.0f;
     float fAmpAttack = 1.0f, fAmpRelease = 1.0f;
+    float fReference = kFirstReference, fReferenceRise = 0.001f, fReferenceFall = 1.0f;
     bool fSnap = true;
-    bool fAddsToDry = false;
     uint32_t fMaxFrames = 0;
     std::array<PolyVoice, kVoices> fPolyVoices {};
     std::array<std::unique_ptr<TrackedSynth>, kVoices> fVoiceSynths {}; // [0] unused: the first voice is this synth

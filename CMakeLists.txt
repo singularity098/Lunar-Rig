@@ -192,6 +192,8 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/GateBlock.cpp
   src/engine/blocks/HumEliminatorBlock.cpp
   src/engine/blocks/InstrumentBlocks.cpp
+  src/engine/blocks/PerformedBlocks.cpp
+  src/engine/blocks/PianoBlock.cpp
   src/engine/blocks/SamplerBlock.cpp
   src/engine/blocks/IrBlock.cpp
   src/engine/blocks/LooperBlock.cpp
@@ -226,6 +228,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/tuner/PitchDetector.cpp
   src/engine/dsp/NoteNetWeights.cpp
   src/engine/dsp/PartialModel.cpp
+  src/engine/dsp/PerformedTone.cpp
   src/engine/tuner/Tuner.cpp
   src/engine/Params.cpp
   src/state/ChainExchange.cpp
@@ -286,19 +289,24 @@ function(lunar_rig_rebuild_on_removal list)
   set(${list} ${${list}} ${names} PARENT_SCOPE)
 endfunction()
 
-# The Fart pedal's samples: the WAVs in resources/farts/ (made by tools/prepare_fart_samples.py), embedded as byte
-# arrays at build time
-file(GLOB LUNAR_RIG_FART_SAMPLES CONFIGURE_DEPENDS resources/farts/*.wav)
-lunar_rig_rebuild_on_removal(LUNAR_RIG_FART_SAMPLES)
-set(LUNAR_RIG_FART_SAMPLES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/FartSamples.cpp)
-add_custom_command(
-  OUTPUT ${LUNAR_RIG_FART_SAMPLES_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/farts -DOUT=${LUNAR_RIG_FART_SAMPLES_CPP}
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFartSamples.cmake
-  DEPENDS ${LUNAR_RIG_FART_SAMPLES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFartSamples.cmake
-  COMMENT "Embedding the fart samples"
-  VERBATIM)
-target_sources(lunar-rig-engine PRIVATE ${LUNAR_RIG_FART_SAMPLES_CPP})
+# Sounds embedded as byte arrays at build time: the Fart pedal's samples (tools/prepare_fart_samples.py), the Piano's
+# (tools/prepare_piano_samples.py), and what the Violin and Trumpet play from (tools/prepare_instruments.py)
+function(lunar_rig_embed_samples name folder ext function header)
+  file(GLOB ${name}Files CONFIGURE_DEPENDS resources/${folder}/*.${ext})
+  lunar_rig_rebuild_on_removal(${name}Files)
+  set(out ${CMAKE_CURRENT_BINARY_DIR}/generated/${name}.cpp)
+  add_custom_command(
+    OUTPUT ${out}
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/${folder} -DEXT=${ext} -DFUNCTION=${function}
+            -DHEADER=${header} -DOUT=${out} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSamples.cmake
+    DEPENDS ${${name}Files} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSamples.cmake
+    COMMENT "Embedding resources/${folder}"
+    VERBATIM)
+  target_sources(lunar-rig-engine PRIVATE ${out})
+endfunction()
+lunar_rig_embed_samples(FartSamples farts wav builtinFartSample engine/blocks/FartSamples.hpp)
+lunar_rig_embed_samples(InstrumentFiles instruments bin builtinInstrument engine/dsp/InstrumentFiles.hpp)
+lunar_rig_embed_samples(PianoSamples piano mp3 builtinPianoSample engine/dsp/InstrumentFiles.hpp)
 
 # The built-in NAM models: resources/nam/ (made by tools/prepare_builtin_nams.py), embedded as byte arrays at build time
 file(GLOB LUNAR_RIG_NAMS CONFIGURE_DEPENDS resources/nam/*.nam)
@@ -489,6 +497,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/TextEditTests.cpp
     tests/Tone3000PlatformTests.cpp
     tests/Tone3000Tests.cpp
+    tests/InstrumentTests.cpp
     tests/ThirdSetTests.cpp
     tests/SamplerTests.cpp
     tests/SampleBrowserTests.cpp

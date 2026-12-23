@@ -2,7 +2,7 @@
 // Copyright (c) 2026 singularity098
 
 // Behaviour tests for the third set of pedals (2026-10-23): Sympathetic Strings, Jawari, Grain Cloud, Swarm, Tape
-// Stop, Bouncing Ball, Pattern Delay, Chaos Mod, Acoustic Sim, Strum Machine, Hard Tune, Drum Trigger, and the
+// Stop, Bouncing Ball, Pattern Delay, Chaos Mod, Acoustic Sim, Strum Machine, Hard Tune, and the
 // instruments (Fart, Trumpet, Violin, Piano)
 
 #include "GuitarSignals.hpp"
@@ -397,35 +397,6 @@ TEST_CASE("hard tune pulls a sharp note to the nearest note of the scale")
     CHECK(toneAt(x[0], 220.0, ms(500), ms(1500)) > 3.0 * toneAt(x[0], sharp, ms(500), ms(1500)));
 }
 
-TEST_CASE("drum trigger: low thumps play the kick, bright clicks the snare or hi-hat")
-{
-    auto hit = [](bool bright) {
-        auto block = make(kDrumTriggerBlockDescriptor);
-        block->setParam(kDrumParamDry, 0.0f);
-        std::vector<std::vector<float>> x(1, std::vector<float>(ms(500), 0.0f));
-        Biquad shape;
-        if (bright)
-            shape.setHighPass(kRate, 4000.0);
-        else
-            shape.setLowPass(kRate, 150.0);
-        uint32_t state = 12345;
-        for (size_t i = ms(50); i < ms(70); ++i)
-        {
-            state = state * 1664525u + 1013904223u;
-            const float noise = static_cast<float>(state >> 8) / 8388608.0f - 1.0f;
-            x[0][i] = shape.process(noise) * (bright ? 1.0f : 3.0f);
-        }
-        testing::runBlock(*block, x);
-        return x;
-    };
-    const auto kick = hit(false);
-    const auto snare = hit(true);
-    CHECK(testing::rms(kick[0], ms(60), ms(300)) > 0.05);
-    CHECK(highShare(kick[0], 1000.0, ms(80), ms(300)) < 0.2);
-    CHECK(testing::rms(snare[0], ms(60), ms(200)) > 0.02);
-    CHECK(highShare(snare[0], 1000.0, ms(60), ms(200)) > 0.4);
-}
-
 // Where x is first and last louder than `floor` (in samples; {0, 0} if never)
 std::pair<size_t, size_t> soundingSpan(const std::vector<float>& x, float floor)
 {
@@ -663,7 +634,7 @@ TEST_CASE("third set: CPU use" * doctest::skip(std::getenv("LUNAR_RIG_CPU") == n
          { &kSympatheticBlockDescriptor, &kJawariBlockDescriptor, &kGrainCloudBlockDescriptor, &kSwarmBlockDescriptor,
            &kTapeStopBlockDescriptor, &kBounceDelayBlockDescriptor, &kPatternDelayBlockDescriptor,
            &kChaosModBlockDescriptor, &kAcousticBlockDescriptor, &kStrumBlockDescriptor, &kHardTuneBlockDescriptor,
-           &kDrumTriggerBlockDescriptor, &kFartBlockDescriptor, &kTrumpetBlockDescriptor, &kViolinBlockDescriptor,
+           &kFartBlockDescriptor, &kTrumpetBlockDescriptor, &kViolinBlockDescriptor,
            &kPianoBlockDescriptor })
     {
         auto block = make(*type);
@@ -779,45 +750,5 @@ TEST_CASE("third set: demo renders" * doctest::skip(std::getenv("LUNAR_RIG_DEMO_
             block->process(io, 2, static_cast<uint32_t>(std::min<size_t>(128, x[0].size() - t)));
         }
         writeWav(dir + "/tapestop.wav", x);
-    }
-
-    // drum trigger: muted thumps on the low string and bright slaps, a simple beat
-    {
-        std::vector<guitar::Note> hits;
-        std::vector<double> slaps;
-        for (int k = 0; k < 16; ++k)
-        {
-            const double t = 0.2 + 0.25 * k;
-            if (k % 4 == 2)
-            {
-                slaps.push_back(t);
-                continue;
-            }
-            guitar::Note note;
-            note.midi = 40;
-            note.start = t;
-            note.length = 0.1;
-            note.palmMute = true;
-            note.velocity = k % 4 == 0 ? 1.0f : 0.6f;
-            hits.push_back(note);
-        }
-        guitar::Performance p = guitar::perform(hits, 4.5, { 0.0001f, 0.0001f, 0.35f, 3 });
-        Biquad bright;
-        bright.setHighPass(kRate, 3000.0);
-        uint32_t state = 99;
-        for (const double t : slaps)
-            for (size_t i = ms(t * 1000.0); i < ms(t * 1000.0 + 25.0); ++i)
-            {
-                state = state * 1664525u + 1013904223u;
-                const float noise = static_cast<float>(state >> 8) / 8388608.0f - 1.0f;
-                const float fade = 1.0f - static_cast<float>(i - ms(t * 1000.0)) / static_cast<float>(ms(25.0));
-                p.signal[i] += 0.6f * bright.process(noise) * fade;
-            }
-        std::vector<std::vector<float>> x = { p.signal, p.signal };
-        writeWav(dir + "/drumtrigger-dry.wav", x);
-        auto block = make(kDrumTriggerBlockDescriptor);
-        block->setParam(kDrumParamDry, 20.0f);
-        testing::runBlock(*block, x);
-        writeWav(dir + "/drumtrigger.wav", x);
     }
 }

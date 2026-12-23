@@ -140,9 +140,10 @@ enum LaserParam {
 };
 
 // Drone Keeper: listens to your notes over the last Memory seconds, finds the key's root (the pitch class heard most,
-// backed by its fifth), and holds a slowly moving drone on it, with its fifth and octave, under your playing. Your
-// guitar always passes; Level is the drone's. The drone fades in while you play and out over Fade after you stop, or
-// stays with Hold.
+// backed by its fifth), and holds a slowly moving drone on it, with its fifth and octave, under your playing. Or you
+// pick the Root. Your guitar always passes; Level is the drone's. The drone fades in while you play and out over Fade
+// after you stop; with Hold it stays, on the root it's on. meter() is that root (MeterStyle::Note). In Poly it hears
+// every note of your chords.
 extern const BlockDescriptor kDroneBlockDescriptor;
 
 enum DroneParam {
@@ -157,6 +158,7 @@ enum DroneParam {
     kDroneParamLevel,    // %
     kDroneParamPickFilter, // ms
     kDroneParamTrack,    // choice: Block In, Rig In
+    kDroneParamRoot,     // choice: Auto, C .. B (after Track: 2026-12-23; Auto first, as old blocks' unused slots are 0)
     kDroneParamCount
 };
 

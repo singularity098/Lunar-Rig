@@ -1925,9 +1925,12 @@ constexpr BlockHelp kBlockHelp[] = {
     { "laser", "Track", TRACK_HELP },
 
     // Drone Keeper
+    { "drone", "Root",
+      "The note the drone holds. Auto works it out from what you play: the note you play most, backed by its fifth. "
+      "If you know the key, pick its note here and the drone stays on it." },
     { "drone", "Memory",
-      "How many seconds of your playing it listens back over to find the key's root. Short memories follow chord "
-      "changes; long ones hold one root through a whole song." },
+      "With Root on Auto: how many seconds of your playing it looks back over to find the root. Short follows chord "
+      "changes; long holds one root through a whole song." },
     { "drone", "Register", "How low the drone sits: Low (a deep bass drone), Mid (around the guitar's low strings) or High." },
     { "drone", "Fifth", "The level of the fifth above the root: an open, tanpura-like drone. 0% is the root alone." },
     { "drone", "Octave Up", "The level of a voice an octave above the root, for a brighter, fuller drone. 0% leaves it out." },
@@ -1936,7 +1939,8 @@ constexpr BlockHelp kBlockHelp[] = {
     { "drone", "Tone", "Brightness of the drone. Lower is darker and further away; higher is buzzier and more present." },
     { "drone", "Fade", "How long the drone takes to die away after you stop playing, in seconds (unless Hold is on)." },
     { "drone", "Hold",
-      "Keeps the drone going after you stop, for good (it still follows the key). Switch it off to let it fade." },
+      "Keeps the drone going when you stop playing, on the note it's on now. So: play the root, switch Hold on, and "
+      "solo over it. Switch it off to let it fade." },
     { "drone", "Level",
       "How loud the drone is under your guitar, which always passes untouched. 0% is the guitar alone." },
     { "drone", "Pick Filter", SYNTH_PICK_FILTER_HELP },
@@ -2156,26 +2160,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "hardtune", "Mix", MIX_HELP("corrected sound") },
     { "hardtune", "Window", WINDOW_HELP },
     { "hardtune", "Track", TRACK_HELP },
-    { "drumtrigger", "Mode",
-      "Which drum each hit plays. Auto picks by how bright the hit is: low thumps play the kick, brighter hits "
-      "the snare, the brightest the hi-hat. Kick, Snare and Hi-Hat play only that drum; Alternate switches between "
-      "kick and snare." },
-    { "drumtrigger", "Split",
-      "Where Auto draws the line between kick and snare. Raise it if too many hits play the snare; lower it if "
-      "too many play the kick." },
-    { "drumtrigger", "Sensitivity", "How soft a hit can be and still play a drum. Lower it if noise or ringing strings trigger drums." },
-    { "drumtrigger", "Kick",
-      "The kick drum's level. Low, thumpy hits play it in Auto mode; turn it up for a bigger bottom end." },
-    { "drumtrigger", "Snare",
-      "The snare drum's level. Brighter hits play it in Auto mode, like a slap or a scratch near the bridge." },
-    { "drumtrigger", "Hi-Hat",
-      "The hi-hat's level. The brightest hits play it in Auto mode; turn it down to keep only kick and snare." },
-    { "drumtrigger", "Tune",
-      "Tunes all the drums down (lower, fatter) or up (higher, tighter). 50% is as designed." },
-    { "drumtrigger", "Decay", "How long the drums ring: lower for tight, dead drums, higher for boomy ones. 50% is as designed." },
-    { "drumtrigger", "Dynamics", "How much the drums follow how hard you hit. 0% plays every drum at the same level." },
-    { "drumtrigger", "Dry",
-      "How loud your guitar is under the drums. 0% plays the drums only; raise it to hear your strings as well." },
     { "fart", "Type",
       "Which fart. Random picks one for every note from the recordings closest in pitch to it, so high notes get the "
       "squeakers and low notes the rumbles, never the same one twice running. Or choose your favourite: the list goes "
@@ -2226,13 +2210,16 @@ constexpr BlockHelp kBlockHelp[] = {
       "Stack lets notes pile up: a new note starts the sample again while the last plays on (up to four). Single "
       "plays one at a time: a new note cuts the last one short, and with Tracking on Poly a chord plays its lowest "
       "note only." },
-    { "trumpet", "Bright", "How much brighter the trumpet gets as you play harder. Low settings stay mellow, like a flugelhorn." },
+    { "trumpet", "Bright",
+      "How bright the trumpet is. It gets brighter the harder you pick too; low settings stay mellow, like a "
+      "flugelhorn." },
     { "trumpet", "Growl",
-      "Adds a brassy growl to hard attacks, like a player pushing air through the horn. 0% keeps it smooth." },
+      "A growl in the player's throat, strongest at the start of hard notes. 0% is a clean tone." },
     { "trumpet", "Scoop", "Each note starts this far below its pitch and slides up into it, like a player lipping up into the note. 0 is off." },
     { "trumpet", "Vibrato",
       "A vibrato that comes in once a note has held for a moment, like a trumpeter's. 0% is off." },
-    { "trumpet", "Mute", "Open, or a mute in the bell: Harmon (thin and buzzy, the jazz ballad sound) or Cup (soft and round)." },
+    { "trumpet", "Mute",
+      "Open, or a mute in the bell: Harmon (thin and buzzy, the jazz ballad sound) or Straight (tight and nasal)." },
     { "trumpet", "Attack", SYNTH_ATTACK_HELP },
     { "trumpet", "Release", SYNTH_RELEASE_HELP },
     { "trumpet", "Octave", SYNTH_OCTAVE_HELP },
@@ -2240,15 +2227,20 @@ constexpr BlockHelp kBlockHelp[] = {
     { "trumpet", "Mix", SYNTH_MIX_HELP },
     { "trumpet", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "trumpet", "Track", TRACK_HELP },
-    { "violin", "Body", "The size of the instrument: Violin, Viola (a little deeper) or Cello (deep and woody). Use Octave to play it in its range." },
-    { "violin", "Vibrato", "How deep the vibrato is. It fades in after the start of each note, the way string players add it." },
+    { "trumpet", "Room", "The sound of a small room around the trumpet. 0% is dry, as if the microphone were in the bell." },
+    { "violin", "Body",
+      "The size of the instrument: Violin, Viola (a little deeper) or Cello (deep and woody). Use Octave to put it in "
+      "its range: a violin's lowest note is a guitar's open G string, a cello sounds best an octave or two down." },
+    { "violin", "Vibrato",
+      "How much vibrato the player uses. It's a real player's, and it moves the tone as well as the pitch. It comes "
+      "in once a note is held." },
     { "violin", "Rate",
       "How fast the vibrato is. Around 5-6 Hz sounds like a classical player; slower is lazier, faster more "
       "nervous." },
     { "violin", "Bow",
       "The sound of the bow's hair on the string: a breathy rasp under the note. Turn it up for a rougher, "
       "folky bow." },
-    { "violin", "Ensemble", "Turns one player into a small section of three, each a little apart in pitch and vibrato." },
+    { "violin", "Ensemble", "Turns one player into a section of five, each a little apart in pitch and time. It takes about twice the CPU." },
     { "violin", "Attack", SYNTH_ATTACK_HELP },
     { "violin", "Release", SYNTH_RELEASE_HELP },
     { "violin", "Octave", SYNTH_OCTAVE_HELP },
@@ -2256,20 +2248,24 @@ constexpr BlockHelp kBlockHelp[] = {
     { "violin", "Mix", SYNTH_MIX_HELP },
     { "violin", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "violin", "Track", TRACK_HELP },
-    { "piano", "Bright", "How bright the hammers are. The harder you pick, the brighter each note, as on a real piano." },
-    { "piano", "Decay", "How long the notes ring. Low notes ring longer than high ones, as on a real piano." },
+    { "violin", "Room", 
+      "The sound of a small room around the player. 0% is dry and close, for when your own reverb comes after it." },
+    { "piano", "Bright", "How bright the piano is. The harder you pick, the brighter each note, as on a real piano." },
+    { "piano", "Decay",
+      "How long the notes ring. All the way up they ring as long as the real piano's did; lower makes them die away "
+      "sooner." },
     { "piano", "Sustain",
       "The sustain pedal: notes keep ringing after you let go of them. Off, each note is damped when your guitar "
       "note ends." },
     { "piano", "Detune",
-      "How far apart the strings of each note are tuned. A little gives a piano's lively beating; more sounds like "
-      "an old honky-tonk upright." },
+      "Puts each note's strings out of tune with each other. 0 is a tuned concert grand; more sounds like an old "
+      "honky-tonk upright." },
     { "piano", "Hammer",
-      "The thump of the felt hammer hitting the strings, at the start of each note. Turn it up for a percussive "
-      "attack." },
+      "How hard the start of each note hits. 50% is as recorded; turn it up for a percussive attack, down for a soft "
+      "one." },
     { "piano", "Tone",
-      "Rolls off the highs, for a softer, felted sound, like closing the piano's lid. Higher settings are "
-      "bright and open." },
+      "Rolls off the highs, for a softer, felted sound, like closing the piano's lid. All the way up is bright and "
+      "open." },
     { "piano", "Octave", SYNTH_OCTAVE_HELP },
     { "piano", "Mix", SYNTH_MIX_HELP },
     { "piano", "Pick Filter", SYNTH_PICK_FILTER_HELP },
@@ -2676,9 +2672,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "A sci-fi laser: every pick zaps down from high above your note to it, can fire again and again while the "
       "note rings, and echoes away. For effects and fun. Play single notes; put it first in the chain." },
     { "drone",
-      "A drone that follows your key: it listens to what you play, works out the root (and its fifth), and holds a "
-      "slowly breathing drone on it under your guitar, which passes untouched. Put it anywhere; before reverb for "
-      "an ambient bed." },
+      "Holds one long, low note under your playing, like a bagpipe's or a sitar's drone, for you to solo over. Play "
+      "and it works out the root of your key (the panel shows the note it's on), or pick the Root yourself. Your "
+      "guitar passes untouched. Put it anywhere; before reverb for the biggest sound." },
     { "harmonicpainter",
       "An additive synth that paints your note's tone from its harmonics: their brightness, the odd/even balance, "
       "a stretch that makes them bell-like, and a shimmer that keeps them moving: organs, flutes, bells and glassy "
@@ -2722,18 +2718,16 @@ constexpr TypeHelp kTypeHelp[] = {
       "Pitch correction for guitar: pulls your notes to the nearest note of a key and scale. Set Speed to 0 for "
       "the robotic hard-tune sound, or higher to just tidy up your intonation. Play single notes; put it early in "
       "the chain." },
-    { "drumtrigger",
-      "Plays drums when you hit muted strings: low thumps play a kick, brighter hits a snare, the brightest a "
-      "hi-hat, all made in code. Tap out beats on your muted strings. Put it first in the chain." },
     { "trumpet",
-      "A trumpet played from your notes: brighter as you dig in, scooping up into notes, with a vibrato and mutes. "
-      "Play single notes, with Track on Rig In if it comes after an amp." },
+      "A trumpet playing your notes, made from recordings of a real one: brighter as you dig in, scooping up into "
+      "notes, with a vibrato and mutes. Play single notes. It sounds most real from the middle of the neck up." },
     { "violin",
-      "A bowed violin, viola or cello played from your notes, with bow noise and vibrato, or a small string "
-      "section with Ensemble. Play single notes, slowly and expressively." },
+      "A violin, viola or cello playing your notes, made from recordings of real players, or a section with Ensemble. "
+      "Each pick is a new bow stroke; hammer-ons and slides stay on the same one. Play single notes, melodies most of "
+      "all." },
     { "piano",
-      "A piano played from your notes: each note you pick strikes a piano note that rings and decays on its own, "
-      "brighter the harder you pick. Play single notes, or arpeggios with Sustain on." },
+      "A real grand piano, sampled, playing your notes: each note you pick strikes a piano note that rings and decays "
+      "on its own, brighter the harder you pick. Set Tracking to Poly for chords, and Sustain for arpeggios." },
     { "midiout",
       "Turns your playing into MIDI notes, to play a synth or sampler plugin from your guitar. In Reaper, put the "
       "synth after Lunar Rig in the same FX chain (it receives the notes), or send the track's MIDI to another track. "

@@ -90,6 +90,11 @@ struct RetiredPedal {
 };
 std::optional<RetiredPedal> retireHumEliminators(ChainState& chain);
 
+// The Drum Trigger was removed on 2026-12-23 (owner: not much hope for it). Its blocks are taken out of a chain, with
+// their MIDI mappings, and the guitar goes on past where they were. True when the chain had any.
+bool retireDrumTriggers(ChainState& chain);
+inline constexpr const char* kRetiredDrumTriggerType = "drumtrigger";
+
 // The removed Capo's typeId
 inline constexpr const char* kRetiredCapoType = "capo";
 
