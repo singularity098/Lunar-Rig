@@ -3,6 +3,12 @@ name: build
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+# Which build this is (CMakeLists.txt reads these): the run number, and release for a v* tag, else dev
+env:
+  APP_BUILD: ${{ github.run_number }}
+  APP_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || 'dev' }}
 
 jobs:
   linux:
@@ -224,3 +230,40 @@ jobs:
             build/bin/lunar-rig.lv2
             build/bin/lunar-rig.vst3
             build/bin/lunar-rig.component
+
+  # A passing build of main replaces the files of the rolling "dev" pre-release; a v* tag becomes a release. It only
+  # packs what the jobs above built (.github/scripts/publish-release.sh).
+  publish:
+    needs: [linux, windows, macos]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Pack
+        # Artifacts drop the executable bit, so it's put back on the plugins' binaries
+        run: |
+          mkdir dist
+          cd artifacts
+          find . -type f \( -name '*.so' -o -name '*.dylib' -o -path '*/Contents/MacOS/*' \) -exec chmod +x {} +
+          for name in *-linux-x86_64; do tar -C "$name" -czf "../dist/$name.tar.gz" .; done
+          for name in *-windows-x86_64 *-macos-universal; do (cd "$name" && zip -qr -9 "../../dist/$name.zip" .); done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_NAME: Lunar Rig
+        run: |
+          APP_VERSION="$(sed -n 's/^project(LunarRig VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          export APP_VERSION
+          .github/scripts/publish-release.sh \
+            "Linux (VST3, LV2)=dist/*-linux-x86_64.tar.gz" \
+            "Windows (VST3, LV2)=dist/*-windows-x86_64.zip" \
+            "macOS (VST3, LV2, Audio Unit)=dist/*-macos-universal.zip"

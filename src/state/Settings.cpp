@@ -25,7 +25,7 @@ static json programPresetsJson(const std::map<int, std::string>& programs)
 
 std::string Settings::toJson() const
 {
-    return json {
+    json root {
         { "version", kVersion },
         { "namDir", namDir },
         { "irDir", irDir },
@@ -39,16 +39,19 @@ std::string Settings::toJson() const
         { "embedFiles", embedFiles },
         { "defaultPreset", defaultPreset },
         { "recentPresets", recentPresets },
-        { "checkUpdates", checkUpdates },
+        { "updateChannel", updateChannel },
         { "touchMode", touchMode },
         { "tone3000", tone3000 },
-        { "dismissedUpdate", dismissedUpdate },
+        { "dismissedBuild", dismissedBuild },
         { "cabImages", cabImages },
         { "pedalImages", pedalImages },
         { "ampImages", ampImages },
         { "blockDefaults", blockDefaults },
         { "programPresets", programPresetsJson(programPresets) },
-    }.dump(2);
+    };
+    if (updateCheck)
+        root["updateCheck"] = *updateCheck;
+    return root.dump(2);
 }
 
 Settings Settings::fromJson(std::string_view text)
@@ -93,10 +96,17 @@ Settings Settings::fromJson(std::string_view text)
         get("embedFiles", settings.embedFiles);
         get("defaultPreset", settings.defaultPreset);
         get("recentPresets", settings.recentPresets);
-        get("checkUpdates", settings.checkUpdates);
+        if (const auto it = root.find("updateCheck"); it != root.end() && it->is_boolean())
+            settings.updateCheck = it->get<bool>();
+        // before build channels the check was "checkUpdates", always written and on by default: only off was a choice
+        else if (const auto old = root.find("checkUpdates"); old != root.end() && old->is_boolean() && !old->get<bool>())
+            settings.updateCheck = false;
+        get("updateChannel", settings.updateChannel);
+        if (settings.updateChannel != "release" && settings.updateChannel != "dev")
+            settings.updateChannel.clear();
         get("touchMode", settings.touchMode);
         get("tone3000", settings.tone3000);
-        get("dismissedUpdate", settings.dismissedUpdate);
+        get("dismissedBuild", settings.dismissedBuild);
         get("cabImages", settings.cabImages);
         get("pedalImages", settings.pedalImages);
         get("ampImages", settings.ampImages);

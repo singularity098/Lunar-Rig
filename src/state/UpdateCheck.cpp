@@ -47,18 +47,87 @@ bool isNewerVersion(std::string_view latest, std::string_view current)
     return a && b && *a > *b;
 }
 
-std::optional<std::string> releaseVersion(std::string_view text)
+std::string aboutVersion(std::string_view version, int build, std::string_view channel)
+{
+    std::string text = "Version " + std::string(version);
+    if (build <= 0 || (channel != "release" && channel != "dev"))
+        return text + " \xc2\xb7 Local build";
+    text += " \xc2\xb7 Build " + std::to_string(build);
+    if (channel == "dev")
+        text += " \xc2\xb7 Dev";
+    return text;
+}
+
+const char* channelName(Channel channel)
+{
+    return channel == Channel::Dev ? "dev" : "release";
+}
+
+const char* buildJsonUrl(Channel channel)
+{
+    return channel == Channel::Dev
+        ? "https://github.com/singularity098/lunar-rig/releases/download/dev/build.json"
+        : "https://github.com/singularity098/lunar-rig/releases/latest/download/build.json";
+}
+
+const char* releasePageUrl(Channel channel)
+{
+    return channel == Channel::Dev ? "https://github.com/singularity098/lunar-rig/releases/tag/dev"
+                                   : "https://github.com/singularity098/lunar-rig/releases/latest";
+}
+
+Channel channelFor(std::string_view chosen, std::string_view buildChannel)
+{
+    if (chosen == "dev" || chosen == "release")
+        return chosen == "dev" ? Channel::Dev : Channel::Release;
+    return buildChannel == "dev" ? Channel::Dev : Channel::Release;
+}
+
+bool updateCheckOn(std::optional<bool> chosen, std::string_view buildChannel)
+{
+    return chosen.value_or(buildChannel != "local");
+}
+
+namespace {
+
+constexpr int64_t kMaxBuild = 1000000000;
+
+// A build number out of JSON: a whole number from 1 up, else 0
+int buildNumber(const json& object, const char* key)
+{
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_number_integer())
+        return 0;
+    const int64_t value = it->get<int64_t>();
+    return value > 0 && value <= kMaxBuild ? static_cast<int>(value) : 0;
+}
+
+std::optional<std::string> versionIn(const json& object, const char* key)
+{
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_string())
+        return std::nullopt;
+    if (const std::optional<Version> version = parseVersion(it->get<std::string>()))
+        return versionString(*version);
+    return std::nullopt;
+}
+
+} // namespace
+
+std::optional<PublishedBuild> publishedBuild(std::string_view text, Channel channel)
 {
     try
     {
         const json root = json::parse(text);
-        if (!root.is_object() || root.value("draft", false) || root.value("prerelease", false))
+        if (!root.is_object())
             return std::nullopt;
-        const auto tag = root.find("tag_name");
-        if (tag == root.end() || !tag->is_string())
+        const auto name = root.find("channel");
+        if (name == root.end() || !name->is_string() || name->get<std::string>() != channelName(channel))
             return std::nullopt;
-        if (const std::optional<Version> version = parseVersion(tag->get<std::string>()))
-            return versionString(*version);
+        const std::optional<std::string> version = versionIn(root, "version");
+        const int build = buildNumber(root, "build");
+        if (version && build > 0)
+            return PublishedBuild { *version, build };
     }
     catch (const json::exception&)
     {
@@ -68,7 +137,7 @@ std::optional<std::string> releaseVersion(std::string_view text)
 
 std::string UpdateCache::toJson() const
 {
-    return json { { "checkedAt", checkedAt }, { "latest", latest } }.dump(2);
+    return json { { "checkedAt", checkedAt }, { "version", latest.version }, { "build", latest.build } }.dump(2);
 }
 
 UpdateCache UpdateCache::fromJson(std::string_view text)
@@ -81,9 +150,10 @@ UpdateCache UpdateCache::fromJson(std::string_view text)
             return cache;
         if (const auto it = root.find("checkedAt"); it != root.end() && it->is_number_integer())
             cache.checkedAt = it->get<int64_t>();
-        if (const auto it = root.find("latest"); it != root.end() && it->is_string())
-            if (const std::optional<Version> version = parseVersion(it->get<std::string>()))
-                cache.latest = versionString(*version);
+        const std::optional<std::string> version = versionIn(root, "version");
+        const int build = buildNumber(root, "build");
+        if (version && build > 0)
+            cache.latest = { *version, build };
     }
     catch (const json::exception&)
     {
@@ -91,37 +161,36 @@ UpdateCache UpdateCache::fromJson(std::string_view text)
     return cache;
 }
 
-std::filesystem::path UpdateCache::defaultPath()
+std::filesystem::path UpdateCache::path(const std::filesystem::path& dir, Channel channel)
 {
-    return cacheDir() / "update-check.json";
+    return dir / (channel == Channel::Dev ? "update-dev.json" : "update-release.json");
 }
 
-UpdateCache UpdateCache::load(const std::filesystem::path& path)
+UpdateCache UpdateCache::load(const std::filesystem::path& file)
 {
-    const std::optional<std::string> text = readFile(path);
+    const std::optional<std::string> text = readFile(file);
     return text ? fromJson(*text) : UpdateCache {};
 }
 
-bool UpdateCache::save(const std::filesystem::path& path) const
+bool UpdateCache::save(const std::filesystem::path& file) const
 {
-    return writeFileAtomic(path, toJson());
+    return writeFileAtomic(file, toJson());
 }
 
-std::optional<std::string> updateToShow(const UpdateCache& cache, std::string_view current,
-                                        std::string_view dismissed)
+std::optional<PublishedBuild> updateToShow(const UpdateCache& cache, std::string_view version, int build,
+                                           int dismissedBuild)
 {
-    if (!isNewerVersion(cache.latest, current))
+    const PublishedBuild& latest = cache.latest;
+    if (latest.build <= 0 || latest.build <= dismissedBuild)
         return std::nullopt;
-    // a dismissed version stays hidden, and so do older ones; a newer one shows again
-    if (const std::optional<Version> hidden = parseVersion(dismissed))
-        if (*parseVersion(cache.latest) <= *hidden)
-            return std::nullopt;
-    return cache.latest;
+    if (build > 0 ? latest.build <= build : !isNewerVersion(latest.version, version))
+        return std::nullopt;
+    return latest;
 }
 
-UpdateChecker::UpdateChecker(std::unique_ptr<HttpFetcher> fetcher, std::filesystem::path cachePath)
+UpdateChecker::UpdateChecker(std::unique_ptr<HttpFetcher> fetcher, std::filesystem::path cacheDirectory)
     : fFetcher(std::move(fetcher))
-    , fCachePath(std::move(cachePath))
+    , fCacheDir(std::move(cacheDirectory))
 {
 }
 
@@ -130,24 +199,25 @@ UpdateChecker::~UpdateChecker()
     stop();
 }
 
-bool UpdateChecker::start(int64_t now)
+bool UpdateChecker::start(int64_t now, Channel channel)
 {
     if (fBusy.load())
         return false;
     if (fThread.joinable())
         fThread.join(); // the last check's thread, already finished
-    UpdateCache cache = UpdateCache::load(fCachePath);
+    const std::filesystem::path file = UpdateCache::path(fCacheDir, channel);
+    UpdateCache cache = UpdateCache::load(file);
     if (!cache.checkDue(now))
         return false;
     // claim this check, so other instances opening now don't make their own (a failed check waits a day too)
     cache.checkedAt = now;
-    cache.save(fCachePath);
+    cache.save(file);
     fBusy = true;
-    fThread = std::thread([this, now] {
-        // a release's JSON is a few KB, more with long notes
-        if (const std::optional<std::string> body = fFetcher->get(kLatestReleaseApiUrl, 1 << 20))
-            if (const std::optional<std::string> latest = releaseVersion(*body))
-                UpdateCache { now, *latest }.save(fCachePath);
+    fThread = std::thread([this, now, channel, file] {
+        // build.json is a few lines
+        if (const std::optional<std::string> body = fFetcher->get(buildJsonUrl(channel), 1 << 16))
+            if (const std::optional<PublishedBuild> latest = publishedBuild(*body, channel))
+                UpdateCache { now, *latest }.save(file);
         fFinished = true;
         fBusy = false;
     });

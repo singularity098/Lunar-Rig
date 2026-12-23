@@ -119,7 +119,7 @@ def main():
     put("settings", "default.json", json.dumps({
         "version": 1, "namDir": "/home/me/NAM", "irDir": "~/IRs", "a2Lite": False, "normalize": True,
         "accent": 7, "accentColor": "#aabbcc", "highlightStyle": 2, "highlightColors": ["#7278fe", "#c688d6"],
-        "savedColors": ["#ffffff"], "favorites": [HASH], "recentPresets": ["/a.lunar"], "checkUpdates": True,
+        "savedColors": ["#ffffff"], "favorites": [HASH], "recentPresets": ["/a.lunar"], "updateCheck": True, "updateChannel": "dev", "dismissedBuild": 3,
         "dismissedUpdate": "1.0.0", "cabImages": {HASH: "4x12-1"}, "pedalImages": {}, "ampImages": {HASH: "amp-3"},
         "blockDefaults": {"delay": {"Time": 350.0, "Mix": 30.0}}}))
     put("settings", "empty.json", "{}")
@@ -132,9 +132,9 @@ def main():
     put("hum_profile", "one.json", json.dumps({"version": 1, "mains": 60, "channels": [channel]}))
     put("hum_profile", "two.json", json.dumps({"version": 1, "mains": 60, "channels": [channel, dict(channel, tones=[])]}))
 
-    put("update_check", "release.json", json.dumps({"tag_name": "v1.2.3", "draft": False, "prerelease": False,
-                                                    "html_url": "https://example.com"}))
-    put("update_check", "cache.json", json.dumps({"checkedAt": 1767225600, "latest": "1.0.1"}))
+    put("update_check", "release.json", json.dumps({"version": "1.2.3", "build": 412, "commit": "0123abc",
+                                                    "channel": "release"}))
+    put("update_check", "cache.json", json.dumps({"checkedAt": 1767225600, "version": "1.0.1", "build": 12}))
     put("update_check", "version.txt", "v10.20.30")
 
     user = {"id": "c5b78330", "username": "amalgamaudio", "avatar_url": "https://assets.tone3000.com/b.jpg",
