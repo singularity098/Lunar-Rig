@@ -7855,48 +7855,76 @@ private:
         return width;
     }
 
-    // A knob's dial: a black body with a hairline edge, a scale of ticks lit up to the value, and a dot at the position
+    // Whether a knob's zero is halfway round (-12 to +12 dB): its lamps light from the middle, so at zero only the
+    // top one is lit
+    bool zeroInMiddle(uint32_t index) const
+    {
+        if (const ParamSpec* spec = slotSpec(index))
+            return spec->min < 0.0f && spec->min == -spec->max
+                   && (spec->scale == ParamScale::Linear || spec->scale == ParamScale::Stepped);
+        if (isSlot(index))
+            return false;
+        const GlobalParamSpec& spec = globalParamSpec(index);
+        return spec.min < 0.0f && spec.min == -spec.max;
+    }
+
+    // A knob's dial (owner, 2026-12-23: the "LED ring" with a "lit line" and no glow, from two rounds of mockups): a black
+    // cap with a line at its position, and a ring of 15 small lamps lit up to the value, the last one partly
     void drawKnobDial(float cx, float cy, float radius, uint32_t index)
     {
-        const float kKnobRadius = radius; // the shapes scale with it
-        const float scale = radius / ::kKnobRadius;
+        const float scale = radius / kKnobRadius; // the shapes scale with it
         constexpr float start = 0.75f * static_cast<float>(M_PI);
         constexpr float sweep = 1.5f * static_cast<float>(M_PI);
         const float n = std::clamp(normalized(index), 0.0f, 1.0f);
         const float angle = start + n * sweep;
 
-        // a black body with a hairline edge, a scale of ticks lit up to the value, and a dot marking the position
+        constexpr int lamps = 15, middle = lamps / 2;
+        const float ring = radius + 1.5f * scale, lampRadius = 1.55f * scale; // (owner: 18% smaller than the mockup's)
+        const float position = n * (lamps - 1);
+        const bool fromMiddle = zeroInMiddle(index);
+        for (int i = 0; i < lamps; ++i)
+        {
+            const float above = std::clamp(position - i + 1.0f, 0.0f, 1.0f); // how lit it is, filling clockwise
+            const float below = std::clamp(i + 1.0f - position, 0.0f, 1.0f); // and anticlockwise
+            const float lit = !fromMiddle ? above : i == middle ? 1.0f : i > middle ? above : below;
+            const float lampAngle = start + sweep * i / (lamps - 1);
+            beginPath();
+            circle(cx + std::cos(lampAngle) * ring, cy + std::sin(lampAngle) * ring, lampRadius);
+            fillColor(Color(1.0f, 1.0f, 1.0f, 0.1f));
+            fill();
+            if (lit > 0.0f)
+            {
+                fillColor(dimmed(theme::accent).withAlpha(lit));
+                fill();
+            }
+        }
+
+        const float cap = radius - 5.0f * scale;
         beginPath();
-        circle(cx, cy, kKnobRadius - 3.0f);
-        fillColor(theme::background);
+        circle(cx, cy, cap);
+        fillPaint(linearGradient(cx, cy - radius, cx, cy + radius, Color(0x23, 0x24, 0x28), Color(0x09, 0x09, 0x0b)));
         fill();
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.18f));
+        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.1f));
         strokeWidth(1.0f);
         stroke();
 
-        constexpr int ticks = 21; // a longer tick every quarter of the range
-        for (int t = 0; t < ticks; ++t)
-        {
-            const float tickAngle = start + sweep * t / (ticks - 1);
-            const float r0 = kKnobRadius + 1.0f, r1 = kKnobRadius + (t % 5 == 0 ? 6.0f : 4.0f) * std::max(0.7f, scale);
-            beginPath();
-            moveTo(cx + std::cos(tickAngle) * r0, cy + std::sin(tickAngle) * r0);
-            lineTo(cx + std::cos(tickAngle) * r1, cy + std::sin(tickAngle) * r1);
-            strokeColor(tickAngle <= angle + 1e-4f ? dimmed(theme::accent) : Color(1.0f, 1.0f, 1.0f, 0.18f));
-            strokeWidth(1.0f);
-            stroke();
-        }
-
+        // the line: the highlight, then white over it, so it's a paler shade of the lamps' colour
+        const float r0 = cap * 0.48f, r1 = cap - 1.5f * scale;
         beginPath();
-        circle(cx + std::cos(angle) * (kKnobRadius - 8.0f * scale), cy + std::sin(angle) * (kKnobRadius - 8.0f * scale),
-               std::max(1.6f, 2.2f * scale));
-        fillColor(dimmed(theme::accent));
-        fill();
+        moveTo(cx + std::cos(angle) * r0, cy + std::sin(angle) * r0);
+        lineTo(cx + std::cos(angle) * r1, cy + std::sin(angle) * r1);
+        strokeWidth(1.8f * scale);
+        lineCap(ROUND);
+        strokeColor(dimmed(theme::accent));
+        stroke();
+        strokeColor(dimmed(Color(1.0f, 1.0f, 1.0f, 0.45f)));
+        stroke();
+        lineCap(BUTT);
 
         if (fLearnParam == static_cast<int>(index))
         {
             beginPath();
-            circle(cx, cy, kKnobRadius + 9.0f * std::max(0.7f, scale));
+            circle(cx, cy, radius + 9.0f * std::max(0.7f, scale));
             strokeColor(theme::accent);
             strokeWidth(1.5f);
             stroke();
