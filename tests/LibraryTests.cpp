@@ -5,12 +5,19 @@
 
 #include "TestSupport.hpp"
 #include "engine/blocks/NamBlock.hpp"
+#include "state/BuiltinNams.hpp"
+#include "state/ChainState.hpp"
 #include "state/Library.hpp"
 #include "state/LibraryScanner.hpp"
 #include "state/Paths.hpp"
+#include "state/Preset.hpp"
+#include "state/UserImages.hpp"
+#include "ui/FileLooks.hpp"
 
 #include <miniz.h>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -324,4 +331,94 @@ TEST_CASE("the library scanner scans both folders in the background")
     LibraryIndex index;
     index.load(LibraryIndex::defaultPath(LibraryKind::Nam));
     CHECK(index.size() == 3);
+}
+
+TEST_CASE("the built-in NAM models are library files, under our own names")
+{
+    LibraryFixture fixture;
+    const std::vector<LibraryEntry>& entries = builtinNamEntries();
+    // shipped: projects and presets point at these by name, so never rename or remove one
+    const std::vector<std::string> shipped = {
+        "Regolith 3844 Combo Green I", "Regolith 3844 Combo Green II", "Regolith 3844 Combo Green III",
+        "Regolith 3844 Combo Red I",   "Regolith 3844 Combo Red II",   "Regolith 3844 Combo Red III",
+    };
+    for (const std::string& name : shipped)
+        CHECK(std::count_if(entries.begin(), entries.end(), [&](const LibraryEntry& e) { return e.name == name; }) == 1);
+
+    const std::vector<std::string> combos = { "lcombo-1", "lcombo-11", "lcombo-13", "lcombo-14" };
+    for (const LibraryEntry& entry : entries)
+    {
+        CAPTURE(entry.name);
+        CHECK(entry.path == "builtin:/" + entry.name + ".nam");
+        CHECK(entry.folder == kBuiltinFolder);
+        CHECK(entry.info == "Regolith 3844");
+        CHECK(entry.arch == "A2");
+        CHECK(entry.sampleRate == 48000);
+        CHECK(entry.hasLoudness);
+        CHECK(namGear(entry.gearType, entry.path) == NamGear::AmpCab);
+        // the amp it's named after, its lamp in the channel's colour
+        CHECK(defaultStackImage(ampKeyOf(entry.path, entry.hash), combos, entry.name) == "lcombo-13");
+        CHECK(ampChannelColour(entry.path) == (entry.name.find("Red") != std::string::npos ? 0xff2418u : 0x30e060u));
+
+        CHECK(libraryFileExists(entry.path));
+        CHECK(hashLibraryFile(entry.path) == entry.hash);
+        CHECK(findSidecarImage(entry.path).empty());
+        CHECK_FALSE(canWriteSidecar(entry.path));
+        const std::optional<std::string> file = materializeLibraryFile(entry.path);
+        REQUIRE(file);
+        CHECK(readFile(pathFromUtf8(*file)) == readLibraryFile(entry.path));
+    }
+
+    // only those names: nothing else is a built-in model, nor a way out of the cache
+    for (const char* path : { "builtin:/", "builtin:/No Such.nam", "builtin:/../library-nam.json" })
+    {
+        CHECK_FALSE(libraryFileExists(path));
+        CHECK_FALSE(readLibraryFile(path));
+        CHECK_FALSE(materializeLibraryFile(path));
+    }
+}
+
+TEST_CASE("every built-in NAM model loads and plays, Full and Lite")
+{
+    LibraryFixture fixture;
+    for (const LibraryEntry& entry : builtinNamEntries())
+        for (const double size : { 1.0, 0.0 })
+        {
+            CAPTURE(entry.name);
+            std::unique_ptr<Block> block = kNamBlockDescriptor.create();
+            block->prepare(48000.0, 256);
+            REQUIRE(block->configure({ { "path", entry.path }, { "a2Size", size } }));
+            double energy = 0.0;
+            bool finite = true;
+            for (int n = 0; n < 40; ++n)
+            {
+                std::vector<float> audio(256);
+                for (size_t i = 0; i < audio.size(); ++i)
+                    audio[i] = 0.1f * std::sin(0.02f * static_cast<float>(n * 256 + static_cast<int>(i)));
+                float* io[] = { audio.data() };
+                block->process(io, 1, 256);
+                for (const float x : audio)
+                {
+                    finite = finite && std::isfinite(x);
+                    energy += x * x;
+                }
+            }
+            CHECK(finite);
+            CHECK(energy > 0.1);
+        }
+}
+
+TEST_CASE("a preset with a built-in NAM model finds it on any computer")
+{
+    LibraryFixture fixture;
+    Preset preset;
+    BlockState amp { "nam", 0 };
+    amp.config = { { "path", builtinNamEntries().front().path } };
+    preset.chain.blocks = { amp };
+    const std::string file = pathToUtf8(fixture.root / "Builtin.lunar");
+    REQUIRE(savePresetFile(file, preset, false));
+    const std::optional<LoadedPreset> loaded = loadPresetFile(file, nullptr);
+    REQUIRE(loaded);
+    CHECK(loaded->sources.front() == FileSource::Original);
+    CHECK(loaded->preset.chain.blocks.front().config["path"] == builtinNamEntries().front().path);
 }

@@ -186,7 +186,7 @@ std::string withoutExtension(const std::string& path)
 std::string findSidecarImage(const std::string& path)
 {
     const std::string base = withoutExtension(path);
-    if (base.empty())
+    if (base.empty() || isBuiltinPath(path))
         return {};
     if (const std::optional<ArchivePath> archived = splitArchivePath(path))
     {

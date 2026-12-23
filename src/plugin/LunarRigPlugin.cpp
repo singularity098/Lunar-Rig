@@ -395,14 +395,6 @@ private:
         fEngine.takeChainFault();
     }
 
-    // Whether a library file exists (for a file inside a zip: whether the zip does)
-    static bool libraryFileExists(const std::string& path)
-    {
-        std::error_code ec;
-        const std::optional<ArchivePath> archive = splitArchivePath(path);
-        return std::filesystem::exists(pathFromUtf8(archive ? archive->archive : path), ec);
-    }
-
     // Non-RT. Sets a parameter for a preset being loaded, and has run() tell the host
     void setLoadedValue(uint32_t index, float value)
     {

@@ -264,12 +264,12 @@ enum class Hit {
     LibraryBrowse,
     LibraryUp,      // the library list: up a folder
     LibraryHome,    // the library list: straight back to the library folder (the NAM or IR root)
+    LibraryRescan,  // the library list: look for new, changed and removed files (Settings' Rescan too)
     LibraryCrumb,   // the library list's path: index = how many folders below the library root to go to
     TextField,      // index = Field
     FieldClear,     // index = Field: empty it
     OpenSettings,
     SettingsChoose, // index = Field (the folder field it fills)
-    SettingsRescan,
     SettingsA2,     // index = 1 for Lite
     SettingsNormalize,
     SettingsLevel,  // index: 0/1 the NAM level down/up, 2/3 the IR level down/up
@@ -1582,8 +1582,9 @@ protected:
             return true;
         }
 
-        case Hit::SettingsRescan:
+        case Hit::LibraryRescan:
             rescan();
+            fRescanAsked = true;
             repaint();
             return true;
 
@@ -2552,12 +2553,14 @@ protected:
         }
         if (!fToast.empty() && std::chrono::steady_clock::now() - fToastAt > std::chrono::seconds(5))
             repaint();
+        if (!fRescanNote.empty() && !showsRescanNote())
+        {
+            fRescanNote.clear();
+            repaint();
+        }
         if (std::optional<LibraryScanner::Result> result = fScanner.poll())
         {
-            fNamLibrary = std::move(result->nam);
-            fNamInfo.clear();
-            fIrLibrary = std::move(result->ir);
-            fScanned = true;
+            takeLibraries(std::move(*result));
             repaint();
         }
         if (fScanning != fScanner.busy())
@@ -4834,6 +4837,45 @@ private:
         repaint();
     }
 
+    // A scan's result: the lists the library shows, the built-in models first among the NAM ones
+    void takeLibraries(LibraryScanner::Result result)
+    {
+        const std::vector<LibraryEntry>& builtin = builtinNamEntries();
+        result.nam.insert(result.nam.begin(), builtin.begin(), builtin.end());
+        if (std::exchange(fRescanAsked, false))
+        {
+            // a scan is often done at once, so say what it found
+            std::set<std::string> before;
+            for (const auto* library : { &fNamLibrary, &fIrLibrary })
+                for (const LibraryEntry& entry : *library)
+                    before.insert(entry.path);
+            size_t added = 0;
+            for (const auto* library : { &result.nam, &result.ir })
+                for (const LibraryEntry& entry : *library)
+                    added += before.erase(entry.path) == 0 ? 1 : 0;
+            const size_t gone = before.size();
+            std::string text = "Library rescanned: ";
+            if (added > 0)
+                text += std::to_string(added) + (added == 1 ? " new file" : " new files");
+            if (gone > 0)
+                text += (added > 0 ? ", " : "") + std::to_string(gone) + " gone";
+            fRescanNote = added + gone > 0 ? text : text + "nothing new";
+            fRescanNoteAt = std::chrono::steady_clock::now();
+        }
+        fRows.clear(); // they point into the old lists; drawn again next frame
+        fNamLibrary = std::move(result.nam);
+        fIrLibrary = std::move(result.ir);
+        fNamInfo.clear();
+        fScanned = true;
+    }
+
+    // What the Rescan button's scan found, for a few seconds: in Add Block's bottom line and Settings' Library row (a
+    // toast would be behind them)
+    bool showsRescanNote() const
+    {
+        return !fRescanNote.empty() && std::chrono::steady_clock::now() - fRescanNoteAt < std::chrono::seconds(5);
+    }
+
     void rescan()
     {
         fScanner.start(fSettings.namDir, fSettings.irDir);
@@ -6318,13 +6360,8 @@ private:
         }
     }
 
-    // Whether a block's file exists (for a file inside a zip: whether the zip does)
-    static bool fileExists(const std::string& path)
-    {
-        std::error_code ec;
-        const std::optional<ArchivePath> archive = splitArchivePath(path);
-        return std::filesystem::exists(pathFromUtf8(archive ? archive->archive : path), ec);
-    }
+    // Whether a block's file exists
+    static bool fileExists(const std::string& path) { return libraryFileExists(path); }
 
     // Adds a block where Add Block was opened for (the end of a section, a gap, or in place of a block being
     // replaced), starting from its defaults (parameter values live in the host)
@@ -7068,7 +7105,7 @@ private:
         fHits.push_back({ r, kind, index });
     }
 
-    enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Hum, Retune };
+    enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Rescan, Hum, Retune };
 
     // A square button with an icon instead of a label
     void drawIconButton(const Rect& r, Icon icon, bool on, Hit kind, int index)
@@ -7281,6 +7318,18 @@ private:
             lineTo(cx - 2.0f, cy + 2.5f);
             lineTo(cx + 2.0f, cy + 2.5f);
             lineTo(cx + 2.0f, cy + 7.0f);
+            stroke();
+            break;
+
+        case Icon::Rescan:
+            // an arrow going round in a circle, open at the top right
+            beginPath();
+            arc(cx, cy, 6.5f, -0.1f * pi, 1.65f * pi, CW);
+            stroke();
+            beginPath();
+            moveTo(cx + 6.6f, cy - 7.2f);
+            lineTo(cx + 6.2f, cy - 2.0f);
+            lineTo(cx + 1.2f, cy - 2.6f);
             stroke();
             break;
 
@@ -7703,6 +7752,10 @@ private:
         case Hit::LibraryHome:
             return { "Home",
                      "Goes straight back to the top of your library: the NAM or IR folder set in the settings." };
+        case Hit::LibraryRescan:
+            return { "Rescan",
+                     "Looks through your NAM and IR folders again, so files you've just downloaded or moved show up "
+                     "in the list." };
         case Hit::LibraryFavorites:
             return { "Favorites",
                      "Shows only your favorite files, from every folder of the library. Click again to browse the "
@@ -10572,7 +10625,8 @@ private:
         char slotText[32];
         std::snprintf(slotText, sizeof(slotText), "Slot %02d", block.slot + 1);
         std::string detail = path.empty() ? categoryName(type->category) + std::string("  ·  ") + slotText
-                                          : slotText + std::string("  ·  ") + shortenHomePath(path);
+                                          : slotText + std::string("  ·  ")
+                                                + (isBuiltinPath(path) ? std::string(kBuiltinFolder) : shortenHomePath(path));
         if (sampler)
             detail = samplerText(path) + "  ·  " + slotText;
         if (type == &kNamBlockDescriptor)
@@ -10800,13 +10854,15 @@ private:
             if (!fPreviewing)
                 fillRect(ok.x, ok.y, ok.w, ok.h, theme::background.withAlpha(0.6f), 6.0f);
             fontSize(12.0f);
-            const std::string hint = fPreviewing
+            const bool note = showsRescanNote();
+            const std::string hint = note ? fitText(fRescanNote, std::max(0.0f, cancel.x - 16.0f - (x + 20.0f)))
+                : fPreviewing
                 ? fitText("Hearing " + fPickLabel + " in the chain", std::max(0.0f, cancel.x - 16.0f - (x + 20.0f)))
                 : fitText(fT3kPane && t3kEntry && fT3kPendingModel != 0 ? "Downloading from TONE3000…"
                           : fT3kPane && t3kEntry ? "Pick a tone, then one of its models to hear it in the chain"
                                                  : "Pick a block to hear it in the chain; double-click to add it",
                           std::max(0.0f, cancel.x - 16.0f - (x + 20.0f)));
-            label(x + 20.0f, ok.y + ok.h / 2, hint.c_str(), fPreviewing ? theme::text : theme::textDim, 12.0f,
+            label(x + 20.0f, ok.y + ok.h / 2, hint.c_str(), fPreviewing || note ? theme::text : theme::textDim, 12.0f,
                   ALIGN_LEFT | ALIGN_MIDDLE);
         }
 
@@ -11060,11 +11116,17 @@ private:
                             [&](const LibraryEntry& entry) { return inside(entry.folder, dir); }))
             dir.clear();
         const bool browsing = !fFavoritesOnly;
+        // the models built into the plugin (owner, 2026-12-23) come first: a folder above the user's own, or, until
+        // there are any of those, the models themselves
+        const size_t builtins = ir ? 0 : builtinNamEntries().size();
+        const bool onlyBuiltins = builtins > 0 && library.size() == builtins;
+        const bool listBuiltins = onlyBuiltins && browsing && dir.empty();
+        const bool showPath = !folder.empty() || (browsing && !dir.empty());
 
         // header: up, where we are, favorites, browse
         const float headerH = 30.0f;
         float pathX = x + 2.0f;
-        if (browsing && !folder.empty())
+        if (browsing && showPath)
         {
             // up a folder, and home: the library folder itself (owner, 2026-10-30); icons only, so the path has
             // the room (their names are in the hover help)
@@ -11074,14 +11136,15 @@ private:
             globalAlpha(1.0f);
             pathX = x + 2 * headerH + 16.0f;
         }
-        if (!folder.empty())
+        if (showPath)
         {
             // where we are: the library folder (home as ~), then each folder below it; a click on one goes there
             struct Crumb {
                 std::string text;
                 int level; // folders below the root; -1: not clickable
             };
-            std::vector<Crumb> crumbs { { shortenHomePath(folder), browsing ? 0 : -1 } };
+            std::vector<Crumb> crumbs { { folder.empty() ? std::string("NAM models") : shortenHomePath(folder),
+                                           browsing ? 0 : -1 } };
             if (browsing)
             {
                 size_t start = 0;
@@ -11103,7 +11166,7 @@ private:
             for (const Crumb& crumb : crumbs)
                 total += width(crumb.text) + sepW;
             // too long: the first folders give way to "…" (which goes to the last of them), keeping where we are
-            const float room = x + w - 2 * headerH - 16.0f - pathX;
+            const float room = x + w - 3 * headerH - 22.0f - pathX;
             size_t first = 0;
             while (total > room && first + 1 < crumbs.size())
             {
@@ -11139,12 +11202,15 @@ private:
             }
             restore();
         }
+        if (!folder.empty())
+            drawIconButton({ x + w - 3 * headerH - 12.0f, y, headerH, headerH }, Icon::Rescan, fScanning,
+                           Hit::LibraryRescan, 0);
         drawIconButton({ x + w - 2 * headerH - 6.0f, y, headerH, headerH }, Icon::Star, fFavoritesOnly,
                        Hit::LibraryFavorites, 0);
         drawIconButton({ x + w - headerH, y, headerH, headerH }, Icon::Folder, false, Hit::LibraryBrowse, 0);
 
         const float listY = y + headerH + 10.0f;
-        const float listH = h - headerH - 10.0f - kCountHeight;
+        float listH = h - headerH - 10.0f - kCountHeight;
 
         fRows.clear();
         size_t files = 0, folders = 0;
@@ -11160,20 +11226,32 @@ private:
                 const size_t end = entry.folder.find('/', start);
                 ++subfolders[entry.folder.substr(0, end)];
             }
-            for (const auto& [path, count] : subfolders)
-            {
+            auto folderRow = [this](const std::string& path, size_t count) {
                 AddRow row;
                 row.folder = path;
                 row.files = count;
                 fRows.push_back(std::move(row));
+            };
+            if (listBuiltins)
+            {
+                subfolders.clear();
+                fRows.push_back({ kBuiltinFolder, nullptr, nullptr });
             }
-            folders = fRows.size();
+            else if (const auto it = subfolders.find(kBuiltinFolder); !ir && it != subfolders.end())
+            {
+                folderRow(it->first, it->second);
+                subfolders.erase(it);
+            }
+            for (const auto& [path, count] : subfolders)
+                folderRow(path, count);
+            folders = listBuiltins ? 0 : fRows.size();
+            const size_t first = fRows.size();
             for (const LibraryEntry& entry : library)
             {
-                if (entry.folder == dir)
+                if (entry.folder == dir || listBuiltins)
                     fRows.push_back({ nullptr, type, &entry, {}, 0, false });
             }
-            files = fRows.size() - folders;
+            files = fRows.size() - first;
         }
         else
         {
@@ -11188,10 +11266,23 @@ private:
         auto message = [&](const char* text) {
             label(x + 8.0f, listY + 18.0f, text, theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         };
-        if (folder.empty())
+        if (listBuiltins)
         {
-            message(ir ? "Set your IR folder in Settings to list your cab IRs here."
-                       : "Set your NAM folder in Settings to list your models here.");
+            // under them, how to get the user's own here
+            constexpr float noteH = 40.0f;
+            listH -= noteH;
+            const float noteY = listY + listH + noteH / 2 + 2.0f;
+            const char* const note = folder.empty() ? "Set your NAM folder in Settings to list your own models here."
+                                   : fScanning      ? "Scanning your NAM folder…"
+                                                    : "No .nam files found in your NAM folder.";
+            label(x + 8.0f, noteY, note, theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            if (folder.empty())
+                drawButton({ x + w - 120.0f, noteY - 14.0f, 120.0f, 28.0f }, "Open Settings", false, theme::accent,
+                           Hit::OpenSettings, 0);
+        }
+        else if (folder.empty() && builtins == 0)
+        {
+            message("Set your IR folder in Settings to list your cab IRs here.");
             drawButton({ x + 8.0f, listY + 40.0f, 120.0f, 28.0f }, "Open Settings", false, theme::accent,
                        Hit::OpenSettings, 0);
             return;
@@ -11201,7 +11292,7 @@ private:
             if (fScanning)
                 message("Scanning…");
             else if (library.empty())
-                message(ir ? "No .wav files found in your IR folder." : "No .nam files found in your NAM folder.");
+                message("No .wav files found in your IR folder."); // (the NAM list always has the built-in models)
             else if (browsing)
                 message("This folder is empty.");
             else
@@ -13286,13 +13377,15 @@ private:
         row += rowH;
 
         rowLabel("Library");
-        drawButton({ controlX, row, 88.0f, 28.0f }, "Rescan", false, theme::accent, Hit::SettingsRescan, 0);
+        drawButton({ controlX, row, 88.0f, 28.0f }, "Rescan", false, theme::accent, Hit::LibraryRescan, 0);
         char status[96];
         if (fScanning)
             std::snprintf(status, sizeof(status), "Scanning…");
-        else
-            std::snprintf(status, sizeof(status), "%zu NAM model%s, %zu IR%s, %zu favorite%s", fNamLibrary.size(),
-                          fNamLibrary.size() == 1 ? "" : "s", fIrLibrary.size(), fIrLibrary.size() == 1 ? "" : "s",
+        else if (showsRescanNote())
+            std::snprintf(status, sizeof(status), "%s", fRescanNote.c_str());
+        else if (const size_t models = fNamLibrary.size() - std::min(fNamLibrary.size(), builtinNamEntries().size()); true)
+            std::snprintf(status, sizeof(status), "%zu NAM model%s, %zu IR%s, %zu favorite%s", models,
+                          models == 1 ? "" : "s", fIrLibrary.size(), fIrLibrary.size() == 1 ? "" : "s",
                           fSettings.favorites.size(), fSettings.favorites.size() == 1 ? "" : "s");
         label(controlX + 100.0f, row + 14.0f, status, theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
@@ -14017,7 +14110,10 @@ private:
     UpdateCache fUpdateCache;      // the last check's result (shared by every instance)
     int64_t fUpdateCacheTime = 0;
     Channel fUpdateCacheChannel = Channel::Release; // whose check fUpdateCache holds
-    std::vector<LibraryEntry> fNamLibrary, fIrLibrary;
+    std::vector<LibraryEntry> fNamLibrary = builtinNamEntries(), fIrLibrary;
+    bool fRescanAsked = false; // the user asked for the running scan: say what it found
+    std::string fRescanNote;   // showsRescanNote()
+    std::chrono::steady_clock::time_point fRescanNoteAt;
     mutable std::unordered_map<std::string, NamFileInfo> fNamInfo; // by path: namFileInfo()
     bool fScanning = false;
     bool fScanned = false;

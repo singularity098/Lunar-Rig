@@ -3,6 +3,7 @@
 
 #include "state/Library.hpp"
 
+#include "state/BuiltinNams.hpp"
 #include "state/Paths.hpp"
 
 #include <miniz.h>
@@ -152,7 +153,7 @@ std::string waveNetArchitecture(const json& config)
     return "A1";
 }
 
-void describe(LibraryKind kind, const std::string& bytes, LibraryEntry& entry)
+void describe(LibraryKind kind, std::string_view bytes, LibraryEntry& entry)
 {
     if (kind != LibraryKind::Nam)
         return;
@@ -442,6 +443,57 @@ std::optional<std::vector<std::string>> listArchiveFiles(const std::string& arch
     return names;
 }
 
+namespace {
+
+// A built-in model's bytes, by its path; empty if there's none of that name
+std::string_view builtinBytes(std::string_view path)
+{
+    if (!isBuiltinPath(path))
+        return {};
+    const std::string_view file = path.substr(kBuiltinPrefix.size());
+    for (const BuiltinNam& model : builtinNams())
+        if (file == model.file)
+            return { reinterpret_cast<const char*>(model.data), model.size };
+    return {};
+}
+
+} // namespace
+
+bool isBuiltinPath(std::string_view path)
+{
+    return path.starts_with(kBuiltinPrefix);
+}
+
+const std::vector<LibraryEntry>& builtinNamEntries()
+{
+    static const std::vector<LibraryEntry> entries = [] {
+        std::vector<LibraryEntry> list;
+        for (const BuiltinNam& model : builtinNams())
+        {
+            LibraryEntry entry;
+            entry.path = std::string(kBuiltinPrefix) + model.file;
+            entry.name = stem(model.file);
+            entry.folder = kBuiltinFolder;
+            entry.size = model.size;
+            const std::string_view bytes = builtinBytes(entry.path);
+            entry.hash = hashBytes(bytes);
+            describe(LibraryKind::Nam, bytes, entry);
+            list.push_back(std::move(entry));
+        }
+        return list;
+    }();
+    return entries;
+}
+
+bool libraryFileExists(const std::string& path)
+{
+    if (isBuiltinPath(path))
+        return !builtinBytes(path).empty();
+    std::error_code ec;
+    const std::optional<ArchivePath> archive = splitArchivePath(path);
+    return fs::exists(pathFromUtf8(archive ? archive->archive : path), ec);
+}
+
 std::string hashBytes(std::string_view bytes)
 {
     const XXH128_hash_t hash = XXH3_128bits(bytes.data(), bytes.size());
@@ -453,6 +505,11 @@ std::string hashBytes(std::string_view bytes)
 
 std::optional<std::string> readLibraryFile(const std::string& path)
 {
+    if (isBuiltinPath(path))
+    {
+        const std::string_view bytes = builtinBytes(path);
+        return bytes.empty() ? std::nullopt : std::optional<std::string>(bytes);
+    }
     if (const std::optional<ArchivePath> archive = splitArchivePath(path))
     {
         Zip zip(pathFromUtf8(archive->archive));
@@ -476,6 +533,20 @@ std::optional<std::string> hashLibraryFile(const std::string& path)
 
 std::optional<std::string> materializeLibraryFile(const std::string& path)
 {
+    if (isBuiltinPath(path))
+    {
+        // the name is one of ours (builtinBytes() found it), so it's a plain one
+        const std::string_view bytes = builtinBytes(path);
+        if (bytes.empty())
+            return std::nullopt;
+        const fs::path target =
+            cacheDir() / "builtin" / hashBytes(bytes).substr(0, 16) / pathFromUtf8(path.substr(kBuiltinPrefix.size()));
+        std::error_code ec;
+        if ((!fs::exists(target, ec) || fs::file_size(target, ec) != bytes.size())
+            && !writeFileAtomic(target, std::string(bytes)))
+            return std::nullopt;
+        return pathToUtf8(target);
+    }
     const std::optional<ArchivePath> archive = splitArchivePath(path);
     if (!archive)
         return path;

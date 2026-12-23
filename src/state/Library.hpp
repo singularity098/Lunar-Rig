@@ -85,6 +85,20 @@ struct LibraryEntry {
     bool operator==(const LibraryEntry&) const = default;
 };
 
+// The models built into the plugin (state/BuiltinNams.hpp) are library files too, at "builtin:/<file name>": the same
+// path on every computer. Everything below that takes a path takes these.
+constexpr std::string_view kBuiltinPrefix = "builtin:/";
+// The folder the NAM library lists them in
+constexpr const char* kBuiltinFolder = "Included with Lunar Rig";
+
+bool isBuiltinPath(std::string_view path);
+
+// The built-in models as library entries, in kBuiltinFolder. Described once, when first asked for (some 10 ms).
+const std::vector<LibraryEntry>& builtinNamEntries();
+
+// Whether a library file exists (for a file inside a zip: whether the zip does)
+bool libraryFileExists(const std::string& path);
+
 // XXH3-128 of `bytes`, as 32 lowercase hex digits
 std::string hashBytes(std::string_view bytes);
 
@@ -95,7 +109,7 @@ std::optional<std::string> readLibraryFile(const std::string& path);
 std::optional<std::string> hashLibraryFile(const std::string& path);
 
 // A path that can be opened directly: a plain path is returned as is; a file inside a zip is extracted to the
-// cache directory first (and reused while it's there). Non-RT; may take a while for large files.
+// cache directory first (and reused while it's there), and so is a built-in model. Non-RT; may take a while for large files.
 std::optional<std::string> materializeLibraryFile(const std::string& path);
 
 // Cache of hashes and metadata from the last scan, so a rescan only reads new or changed files.
