@@ -1017,8 +1017,8 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       green, crunch amber, lead red), else green. "Orange" alone is a maker, "Alnico Blue" a speaker.
     - The same amp for all its channels: `ampKeyOf()` gives the model the path names (`kAmpModels`, "JCM-800" and "jcm800" alike),
       else the name without the words that only say which channel or setting it is, else the folder's, else the content hash;
-      the amp's number comes from that key, so its head, combo and half stack are one amp. An image the user picks is still
-      for that one file.
+      the amp's number comes from that key, so its head, combo and half stack are one amp. An image the user picks is for the
+      amp too, since log 64.
     - Gone with the old images: the makers (`gearMaker()`, `makerInPath()`; log 33) and the styles (`kAmpImageStyles`), which
       picked among them, and the dialogs' groups by maker.
 64. **Four amps gone, IDs, and drafts of new heads** (owner, 2026-12-23).
@@ -1043,6 +1043,13 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       figures and keys instead of three round sockets ("awkward"). Each then got a half stack in its own covering, piping and cloth,
       and a combo: nine of the nineteen a 1x12 (`solo`), as there were none. Four have a full stack (`lfull-<n>`: 15, 19, 24, 27).
       One combo an amp, 1x12 or 2x12, keeps an amp's number one amp in every kind. A front fits any box through `fit()`.
+    - Then five more of the first fourteen went, now that there are the new ones (owner, 2026-12-23): Horizon (2), Aurora (6), the
+      second Umbra (8), Lander (11) and Deep Field (14). Left of them: 1, 3, 4, 9 and 13.
+    - A picked amp image is the amp's, not the file's (owner, 2026-12-23: "is it possible that the variations of the same amp
+      could follow along"): `pickAmpImage()` keeps it in `Settings::ampImages` under the `ampKeyOf()`, once for the amp's models
+      without their cab ("amp:") or with it ("stack:"); the other kind shows the same number (`pickedAmpImage()`), and the last pick
+      replaces both. Picks from before, by content hash, hold until the amp gets one. The key now also leaves out gain amounts
+      and settings however written ("G10_B5", "g6b5m5", "7.5", "+6dB", "KrakenRed"), Roman numerals, and head, combo, cab and mic words.
 65. **Built-in NAM models** (owner, 2026-12-23). Six of the owner's captures of one combo amp, so there's something to play before
     any file is downloaded. Embedded rather than installed beside the plugin, as everything else is: no installer, and a bundle
     copied by hand still has them (about 1.8 MB). Named Regolith 3844: the amp image they show (13) and the Moon's distance

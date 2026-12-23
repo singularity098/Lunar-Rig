@@ -345,7 +345,8 @@ The file browser opens in the host's working directory. Final checks happen in R
 - An amp's channels (owner, 2026-12-23): the channel LED lights in the colour the NAM file names, or its folder, else by the
   sound (`ampChannelColour()`), and every channel of one amp shows the same amp, the head, half stack and combo of one number:
   `ampKeyOf()` finds the model in the path (`kAmpModels`: a real amp missing there goes in it) or takes the file name without
-  the words that only say which channel it is (`isChannelWord()`). Both in `FileLooks.cpp`, given the path from the home
+  the words that only say which channel it is (`isChannelWord()`). An image
+  picked for one is the amp's, for all of them (`pickAmpImage()`; owner, 2026-12-23). Both in `FileLooks.cpp`, given the path from the home
   folder (`shortenHomePath()`).
 - Glyph pedals (owner, 2026-12-22; Architecture decisions log 51; "Decal pedals" elsewhere in these notes means these):
   every `apedal-<n>` and `pedal-<n>` comes from `tools/blender/decal_pedals.py`. The owner's rules: a simple, abstract glyph

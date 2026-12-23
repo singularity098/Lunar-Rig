@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -91,6 +92,17 @@ std::string ampKeyOf(std::string_view path, std::string_view hash);
 std::string ampLabel(std::string_view id);
 std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids);
 std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName = {});
+
+// The user's amp image picks (Settings::ampImages) are for the amp, not the file, so every channel and setting of it follows
+// (owner, 2026-12-23): under "amp:" and "stack:" with its ampKeyOf(), for its models without and with their cab (`stack`).
+// Picks from before that are under the file's own key (`fileKey`, its content hash) and hold until the amp gets one.
+//
+// The image picked for a model; one picked for the amp's other kind gives the same amp (number) as this one's. "" if none
+std::string pickedAmpImage(const std::map<std::string, std::string>& picks, std::string_view ampKey, const std::string& fileKey, bool stack,
+                           const std::vector<std::string>& ids, std::string_view fileName = {});
+bool ampImagePicked(const std::map<std::string, std::string>& picks, std::string_view ampKey, const std::string& fileKey);
+// Picks `id` for the amp, in place of what was picked before for any of its models with or without a cab; "" for none
+void pickAmpImage(std::map<std::string, std::string>& picks, std::string_view ampKey, const std::string& fileKey, bool stack, const std::string& id);
 
 // Whether a NAM file's name says it's a combo amp ("combo", "1x12", "2x12", "Twin", "Deluxe", "AC30"...)
 bool comboInName(std::string_view name);

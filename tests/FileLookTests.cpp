@@ -258,7 +258,7 @@ TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered 
 {
     const std::vector<std::string> ids = ampIds();
     const size_t amps = imagesOfKind(ids, "lhead").size();
-    CHECK(amps >= 10);
+    CHECK(amps >= 5);
     CHECK(ids.size() == 3 * amps); // and nothing else
     for (const char* kind : { "lhead", "lcombo", "lstack" })
     {
@@ -269,7 +269,7 @@ TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered 
         for (size_t i = 0; i < amps; ++i)
             CHECK(some[i] == kind + heads[i].substr(heads[i].find('-')));
     }
-    for (const char* gone : { "lhead-5", "lhead-7", "lhead-10", "lhead-12" }) // (owner, 2026-12-23)
+    for (const char* gone : { "lhead-2", "lhead-5", "lhead-6", "lhead-7", "lhead-8", "lhead-10", "lhead-11", "lhead-12", "lhead-14" }) // (owner, 2026-12-23)
         CHECK(std::find(ids.begin(), ids.end(), gone) == ids.end());
 }
 
@@ -304,6 +304,16 @@ TEST_CASE("an amp's channels and settings are the same amp")
     CHECK(ampKeyOf("~/NAM/Clean.nam", "1") == "1");
     CHECK(ampKeyOf("~/NAM/Amp 1.nam", "1") == "1");
     CHECK(ampKeyOf("", "1") == "1");
+    // gain amounts and other settings, however they're written
+    for (const char* name : { "Kraken", "Kraken Gain 7", "Kraken Gain 7.5", "Kraken_G10_B5_M5_T5", "Kraken g6b5m5t5", "Kraken - Low Gain", "Kraken Green II",
+                              "KrakenRed", "KrakenGreen5", "Kraken 75%", "Kraken +6dB", "Kraken gain at noon DI", "Kraken Red 2x12 SM57",
+                              "Kraken Combo Lead ESR 0.0034", "kraken ch3 high-gain boosted TS9" })
+    {
+        CAPTURE(std::string(name));
+        CHECK(ampKeyOf("~/NAM/" + std::string(name) + ".nam", "h") == "kraken");
+    }
+    CHECK(ampKeyOf("~/NAM/PowerWolf Red.nam", "h") == ampKeyOf("~/NAM/powerwolf green.nam", "h"));
+    CHECK(ampKeyOf("~/NAM/Kraken 100 Red.nam", "h") != ampKeyOf("~/NAM/Kraken 200 Red.nam", "h"));
 
     const std::vector<std::string> ids = ampIds();
     CHECK(defaultAmpImage(ampKeyOf("~/NAM/JCM800 Green.nam", "1"), ids) == defaultAmpImage(ampKeyOf("~/NAM/JCM800 Red.nam", "2"), ids));
@@ -335,6 +345,47 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
     CHECK(uses.size() == amps);
     for (const auto& [id, n] : uses)
         CHECK(n > 4000 / static_cast<int>(amps) / 2);
+}
+
+TEST_CASE("an amp image the user picks is every channel's and setting's of that amp")
+{
+    const std::vector<std::string> ids = ampIds();
+    std::map<std::string, std::string> picks;
+    const auto shown = [&](const char* name, bool stack = false) {
+        const std::string path = "~/NAM/" + std::string(name) + ".nam";
+        return pickedAmpImage(picks, ampKeyOf(path, name), name, stack, ids, name);
+    };
+    const auto pick = [&](const char* name, const std::string& id, bool stack = false) {
+        pickAmpImage(picks, ampKeyOf("~/NAM/" + std::string(name) + ".nam", name), name, stack, id);
+    };
+    CHECK(shown("Kraken Red G7").empty());
+    pick("Kraken Red G7", "lhead-3");
+    CHECK(shown("Kraken Red G7") == "lhead-3");
+    CHECK(shown("Kraken Green Gain 2") == "lhead-3");
+    CHECK(shown("Hydra Green Gain 2").empty());
+    // with its cab, the same amp
+    CHECK(shown("Kraken Green 4x12", true) == "lstack-3");
+    CHECK(shown("Kraken Green Combo", true) == "lcombo-3");
+    // the last pick is the amp's, whichever of its files it's made on
+    pick("Kraken Green 4x12", "lcombo-9", true);
+    CHECK(shown("Kraken Red 4x12", true) == "lcombo-9");
+    CHECK(shown("Kraken Red G7") == "lhead-9");
+    CHECK(ampImagePicked(picks, ampKeyOf("~/NAM/Kraken Red G7.nam", "x"), "x"));
+    // picks from before were a file's own: they hold until the amp has one
+    picks["Hydra Lead"] = "lhead-4";
+    CHECK(shown("Hydra Lead") == "lhead-4");
+    CHECK(shown("Hydra Clean").empty());
+    pick("Hydra Clean", "lhead-1");
+    CHECK(shown("Hydra Lead") == "lhead-1");
+    // an image that's gone counts for nothing
+    pick("Hydra Lead", "lhead-2");
+    CHECK(shown("Hydra Clean") == "");
+    // reset, for them all
+    pick("Hydra Lead", "");
+    pick("Kraken Red G7", "");
+    CHECK(shown("Hydra Clean").empty());
+    CHECK(shown("Kraken Green 4x12", true).empty());
+    CHECK(picks.empty());
 }
 
 TEST_CASE("an amp's channel LED: the colour its file names, else by the sound")

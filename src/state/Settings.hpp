@@ -54,7 +54,7 @@ struct Settings {
     // NAM pedal content hash -> the generic pedal image picked for it; also "type:<typeId>" -> the rendered pedal a
     // block type shows in the Real look (owner, 2026-12-09: alternates to pick from)
     std::map<std::string, std::string> pedalImages;
-    std::map<std::string, std::string> ampImages;   // NAM amp content hash -> the amp head image picked for it
+    std::map<std::string, std::string> ampImages;   // the amp a NAM file is of -> the image picked for it (pickAmpImage())
     // The user's own defaults for new blocks (the block panel's Set as Default; owner, 2026-10-31): block typeId ->
     // control name -> value, in the control's units. Controls not listed keep the type's default.
     std::map<std::string, std::map<std::string, float>> blockDefaults;

@@ -168,8 +168,8 @@ bool hasWord(const std::string& text, std::string_view word, bool prefix = false
 }
 
 // The parts of a path that say what a file is, lowercase, '_' and '.' as spaces: its name without the extension, then
-// up to `folders` folders, the nearest first; not the home folder ("~") or what's above it
-std::vector<std::string> nameParts(std::string_view path, int folders)
+// up to `folders` folders, the nearest first; not the home folder ("~") or what's above it. With `keepCase` as written
+std::vector<std::string> nameParts(std::string_view path, int folders, bool keepCase = false)
 {
     std::vector<std::string> parts;
     for (int part = 0; part <= folders && !path.empty(); ++part)
@@ -182,7 +182,7 @@ std::vector<std::string> nameParts(std::string_view path, int folders)
                 name = name.substr(0, dot);
         if (name == "~")
             break;
-        std::string text = lowerAscii(name);
+        std::string text = keepCase ? std::string(name) : lowerAscii(name);
         std::replace_if(text.begin(), text.end(), [](char c) { return c == '_' || c == '.'; }, ' ');
         parts.push_back(std::move(text));
     }
@@ -238,7 +238,8 @@ std::string modelIn(const std::string& text, std::string_view model)
     return {};
 }
 
-// What a word of a file's name says about the sound: which channel or setting it is, not which amp
+// What a word (lowercase) of a file's name says about the sound or how it was captured: which channel or setting it is,
+// not which amp
 bool isChannelWord(std::string_view word)
 {
     constexpr std::string_view words[] = {
@@ -246,18 +247,60 @@ bool isChannelWord(std::string_view word)
         "clean", "cln", "crunch", "crnch", "rhythm", "lead", "drive", "driven", "overdrive", "od", "dist", "distortion", "dirty", "dirt",
         "edge", "breakup", "pushed", "boost", "boosted", "solo", "hot", "heavy", "metal", "djent", "chug", "tight", "modern", "vintage",
         "raw", "high", "hi", "low", "lo", "mid", "gain", "higain", "highgain", "hg", "warm", "bright", "dark", "jazz", "blues", "rock",
-        "channel", "chan", "ch", "input", "vol", "volume", "bass", "treble", "presence", "master", "on", "off", "max", "min", "full",
-        "nam", "amp", "amps", "models", "captures", "profiles", "downloads", "desktop", "documents", "di", "standard", "lite", "feather", "nano", "esr", "v", "ver", "version", "final", "new", "take", "a", "b", "c", "the",
+        "medium", "med", "more", "less", "extra", "half", "noon", "cranked", "dimed", "saturated", "saturation", "loose", "scooped", "scoop",
+        "flat", "normal", "setting", "settings", "eq", "db", "oclock", "clock", "o", "am", "pm",
+        "channel", "chan", "ch", "input", "vol", "volume", "bass", "middle", "treble", "presence", "resonance", "depth", "master", "on", "off",
+        "max", "min", "full", "i", "ii", "iii", "iv",
+        "head", "combo", "stack", "cab", "nocab", "rig", "mic", "sm57", "ts", "ts9", "ts808", "tubescreamer", "with", "without", "no", "and", "at", "w",
+        "nam", "amp", "amps", "models", "captures", "profiles", "downloads", "desktop", "documents", "di", "standard", "lite", "feather",
+        "nano", "esr", "epoch", "epochs", "v", "ver", "version", "final", "new", "take", "a", "b", "c", "the",
     };
-    if (std::find(std::begin(words), std::end(words), word) != std::end(words))
+    const auto known = [&](std::string_view part) {
+        return std::find(std::begin(words), std::end(words), part) != std::end(words);
+    };
+    if (known(word))
         return true;
-    // numbers and settings: "2", "g7", "ch1", "gain10", "v2", "b5"
-    size_t letters = 0;
-    while (letters < word.size() && isAlpha(word[letters]))
-        ++letters;
-    return letters < word.size() && word.size() - letters <= 2
-        && std::all_of(word.begin() + static_cast<std::ptrdiff_t>(letters), word.end(), isDigit)
-        && (letters <= 1 || std::find(std::begin(words), std::end(words), word.substr(0, letters)) != std::end(words));
+    // numbers and settings, one or several run together: "2", "g7", "ch1", "gain10", "5db", "g6b5m5t5", "0034"
+    bool number = false;
+    for (size_t at = 0; at < word.size();)
+    {
+        size_t end = at;
+        if (isDigit(word[at]))
+        {
+            while (end < word.size() && isDigit(word[end]))
+                ++end;
+            if (end - at > 2 && word[at] != '0') // "100" may be the amp's
+                return false;
+            number = true;
+        }
+        else
+        {
+            while (end < word.size() && !isDigit(word[end]))
+                ++end;
+            if (!(end - at == 1 && isAlpha(word[at])) && !known(word.substr(at, end - at)))
+                return false;
+        }
+        at = end;
+    }
+    return number;
+}
+
+// `word` (as written) without its parts that are channel words, lowercase: "KrakenRed" -> "kraken", "PowerBall" ->
+// "powerball", "Green" -> ""
+std::string ampWord(std::string_view word)
+{
+    std::string out;
+    for (size_t at = 0; at < word.size();)
+    {
+        size_t end = at + 1;
+        while (end < word.size() && !(word[end] >= 'A' && word[end] <= 'Z' && word[end - 1] >= 'a' && word[end - 1] <= 'z'))
+            ++end;
+        const std::string part = lowerAscii(word.substr(at, end - at));
+        if (!isChannelWord(part))
+            out += part;
+        at = end;
+    }
+    return out;
 }
 
 } // namespace
@@ -269,21 +312,20 @@ std::string ampKeyOf(std::string_view path, std::string_view hash)
         for (const char* model : kAmpModels)
             if (std::string found = modelIn(part, model); !found.empty())
                 return found;
-    for (size_t i = 0; i < parts.size() && i < 2; ++i)
+    for (const std::string& part : nameParts(path, 1, true))
     {
         std::string key;
-        for (size_t at = 0; at < parts[i].size();)
+        for (size_t at = 0; at < part.size();)
         {
             const auto in = [&](size_t k) {
-                const char c = parts[i][k];
-                return isAlpha(c) || isDigit(c) || static_cast<unsigned char>(c) >= 0x80;
+                const char c = part[k];
+                return isAlpha(c) || (c >= 'A' && c <= 'Z') || isDigit(c) || static_cast<unsigned char>(c) >= 0x80;
             };
             size_t end = at;
-            while (end < parts[i].size() && in(end))
+            while (end < part.size() && in(end))
                 ++end;
-            const std::string_view word = std::string_view(parts[i]).substr(at, end - at);
-            if (!word.empty() && !isChannelWord(word))
-                key += (key.empty() ? "" : " ") + std::string(word);
+            if (const std::string word = ampWord(std::string_view(part).substr(at, end - at)); !word.empty())
+                key += (key.empty() ? "" : " ") + word;
             at = end + 1;
         }
         if (!key.empty())
@@ -347,6 +389,48 @@ std::string defaultStackImage(std::string_view ampKey, const std::vector<std::st
 {
     std::string id = comboInName(fileName) ? ampOfKind(ampKey, ids, "lcombo") : std::string();
     return id.empty() ? ampOfKind(ampKey, ids, "lstack") : id;
+}
+
+namespace {
+
+// What a picked amp image is kept under: for the amp's models without its cab, and for those with it
+std::string ampPickKey(std::string_view ampKey, bool stack) { return (stack ? "stack:" : "amp:") + std::string(ampKey); }
+
+} // namespace
+
+std::string pickedAmpImage(const std::map<std::string, std::string>& picks, std::string_view ampKey, const std::string& fileKey, bool stack,
+                           const std::vector<std::string>& ids, std::string_view fileName)
+{
+    const auto has = [&ids](const std::string& id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+    const auto pick = [&](const std::string& key) {
+        const auto found = picks.find(key);
+        return found != picks.end() && has(found->second) ? found->second : std::string();
+    };
+    if (std::string id = pick(ampPickKey(ampKey, stack)); !id.empty())
+        return id;
+    // picked for the amp's models with (or without) their cab: the same amp, as this one shows it
+    if (const std::string other = pick(ampPickKey(ampKey, !stack)); !other.empty())
+    {
+        const std::string number = other.substr(other.rfind('-'));
+        if (std::string id = (!stack ? "lhead" : comboInName(fileName) ? "lcombo" : "lstack") + number; has(id))
+            return id;
+    }
+    return pick(fileKey);
+}
+
+bool ampImagePicked(const std::map<std::string, std::string>& picks, std::string_view ampKey, const std::string& fileKey)
+{
+    return picks.count(ampPickKey(ampKey, false)) + picks.count(ampPickKey(ampKey, true)) + picks.count(fileKey) != 0;
+}
+
+void pickAmpImage(std::map<std::string, std::string>& picks, std::string_view ampKey, const std::string& fileKey, bool stack, const std::string& id)
+{
+    picks.erase(fileKey);
+    picks.erase(ampPickKey(ampKey, !stack));
+    if (id.empty())
+        picks.erase(ampPickKey(ampKey, stack));
+    else
+        picks[ampPickKey(ampKey, stack)] = id;
 }
 
 unsigned ampChannelColour(std::string_view path)
