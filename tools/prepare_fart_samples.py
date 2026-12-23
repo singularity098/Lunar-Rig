@@ -20,7 +20,7 @@ level-weighted median of the frames that have a clear period. A sample with a pe
 frames (a hiss or a splat) takes its strongest spectral peak (30 Hz to 2 kHz) instead. Its loudness is the 90th
 percentile of its 50 ms RMS levels. The script prints kFartSamples' rows: id, name, pitch, gain (so every sample
 plays about as loud), lowest to highest; paste them into InstrumentBlocks.cpp. The build embeds every WAV in
-resources/farts/ (cmake/EmbedFartSamples.cmake).
+resources/farts/ (cmake/EmbedSamples.cmake).
 
 The names are in NAMES below. A sample's position in the list is its place in the Type control's choices, so once
 released the list must never grow or shrink (CLAUDE.md, Choice parameters); the names can change.

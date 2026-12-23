@@ -49,25 +49,4 @@ enum HardTuneParam {
     kHardTuneParamCount
 };
 
-// Drum Trigger: hits on muted strings play drums made in code. Each pick is classed by how bright its first 6 ms
-// are: low thumps play the kick, brighter hits the snare, the brightest the hi-hat (Mode Auto), or every hit plays
-// one drum, or kick and snare alternate. The drums: a kick (a sine falling from 150 to 48 Hz, with a click), a snare
-// (two tones and band-passed noise) and a hi-hat (high-passed noise). The drum starts 6 ms after the pick (the time
-// it listens for). No config.
-extern const BlockDescriptor kDrumTriggerBlockDescriptor;
-
-enum DrumTriggerParam {
-    kDrumParamMode,        // choice: Auto, Kick, Snare, Hi-Hat, Alternate
-    kDrumParamSplit,       // %, the brightness between kick and snare
-    kDrumParamSensitivity, // %
-    kDrumParamKick,        // %
-    kDrumParamSnare,       // %
-    kDrumParamHat,         // %
-    kDrumParamTune,        // %, 50 = as designed
-    kDrumParamDecay,       // %, 50 = as designed
-    kDrumParamDynamics,    // %, how much the drums follow how hard you hit
-    kDrumParamDry,         // %
-    kDrumParamCount
-};
-
 } // namespace lunarrig

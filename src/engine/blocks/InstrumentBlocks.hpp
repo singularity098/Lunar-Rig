@@ -9,7 +9,6 @@ namespace lunarrig {
 
 // Instruments played from your notes (blocks/TrackedSynth.hpp: single notes, or chords in Poly; Track and Lookahead
 // as in the synths).
-// Everything but the Fart's samples is synthesized in code.
 
 // Fart: every pick plays a fart sample at your note (an octave down by default): 25 recordings (resources/farts/,
 // public domain, cut and measured by tools/prepare_fart_samples.py), each with its pitch measured, played faster or
@@ -41,9 +40,16 @@ enum FartParam {
 constexpr int kFartTypes = 25;
 const char* fartTypeName(int type);
 
-// Trumpet: a brass voice that brightens as you dig in (a saw through a low-pass that opens with the level, then the
-// bell's formants), scoops up into each note, growls on hard attacks and adds a delayed vibrato. Mute: open, Harmon
-// (thin and buzzy) or cup (soft and round).
+// Trumpet and Violin (PerformedBlocks.cpp; owner, 2026-12-23: the synthesized ones sounded nothing like it): your notes
+// played with what recordings of real players' notes were measured to be made of (dsp/PerformedTone.hpp,
+// resources/instruments/): each harmonic's level at each pitch and loudness, and how the pitch, the loudness, the
+// breath or bow noise and every harmonic moved in time. A pick is a new breath or bow stroke; a hammer-on or slide
+// carries the note over. How hard a note is played is judged against how hard you've been picking lately. Room is the
+// small room it's played in. Blocks saved before Room haven't the "room" config key (ChainMigration).
+inline constexpr const char* kPerformedRoomKey = "room";
+
+// Trumpet: Bright and how hard you pick open it up; it scoops into notes, growls (a flutter) and has a delayed vibrato.
+// Mute: open, Harmon or straight, each from recordings of that mute (Straight was Cup until 2026-12-23).
 extern const BlockDescriptor kTrumpetBlockDescriptor;
 
 enum TrumpetParam {
@@ -51,7 +57,7 @@ enum TrumpetParam {
     kTrumpetParamGrowl,   // %
     kTrumpetParamScoop,   // cents below the note each note starts
     kTrumpetParamVibrato, // %
-    kTrumpetParamMute,    // choice: Open, Harmon, Cup
+    kTrumpetParamMute,    // choice: Open, Harmon, Straight
     kTrumpetParamAttack,  // ms
     kTrumpetParamRelease, // ms
     kTrumpetParamOctave,  // choice: -2, -1, 0, +1
@@ -59,12 +65,12 @@ enum TrumpetParam {
     kTrumpetParamMix,     // %
     kTrumpetParamPickFilter, // ms
     kTrumpetParamTrack,   // choice: Block In, Rig In
+    kTrumpetParamRoom,    // %, (after Track: 2026-12-23)
     kTrumpetParamCount
 };
 
-// Violin: a bowed string: a saw (the bowed string's motion) through the body's resonances (violin, viola or cello),
-// with bow noise, a slow bowed attack, a vibrato that fades in, and Ensemble for a small section (three players,
-// slightly apart in pitch and vibrato).
+// Violin: a violin, viola or cello (Body), alone or as five players (Ensemble). The recorded player's vibrato is part of
+// the motion: Vibrato is how much of it there is, Rate how fast it goes.
 extern const BlockDescriptor kViolinBlockDescriptor;
 
 enum ViolinParam {
@@ -80,13 +86,13 @@ enum ViolinParam {
     kViolinParamMix,      // %
     kViolinParamPickFilter, // ms
     kViolinParamTrack,    // choice: Block In, Rig In
+    kViolinParamRoom,     // %, (after Track: 2026-12-23)
     kViolinParamCount
 };
 
-// Piano: each note you pick strikes a piano note (up to eight ring at once): twelve partials, each a pair of
-// strings a little out of tune with each other (Detune: the beating), stretched like a real piano's (inharmonicity),
-// the higher ones dying sooner, a hammer's thump, and brighter the harder you pick. Letting go of a note damps it,
-// unless Sustain is on (the pedal down).
+// Piano (PianoBlock.cpp): samples of a Steinway B (resources/piano/), 20 notes struck softly and hard. Each note you pick
+// strikes one, up to twelve ringing at once, brighter the harder you pick. Letting go of a note damps it, unless Sustain
+// is on (the pedal down). Decay at its top lets notes ring as recorded; Detune sets a copy of each a little out of tune.
 extern const BlockDescriptor kPianoBlockDescriptor;
 
 enum PianoParam {

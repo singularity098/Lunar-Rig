@@ -6,6 +6,7 @@
 #include "state/Library.hpp"
 
 #include "engine/blocks/HumEliminatorBlock.hpp"
+#include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "engine/blocks/RetuneBlock.hpp"
@@ -22,6 +23,8 @@ constexpr Migration kMigrations[] = {
     { &kAutoWahBlockDescriptor, kAutoWahSourceKey, kAutoWahParamType, kAutoWahParamSync }, // WahBlocks.hpp
     { &kVolumeBlockDescriptor, kVolumeAutoKey, kVolumeParamSource, kVolumeParamDirection }, // VolumeBlocks.hpp
     { &kHumEliminatorBlockDescriptor, kHumBurstsKey, kHumParamBursts, kHumParamBursts }, // HumEliminatorBlock.hpp
+    { &kTrumpetBlockDescriptor, kPerformedRoomKey, kTrumpetParamRoom, kTrumpetParamRoom }, // InstrumentBlocks.hpp
+    { &kViolinBlockDescriptor, kPerformedRoomKey, kViolinParamRoom, kViolinParamRoom },
 };
 
 } // namespace
@@ -157,6 +160,22 @@ std::vector<int> retirePolyChips(ChainState& chain)
         changed.push_back(block.slot);
     }
     return changed;
+}
+
+bool retireDrumTriggers(ChainState& chain)
+{
+    bool any = false;
+    for (int i = static_cast<int>(chain.blocks.size()) - 1; i >= 0; --i)
+    {
+        const BlockState& block = chain.blocks[static_cast<size_t>(i)];
+        if (block.typeId != kRetiredDrumTriggerType)
+            continue;
+        const uint32_t first = slotBypassParam(block.slot);
+        std::erase_if(chain.midi, [first](const MidiMapping& m) { return m.param >= first && m.param < first + kSlotParamCount; });
+        chain.remove(i);
+        any = true;
+    }
+    return any;
 }
 
 std::optional<CapoSettings> retireCapos(ChainState& chain)

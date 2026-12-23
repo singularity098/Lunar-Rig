@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include "GuitarSignals.hpp"
 #include "TestSupport.hpp"
 #include "engine/blocks/MoreSynthBlocks.hpp"
 #include "engine/dsp/Biquad.hpp"
@@ -152,7 +153,7 @@ TEST_CASE("each new synth plays the note you play, and an octave down when asked
     }
 }
 
-TEST_CASE("each new synth has a pick filter and Track as its last controls, and a lookahead")
+TEST_CASE("each new synth has a pick filter and Track as its last controls (but for the drone's Root), and a lookahead")
 {
     for (const BlockDescriptor* type : { &kThereminBlockDescriptor, &kSyncLeadBlockDescriptor, &kPdSynthBlockDescriptor,
                                          &kWavetableBlockDescriptor, &kSubBassBlockDescriptor, &kLaserBlockDescriptor,
@@ -160,7 +161,8 @@ TEST_CASE("each new synth has a pick filter and Track as its last controls, and 
     {
         CAPTURE(std::string(type->typeId));
         CHECK(type->category == Category::Synth);
-        const auto last = static_cast<size_t>(type->numParams - 2);
+        // (the Drone Keeper's Root came later)
+        const auto last = static_cast<size_t>(type->numParams - (type == &kDroneBlockDescriptor ? 3 : 2));
         CHECK(std::string(type->params[last].name) == "Pick Filter");
         CHECK(type->params[last].def == 0.0f);
         CHECK(std::string(type->params[last + 1].name) == "Track");
@@ -589,6 +591,78 @@ TEST_CASE("drone keeper holds a drone on the root under your guitar, and moves w
     held->setParam(kDroneParamHold, 1.0f);
     const auto h = droneOf(*held, melody({ 220.0, 220.0 }, 1.0, 3.0));
     CHECK(testing::rms(h, second(4.0), second(5.0)) > 0.5 * testing::rms(h, second(1.5), second(2.0)));
+}
+
+TEST_CASE("drone keeper: Root picks the note, Hold keeps it, and a passing note doesn't move it")
+{
+    const auto second = [](double s) { return static_cast<size_t>(s * kRate); };
+    const auto play = [](Block& block, std::vector<float> input) {
+        std::vector<std::vector<float>> x { input };
+        testing::runBlock(block, x);
+        for (size_t i = 0; i < input.size(); ++i)
+            x[0][i] -= input[i];
+        return x[0];
+    };
+
+    // Root E, playing A: E2 (82.4 Hz), and the panel says E
+    auto picked = make(kDroneBlockDescriptor);
+    CHECK(picked->meter() == 0.0f);
+    picked->setParam(kDroneParamRoot, 5.0f);
+    const auto e = play(*picked, melody({ 220.0, 220.0 }, 1.0));
+    CHECK(picked->meter() == 5.0f);
+    CHECK(toneAt(e, 82.41, second(1.0), second(2.0)) > 4.0 * toneAt(e, 110.0, second(1.0), second(2.0)));
+
+    // Hold: A it was, and A it stays, whatever you play next
+    auto held = make(kDroneBlockDescriptor);
+    held->setParam(kDroneParamMemory, 2.0f);
+    play(*held, melody({ 220.0, 220.0 }, 1.0));
+    CHECK(held->meter() == 10.0f);
+    held->setParam(kDroneParamHold, 1.0f);
+    play(*held, melody({ 146.83, 146.83, 146.83, 146.83, 146.83, 146.83 }, 1.0, 2.0));
+    CHECK(held->meter() == 10.0f);
+    // (and off again it goes where you've been)
+    held->setParam(kDroneParamHold, 0.0f);
+    play(*held, melody({ 146.83, 146.83, 146.83 }, 1.0));
+    CHECK(held->meter() == 3.0f);
+
+    // a short first note, then a tune in D: the drone moves once and stays
+    auto passing = make(kDroneBlockDescriptor);
+    std::vector<int> roots;
+    const auto tune = melody({ 164.81, 146.83, 220.0, 146.83, 196.0, 146.83, 174.61, 146.83, 220.0, 146.83, 164.81, 146.83 }, 0.4);
+    for (size_t at = 0; at + 4800 <= tune.size(); at += 4800)
+    {
+        play(*passing, std::vector<float>(tune.begin() + static_cast<std::ptrdiff_t>(at), tune.begin() + static_cast<std::ptrdiff_t>(at + 4800)));
+        const int root = static_cast<int>(passing->meter());
+        if (root > 0 && (roots.empty() || roots.back() != root))
+            roots.push_back(root);
+    }
+    CHECK(roots.size() <= 2);
+    REQUIRE_FALSE(roots.empty());
+    CHECK(roots.back() == 3);
+}
+
+TEST_CASE("drone keeper in Poly hears a chord as one: a drone on its root")
+{
+    auto block = make(kDroneBlockDescriptor);
+    block->configure({ { "poly", true } });
+    // C major, C3 G3 E4, strummed three times
+    std::vector<guitar::Note> notes;
+    for (int k = 0; k < 3; ++k)
+        for (const auto& [midi, string] : { std::pair { 48.0, 1 }, std::pair { 55.0, 3 }, std::pair { 64.0, 5 } })
+        {
+            guitar::Note n;
+            n.midi = midi;
+            n.string = string;
+            n.start = 0.05 + 0.9 * k;
+            n.length = 0.85;
+            notes.push_back(n);
+        }
+    const guitar::Performance strummed = guitar::perform(notes, 2.7, { 0.0f, 0.0f });
+    std::vector<std::vector<float>> x(2, strummed.signal);
+    int allocations = 0;
+    testing::runBlock(*block, x, 128, &allocations);
+    CHECK(allocations == 0);
+    CHECK(block->meter() == 1.0f);
 }
 
 TEST_CASE("harmonic painter: odd/even, tilt, stretch and spread")

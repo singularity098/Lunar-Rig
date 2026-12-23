@@ -40,6 +40,7 @@
 #include "state/HumProfiles.hpp"
 #include "state/SampleBrowser.hpp"
 #include "engine/blocks/LooperBlock.hpp"
+#include "engine/blocks/MoreSynthBlocks.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "state/ChainExchange.hpp"
 #include "state/ChainMigration.hpp"
@@ -2521,6 +2522,11 @@ protected:
             setHostParameter(kParamCapo, 0.0f);
             setHostParameter(kParamCapoFine, 0.0f);
         }
+        if (std::exchange(fRetiredDrums, false))
+        {
+            sendChain();
+            showToast("The Drum Trigger is gone: it was taken out of this project's chain.");
+        }
         if (!fRetiredPolyChips.empty())
         {
             const std::vector<int> slots = std::exchange(fRetiredPolyChips, {});
@@ -3249,6 +3255,11 @@ private:
             fRetiredHum = std::move(hum);
             fSavedChain = fChain;
         }
+        if (retireDrumTriggers(fChain))
+        {
+            fRetiredDrums = true;
+            fSavedChain = fChain;
+        }
     }
 
     // A chain from the DSP (the host's, or the exchange file's): the global pedals' configs are kept apart from fChain
@@ -3279,6 +3290,7 @@ private:
     {
         retireLoopers(chain);
         retirePolyChips(chain);
+        retireDrumTriggers(chain);
         retireCapos(chain); // a preset's Capo: openPreset() has given its shift to Retune
         retireHumEliminators(chain); // ... and its Hum Eliminator its settings to the global one
         migrateBlocks(chain);
@@ -3504,6 +3516,7 @@ private:
         if (loaded)
         {
             retirePolyChips(loaded->preset.chain);
+            retireDrumTriggers(loaded->preset.chain);
             capo = retireCapos(loaded->preset.chain); // a preset from before the global capo, with a Capo block
             hum = retireHumEliminators(loaded->preset.chain); // ... or before the global Hum Eliminator, with one
         }
@@ -8103,6 +8116,15 @@ private:
         label(cx, cy + kKnobRadius + 38.0f, text, theme::text, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
     }
 
+    // The note a block is on (MeterStyle::Note: the Drone Keeper's root), or a dash
+    void drawBlockNote(float cx, float cy, float value, const char* name)
+    {
+        static constexpr const char* kNotes[] = { "\u2013", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int note = std::clamp(static_cast<int>(std::lround(value)), 0, 12);
+        label(cx, cy, kNotes[note], note > 0 ? theme::accent : theme::textDim, 24.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, cy + kKnobRadius + 18.0f, name, theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
     static Color artColor(Category category)
     {
         switch (category)
@@ -10476,6 +10498,13 @@ private:
                 controls.push_back({ Cell::Param, p });
             controls.push_back({ Cell::A2Size, 0 });
         }
+        else if (type == &kDroneBlockDescriptor)
+        {
+            // Root first: it's what the drone is; the slots keep their order
+            controls.push_back({ Cell::Param, kDroneParamRoot });
+            for (int p = 0; p < kDroneParamRoot; ++p)
+                controls.push_back({ Cell::Param, p });
+        }
         else if (type == &kLooperBlockDescriptor)
         {
             // Tap sits next to BPM, which it sets (owner, 2026-10-31); the slots keep their order
@@ -10779,6 +10808,8 @@ private:
                     drawLooperStatus(cx, cy, fParams[slotMeterParam(block.slot)], static_cast<int>(block.slot));
                 else if (type->meterStyle == MeterStyle::Percent)
                     drawBlockProgress(cx, cy, fParams[slotMeterParam(block.slot)], type->meterName);
+                else if (type->meterStyle == MeterStyle::Note)
+                    drawBlockNote(cx, cy, fParams[slotMeterParam(block.slot)], type->meterName);
                 else
                     drawBlockMeter(cx, cy, fParams[slotMeterParam(block.slot)], type->meterRange, type->meterName);
                 continue;
@@ -14181,6 +14212,7 @@ private:
     uint32_t fLooperSaveRequest = 0;
     bool fLooperSavePending = false;
     std::chrono::steady_clock::time_point fLooperSaveAt {};
+    bool fRetiredDrums = false; // a project had Drum Triggers (removed): the DSP gets the chain without them
     std::vector<int> fRetiredPolyChips; // slots of a project's Poly Chips, now Chip Synths: their controls go to the host
     std::optional<LooperSettings> fRetiredLooper; // a project's Looper block's settings, for the global looper
     std::optional<CapoSettings> fRetiredCapo;     // a project's Capo block's shift, for Retune

@@ -177,6 +177,7 @@ enum class MeterStyle {
     Reduction, // dB, positive
     Looper,    // LooperStatus::encode()
     Percent,   // 0..100, how far along (the Hum Eliminator's learning)
+    Note,      // 1..12: C..B, 0 none (the note the Drone Keeper drones on)
 };
 
 // The block config key for what the block learnt (Block::learnt())

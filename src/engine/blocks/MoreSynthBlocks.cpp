@@ -789,7 +789,7 @@ protected:
 private:
     float fDive = 24.0f;
     float fSpeedMs = 150.0f;
-    int fWave = 0;
+    int fWave = 1;
     float fRepeat = 0.0f;
     float fEcho = 0.35f;
     float fTimeMs = 180.0f;
@@ -804,27 +804,47 @@ private:
 // Drone Keeper
 
 constexpr const char* kDroneRegisterNames[] = { "Low", "Mid", "High" };
+constexpr const char* kDroneRootNames[] = { "Auto", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 constexpr int kDroneUpdate = 64; // samples between histogram decays
 constexpr double kDroneDecideSeconds = 0.1;
 constexpr double kDroneChangeOut = 0.3, kDroneChangeIn = 1.5; // s: the drone fades out, moves, fades back in
 constexpr double kDroneRise = 1.5; // s
-constexpr float kDroneSwitch = 1.25f; // a new root must score this much higher than the current one
+constexpr float kDroneSwitch = 1.25f; // a new root must score this much higher than the current one ...
+constexpr double kDroneConfirm = 0.6;  // s: ... for this long, so a passing note doesn't move the drone
+constexpr float kDroneLowest = 2.0f;   // Poly: a chord's lowest note counts for this much more: it's mostly its root
 
 float droneScore(const float weights[12], int root)
 {
     return weights[root] + 0.6f * weights[(root + 7) % 12] + 0.25f * (weights[(root + 4) % 12] + weights[(root + 3) % 12]);
 }
 
-class DroneBlock : public TrackedSynth {
+// (Not a TrackedSynth since 2026-12-23: in Poly each of a chord's notes had a drone keeper of its own, all of them
+// guessing apart. One hears every note now.)
+class DroneBlock : public Block {
 public:
-    DroneBlock()
+    void prepare(double sampleRate, uint32_t) override
     {
-        setAddsToDry(true);
-        setAttack(1.0f);
-        setRelease(30.0f);
-        setGlide(0.1f);
-        setMix(50.0f);
+        fSampleRate = sampleRate;
+        fInput.prepare(sampleRate);
+        fLevel.prepare(sampleRate);
+        updateMemory();
+        fRiseCoef = follow(sampleRate, kDroneRise * 1000.0 / 3.0);
+        fFall = EnvelopeFollower::coef(sampleRate, fFade * 1000.0);
+        fSlowLfo.prepare(sampleRate);
+        fSlowLfo.setRate(0.05);
+        reset();
     }
+
+    bool configure(const nlohmann::json& config) override
+    {
+        fInput.configure(config);
+        reset();
+        return true;
+    }
+
+    uint32_t latency() const override { return fInput.latency(); }
+
+    void setRigInput(const float* const* input, uint32_t numChannels) override { fInput.setRig(input, numChannels); }
 
     void setParam(int index, float value) override
     {
@@ -844,34 +864,56 @@ public:
             fFall = EnvelopeFollower::coef(fSampleRate, fFade * 1000.0);
             break;
         case kDroneParamHold:  fHold = value >= 0.5f; break;
-        case kDroneParamLevel: setMix(value); break;
-        case kDroneParamPickFilter: setPickFilter(value); break;
-        case kDroneParamTrack: setTrack(value); break;
+        case kDroneParamLevel: fLevel.setTarget(value / 100.0f); break;
+        case kDroneParamPickFilter: fInput.setPickFilter(value); break;
+        case kDroneParamTrack: fInput.setTrackRig(value); break;
+        case kDroneParamRoot:  fPicked = std::clamp(static_cast<int>(value), 0, 12) - 1; break;
         }
     }
 
-protected:
-    void prepareVoice() override
+    void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
-        updateMemory();
-        fRiseCoef = follow(fSampleRate, kDroneRise * 1000.0 / 3.0);
-        fFall = EnvelopeFollower::coef(fSampleRate, fFade * 1000.0);
-        fSlowLfo.prepare(fSampleRate);
-        fSlowLfo.setRate(0.05);
+        if (fSnap)
+        {
+            fSnap = false;
+            fLevel.snap(fLevel.target());
+        }
+        for (uint32_t i = 0; i < frames; ++i)
+        {
+            // (io[..][i] is the guitar from here on: delayed by the lookahead, if any)
+            const NoteTracker::Note& note = fInput.process(io, numChannels, i);
+            listen(note);
+            float left, right;
+            render(note.on, left, right);
+            const float level = fLevel.next();
+            if (numChannels == 1)
+            {
+                io[0][i] += 0.5f * (left + right) * level;
+            }
+            else
+            {
+                io[0][i] += left * level;
+                io[1][i] += right * level;
+            }
+        }
     }
 
-    void resetVoice() override
+    // The root it's droning on, for the panel: 1..12 for C..B, 0 while it's silent
+    float meter() const override { return fRoot >= 0 && fGain > 0.01f ? static_cast<float>(fRoot + 1) : 0.0f; }
+
+    void reset() override
     {
+        fInput.reset();
+        fSnap = true;
         for (float& w : fWeights)
             w = 0.0f;
-        fRoot = fPending = -1;
+        fRoot = fHeard = fRival = -1;
+        fRivalFor = 0.0;
         fCount = 0;
         fSinceDecision = 0.0;
         fGain = 0.0f;
         fChange = 1.0f;
         fStarted = false;
-        for (double& p : fPhase)
-            p = 0.0;
         for (int k = 0; k < kVoices; ++k)
             fPhase[k] = std::fmod(0.31 + 0.618 * k, 1.0);
         for (Svf& f : fFilter)
@@ -881,23 +923,28 @@ protected:
         fFilterCount = 0;
     }
 
-    void render(const Note& note, float& left, float& right) override
-    {
-        listen(note);
+private:
+    static constexpr int kVoices = 8;
 
+    void updateMemory() { fKeep = std::exp(-kDroneUpdate / (std::max(0.5f, fMemory) * fSampleRate)); }
+
+    void render(bool playing, float& left, float& right)
+    {
         // the drone's level: up while you play (or for good, with Hold), down over Fade
-        const bool sounding = fRoot >= 0 && (note.on || (fHold && fStarted));
-        if (sounding)
+        fStarted = fStarted || playing;
+        if (fRoot >= 0 && (playing || (fHold && fStarted)))
             fGain += (1.0f - fGain) * fRiseCoef;
         else
             fGain *= fFall;
 
-        // a new root: fade out, move, fade back in (at once while silent)
-        if (fPending != fRoot)
+        // where it should be: the Root you picked, or what it hears, which Hold leaves where it is. A new root: fade
+        // out, move, fade back in (at once while silent)
+        const int wanted = fPicked >= 0 ? fPicked : (fHold && fRoot >= 0 && fStarted ? fRoot : fHeard);
+        if (wanted != fRoot)
         {
             if (fRoot < 0 || fGain * fChange < 0.01f)
             {
-                fRoot = fPending;
+                fRoot = wanted;
                 fChange = fRoot >= 0 && fGain > 0.01f ? 0.0f : 1.0f;
             }
             else
@@ -906,7 +953,7 @@ protected:
                 if (fChange <= 0.0f)
                 {
                     fChange = 0.0f;
-                    fRoot = fPending;
+                    fRoot = wanted;
                 }
             }
         }
@@ -916,29 +963,39 @@ protected:
         }
 
         const float gain = fGain * fChange;
-        if (fRoot < 0 || gain < 1e-5f)
-        {
-            left = right = 0.0f;
-            return;
-        }
-        voices(gain, left, right);
+        left = right = 0.0f;
+        if (fRoot >= 0 && gain >= 1e-5f)
+            voices(gain, left, right);
     }
 
-private:
-    static constexpr int kVoices = 8;
-
-    void updateMemory() { fKeep = std::exp(-kDroneUpdate / (std::max(0.5f, fMemory) * fSampleRate)); }
-
-    // The pitch-class weights: each sample of a sounding note adds its level to its class; all of them fade with
-    // Memory. A decision every 100 ms.
-    void listen(const Note& note)
+    void hear(double midi, float amount)
     {
-        if (note.on && note.target > 20.0)
+        const int pitchClass = ((static_cast<int>(std::lround(midi)) % 12) + 12) % 12;
+        fWeights[pitchClass] += amount;
+    }
+
+    // The pitch-class weights: each sample of a sounding note adds its level to its class (in Poly, every note of a
+    // chord); all of them fade with Memory. A decision every 100 ms.
+    void listen(const NoteTracker::Note& note)
+    {
+        if (fInput.poly())
         {
-            const double midi = 69.0 + 12.0 * std::log2(note.target / 440.0);
-            const int pitchClass = ((static_cast<int>(std::lround(midi)) % 12) + 12) % 12;
-            fWeights[pitchClass] += std::min(1.0f, note.envelope * 4.0f);
-            fStarted = fStarted || fRoot >= 0 || fPending >= 0;
+            if (note.on)
+            {
+                const TrackedInput::Frame& frame = fInput.frame();
+                float count = kDroneLowest;
+                for (int b = 0; b < TrackedInput::kBands; ++b)
+                {
+                    if (!frame.sounding[static_cast<size_t>(b)])
+                        continue;
+                    hear(PolyNoteFinder::kFirstNote + b, count * std::min(1.0f, note.envelope * 4.0f));
+                    count = 1.0f;
+                }
+            }
+        }
+        else if (note.on && note.hz > 20.0)
+        {
+            hear(69.0 + 12.0 * std::log2(note.hz / 440.0), std::min(1.0f, note.envelope * 4.0f));
         }
         if (++fCount >= kDroneUpdate)
         {
@@ -947,16 +1004,28 @@ private:
                 w *= fKeep;
         }
         fSinceDecision += 1.0 / fSampleRate;
-        if (fSinceDecision >= kDroneDecideSeconds)
+        if (fSinceDecision < kDroneDecideSeconds)
+            return;
+        fSinceDecision = 0.0;
+        const int best = droneRoot(fWeights);
+        if (fHeard < 0)
         {
-            fSinceDecision = 0.0;
-            const int best = droneRoot(fWeights);
-            if (best >= 0 && best != fPending)
-            {
-                const int current = fPending;
-                if (current < 0 || droneScore(fWeights, best) > kDroneSwitch * droneScore(fWeights, current))
-                    fPending = best;
-            }
+            fHeard = best;
+            return;
+        }
+        if (best < 0 || best == fHeard || droneScore(fWeights, best) <= kDroneSwitch * droneScore(fWeights, fHeard))
+        {
+            fRival = -1;
+            return;
+        }
+        if (best != fRival)
+            fRivalFor = 0.0;
+        fRival = best;
+        fRivalFor += kDroneDecideSeconds;
+        if (fRivalFor >= kDroneConfirm)
+        {
+            fHeard = best;
+            fRival = -1;
         }
     }
 
@@ -998,6 +1067,10 @@ private:
         right = fFilter[1].process(r).low * out;
     }
 
+    double fSampleRate = 48000.0;
+    TrackedInput fInput;
+    Smoother fLevel;
+    bool fSnap = true;
     float fMemory = 8.0f;
     int fRegister = 1;
     float fFifth = 0.6f;
@@ -1011,8 +1084,11 @@ private:
     float fKeep = 1.0f;
     int fCount = 0;
     double fSinceDecision = 0.0;
-    int fRoot = -1, fPending = -1;
-    bool fStarted = false;
+    int fPicked = -1;             // Root: the pitch class, or -1 for Auto
+    int fRoot = -1, fHeard = -1;  // what it plays; what it has made of your notes
+    int fRival = -1;              // another root that fits better, and for how long
+    double fRivalFor = 0.0;
+    bool fStarted = false;        // you've played
     float fGain = 0.0f, fChange = 1.0f;
     float fRiseCoef = 1.0f, fFall = 0.0f;
     double fPhase[kVoices] {};
@@ -1301,7 +1377,7 @@ const BlockDescriptor kLaserBlockDescriptor = {
     {
         ParamSpec { "Dive", "st", 0.0f, 48.0f, 24.0f, ParamScale::Linear },
         ParamSpec { "Speed", "ms", 10.0f, 2000.0f, 150.0f, ParamScale::Log },
-        ParamSpec { "Wave", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kLaserWaveNames },
+        ParamSpec { "Wave", "", 0.0f, 2.0f, 1.0f, ParamScale::Choice, kLaserWaveNames },
         ParamSpec { "Repeat", "Hz", 0.0f, 20.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Echo", "%", 0.0f, 100.0f, 35.0f, ParamScale::Linear },
         ParamSpec { "Time", "ms", 20.0f, kLaserMaxEchoMs, 180.0f, ParamScale::Log },
@@ -1330,9 +1406,10 @@ const BlockDescriptor kDroneBlockDescriptor = {
         ParamSpec { "Hold", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Level", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         PICK_FILTER_AND_TRACK,
+        ParamSpec { "Root", "", 0.0f, 12.0f, 0.0f, ParamScale::Choice, kDroneRootNames },
     },
-    [] { return std::unique_ptr<Block>(new Voiced<DroneBlock>()); },
-    TRACKED_SYNTH_TAIL,
+    [] { return std::unique_ptr<Block>(new DroneBlock()); },
+    -1, -1, false, "Droning", 12.0f, MeterStyle::Note, true, false, true,
 };
 
 const BlockDescriptor kHarmonicPainterBlockDescriptor = {

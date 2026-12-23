@@ -916,23 +916,6 @@ const std::map<std::string, Draw>& drawings()
              for (const int k : { 1, 2, 4, 5 })
                  b.rect(30.0f + 64.0f * k / 6.0f - 3.0f, 82, 30.0f + 64.0f * k / 6.0f + 3.0f, 102);
          } },
-        { "drumtrigger", [](Builder& b) { // a drum and its sticks
-             // the head (an ellipse), the shell and the bottom rim
-             for (int k = 0; k <= 32; ++k)
-             {
-                 const float t = 2.0f * kPi * k / 32.0f;
-                 const float x = 62.0f + 20.0f * std::cos(t), y = 98.0f + 6.0f * std::sin(t);
-                 if (k == 0)
-                     b.move(x, y);
-                 else
-                     b.line(x, y);
-             }
-             b.polyline({ { 42, 98 }, { 42, 114 } });
-             b.polyline({ { 82, 98 }, { 82, 114 } });
-             b.plot(42, 82, [](float u) { return 114.0f + 6.0f * std::sin(kPi * u); }, 16);
-             b.polyline({ { 44, 76 }, { 64, 94 } });
-             b.polyline({ { 80, 76 }, { 60, 94 } });
-         } },
         { "midiout", [](Builder& b) { // a MIDI socket: five pins in a ring, and the key
              b.circle(62, 100, 20);
              for (const float a : { 180.0f, 225.0f, 270.0f, 315.0f, 360.0f })
