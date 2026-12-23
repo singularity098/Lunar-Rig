@@ -727,11 +727,14 @@ protected:
     {
         // a new note: a pick, or a new pitch without one (a hammer-on); letting go damps the held note
         const int midi = note.target > 0.0 ? static_cast<int>(std::lround(69.0 + 12.0 * std::log2(note.target / 440.0))) : -1;
-        if (note.on && (note.onset || !fWasOn || midi != fHeldMidi))
+        // (not a pick heard only after its note was struck, nor, yet, the last note back without one: NoteTracker::Note)
+        const bool on = note.on && (fWasOn || !note.back);
+        const bool late = fWasOn && fHeld >= 0 && midi == fHeldMidi && fVoices[fHeld].age < 0.045f * fSampleRate;
+        if (on && ((note.onset && !late) || !fWasOn || midi != fHeldMidi))
             strike(note, midi);
-        if (!note.on && fWasOn)
+        if (!on && fWasOn)
             release();
-        fWasOn = note.on;
+        fWasOn = on;
         // velocity: the pick's level over its first few ms
         if (fHeld >= 0 && fVoices[fHeld].age < 0.012f * fSampleRate)
             fVoices[fHeld].velocity = std::max(fVoices[fHeld].velocity, std::min(1.0f, note.envelope * 5.0f));

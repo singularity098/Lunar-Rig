@@ -269,11 +269,13 @@ std::vector<std::vector<float>> chord(const std::vector<double>& notes, size_t l
     std::vector<std::vector<float>> x(1, std::vector<float>(length, 0.0f));
     for (const double hz : notes)
     {
-        const auto one = note(hz, length);
+        // (six partials, falling like a string's: the note network knows guitars, and three organ pipes' worth it didn't
+        // take for a chord; one bare sine without them)
         for (size_t i = 0; i < length; ++i)
         {
             const double t = static_cast<double>(i) / kRate;
-            x[0][i] += harmonics ? one[0][i] : static_cast<float>(0.2 * std::sin(2 * M_PI * hz * t));
+            for (int h = 1; h <= (harmonics ? 6 : 1); ++h)
+                x[0][i] += static_cast<float>(0.2 / h * std::sin(2 * M_PI * hz * h * t));
         }
     }
     return x;

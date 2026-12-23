@@ -1,8 +1,5 @@
 # The note network
 
-**Not in the plugin yet** (2026-12-23): it's being trained and tuned, so the network's weights, the trackers that use it and
-Architecture's section on it aren't here.
-
 What the plugin's note tracking listens to (`src/engine/dsp/NoteHearing.hpp`; how it's used and how well it does:
 `docs/Architecture.md` 4.11, "The note network"). It needs Python 3 with NumPy, SciPy and PyTorch (the CPU build is
 enough), g++, and the recordings decoded (`tools/decode_recordings.sh`).

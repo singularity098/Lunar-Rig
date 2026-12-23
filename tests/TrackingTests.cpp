@@ -15,6 +15,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -326,15 +327,21 @@ TEST_CASE("the note tracker plays the benchmark's notes with few wrong or phanto
     // recordings, which count: 4.4% of the notes' time missing, was 25%.
     // 2026-11-17 (a click in a repeated low note waits a period more before it's a mute): one phantom, 7 ms, a
     // muted repeated note ending that much later.
+    // 2026-12-23 (the note network, trained on the owner's recordings; NoteHearing.hpp): 3 missed (was 10), 53 wrong
+    // (was 37; 2.9 s, was 3.0) and 19 phantoms, 0.4 s (was 1): in 14 of the 24 single notes the finger that stops the
+    // string, a click here, starts the note once more for the 10 to 45 ms it takes to die. The recordings, which
+    // count, show no such thing: on clips the network never heard 2.3 s less of wrong notes and 8.6 s less missing.
+    // Asking for a surer pick after a click took the blips out here but cost 1 s of missing notes there, so it
+    // stayed out (docs/Architecture.md 4.11, "The note network"). These bounds catch it getting worse.
     const std::vector<Score> clean = bench("note tracker", noteTracker(0.0f, 0.0, false), false, false, false);
     const Score& total = clean.back();
-    CHECK(total.missed <= 10);
+    CHECK(total.missed <= 4);
     CHECK(total.missed - clean[3].missed <= 1); // (all but the ringing arpeggio's)
-    CHECK(total.wrong <= 38);
-    CHECK(total.wrong - clean[3].wrong <= 28);
+    CHECK(total.wrong <= 56);
+    CHECK(total.wrong - clean[3].wrong <= 38);
     CHECK(clean[0].wrong == 0); // single notes
-    CHECK(total.phantom <= 2);
-    CHECK(total.phantomMs <= 20.0);
+    CHECK(total.phantom <= 21);
+    CHECK(total.phantomMs <= 430.0);
     CHECK(clean[0].medianDelayMs <= 14.0); // single notes
 
     // after an amp, tracking the rig's input is as good as tracking the clean guitar
@@ -345,18 +352,70 @@ TEST_CASE("the note tracker plays the benchmark's notes with few wrong or phanto
     const std::vector<Score> ahead = bench("note tracker, lookahead 15 ms", noteTracker(0.0f, 15.0, false), false, false, false);
     CHECK(ahead[0].medianDelayMs <= 4.0);
     CHECK(ahead.back().wrong <= total.wrong);
-    CHECK(ahead.back().missed <= 10);
+    CHECK(ahead.back().missed <= 4);
+}
+
+TEST_CASE("the note tracker says each note of a fast run was picked, once")
+{
+    // What plays once a note (the Sampler, the Fart, the Strum Machine) goes by Note::onset, which only the old pick
+    // detectors gave until 2026-12-23: in fast runs composed from the owner's notes a third of them had one. With the
+    // network's picks nearly nine in ten (docs/Architecture.md 4.11, "The note network").
+    std::vector<guitar::Note> notes;
+    const int run[] = { 57, 59, 60, 62, 64, 65, 67, 69, 67, 65, 64, 62, 60, 59, 57, 55 };
+    const int strings[] = { 2, 2, 2, 3, 3, 3, 4, 4, 4, 3, 3, 3, 2, 2, 2, 2 };
+    for (int k = 0; k < 16; ++k)
+    {
+        guitar::Note note;
+        note.midi = run[k];
+        note.start = 0.2 + 0.107 * k; // 16ths at 140 bpm
+        note.length = 0.1;
+        note.string = strings[k];
+        notes.push_back(note);
+    }
+    const guitar::Performance p = guitar::perform(notes, 2.4, { 0.0f, 0.0f });
+    for (const double lookahead : { 0.0, 15.0 })
+    {
+        CAPTURE(lookahead);
+        NoteTracker tracker;
+        tracker.prepare(guitar::kRate);
+        tracker.setLookahead(lookahead);
+        std::array<int, 16> picks {};
+        int others = 0;
+        testing::AllocationGuard guard;
+        for (size_t t = 0; t < p.signal.size(); ++t)
+        {
+            const NoteTracker::Note& note = tracker.process(p.signal[t]);
+            if (!note.on || !note.onset)
+                continue;
+            const double at = (static_cast<double>(t) - tracker.latency()) / guitar::kRate;
+            const int k = static_cast<int>(std::floor((at - 0.195) / 0.107));
+            if (k >= 0 && k < 16)
+                ++picks[static_cast<size_t>(k)];
+            else
+                ++others;
+        }
+        CHECK(guard.count() == 0);
+        int once = 0, extra = others;
+        for (const int n : picks)
+        {
+            once += n > 0 ? 1 : 0;
+            extra += std::max(0, n - 1);
+        }
+        CHECK(once >= 14);
+        CHECK(extra <= 3);
+    }
 }
 
 TEST_CASE("the note tracker plays a 5-string bass down to its low B")
 {
     // (owner, 2026-10-29: a 7-string's drop A, 55 Hz, wasn't tracked at all: the tracker stopped at 60 Hz. Before
-    // the range went down to 28 Hz, 37 of these 53 notes were missed.)
+    // the range went down to 28 Hz, 37 of these 53 notes were missed. With the note network, 2026-12-23: 28 wrong and
+    // 25 phantom, were 13 and 5, as for the guitar above; on the recordings' bass clips fewer of both.)
     const std::vector<Score> clean = bench("note tracker, bass", noteTracker(0.0f, 0.0, false), false, false, false,
                                            bassScenes());
     CHECK(clean.back().missed == 0);
-    CHECK(clean.back().wrong <= 20);
-    CHECK(clean.back().phantom <= 10);
+    CHECK(clean.back().wrong <= 31);
+    CHECK(clean.back().phantom <= 27);
     CHECK(clean[0].medianDelayMs <= 50.0); // a low note needs about two of its periods (B0's are 32 ms)
     const std::vector<Score> amped = bench("note tracker, bass", noteTracker(0.0f, 0.0, false), true, false, false,
                                            bassScenes());

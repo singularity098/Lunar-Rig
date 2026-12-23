@@ -35,6 +35,7 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fLatePick = static_cast<int>(0.045 * sampleRate);
         fInput.prepare(sampleRate);
         fPoly.prepare(sampleRate);
         fPoly.setVoices(PolyNoteFinder::kMaxVoices);
@@ -129,6 +130,7 @@ public:
         fPolyNotes.fill(-1);
         fBendSent = -1;
         fSinceBend = kBendEvery;
+        fSinceNote = 0;
     }
 
 private:
@@ -170,7 +172,8 @@ private:
             return;
         fSentChannel = fChannel;
         ++fSinceBend;
-        if (!note.on || note.hz <= 0.0)
+        fSinceNote = std::min(fSinceNote + 1, fLatePick + 1);
+        if (!note.on || note.hz <= 0.0 || (!fOn && note.back))
         {
             if (fOn)
             {
@@ -185,7 +188,8 @@ private:
             return;
         }
         const double pitch = sentPitch(note.hz);
-        if (!fOn || note.onset || std::fabs(pitch - fLastPitch) >= kNewNoteJump)
+        // (a pick heard only after its note was sent isn't another note)
+        if (!fOn || (note.onset && fSinceNote > fLatePick) || std::fabs(pitch - fLastPitch) >= kNewNoteJump)
         {
             if (fOn)
                 fOut->noteOff(frame, fChannel, fNote);
@@ -197,6 +201,7 @@ private:
             }
             fOut->noteOn(frame, fChannel, fNote, midiVelocity(note.velocity, fDynamics));
             fOn = true;
+            fSinceNote = 0;
         }
         else if (fBendRange > 0)
         {
@@ -259,6 +264,7 @@ private:
     double fLastPitch = 60.0;
     int fBendSent = -1;
     int fSinceBend = kBendEvery;
+    int fSinceNote = 0, fLatePick = 2160;
     std::array<int, PolyNoteFinder::kBands> fPolyNotes {};
 };
 
