@@ -982,6 +982,8 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       over a panel, with one small lit thing on the grille, and ordinary 4x12s in cloth or steel.
     - The first round's Umbra, Horizon and Orrery were liked for their shape: back (`face-*`), with four more like them,
       Transit, Perigee, Aurora and Comet, "just nothing too outrageous": a clean face, one thin lit figure.
+    - Those seven, with no handle, stand narrower than their cabinet in a half stack (`SMALL`, 86%): "those styles tend to be a
+      little smaller". The ordinary heads are as wide as theirs.
     - The cabinets' fronts differ (`FRONTS`): cloth so dark the speakers are barely there, cloth they show through, steel mesh,
       punched steel, a barred grate.
     - The owner's idea: a channel light on every amp in the colour its NAM file names ("green", "red", "amber", "blue"), so one
