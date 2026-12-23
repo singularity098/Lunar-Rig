@@ -3,6 +3,8 @@
 
 #include "state/ChainMigration.hpp"
 
+#include "state/Library.hpp"
+
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
@@ -35,6 +37,16 @@ void setMigratedDefaults(BlockState& block, const Migration& migration)
 
 std::vector<MigratedSlot> migrateBlocks(ChainState& chain)
 {
+    // built-in NAM models renamed since (the DSP finds them by the old name too)
+    for (BlockState& block : chain.blocks)
+        if (const auto path = block.config.find("path"); path != block.config.end() && path->is_string())
+            if (const std::string old = path->get<std::string>(), now = builtinPathNow(old); now != old)
+            {
+                *path = now;
+                if (const std::optional<std::string> hash = hashLibraryFile(now))
+                    block.config["hash"] = *hash;
+            }
+
     std::vector<MigratedSlot> changed;
     for (BlockState& block : chain.blocks)
     {

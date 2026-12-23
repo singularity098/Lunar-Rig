@@ -450,7 +450,8 @@ std::string_view builtinBytes(std::string_view path)
 {
     if (!isBuiltinPath(path))
         return {};
-    const std::string_view file = path.substr(kBuiltinPrefix.size());
+    const std::string now = builtinPathNow(path);
+    const std::string_view file = std::string_view(now).substr(kBuiltinPrefix.size());
     for (const BuiltinNam& model : builtinNams())
         if (file == model.file)
             return { reinterpret_cast<const char*>(model.data), model.size };
@@ -462,6 +463,15 @@ std::string_view builtinBytes(std::string_view path)
 bool isBuiltinPath(std::string_view path)
 {
     return path.starts_with(kBuiltinPrefix);
+}
+
+std::string builtinPathNow(std::string_view path)
+{
+    constexpr std::string_view before = "Regolith 3844 ", now = "Honeycomb 3844 ";
+    std::string result(path);
+    if (isBuiltinPath(path) && path.substr(kBuiltinPrefix.size()).starts_with(before))
+        result.replace(kBuiltinPrefix.size(), before.size(), now);
+    return result;
 }
 
 const std::vector<LibraryEntry>& builtinNamEntries()

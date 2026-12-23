@@ -9,10 +9,10 @@
 namespace lunarrig {
 
 // The NAM models built into the plugin (resources/nam/, embedded at build time by cmake/EmbedNams.cmake). The library
-// addresses them as "builtin:/<file name>" (Library.hpp). Never rename or remove one that has shipped: projects and
-// presets point at it by name.
+// addresses them as "builtin:/<file name>" (Library.hpp). Never remove one that has shipped: projects and
+// presets point at it by name; the first ones' names before 2026-12-23 are read as today's (builtinPathNow()).
 struct BuiltinNam {
-    const char* file; // "Regolith 3844 Combo Green I.nam"
+    const char* file; // "Honeycomb 3844 Combo Green I.nam"
     const unsigned char* data;
     size_t size;
 };
