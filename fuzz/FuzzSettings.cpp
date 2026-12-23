@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// settings.json (hand edits, other versions, a half-written file) and the update check's cache file and GitHub
-// release JSON: never crash, and what's read survives a round trip.
+// settings.json (hand edits, other versions, a half-written file) and the update check's cache file and
+// build.json: never crash, and what's read survives a round trip.
 
 #include "FuzzTarget.hpp"
 
@@ -27,8 +27,9 @@ LUNAR_RIG_FUZZ_TARGET(update_check)
     const UpdateCache cache = UpdateCache::fromJson(text);
     FUZZ_CHECK(UpdateCache::fromJson(cache.toJson()) == cache);
 
-    if (const std::optional<std::string> version = releaseVersion(text))
-        FUZZ_CHECK(parseVersion(*version).has_value());
+    for (const Channel channel : { Channel::Release, Channel::Dev })
+        if (const std::optional<PublishedBuild> published = publishedBuild(text, channel))
+            FUZZ_CHECK(published->build > 0 && parseVersion(published->version).has_value());
 
     // versions: parse, print, parse again; "newer" is a strict order
     if (const std::optional<Version> version = parseVersion(text))
@@ -40,6 +41,6 @@ LUNAR_RIG_FUZZ_TARGET(update_check)
     const size_t half = size / 2;
     const std::string_view a = text.substr(0, half), b = text.substr(half);
     FUZZ_CHECK(!(isNewerVersion(a, b) && isNewerVersion(b, a)));
-    (void)updateToShow(cache, a, b);
+    (void)updateToShow(cache, a, static_cast<int>(size % 100), static_cast<int>(half % 100));
     return 0;
 }

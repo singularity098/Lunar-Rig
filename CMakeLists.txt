@@ -258,8 +258,17 @@ if(LUNAR_RIG_TONE3000_CLIENT_ID)
   set_source_files_properties(src/state/Tone3000.cpp PROPERTIES
     COMPILE_DEFINITIONS "LUNAR_RIG_TONE3000_CLIENT_ID=\"${LUNAR_RIG_TONE3000_CLIENT_ID}\"")
 endif()
-# The plugin's version (the update check compares it with the latest release)
+# The plugin's version (project VERSION above), and which build of it this is: CI sets APP_BUILD (the build
+# workflow's run number) and APP_CHANNEL (release for a v* tag, else dev) in the environment, read when configuring.
+# Anything compiled by hand is a local build. Hosts are told the version only.
+set(LUNAR_RIG_BUILD 0)
+set(LUNAR_RIG_CHANNEL "local")
+if("$ENV{APP_BUILD}" MATCHES "^[1-9][0-9]*$" AND "$ENV{APP_CHANNEL}" MATCHES "^(release|dev)$")
+  set(LUNAR_RIG_BUILD "$ENV{APP_BUILD}")
+  set(LUNAR_RIG_CHANNEL "$ENV{APP_CHANNEL}")
+endif()
 target_compile_definitions(lunar-rig-engine PUBLIC LUNAR_RIG_VERSION="${PROJECT_VERSION}"
+  LUNAR_RIG_BUILD=${LUNAR_RIG_BUILD} LUNAR_RIG_CHANNEL="${LUNAR_RIG_CHANNEL}"
   LUNAR_RIG_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} LUNAR_RIG_VERSION_MINOR=${PROJECT_VERSION_MINOR}
   LUNAR_RIG_VERSION_PATCH=${PROJECT_VERSION_PATCH})
 # Whole archive: NAM Core registers its model architectures from static initializers, which the linker would
