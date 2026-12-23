@@ -68,7 +68,7 @@ int lineupPedals()
 
 } // namespace
 
-TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a switch, and its pointer and lamp")
+TEST_CASE("every amp image has five knobs for the NAM tone controls, a switch, a channel LED, and what lights")
 {
     const std::filesystem::path images = LUNAR_RIG_AMP_IMAGES;
     int count = 0;
@@ -77,43 +77,65 @@ TEST_CASE("every rendered amp head has five knobs for the NAM tone controls, a s
         if (entry.path().extension() != ".webp")
             continue;
         const std::string id = entry.path().stem().string();
-        if (!id.starts_with("darksun-") && !id.starts_with("dscombo-") && !id.starts_with("dsstack-")
-            && !id.starts_with("head-") && !id.starts_with("combo-") && !id.starts_with("hstack-")
-            && !id.starts_with("amp-") && !id.starts_with("acombo-") && !id.starts_with("stack-"))
-            continue;
         CAPTURE(id);
         ++count;
         const PedalFace* face = ampHeadFace(id.c_str());
         REQUIRE(face != nullptr);
         REQUIRE(face->knobs.size() == 5);
+        std::ifstream file(images / "thumbs" / (id + ".webp"), std::ios::binary);
+        const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        RgbaImage thumb;
+        REQUIRE(decodeWebp(bytes.data(), bytes.size(), thumb));
+        const float aspect = static_cast<float>(thumb.height) / static_cast<float>(thumb.width);
+        // the knobs and the power switch in the image, apart (the radii are fractions of the width)
         const char* const names[] = { "Input", "Bass", "Middle", "Treble", "Output" };
+        struct Circle { float x, y, r; };
+        std::vector<Circle> circles;
         for (size_t i = 0; i < 5; ++i)
         {
             CHECK(std::string(face->knobs[i].param) == names[i]);
-            CHECK(face->knobs[i].radius > 0.0f);
-            if (i > 0)
-            {
-                CHECK(face->knobs[i].x - face->knobs[i - 1].x > face->knobs[i].radius * 2.0f);
-                CHECK(face->knobs[i].y == doctest::Approx(face->knobs[0].y));
-            }
+            circles.push_back({ face->knobs[i].x, face->knobs[i].y * aspect, face->knobs[i].radius });
         }
-        CHECK(face->leds.empty()); // the lamp is the render's
-        const FaceSwitch& sw = face->footswitch;
-        CHECK(sw.radius > 0.0f);
-        CHECK(sw.x > face->knobs[4].x + face->knobs[4].radius + sw.radius);
-        CHECK(sw.x + sw.radius <= 1.0f);
+        circles.push_back({ face->footswitch.x, face->footswitch.y * aspect, face->footswitch.radius });
+        for (size_t i = 0; i < circles.size(); ++i)
+        {
+            const Circle& c = circles[i];
+            CHECK(c.r > 0.0f);
+            CHECK(c.x - c.r >= 0.0f);
+            CHECK(c.x + c.r <= 1.0f);
+            CHECK(c.y - c.r >= 0.0f);
+            CHECK(c.y + c.r <= aspect);
+            for (size_t j = i + 1; j < circles.size(); ++j)
+                CHECK(std::hypot(c.x - circles[j].x, c.y - circles[j].y) > c.r + circles[j].r);
+        }
+        CHECK(face->leds.empty()); // what lights is the render's
         const AmpSprites* sprites = ampSprites(id.c_str());
         REQUIRE(sprites != nullptr);
-        CHECK(sprites->pointerHalf > face->knobs[0].radius);
+        // a combo with its controls on top, facing up, shows no pointers or dots (owner, 2026-12-23)
+        const bool up = sprites->pointerHalf == 0.0f;
+        if (up)
+        {
+            CHECK(id.starts_with("lcombo-"));
+            CHECK(sprites->dots == 0.0f);
+        }
+        else
+        {
+            CHECK(sprites->pointerHalf > face->knobs[0].radius);
+            CHECK(sprites->dots > face->knobs[0].radius);
+        }
         CHECK(sprites->onX >= 0.0f);
         CHECK(sprites->onY >= 0.0f);
         CHECK(sprites->onX + sprites->onW <= 1.0f);
         CHECK(sprites->onY + sprites->onH <= 1.0f);
-        CHECK(sprites->onX < sw.x);
-        CHECK(sprites->onX + sprites->onW > sw.x); // the switch is in the patch, so it flips
-        CHECK(std::filesystem::exists(images / "parts" / (id + "-pointer.webp")));
-        CHECK(std::filesystem::exists(images / "parts" / (id + "-on.webp")));
-        CHECK(std::filesystem::exists(images / "thumbs" / (id + ".webp")));
+        CHECK(sprites->led != 0u);
+        CHECK(sprites->accent != 0u);
+        CHECK(sprites->nameH == 0.0f);
+        const auto part = [&](const char* name) { return std::filesystem::exists(images / "parts" / (id + name)); };
+        CHECK(part("-pointer.webp") == !up);
+        CHECK(part("-glow.webp"));
+        CHECK(part("-lights.webp"));
+        CHECK(std::filesystem::exists(images / "parts" / "thumbs" / (id + "-lights.webp")));
+        CHECK(part("-meteor.webp") == (sprites->meteorHalf > 0.0f));
     }
     CHECK(count == static_cast<int>(renderedAmpFaces().size()));
     CHECK(count + static_cast<int>(renderedPedalFaces().size()) == static_cast<int>(allAmpSprites().size()));

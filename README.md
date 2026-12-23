@@ -18,7 +18,7 @@
 - Cab IRs from `.wav` files, at any sample rate, with low and high cut, and zero latency.
 - Bass, middle and treble on every NAM block, to shape each side of a split.
 - Optional per-block level normalization (on by default): NAM models from the loudness stored in the file, IRs on a guitar amp's spectrum, so everything comes in at a similar level. The target levels are in Settings.
-- Every block shows a picture: amp heads, half stacks and speaker cabinets for your NAM models and IRs (picked to suit the file, and changeable), and pedal photos whose knobs and footswitches work.
+- Every block shows a picture: amp heads, half stacks and speaker cabinets for your NAM models and IRs (changeable), and pedals whose knobs and footswitches work. An amp's channels all show the same amp, its channel light in the colour the file names ("green", "red", "blue"...).
 
 **Your library**
 - Point it at your NAM and IR folders. It browses them as they're organised, looks inside `.zip` files without unpacking them, and searches everything at once (names, folders, gear metadata).

@@ -973,20 +973,50 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     the eqs slightly different shades"; then, of a first try, "50% between the before and after"). Still brushed metal: `EQS` in `decal_pedals.py`, from the 15-band rack unit (the darkest)
     through the Graphic EQ and the 10-band to the Parametric EQ (the lightest). Replaces log 56's blackest finish.
 62. **Mockups of amps from outer space** (owner, 2026-12-23: the amps and cabinets don't "match the subdued but definitely there
-    kind of outer space and futuristic theme"). Not in the plugin yet: `tools/blender/gear_space.py`, for the owner to pick from.
-    What the owner has said so far:
+    kind of outer space and futuristic theme"). Built as log 63 says. What the owner
+    said of the mockups:
     - The makers' names smaller and out of the way, above all on cabinets. The mockups' cabinets have none; on the heads the
       first small ones were "too small", so they're in between, in a corner.
-    - The first round (`--first`: whole fronts of moons, craters, warped nets, on the cabinets too) was "a little bit too out
+    - The first round (whole fronts of moons, craters, warped nets, on the cabinets too) was "a little bit too out
       there, especially the cabinets": heads "about 50% closer to normal", cabinets "80-90%". So eight ordinary heads, a grille
       over a panel, with one small lit thing on the grille, and ordinary 4x12s in cloth or steel.
-    - The first round's Umbra, Horizon and Orrery were liked for their shape: back (`face-*`), with four more like them,
+    - The first round's Umbra, Horizon and Orrery were liked for their shape: back, with four more like them,
       Transit, Perigee, Aurora and Comet, "just nothing too outrageous": a clean face, one thin lit figure.
     - Those seven, with no handle, stand narrower than their cabinet in a half stack (`SMALL`, 86%): "those styles tend to be a
       little smaller". The ordinary heads are as wide as theirs.
     - The cabinets' fronts differ (`FRONTS`): cloth so dark the speakers are barely there, cloth they show through, steel mesh,
-      punched steel, a barred grate.
+      punched steel, a black sheet with round holes (`sheet()`; horizontal bars before it: "I don't like that one").
     - The owner's idea: a channel light on every amp in the colour its NAM file names ("green", "red", "amber", "blue"), so one
-      amp's channels look alike but for it. The mockups have the light (`--channel`). To build it: a white glow part tinted by
-      the UI, as the pedals' LEDs are, the colour from the file's words (`hasWord()`), and one amp's captures picking the same
-      image: `defaultAmpImage()` goes by content hash and style now, which would give each channel another head.
+      amp's channels look alike but for it.
+    - The last word: the Singularity (a black hole) dropped, "a little weak"; the Lander's valves "behind something a little more
+      opaque, and glowing more as if they're powered on"; the rest into the plugin, "all of the old cab/amp stuff must go", the
+      channel light with a flare "the way that the pedals leds do".
+63. **Fourteen amps from outer space, in place of every amp and cabinet before** (owner, 2026-12-23).
+    - `tools/blender/gear_space.py` makes them all: `AMPS`, each as a head (`lhead-<n>`), a combo with two 12s (`lcombo-<n>`) and a half stack (`lstack-<n>`), the number the amp's in all three; and `CABS`,
+      47 cabinets in nine sizes (`l<size>-<n>`), each in an amp's covering and front. New prefixes, so an image picked before is
+      never another amp now: a pick whose image is gone falls back to the default.
+    - The combos (owner, 2026-12-23: "typically combo amps have their controls all the way at the top if they're on the front, or
+      they're on the top facing upwards, which would not be viewable from the front very well which is perfectly fine"): nine
+      have their panel along the top of the front, five on top facing up (`up`), the knobs a row along the edge that says
+      nothing of where they point, so those have no pointer or dots in the UI (`pointerHalf` and `dots` 0) but can be turned.
+      The amp's figure is under the knobs: on the panel, so much taller (`tall`), on a plate (`plate`) or its head's face,
+      lower (`band`). On the speakers' cloth it looked wrong (owner, the same day: "it would block the sound", "things in the
+      middle of speaker grill cloth look wrong"): the Umbra's moon is small in a corner, or gone; the Orrery has one orbit
+      round each speaker's edge, the planets half a turn apart as if about to fly by each other, or none; a head's
+      cloth is the exception (owner: figures on a taller panel left "a lot of empty space"); the cabinets lost their arc and their middle bar.
+    - The speakers are in the middle of their opening (owner, 2026-12-23: "if a speaker has 3 inches (example) between its edge
+      and the side of the cab, you'll have 3 inches on the top side too"): the opening is made as high as that takes
+      (`opening()`; a figure never adds height to it), and `seen_at()` makes up for the camera, which stands above the gear
+      and makes a speaker behind the front look higher than it is. In the combos, the half stacks and the cabinets.
+    - The layers are the pedals' (log 51): the amp unlit, "-lights" (rendered with every other light off, so it's what the UI
+      adds; in the amp's own colours, not tinted), "-glow" (the channel LED in white, tinted) with `drawLedFlare()`, "-pointer",
+      the dots in the amp's colour (`AmpSprites::accent`). The Umbra's volume knob is its moon, and its pointer the meteor
+      ("-meteor", light, so added, faint while bypassed; `meteorHalf`).
+    - The channel LED's colour: `ampChannelColour()`, a colour in the file's name, then its folder's, else the sound (clean
+      green, crunch amber, lead red), else green. "Orange" alone is a maker, "Alnico Blue" a speaker.
+    - The same amp for all its channels: `ampKeyOf()` gives the model the path names (`kAmpModels`, "JCM-800" and "jcm800" alike),
+      else the name without the words that only say which channel or setting it is, else the folder's, else the content hash;
+      the amp's number comes from that key, so its head, combo and half stack are one amp. An image the user picks is still
+      for that one file.
+    - Gone with the old images: the makers (`gearMaker()`, `makerInPath()`; log 33) and the styles (`kAmpImageStyles`), which
+      picked among them, and the dialogs' groups by maker.

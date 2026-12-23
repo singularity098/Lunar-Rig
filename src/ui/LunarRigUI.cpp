@@ -3064,7 +3064,7 @@ private:
         fCabReturn = fDialog == Dialog::AddBlock ? Dialog::AddBlock : Dialog::None;
         fCabReturnScroll = fListScroll;
         // the current image's size starts open
-        const std::string_view size = pedal ? std::string_view() : cabImageSize(cabImageFor(hash, path));
+        const std::string_view size = pedal ? std::string_view() : imageKind(cabImageFor(hash, path));
         const std::vector<std::string> sizes = cabSizes();
         for (size_t i = 0; i < fCabOpen.size(); ++i)
             fCabOpen[i] = i < sizes.size() && size == sizes[i];
@@ -3083,11 +3083,11 @@ private:
     std::vector<std::string> cabSizes() const
     {
         std::vector<std::string> sizes;
-        for (const char* size : kRenderedCabSizes)
-            sizes.push_back(std::string("r") + size);
+        for (const char* size : kCabSizes)
+            sizes.push_back(std::string("l") + size);
         return sizes;
     }
-    static size_t bassCabSizes() { return kRenderedBassCabSizes; }
+    static size_t bassCabSizes() { return kBassCabSizes; }
 
     const BlockState* imagesBlock() const
     {
@@ -5227,9 +5227,9 @@ private:
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
-    // The amp a NAM amp shows: the one the user picked for it (Settings::ampImages: a head or a half stack), else, for
-    // an amp with its cab (`stack`, showsHalfStack()), a half stack picked by its hash, or for the rest a head picked
-    // by its hash among those suiting the style its name suggests
+    // The amp a NAM amp shows: the one the user picked for it (Settings::ampImages), else the one its path or hash gives
+    // (ampKeyOf(): the same for every channel of one amp), as a head, or for an amp with its cab (`stack`,
+    // showsHalfStack()) a half stack or combo
     std::string ampImageFor(const std::string& hash, const std::string& path, bool stack) const
     {
         const std::vector<std::string>& ids = builtinAmpIds();
@@ -5243,14 +5243,8 @@ private:
     std::string defaultAmpImageFor(const std::string& hash, const std::string& path, bool stack) const
     {
         const std::vector<std::string>& ids = builtinAmpIds();
-        if (stack)
-            if (std::string id = defaultStackImage(cabKey(hash, path), ids,
-                                                   path.empty() ? std::string() : fileStem(path),
-                                                   makerOfPath(path), gearMaker);
-                !id.empty())
-                return id;
-        return defaultAmpImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids,
-                               makerOfPath(path), gearMaker);
+        const std::string key = path.empty() ? hash : ampKeyOf(shortenHomePath(path), cabKey(hash, path));
+        return stack ? defaultStackImage(key, ids, path.empty() ? std::string() : fileStem(path)) : defaultAmpImage(key, ids);
     }
 
     std::string ampImageFor(const BlockState& block) const
@@ -5324,13 +5318,6 @@ private:
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
-    // The maker of ours (gear_amps.py, gear_pedals.py) whose gear a NAM model's or IR's path names by a real one
-    // ("Marshall", "JCM800", "TS9"; makerInPath()), for its default image; the home folder and above don't count
-    static std::string_view makerOfPath(const std::string& path)
-    {
-        return path.empty() ? std::string_view() : makerInPath(shortenHomePath(path));
-    }
-
     // What an IR's picked cab image (or a NAM pedal's picked pedal image) is stored under in the settings: its
     // content hash (its path if it has none)
     static std::string cabKey(const std::string& hash, const std::string& path) { return hash.empty() ? path : hash; }
@@ -5343,8 +5330,7 @@ private:
         if (picked != fSettings.cabImages.end()
             && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
             return picked->second;
-        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids,
-                               makerOfPath(path), gearMaker);
+        return defaultCabImage(cabKey(hash, path), path.empty() ? std::string() : fileStem(path), ids);
     }
 
     std::string cabImageFor(const BlockState& block) const
@@ -5431,7 +5417,7 @@ private:
     static constexpr std::string_view kCabKey = "cab:";
     static constexpr std::string_view kPedalKey = "pedal:";
     static constexpr std::string_view kAmpKey = "amp:";
-    static constexpr std::string_view kLightsKey = "lights:"; // a pedal's "-lights" part
+    static constexpr std::string_view kLightsKey = "lights:"; // a pedal's or amp's "-lights" part
 
     static BuiltinImage builtinData(const std::string& key, bool thumb)
     {
@@ -5591,11 +5577,7 @@ private:
         return result;
     }
 
-    // A rendered pedal's LED and lettering colours
-    static unsigned pedalLed(const AmpSprites& sprites) { return sprites.led; }
-    static unsigned pedalInk(const AmpSprites& sprites) { return sprites.ink; }
-
-    // One of those parts ("<id>-pointer", "<id>-on"), decoded once and kept
+    // One of those parts ("<id>-pointer", "<id>-glow"), decoded once and kept
     NanoImage* ampPart(const std::string& name)
     {
         auto it = fAmpParts.find(name);
@@ -5760,7 +5742,7 @@ private:
         return { dx, dy, dw, dh };
     }
 
-    // How a list shows a built-in image: a pedal lit, so its glyph shows (owner, 2026-12-22)
+    // How a list shows a built-in image: a pedal or amp lit, so what lights on it shows (owner, 2026-12-22)
     Led listLed(const NanoImage& img) const
     {
         const AmpSprites* sprites = spritesOf(img);
@@ -5775,10 +5757,13 @@ private:
     // A rendered pedal (render_gear.py; owner, 2026-12-09) shows any block: its knobs turn the block's face knobs
     // (genericFaceParams()), and their names and `title` (the block's name) are printed on it in its ink.
     //
+    // An amp's channel LED lights in the colour its file's path names (ampChannelColour(); owner, 2026-12-23): the
+    // block's, or `file` where there's no block (the lists).
+    //
     // A treadle rocks to where its block has it (`block` given): in the panel (interactive) and on the chain's tiles.
     void drawBlockImage(NanoImage& img, const BlockDescriptor* type, int slot, float x, float y, float w, float h,
                         float radius, bool interactive, Led led = Led::None, int block = -1,
-                        const std::string& title = {})
+                        const std::string& title = {}, const std::string& file = {})
     {
         // a treadle with its rocking frames (owner, 2026-12-10; on the tiles too, 2026-12-11): drawn where the block
         // has it, or for the auto pedals where they've moved it
@@ -5809,56 +5794,34 @@ private:
             fHits.push_back({ { r.x + r.w * 0.03f, r.y + r.h * 0.01f, r.w * (right - 0.03f), r.h * 0.98f }, Hit::Treadle,
                               block, static_cast<float>(*treadle) });
         }
-        // a rendered head: its lamp lit and its switches on while the block is on; its knobs' pointers turned
         NanoImage* pointer = sprites != nullptr ? ampPart(std::string(sprites->id) + "-pointer") : nullptr;
-        NanoImage* glow = sprites != nullptr && sprites->led != 0 ? ampPart(std::string(sprites->id) + "-glow") : nullptr;
-        if (glow != nullptr && led == Led::On)
-        {
-            // a recolourable pedal: its LED's light, white, added in the LED's colour
-            const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
-            const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
-            Paint paint = imagePattern(ox, oy, ow, oh, 0.0f, *glow, 1.0f);
-            paint.innerColor = paint.outerColor = rgbColor(pedalLed(*sprites));
+        const bool ampLit = sprites != nullptr && sprites->accent != 0; // an amp's lights have their own colours
+        const Color accent = rgbColor(sprites == nullptr ? 0u : ampLit ? sprites->accent : sprites->led);
+        const auto addLight = [&](NanoImage& img, float x, float y, float w, float h, const Color& tint) {
+            Paint paint = imagePattern(x, y, w, h, 0.0f, img, 1.0f);
+            paint.innerColor = paint.outerColor = tint;
             beginAdditive();
             beginPath();
-            rect(ox, oy, ow, oh);
+            rect(x, y, w, h);
             fillPaint(paint);
             fill();
             endAdditive();
-            if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
-                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), rgbColor(pedalLed(*sprites)));
-        }
-        // what else on the pedal lights with it, over the whole image, the same way: its glyph, its knobs'
-        // pointers' glow (owner, 2026-12-22). A treadle without knobs has none of this
-        if (glow != nullptr && led == Led::On)
+        };
+        // what lights with the block: its LED's light, white, added in the LED's colour, with a flare; then what else
+        // does (PedalFaces.hpp, AmpSprites), over the whole image
+        if (NanoImage* glow = sprites != nullptr && led == Led::On ? ampPart(std::string(sprites->id) + "-glow") : nullptr)
         {
+            const Color colour = !ampLit ? accent
+                               : rgbColor(ampChannelColour(shortenHomePath(
+                                     block >= 0 ? fChain.blocks[block].config.value("path", std::string()) : file)));
+            const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
+            const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
+            addLight(*glow, ox, oy, ow, oh, colour);
             const std::string key = std::string(kLightsKey) + sprites->id;
             if (NanoImage* lights = interactive ? builtinImage(key) : builtinThumb(key))
-            {
-                Paint paint = imagePattern(r.x, r.y, r.w, r.h, 0.0f, *lights, 1.0f);
-                paint.innerColor = paint.outerColor = rgbColor(pedalLed(*sprites));
-                beginAdditive();
-                beginPath();
-                rect(r.x, r.y, r.w, r.h);
-                fillPaint(paint);
-                fill();
-                endAdditive();
-            }
-        }
-        else if (sprites != nullptr && led == Led::On)
-        {
-            if (NanoImage* on = ampPart(std::string(sprites->id) + "-on"))
-            {
-                const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
-                const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
-                beginPath();
-                rect(ox, oy, ow, oh);
-                fillPaint(imagePattern(ox, oy, ow, oh, 0.0f, *on, 1.0f));
-                fill();
-                if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-on"); spot.found)
-                    drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w),
-                                 Color(spot.red, spot.green, spot.blue));
-            }
+                addLight(*lights, r.x, r.y, r.w, r.h, ampLit ? Color(1.0f, 1.0f, 1.0f) : accent);
+            if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
+                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), colour);
         }
         if (led != Led::None)
         {
@@ -5870,7 +5833,7 @@ private:
         }
         // a rendered pedal: the block's name where its name goes
         const bool printsNames = sprites != nullptr && sprites->nameH > 0.0f;
-        const unsigned inkRgb = sprites != nullptr ? pedalInk(*sprites) : 0u;
+        const unsigned inkRgb = sprites != nullptr ? sprites->ink : 0u;
         const Color ink(static_cast<int>(inkRgb >> 16 & 0xff), static_cast<int>(inkRgb >> 8 & 0xff),
                         static_cast<int>(inkRgb & 0xff));
         if (printsNames && !title.empty() && sprites->nameH * r.h >= 6.0f)
@@ -5906,13 +5869,23 @@ private:
             // a pedal's knobs may differ in size: the pointer and the dots are the first one's
             const float relative = knob.radius / face->knobs[0].radius;
             // the rendered pointer, turned like the face knobs (pointing up at the middle of the range)
+            // (the Umbra's volume, a moon, has a meteor for one, which is light: faint while the block is bypassed)
+            const bool moon = sprites != nullptr && sprites->meteorHalf > 0.0f && k + 1 == face->knobs.size();
             const auto drawPointer = [&](float n) {
                 if (pointer == nullptr)
                     return;
-                const float half = sprites->pointerHalf * r.w * relative;
+                const float half = moon ? sprites->meteorHalf * r.w : sprites->pointerHalf * r.w * relative;
                 save();
                 translate(cx, cy);
                 rotate((std::clamp(n, 0.0f, 1.0f) - 0.5f) * 1.5f * static_cast<float>(M_PI));
+                if (moon)
+                {
+                    const float level = led == Led::On ? 1.0f : 0.3f;
+                    if (NanoImage* meteor = ampPart(std::string(sprites->id) + "-meteor"))
+                        addLight(*meteor, -half, -half, 2 * half, 2 * half, Color(level, level, level));
+                    restore();
+                    return;
+                }
                 beginPath();
                 rect(-half, -half, 2 * half, 2 * half);
                 fillPaint(imagePattern(-half, -half, 2 * half, 2 * half, 0.0f, *pointer, 1.0f));
@@ -5932,8 +5905,8 @@ private:
             if (sprites != nullptr)
             {
                 drawPointer(n);
-                if (sprites->dots > 0.0f && kr >= 8.0f)
-                    drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, rgbColor(pedalLed(*sprites)), led == Led::On);
+                if (sprites->dots > 0.0f && !moon && kr >= (ampLit ? 5.0f : 8.0f))
+                    drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, accent, led == Led::On);
             }
             else
                 drawFaceKnob(cx, cy, kr, n, face->rim);
@@ -5968,7 +5941,7 @@ private:
                     fontSize(11.0f);
                     Rectangle<float> bounds;
                     const float tw = textBounds(0, 0, value.c_str(), nullptr, bounds) + 12.0f;
-                    const float ty = cy + kr * 1.6f + 4.0f;
+                    const float ty = moon ? cy + kr * 0.5f : cy + kr * 1.6f + 4.0f;
                     beginPath();
                     roundedRect(cx - tw / 2, ty, tw, 18.0f, 4.0f);
                     fillColor(theme::popupFill);
@@ -6023,7 +5996,7 @@ private:
         // dim LEDs in the caps, in the pedal's LED colour (owner, 2026-12-11: so where they are shows at a glance),
         // and their light down the slot below them; dimmer while the block is bypassed
         const bool glows = sprites != nullptr && sprites->led != 0;
-        const Color glowColor = glows ? rgbColor(pedalLed(*sprites)) : Color(0, 0, 0);
+        const Color glowColor = glows ? rgbColor(sprites->led) : Color(0, 0, 0);
         const float glowLevel = led == Led::On ? 1.0f : 0.35f;
         const std::vector<int> params = genericFaceParams(type, face.sliders.size());
         const float pitch = face.sliders.size() > 1
@@ -7382,12 +7355,12 @@ private:
         case Hit::CabImage:
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size()) && isNamAmp(fChain.blocks[hit.index]))
                 return { "Amp Image",
-                         "The amp shown for this NAM model. Each model gets one of the built-in amps from its file's "
-                         "content: a half stack (a head on its cab) for a model of an amp with its cab or a combo, "
-                         "else a head that suits the style its name suggests (clean, jazz, crunch, lead, or very heavy "
-                         "for the strangest heads). The head's knobs turn the block's Input, Bass, Middle, Treble and "
-                         "Output, and its power switch turns the block on or off. Right-click it (or use Image…) to "
-                         "pick another head or half stack, or one of your own images: a built-in pick follows the "
+                         "The amp shown for this NAM model, picked from its file's name: the captures of one amp's channels "
+                         "all show the same amp, as a head, or as a half stack or combo for a model that includes its cab. "
+                         "Its channel light takes the colour in the file's name (green, red, amber, blue...), or else suits "
+                         "the sound the name gives: clean green, crunch amber, lead red. The amp's knobs turn the block's "
+                         "Input, Bass, Middle, Treble and Output, and its power button turns the block on or off. Right-click "
+                         "it (or use Image…) to pick another amp, or one of your own images: a built-in pick follows the "
                          "file into every chain and preset, until you pick again or reset it to the default." };
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size()) && isNamPedal(fChain.blocks[hit.index]))
                 return { "Pedal Image",
@@ -11385,7 +11358,8 @@ private:
             if (img)
                 drawBlockImage(*img, row.type, -1, r.x + 8.0f, r.y + 4.0f, thumbW, r.h - 8.0f, 3.0f, false, listLed(*img),
                                -1, row.entry != nullptr ? fileStem(row.entry->path)
-                                   : row.type != nullptr ? std::string(row.type->displayName) : std::string());
+                                   : row.type != nullptr ? std::string(row.type->displayName) : std::string(),
+                               row.entry != nullptr ? row.entry->path : std::string());
             else
                 drawBlockArt(row.type, r.x + 8.0f, r.y + 6.0f, thumbW, r.h - 12.0f, false,
                              row.entry ? row.entry->path : std::string());
@@ -11888,7 +11862,7 @@ private:
                 name = "Stock";
                 if (NanoImage* img = stockImage(*block, true))
                     drawBlockImage(*img, type, -1, thumb.x, thumb.y, thumb.w, thumb.h, 3.0f, false, listLed(*img), -1,
-                                   imageTitle(*block));
+                                   imageTitle(*block), block->config.value("path", std::string()));
                 else
                     drawBlockArt(type, thumb.x, thumb.y + 10.0f, thumb.w, thumb.h - 20.0f, false, fileLookKey(*block));
             }
@@ -11985,110 +11959,32 @@ private:
                                   : pedal ? pedalImageFor(fCabHash, fCabPath) : cabImageFor(fCabHash, fCabPath);
         const std::string fallback = amp ? defaultAmpImageFor(fCabHash, fCabPath, fCabStack)
                                    : pedal ? defaultPedalImageFor(fCabHash, fCabPath)
-                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids,
-                                                             makerOfPath(fCabPath), gearMaker);
+                                           : defaultCabImage(cabKey(fCabHash, fCabPath), stem, ids);
         const bool typePedal = isTypePickKey(fCabHash); // a pedal block type's rendered pedal
         // the sections: a cab size each; for pedals one without a heading; for amps the heads and the half stacks,
         // the kind the model shows by default first, each with a heading
         std::vector<std::vector<std::string>> sizes;
         if (amp)
         {
-            // the heads, and the amps with their speakers (half stacks and combos) first for an amp with its cab; the
-            // lineup's then the Darksun ones
-            const auto withCabs = [&] {
-                sizes.push_back(cabImagesOfSize(ids, "hstack"));
-                sizes.push_back(cabImagesOfSize(ids, "combo"));
-                sizes.push_back(cabImagesOfSize(ids, "dsstack"));
-                sizes.push_back(cabImagesOfSize(ids, "dscombo"));
-            };
+            // the heads, and the amps with their speakers first for an amp with its cab
             if (fCabStack)
-                withCabs();
-            sizes.push_back(cabImagesOfSize(ids, "head"));
-            sizes.push_back(cabImagesOfSize(ids, "darksun"));
-            if (!fCabStack)
-                withCabs();
-            sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
-                        sizes.end());
+                sizes = { imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lhead") };
+            else
+                sizes = { imagesOfKind(ids, "lhead"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lstack") };
         }
         else if (pedal)
         {
             // the alien pedals: the block types' then the generic ones
-            sizes.push_back(cabImagesOfSize(ids, "apedal"));
-            sizes.push_back(cabImagesOfSize(ids, "pedal"));
+            sizes.push_back(imagesOfKind(ids, "apedal"));
+            sizes.push_back(imagesOfKind(ids, "pedal"));
             sizes.erase(std::remove_if(sizes.begin(), sizes.end(), [](const auto& s) { return s.empty(); }),
                         sizes.end());
         }
         const std::vector<std::string> cabSizeNames = pedal ? std::vector<std::string>() : cabSizes();
         const size_t bassSizes = bassCabSizes();
         for (const std::string& size : cabSizeNames)
-            sizes.push_back(cabImagesOfSize(ids, size));
+            sizes.push_back(imagesOfKind(ids, size));
         const auto open = [&](size_t i) { return pedal || fCabOpen[i]; };
-        // each section's images by maker, in name order (the rendered gear; owner, 2026-12-10), with a small heading
-        // over each where a section has several; the photos have no maker
-        struct MakerGroup {
-            std::string maker;
-            std::vector<std::string> ids;
-        };
-        std::vector<std::vector<MakerGroup>> groups(sizes.size());
-        for (size_t i = 0; i < sizes.size(); ++i)
-        {
-            for (const std::string& id : sizes[i])
-            {
-                const char* maker = pedal ? nullptr : gearMaker(id.c_str());   // pedals: the spares have makers
-                const std::string name = maker != nullptr ? maker : "";
-                auto it = std::find_if(groups[i].begin(), groups[i].end(),
-                                       [&](const MakerGroup& g) { return g.maker == name; });
-                if (it == groups[i].end())
-                    it = groups[i].insert(groups[i].end(), MakerGroup { name, {} });
-                it->ids.push_back(id);
-            }
-            std::stable_sort(groups[i].begin(), groups[i].end(),
-                             [](const MakerGroup& a, const MakerGroup& b) { return a.maker < b.maker; });
-        }
-        constexpr float makerH = 22.0f;
-        const auto makerHeads = [&](size_t i) { return groups[i].size() > 1; };
-        // a section's tiles packed into rows: a maker's tiles together, several makers to a row where they fit, each
-        // named over its first tile
-        struct Placed {
-            const std::string* id;
-            int col, row;
-        };
-        struct Named {
-            const char* maker;
-            int col, row, span;
-        };
-        struct Packed {
-            std::vector<Placed> tiles;
-            std::vector<Named> names;
-            int rows = 0;
-        };
-        const auto pack = [&](size_t i, int cols) {
-            Packed p;
-            int col = 0, row = 0;
-            for (const MakerGroup& g : groups[i])
-            {
-                const int n = static_cast<int>(g.ids.size());
-                if (col > 0 && col + std::min(n, cols) > cols)
-                {
-                    col = 0;
-                    ++row;
-                }
-                if (makerHeads(i))
-                    p.names.push_back({ g.maker.empty() ? "Others" : g.maker.c_str(), col, row, std::min(n, cols - col) });
-                for (const std::string& id : g.ids)
-                {
-                    if (col >= cols)
-                    {
-                        col = 0;
-                        ++row;
-                    }
-                    p.tiles.push_back({ &id, col, row });
-                    ++col;
-                }
-            }
-            p.rows = sizes[i].empty() ? 0 : row + 1;
-            return p;
-        };
         // opened for a block: the user's own images first, then an Add Image… tile (owner, 2026-10-31: one chooser)
         const BlockState* block = imagesBlock();
         const bool own = block != nullptr && !block->image.empty()
@@ -12106,11 +12002,11 @@ private:
         const float tile = amp ? 160.0f : 124.0f; // the heads are wide (and the user's images take their shape)
         const float tileH = amp ? tile * 0.62f : tile;
         // a section's built-in tiles: the half stacks are tall
-        const auto sectionKind = [&](size_t i) { return sizes[i].empty() ? std::string_view() : cabImageSize(sizes[i][0]); };
+        const auto sectionKind = [&](size_t i) { return sizes[i].empty() ? std::string_view() : imageKind(sizes[i][0]); };
         const auto isStacks = [&](size_t i) {
-            return amp && (sectionKind(i) == "stack" || sectionKind(i) == "dsstack" || sectionKind(i) == "hstack");
+            return amp && sectionKind(i) == "lstack";
         };
-        const auto isCombos = [&](size_t i) { return amp && (sectionKind(i) == "dscombo" || sectionKind(i) == "combo"); };
+        const auto isCombos = [&](size_t i) { return amp && sectionKind(i) == "lcombo"; };
         const auto tileWOf = [&](size_t i) { return isStacks(i) ? 104.0f : tile; };
         const auto tileHOf = [&](size_t i) {
             return isStacks(i) ? 104.0f * 1.555f : isCombos(i) ? tile * 0.82f : amp ? tile * 0.62f : tile;
@@ -12132,7 +12028,7 @@ private:
                 total += amp ? groupH : pedal ? 0.0f : sectionH;
                 const int c = columnsFor(width, tileWOf(i));
                 if (open(i) && !sizes[i].empty())
-                    total += pack(i, c).rows * ((makerHeads(i) ? makerH : 0.0f) + tileHOf(i) + gap) + gap;
+                    total += ((sizes[i].size() + c - 1) / c) * (tileHOf(i) + gap) + gap;
             }
             return total;
         };
@@ -12251,12 +12147,7 @@ private:
             {
                 if (visible(ry, groupH))
                     label(listX + 4.0f, ry + groupH - 10.0f,
-                          sectionKind(i) == "dsstack"   ? "Darksun half stacks"
-                          : sectionKind(i) == "dscombo" ? "Darksun combos"
-                          : sectionKind(i) == "combo"   ? "Combos"
-                          : sectionKind(i) == "stack" || sectionKind(i) == "hstack" ? "Half stacks"
-                          : sectionKind(i) == "darksun" ? "Darksun heads"
-                                                        : "Heads",
+                          isCombos(i) ? "Combos" : isStacks(i) ? "Half stacks" : "Heads",
                           theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 ry += groupH;
             }
@@ -12292,8 +12183,8 @@ private:
                 fillColor(hover ? theme::accent : theme::textDim);
                 fill();
                 const std::string& size = cabSizeNames[i];
-                const std::string name = (size[0] == 'r' ? size.substr(1) : size) + "\"";
-                const bool holdsCurrent = !own && !showsSidecar && cabImageSize(current) == size;
+                const std::string name = size.substr(1) + "\"";
+                const bool holdsCurrent = !own && !showsSidecar && imageKind(current) == size;
                 label(heading.x + 34.0f, ay, name.c_str(), holdsCurrent ? theme::accent : theme::text, 14.0f,
                       ALIGN_LEFT | ALIGN_MIDDLE);
                 char count[32];
@@ -12306,26 +12197,14 @@ private:
             if (!open(i) || sizes[i].empty())
                 continue;
 
-            // its cabs, by maker: the IR's current one outlined, the default one labelled
-            const Packed packed = pack(i, cols);
-            const float headH = makerHeads(i) ? makerH : 0.0f, rowH = headH + tileHi + gap;
-            for (const Named& name : packed.names)
+            // its images: the file's current one outlined, the default one labelled
             {
-                const float ny = ry + name.row * rowH;
-                if (!visible(ny, makerH))
-                    continue;
-                fontSize(11.0f);
-                const std::string text = fitText(name.maker, name.span * (tileW + gap) - gap - 4.0f);
-                label(listX + name.col * (tileW + gap) + 4.0f, ny + makerH - 8.0f, text.c_str(), theme::textDim, 11.0f,
-                      ALIGN_LEFT | ALIGN_MIDDLE);
-            }
-            {
-                for (const Placed& tilePos : packed.tiles)
+                for (size_t k = 0; k < sizes[i].size(); ++k)
                 {
-                    const Rect r { listX + tilePos.col * (tileW + gap), ry + tilePos.row * rowH + headH, tileW, tileHi };
+                    const Rect r { listX + (k % cols) * (tileW + gap), ry + (k / cols) * (tileHi + gap), tileW, tileHi };
                     if (!visible(r.y, r.h))
                         continue;
-                    const std::string& id = *tilePos.id;
+                    const std::string& id = sizes[i][k];
                     const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
                     surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
                     // the amps and pedals with their knobs at the NAM block's defaults (a rendered one's pointers)
@@ -12335,7 +12214,7 @@ private:
                                        : pedal                       ? &kNamBlockDescriptor
                                                                      : &kIrBlockDescriptor,
                                        -1, r.x + 6.0f,
-                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false, listLed(*img));
+                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false, listLed(*img), -1, {}, fCabPath);
                     if (id == current && !own && !showsSidecar)
                     {
                         beginPath();
@@ -12358,7 +12237,7 @@ private:
                     fHits.push_back({ clipped(r), Hit::CabChoose, index });
                 }
             }
-            ry += packed.rows * rowH + gap;
+            ry += ((sizes[i].size() + cols - 1) / cols) * (tileHi + gap) + gap;
         }
         restore();
 
@@ -12372,8 +12251,8 @@ private:
               own ? "This block shows one of your images, as it is: no knobs, power light or footswitch on it."
               : showsSidecar ? "This block shows the image next to its file, as it is: no knobs, power light or footswitch."
               : amp ? (picked ? "You picked this model's amp. It follows the file into every chain and preset."
-                       : fCabStack ? "This model includes its cab, so it shows a half stack or combo, picked from the file's content."
-                                   : "This model shows its default head, picked from the file's content and name.")
+                       : fCabStack ? "This model includes its cab, so it shows a half stack or combo, picked from the file's name."
+                                   : "This model shows its default head, picked from the file's name.")
               : typePedal ? (picked ? "You picked this pedal's look. Every block of its kind shows it."
                                   : "This pedal shows its own look. Pick another for every block of its kind.")
               : pedal ? (picked ? "You picked this capture's pedal. It follows the file into every chain and preset."
@@ -14249,7 +14128,7 @@ private:
     std::string fCabPath;
     Dialog fCabReturn = Dialog::None;
     float fCabReturnScroll = 0.0f;
-    std::array<bool, kRenderedCabSizes.size()> fCabOpen {};
+    std::array<bool, kCabSizes.size()> fCabOpen {};
     // Add Block's live preview (previewBlock())
     bool fPreviewing = false;      // a picked block is in the chain, to be kept or taken out
     ChainState fPreviewBase;       // the chain before it

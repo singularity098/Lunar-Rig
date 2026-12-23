@@ -293,8 +293,8 @@ if(APPLE)
   list(APPEND LUNAR_RIG_FORMATS au)
 endif()
 
-# The built-in speaker cabinet images for IR blocks: resources/cabs/ (made by tools/prepare_cab_images.py and
-# tools/blender/render_lineup.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
+# The built-in speaker cabinet images for IR blocks: resources/cabs/ (made by
+# tools/blender/gear_space.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
 # are committed
 file(GLOB LUNAR_RIG_CAB_IMAGES CONFIGURE_DEPENDS resources/cabs/*.webp resources/cabs/thumbs/*.webp)
 set(LUNAR_RIG_CAB_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/CabImages.cpp)
@@ -316,7 +316,7 @@ add_custom_command(
   DEPENDS ${LUNAR_RIG_PEDAL_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the generic pedal images"
   VERBATIM)
-# The built-in amp head images for NAM amp models: resources/amps/ (made by tools/prepare_amp_images.py), the same way
+# The built-in amp images for NAM amp models: resources/amps/ (made by tools/blender/gear_space.py), the same way
 file(GLOB LUNAR_RIG_AMP_IMAGES CONFIGURE_DEPENDS resources/amps/*.webp resources/amps/thumbs/*.webp)
 set(LUNAR_RIG_AMP_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpImages.cpp)
 add_custom_command(
@@ -324,10 +324,10 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/amps -DOUT=${LUNAR_RIG_AMP_IMAGES_CPP}
           -DKIND=Amp -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   DEPENDS ${LUNAR_RIG_AMP_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  COMMENT "Embedding the amp head images"
+  COMMENT "Embedding the amp images"
   VERBATIM)
-# The rendered heads' pointers and lit lamps: resources/amps/parts/ (tools/blender/render_amp.py --install),
-# and the rendered pedals' pointers and lights (decal_pedals.py)
+# The rendered amps' pointers and lights: resources/amps/parts/ (tools/blender/gear_space.py), and the rendered pedals'
+# (decal_pedals.py)
 file(GLOB LUNAR_RIG_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp resources/amps/parts/thumbs/*.webp)
 set(LUNAR_RIG_AMP_PART_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpPartImages.cpp)
 add_custom_command(
@@ -335,7 +335,7 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/amps/parts
           -DOUT=${LUNAR_RIG_AMP_PART_IMAGES_CPP} -DKIND=AmpPart -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   DEPENDS ${LUNAR_RIG_AMP_PART_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
-  COMMENT "Embedding the rendered amp heads' parts"
+  COMMENT "Embedding the rendered amps' and pedals' parts"
   VERBATIM)
 
 # The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"

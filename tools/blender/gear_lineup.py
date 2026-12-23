@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The amps and cabinets (owner, 2026-12-22: "a black/dark/charcoal aesthetic with some highlight colors"): every head,
+"""History since 2026-12-23: gear_space.py makes the plugin's amps and cabinets now (Architecture decisions log 63), with this
+file's coverings and cloths (SKINS, CLOTHS). What follows is as it was.
+
+The amps and cabinets (owner, 2026-12-22: "a black/dark/charcoal aesthetic with some highlight colors"): every head,
 combo, half stack and cabinet the plugin shows, built from gear_studio.py's parts.
 
     python3 tools/blender/gear_lineup.py render OUTDIR [--only ID ...] [--samples N] [--preview] [--skip-done] [--shard K/N]
@@ -618,6 +621,7 @@ def main():
             if some: sheet(some, out, os.path.join(out, f"sheet-{kind}.jpg"), min(n, len(some)), cell)
         return
     if args.action == "install":
+        sys.exit("gear_lineup.py: history; gear_space.py makes and installs the plugin's amps and cabinets (2026-12-23)")
         import render_lineup as rl
         infos = []
         for m in ids:

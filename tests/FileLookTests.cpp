@@ -4,7 +4,6 @@
 #include <doctest/doctest.h>
 
 #include "ui/FileLooks.hpp"
-#include "ui/PedalFaces.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -132,12 +131,12 @@ std::vector<std::string> cabIds()
 
 TEST_CASE("cab image ids: sizes, and in their numbers' order")
 {
-    CHECK(cabImageSize("4x12-3") == "4x12");
-    CHECK(cabImageSize("1x10-12") == "1x10");
-    CHECK(cabImageSize("nothing") == "");
+    CHECK(imageKind("4x12-3") == "4x12");
+    CHECK(imageKind("1x10-12") == "1x10");
+    CHECK(imageKind("nothing") == "");
     const std::vector<std::string> ids { "4x12-10", "2x12-1", "4x12-2", "4x12-1" };
-    CHECK(cabImagesOfSize(ids, "4x12") == std::vector<std::string> { "4x12-1", "4x12-2", "4x12-10" });
-    CHECK(cabImagesOfSize(ids, "1x10").empty());
+    CHECK(imagesOfKind(ids, "4x12") == std::vector<std::string> { "4x12-1", "4x12-2", "4x12-10" });
+    CHECK(imagesOfKind(ids, "1x10").empty());
 
 }
 
@@ -145,22 +144,22 @@ TEST_CASE("the rendered cabinets: every image a size, numbered 1, 2, 3...")
 {
     std::vector<std::string> all = cabIds();
     size_t count = 0;
-    for (const char* size : kRenderedCabSizes)
+    for (const char* size : kCabSizes)
     {
-        const std::vector<std::string> sized = cabImagesOfSize(all, std::string("r") + size);
+        const std::vector<std::string> sized = imagesOfKind(all, std::string("l") + size);
         for (size_t i = 0; i < sized.size(); ++i)
-            CHECK(sized[i] == "r" + std::string(size) + "-" + std::to_string(i + 1));
+            CHECK(sized[i] == "l" + std::string(size) + "-" + std::to_string(i + 1));
         count += sized.size();
     }
     CHECK(count == all.size());
-    REQUIRE_FALSE(cabImagesOfSize(all, "r4x12").empty());
+    REQUIRE_FALSE(imagesOfKind(all, "l4x12").empty());
     // a 4x12 for most IRs, the size its name gives for the rest
     for (int i = 0; i < 500; ++i)
     {
         const std::string key = "hash " + std::to_string(i);
-        CHECK(cabImageSize(defaultCabImage(key, "Some IR", cabIds())) == "r4x12");
-        if (!cabImagesOfSize(all, "r8x10").empty())
-            CHECK(cabImageSize(defaultCabImage(key, "SVT 8x10", cabIds())) == "r8x10");
+        CHECK(imageKind(defaultCabImage(key, "Some IR", cabIds())) == "l4x12");
+        if (!imagesOfKind(all, "l8x10").empty())
+            CHECK(imageKind(defaultCabImage(key, "SVT 8x10", cabIds())) == "l8x10");
     }
 }
 
@@ -182,26 +181,26 @@ TEST_CASE("each IR gets a 4x12 cab image from its hash, or one of the size its n
     const std::vector<std::string> ids = cabIds();
     REQUIRE_FALSE(ids.empty());
     CHECK(defaultCabImage("", "", {}).empty());
-    CHECK(defaultCabImage("", "", ids) == "r4x12-1"); // no file
+    CHECK(defaultCabImage("", "", ids) == "l4x12-1"); // no file
 
     // the same file always gets the same cab
     const std::string hash = "00112233445566778899aabbccddeeff";
     CHECK(defaultCabImage(hash, "Room", ids) == defaultCabImage(hash, "Room", ids));
 
     // spread over every 4x12; a size in the name keeps it to that size
-    const std::vector<std::string> fours = cabImagesOfSize(ids, "r4x12");
+    const std::vector<std::string> fours = imagesOfKind(ids, "l4x12");
     REQUIRE_FALSE(fours.empty());
     std::map<std::string, int> uses;
     for (int i = 0; i < 4000; ++i)
     {
         const std::string key = "hash " + std::to_string(i);
         ++uses[defaultCabImage(key, "Some IR", ids)];
-        CHECK(cabImageSize(defaultCabImage(key, "Some 2x10 IR", ids)) == "r2x10");
+        CHECK(imageKind(defaultCabImage(key, "Some 2x10 IR", ids)) == "l2x10");
     }
     CHECK(uses.size() == fours.size());
     for (const auto& [id, n] : uses)
     {
-        CHECK(cabImageSize(id) == "r4x12");
+        CHECK(imageKind(id) == "l4x12");
         CHECK(n > 4000 / static_cast<int>(fours.size()) / 3);
     }
 }
@@ -242,84 +241,12 @@ TEST_CASE("a NAM file's name says whether it's a combo")
     CHECK_FALSE(comboInName("Twinkle")); // not inside a longer word
 }
 
-TEST_CASE("a NAM file's name suggests its amp style")
-{
-    CHECK(ampStyleInName("Fender Twin Clean") == kAmpClean);
-    CHECK(ampStyleInName("JC-120 jazz warm") == kAmpJazz);
-    CHECK(ampStyleInName("JCM800") == kAmpHighGain);
-    CHECK(ampStyleInName("Roland JC 120") == kAmpJazz);
-    CHECK(ampStyleInName("Plexi Crunch") == kAmpCrunch);
-    CHECK(ampStyleInName("AC30 edge of breakup") == kAmpCrunch);
-    CHECK(ampStyleInName("JCM800 Lead") == kAmpHighGain);
-    CHECK(ampStyleInName("5150 Djent Chug") == kAmpExtreme);
-    CHECK(ampStyleInName("Recto Modern Clean") == kAmpClean); // a heavy amp's clean channel is clean
-    CHECK(ampStyleInName("Some Amp Gain 2") == kAmpClean);
-    CHECK(ampStyleInName("Some Amp G10") == kAmpExtreme);
-    CHECK(ampStyleInName("Some Amp gain_7") == kAmpHighGain);
-    CHECK(ampStyleInName("My Amp") == 0u);
-    CHECK(ampStyleInName("Pleads") == 0u); // not inside a longer word
-}
-
-TEST_CASE("each NAM amp gets a rendered Darksun head from its hash, matching the style its name suggests")
-{
-    std::vector<std::string> all, heads;
-    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_AMP_IMAGES))
-        if (entry.path().extension() == ".webp")
-            all.push_back(entry.path().stem().string());
-    for (const std::string& id : all)
-        if (id.starts_with("darksun-") || id.starts_with("head-"))
-            heads.push_back(id);
-    REQUIRE(heads.size() >= 6);
-    CHECK(defaultAmpImage("", "x", all) == "darksun-1");
-    for (const std::string& id : heads)
-        CHECK(ampImageStyle(id) != 0u);
-    std::map<std::string, int> uses;
-    for (int i = 0; i < 2000; ++i)
-    {
-        const std::string key = "hash " + std::to_string(i);
-        const std::string id = defaultAmpImage(key, "My Amp", all);
-        CHECK((id.starts_with("darksun-") || id.starts_with("head-"))); // never an old photo or a half stack
-        ++uses[id];
-        CHECK((ampImageStyle(defaultAmpImage(key, "Brutal Djent", all)) & kAmpExtreme) != 0u);
-        CHECK((ampImageStyle(defaultAmpImage(key, "Twin Clean", all)) & kAmpClean) != 0u);
-        CHECK((ampImageStyle(defaultAmpImage(key, "Jazz", all)) & kAmpJazz) != 0u);
-    }
-    CHECK(uses.size() == heads.size());
-}
-
-TEST_CASE("with rendered ones, an amp with its cab gets a rendered half stack, or a combo when its name says so")
-{
-    std::vector<std::string> all;
-    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_AMP_IMAGES))
-        if (entry.path().extension() == ".webp")
-            all.push_back(entry.path().stem().string());
-    REQUIRE(std::count_if(all.begin(), all.end(), [](const std::string& id) { return id.starts_with("dsstack-"); })
-            >= 6);
-    REQUIRE(std::count_if(all.begin(), all.end(), [](const std::string& id) { return id.starts_with("dscombo-"); })
-            >= 6);
-    CHECK(defaultStackImage("", all) == "dsstack-1");
-    CHECK(defaultStackImage("", all, "Deluxe Reverb") == "dscombo-1");
-    std::map<std::string, int> stacks, combos;
-    for (int i = 0; i < 2000; ++i)
-    {
-        ++stacks[defaultStackImage("hash " + std::to_string(i), all, "JCM800 Lead")];
-        ++combos[defaultStackImage("hash " + std::to_string(i), all, "AC30 Top Boost")];
-    }
-    for (const auto& [id, n] : stacks)
-        CHECK((id.starts_with("dsstack-") || id.starts_with("hstack-")));
-    for (const auto& [id, n] : combos)
-        CHECK((id.starts_with("dscombo-") || id.starts_with("combo-")));
-    CHECK(defaultStackImage("", { "head-1", "darksun-2" }).empty());
-    CHECK(stacks.size() >= 6);
-    CHECK(combos.size() >= 6);
-}
-
 namespace {
 
-std::vector<std::string> imageIdsIn(const char* dir)
+std::vector<std::string> ampIds()
 {
     std::vector<std::string> ids;
-    for (const auto& entry : std::filesystem::directory_iterator(dir))
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_AMP_IMAGES))
         if (entry.path().extension() == ".webp")
             ids.push_back(entry.path().stem().string());
     return ids;
@@ -327,84 +254,95 @@ std::vector<std::string> imageIdsIn(const char* dir)
 
 } // namespace
 
-TEST_CASE("the maker a NAM model's or IR's path names, by a real brand or model")
+TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered alike")
 {
-    CHECK(makerInPath("/x/Marshall JCM800 Lead.nam") == "Monarch");
-    CHECK(makerInPath("~/NAM/Amps/JCM800_2203_Crunch.nam") == "Monarch");
-    CHECK(makerInPath("~/NAM/Mesa Boogie/Lead Channel.nam") == "Ironclad");   // a folder
-    CHECK(makerInPath("~/NAM/Mesa Boogie/Marshall JVM OD1.nam") == "Monarch");   // the file name before its folders
-    CHECK(makerInPath("~/NAM/Recto Modern G7.nam") == "Ironclad");
-    CHECK(makerInPath("~/NAM/EVH 5150 III Red.nam") == "Rift");                 // the model before "5150"
-    CHECK(makerInPath("~/NAM/5150 Lead.nam") == "Talon");
-    CHECK(makerInPath("~/NAM/6505+ Rhythm.nam") == "Talon");
-    CHECK(makerInPath("~/NAM/Marshall Guv'nor.nam") == "Monarch");              // a pedal by a maker with amps
-    // pedal makers have no gear of ours (owner, 2026-12-10: alien pedals only), so they name none, and don't hide
-    // an amp named after them
-    CHECK(makerInPath("~/NAM/Boss HM-2 Full.nam").empty());
-    CHECK(makerInPath("~/NAM/Pedals/TS9 Tight.nam").empty());
-    CHECK(makerInPath("~/NAM/TS9 into 5150.nam") == "Talon");
-    CHECK(makerInPath("~/IRs/Ampeg SVT 8x10 SM57.wav") == "Bastion");
-    CHECK(makerInPath("~/IRs/Vox AC30 2x12.wav") == "Lyra");
-    CHECK(makerInPath("~/IRs/Fender Twin Reverb.wav") == "Ventura");
-    CHECK(makerInPath("~/NAM/Blackstar HT-5.nam") == "Darksun");
-    CHECK(makerInPath("~/NAM/Darkglass B7K.nam") == "Abyssal");
-    CHECK(makerInPath("~/NAM/Engl Powerball.nam") == "Stahl");
-    CHECK(makerInPath("~/NAM/Diezel VH4 Ch3.nam") == "Falke");
-    CHECK(makerInPath("~/NAM/Soldano SLO-100.nam") == "Aurum");
-    CHECK(makerInPath("~/NAM/Packs.zip!/Orange Rockerverb/Dirty.nam") == "Saffron");   // inside a zip
-    // nothing a maker's: words inside others, the home folder, numbers that go on
-    CHECK(makerInPath("~/NAM/My Amp Clean.nam").empty());
-    CHECK(makerInPath("~/NAM/Ratio Test.nam").empty());
-    CHECK(makerInPath("~/NAM/Slow Blues.nam").empty());
-    CHECK(makerInPath("~/NAM/B150 Heavy.nam").empty());
-    CHECK(makerInPath("~/rat/a/b/c/Lead.nam").empty());              // the file and three folders only
-    CHECK(makerInPath("").empty());
+    const std::vector<std::string> ids = ampIds();
+    const size_t amps = imagesOfKind(ids, "lhead").size();
+    CHECK(amps >= 14);
+    CHECK(ids.size() == 3 * amps); // and nothing else
+    for (const char* kind : { "lhead", "lcombo", "lstack" })
+    {
+        const std::vector<std::string> some = imagesOfKind(ids, kind);
+        REQUIRE(some.size() == amps);
+        for (size_t i = 0; i < amps; ++i)
+            CHECK(some[i] == std::string(kind) + "-" + std::to_string(i + 1));
+    }
 }
 
-TEST_CASE("a NAM model or IR naming a real maker gets one of ours after it, the same one each time")
+TEST_CASE("an amp's channels and settings are the same amp")
 {
-    const std::vector<std::string> amps = imageIdsIn(LUNAR_RIG_AMP_IMAGES);
-    const std::vector<std::string> cabs = imageIdsIn(LUNAR_RIG_CAB_IMAGES);
-    const std::vector<std::string> pedals = imageIdsIn(LUNAR_RIG_PEDAL_IMAGES);
-    const auto makerOf = [](const std::string& id) {
-        const char* maker = gearMaker(id.c_str());
-        return std::string(maker != nullptr ? maker : "");
-    };
-    for (int i = 0; i < 200; ++i)
+    // by the model the path names, however it's written
+    for (const char* path : { "~/NAM/JCM800 Green.nam", "~/NAM/JCM800 Red Lead G9.nam", "~/NAM/Marshall jcm-800 2203.nam",
+                              "~/NAM/Marshall JCM_800/Clean.nam", "~/NAM/Packs.zip!/JCM800/Crunch.nam" })
     {
-        const std::string key = "hash " + std::to_string(i);
-        // heads: the maker before the style
-        CHECK(makerOf(defaultAmpImage(key, "JCM800 Clean", amps, "Monarch", gearMaker)) == "Monarch");
-        CHECK(makerOf(defaultAmpImage(key, "Lead", amps, "Darksun", gearMaker)) == "Darksun");
-        // half stacks, and combos for a combo; a maker without combos gives its half stack
-        CHECK(makerOf(defaultStackImage(key, amps, "Lead", "Ironclad", gearMaker)) == "Ironclad");
-        const std::string vox = defaultStackImage(key, amps, "AC30 Top Boost", "Lyra", gearMaker);
-        CHECK(makerOf(vox) == "Lyra");
-        CHECK(cabImageSize(vox) == "combo");
-        CHECK(makerOf(defaultStackImage(key, amps, "Combo", "Aurum", gearMaker)) == "Aurum");
-        // cabinets of that maker, of the size the name gives if it has one
-        const std::string svt = defaultCabImage(key, "SVT 8x10", cabs, "Bastion", gearMaker);
-        CHECK(makerOf(svt) == "Bastion");
-        // the same file, the same image
-        CHECK(defaultAmpImage(key, "Lead", amps, "Monarch", gearMaker)
-              == defaultAmpImage(key, "Lead", amps, "Monarch", gearMaker));
-        // a maker with none of that kind changes nothing
-        CHECK(defaultAmpImage(key, "Lead", amps, "Sora", gearMaker)
-              == defaultAmpImage(key, "Lead", amps));
-        CHECK(defaultCabImage(key, "Cab", cabs, "Nobody", gearMaker) == defaultCabImage(key, "Cab", cabs));
+        CAPTURE(std::string(path));
+        CHECK(ampKeyOf(path, "hash") == "jcm800");
     }
-    // every maker the names give is one of ours that has gear (heads, combos, cabinets or half stacks)
-    std::set<std::string> ours;
-    for (const auto* ids : { &amps, &cabs, &pedals })
-        for (const std::string& id : *ids)
-            if (const char* maker = gearMaker(id.c_str()))
-                ours.insert(maker);
-    for (const char* name : { "Marshall", "Orange", "Peavey", "EVH", "Mesa", "Engl", "Diezel", "Soldano", "Bogner",
-                              "Friedman", "Randall", "Hiwatt", "Dumble", "Two-Rock", "Fender", "Laney", "Ampeg",
-                              "Gallien", "Vox", "Roland", "Darkglass", "Blackstar", "Guv'nor", "B7K" })
+    CHECK(ampKeyOf("~/NAM/EVH 5150 III Blue.nam", "h") == "5150iii");
+    CHECK(ampKeyOf("~/NAM/5150 Lead.nam", "h") == "5150");
+    CHECK(ampKeyOf("~/NAM/Vox AC30 Top Boost.nam", "h") == ampKeyOf("~/NAM/ac 30 clean.nam", "h"));
+    CHECK(ampKeyOf("~/NAM/Slow Blues.nam", "h") != "slo"); // not inside a longer word
+    // by the name without what says which channel it is
+    CHECK(ampKeyOf("~/NAM/Kraken V4 Green.nam", "1") == ampKeyOf("~/NAM/Kraken V4 Red Channel G10.nam", "2"));
+    CHECK(ampKeyOf("~/NAM/Kraken Clean.nam", "1") != ampKeyOf("~/NAM/Hydra Clean.nam", "1"));
+    // by its folder when that's all the name says; the file itself when nothing does
+    CHECK(ampKeyOf("~/NAM/Kraken/Clean.nam", "1") == ampKeyOf("~/NAM/Kraken/Red 2.nam", "2"));
+    CHECK(ampKeyOf("~/NAM/Clean.nam", "1") == "1");
+    CHECK(ampKeyOf("~/NAM/Amp 1.nam", "1") == "1");
+    CHECK(ampKeyOf("", "1") == "1");
+
+    const std::vector<std::string> ids = ampIds();
+    CHECK(defaultAmpImage(ampKeyOf("~/NAM/JCM800 Green.nam", "1"), ids) == defaultAmpImage(ampKeyOf("~/NAM/JCM800 Red.nam", "2"), ids));
+}
+
+TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the same amp, spread over all of them")
+{
+    std::vector<std::string> ids = ampIds();
+    const size_t amps = imagesOfKind(ids, "lhead").size();
+    CHECK(defaultAmpImage("", ids) == "lhead-1");
+    CHECK(defaultStackImage("", ids) == "lstack-1");
+    CHECK(defaultStackImage("", ids, "Deluxe Reverb") == "lcombo-1");
+    CHECK(defaultAmpImage("x", {}).empty());
+    CHECK(defaultStackImage("x", { "lhead-1" }).empty());
+    CHECK(defaultStackImage("x", { "lstack-1" }, "My Combo") == "lstack-1");
+    std::vector<std::string> reversed(ids.rbegin(), ids.rend());
+    std::map<std::string, int> uses;
+    for (int i = 0; i < 4000; ++i)
     {
-        CAPTURE(name);
-        const std::string maker(makerInPath(name));
-        CHECK(ours.count(maker) == 1);
+        const std::string key = "amp " + std::to_string(i);
+        const std::string head = defaultAmpImage(key, ids);
+        const std::string number = head.substr(head.find('-'));
+        CHECK(imageKind(head) == "lhead");
+        CHECK(defaultStackImage(key, ids, "Lead") == "lstack" + number);
+        CHECK(defaultStackImage(key, ids, "AC30 Top Boost") == "lcombo" + number);
+        CHECK(defaultAmpImage(key, reversed) == head);
+        ++uses[head];
     }
+    CHECK(uses.size() == amps);
+    for (const auto& [id, n] : uses)
+        CHECK(n > 4000 / static_cast<int>(amps) / 2);
+}
+
+TEST_CASE("an amp's channel LED: the colour its file names, else by the sound")
+{
+    constexpr unsigned green = 0x30e060, amber = 0xff9c1c, red = 0xff2418, blue = 0x3a86ff;
+    CHECK(ampChannelColour("~/NAM/5150 III Green.nam") == green);
+    CHECK(ampChannelColour("~/NAM/5150_III_RED_lead.nam") == red);
+    CHECK(ampChannelColour("~/NAM/5150 III blue.nam") == blue);
+    CHECK(ampChannelColour("~/NAM/JVM amber crunch.nam") == amber);
+    CHECK(ampChannelColour("~/NAM/JVM Clean Red.nam") == red);     // the colour before the sound
+    CHECK(ampChannelColour("~/NAM/JVM Red/Crunch.nam") == red);    // the folder's colour
+    CHECK(ampChannelColour("~/NAM/JVM Red/Green.nam") == green);   // the file's first
+    CHECK(ampChannelColour("~/NAM/JVM Orange Channel.nam") == amber);
+    // not a channel's colour
+    CHECK(ampChannelColour("~/NAM/Orange Rockerverb Lead.nam") == red); // the maker
+    CHECK(ampChannelColour("~/NAM/AC30 Alnico Blue Lead.nam") == red);  // the speaker
+    CHECK(ampChannelColour("~/NAM/Blues Junior Lead.nam") == red);
+    CHECK(ampChannelColour("~/NAM/Greenback Crunch.nam") == amber);
+    // the sound, and green for a name that says nothing
+    CHECK(ampChannelColour("~/NAM/Recto Clean.nam") == green);
+    CHECK(ampChannelColour("~/NAM/JCM800 Crunch.nam") == amber);
+    CHECK(ampChannelColour("~/NAM/SLO Lead.nam") == red);
+    CHECK(ampChannelColour("~/NAM/My Amp.nam") == green);
+    CHECK(ampChannelColour("") == green);
 }

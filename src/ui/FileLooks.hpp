@@ -48,43 +48,28 @@ struct CabLook {
 AmpLook ampLook(std::string_view key);
 CabLook cabLook(std::string_view key);
 
-// The built-in images (BlockImages.hpp; owner, 2026-12-10: pedals, real amps and cabinets, nothing else): the
-// pedals rendered by tools/blender/decal_pedals.py ("apedal-<n>", each block type's; "pedal-<n>", the generic ones),
-// and the amps and cabinets rendered after real makers' by gear_lineup.py ("head-<n>", "combo-<n>",
-// "hstack-<n>", "r<size>-<n>", and the Darksun "darksun-<n>", "dscombo-<n>", "dsstack-<n>").
+// The built-in images (BlockImages.hpp): the pedals rendered by tools/blender/decal_pedals.py ("apedal-<n>", each block
+// type's; "pedal-<n>", the generic ones), and the amps and cabinets by gear_space.py (owner, 2026-12-23): amps, each
+// as a head ("lhead-<n>"), a combo ("lcombo-<n>") and on a cabinet ("lstack-<n>"), the same amp under the same number,
+// and cabinets ("l<size>-<n>").
 
-// The rendered cabinets' sizes (ids "r<size>-<n>"), in the picker's order: bass cabs, then guitar cabs
-constexpr std::array<const char*, 9> kRenderedCabSizes { "1x10", "2x10", "4x10", "8x10", "1x15", "2x15",
-                                                         "1x12", "2x12", "4x12" };
-constexpr int kRenderedBassCabSizes = 6;
+// The cabinets' sizes, in the picker's order: bass cabs, then guitar cabs
+constexpr std::array<const char*, 9> kCabSizes { "1x10", "2x10", "4x10", "8x10", "1x15", "2x15", "1x12", "2x12", "4x12" };
+constexpr int kBassCabSizes = 6;
 
-// The size part of a cab image id ("4x12-3" -> "4x12"); "" if it has none
-std::string_view cabImageSize(std::string_view id);
+// The part of an image id before its number ("l4x12-3" -> "l4x12"); "" if it has none
+std::string_view imageKind(std::string_view id);
 
-// The maker a built-in image is by (gearMaker() in PedalFaces.cpp: "Monarch", "Darksun"), or nullptr for one without
-using MakerOf = const char* (*)(const char* id);
+// The ids of one kind from `ids`, in their numbers' order ("l4x12-2" before "l4x12-10")
+std::vector<std::string> imagesOfKind(const std::vector<std::string>& ids, std::string_view kind);
 
-// The maker of ours (tools/blender/gear_amps.py and gear_pedals.py's MAKERS, each after a real one) whose gear a NAM
-// model or IR's path names, by the real brand or model in its file name or nearest folders ("Marshall JCM800 Lead",
-// "Mesa/Recto Modern", "TS9 into 5150", "Ampeg SVT 8x10"): "Monarch", "Ironclad", "Arata", "Bastion"...; "" if it
-// names none. The file name counts before its folders, the nearest folder before the next; within one, a model
-// ("HM-2", "5150 III") before a maker ("Boss", "EVH"). For picking a default image among that maker's (owner,
-// 2026-12-10).
-std::string_view makerInPath(std::string_view path);
-
-// The ids of one size from `ids`, in their numbers' order ("4x12-2" before "4x12-10")
-std::vector<std::string> cabImagesOfSize(const std::vector<std::string>& ids, std::string_view size);
-
-// The cab size a file's name gives, if it's one of kRenderedCabSizes ("Mesa 4X12 V30" -> "4x12"); else ""
+// The cab size a file's name gives, if it's one of kCabSizes ("Mesa 4X12 V30" -> "4x12"); else ""
 std::string_view cabSizeInName(std::string_view name);
 
 // The cab image an IR shows until the user picks another: picked from `ids` by `key` (the IR's content hash), so
 // the same file always gets the same cab; among the cabs of the size its file name gives, if it gives one and there
 // are some, else among the 4x12s. An empty key (no file) gets the first 4x12. "" if `ids` is empty.
-// The rendered cabinets' ids are "r<size>-<n>" ("r4x12-3"), sizes kRenderedCabSizes.
-// With `maker` (makerInPath()) and `makerOf`: among that maker's cabs when it has some (any size; its own size first).
-std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            std::string_view maker = {}, MakerOf makerOf = nullptr);
+std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids);
 
 // The built-in generic pedal images (resources/pedals/, BlockImages.hpp), "pedal-<n>": NAM pedal captures show one
 // until the user picks another, and so do pedals without a photo of their own yet (owner, 2026-10-30). Picked from
@@ -92,42 +77,24 @@ std::string defaultCabImage(std::string_view key, std::string_view fileName, con
 // one; an empty key gets the first. "" if `ids` is empty.
 std::string defaultPedalImage(std::string_view key, const std::vector<std::string>& ids);
 
-// The built-in amp head images (resources/amps/, BlockImages.hpp), "darksun-<n>" and "head-<n>", that NAM amp models show (owner,
-// 2026-10-31). Each photo has styles it suits (picked by eye from how tame or how strange it looks), and a file's name
-// may say what it's for ("Clean", "Jazz", "Crunch", "Lead", "Djent", ...): a file gets a head among those that suit the
-// style its name gives, the strangest-looking ones for the heaviest tones, picked by its content hash, so the same file
-// always gets the same head. A name that says nothing gets any head.
-enum AmpStyle : unsigned {
-    kAmpClean = 1,    // clean, glassy, sparkly
-    kAmpJazz = 2,     // warm, dark, jazz
-    kAmpCrunch = 4,   // edge of breakup, blues, classic rock
-    kAmpHighGain = 8, // lead, hard rock, metal
-    kAmpExtreme = 16, // very heavy and aggressive: the strangest heads
-};
+// What says which amp a NAM model is of, so that every channel and setting of one amp shows the same amp (owner,
+// 2026-12-23): the model its path names ("JCM800 Red.nam" and "jcm-800/Clean.nam": "jcm800"), in the file name or the
+// nearest folders; else the file's name without what only says which channel or setting it is ("My Amp Green Crunch G7":
+// "my amp"), else its folder's the same way; else `hash`.
+std::string ampKeyOf(std::string_view path, std::string_view hash);
 
-// The styles an amp image suits (0 for an unknown id)
-unsigned ampImageStyle(std::string_view id);
-
-// The style a NAM file's name suggests, one of the AmpStyle bits, or 0 if it doesn't say (a fuzzy match on words like
-// "clean", "jazz", "crunch", "lead", "metal", "djent", and gain numbers like "Gain 9" or "G10")
-unsigned ampStyleInName(std::string_view name);
-
-// The amp head a NAM amp model shows until the user picks another: from `ids`, by `key` (its content hash), among those
-// suiting the style its file name suggests (all of them if it suggests none, or none suit it). An empty key gets the
-// first. "" if `ids` has none.
-// With `maker` and `makerOf`: among that maker's heads when it has some (the maker before the style).
-std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            std::string_view maker = {}, MakerOf makerOf = nullptr);
-
-// The half stack or combo (an amp with its speakers; owner, 2026-11-01) a NAM model of an amp with its cab shows until
-// the user picks another: by `key` (its content hash) alone. An empty key gets the first. "" if there are none.
-// The rendered ones ("dsstack-<n>", and "dscombo-<n>" for a `fileName` saying it's a combo, comboInName()) when `ids`
-// has any (owner, 2026-12-09), and the lineup's ("hstack-<n>", "combo-<n>").
-// With `maker` and `makerOf`: among that maker's when it has some (its combos, else its half stacks, for a combo).
-std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName = {},
-                              std::string_view maker = {}, MakerOf makerOf = nullptr);
+// The amp a NAM amp model shows until the user picks another, by its ampKeyOf(): a head, or for a model of an amp with
+// its cab a half stack, or a combo when `fileName` says it's one (comboInName()): always the same amp (number) for the
+// same key. An empty key gets the first. "" if `ids` has none.
+std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids);
+std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName = {});
 
 // Whether a NAM file's name says it's a combo amp ("combo", "1x12", "2x12", "Twin", "Deluxe", "AC30"...)
 bool comboInName(std::string_view name);
+
+// The colour (0xRRGGBB) an amp's channel LED lights in (owner, 2026-12-23), from its file's path: the one its file name or
+// folder names ("green", "red", "amber", "blue"...); else by what the name says of the sound: green for a clean one,
+// amber for crunch, red for a lead; else green.
+unsigned ampChannelColour(std::string_view path);
 
 } // namespace lunarrig
