@@ -102,10 +102,14 @@ filter:6ec8ff robotfilter:8fe8d8 wah:ffcc33 autowah:ffa04a talkbox:ff5a7a
 LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0),
          "autowah": dict(finish="brushed", shade=1.0, tint=0)}   # (owner, 2026-12-23: halftone "just doesn't work with the wah"; tinted, brushed metal looks like wood)
 # Hammertone looked like leather (owner, 2026-12-23: "you don't ever see leather on pedals"): it's still dealt, so everyone
-# else's finish stays, but no pedal wears it: these do instead, unlike their neighbours'
+# else's finish stays, but no pedal wears it: these do instead, unlike their neighbours', and smooth, so that
+# nothing of the leather is left on them. Only these: the owner liked the other pedals' finishes, grit included.
 for _art, _finish in (p.split(":") for p in """tubepreamp:brushed overdrive:flake chorus:halftone reverb.spring:brushed duckdelay:flake
-hardtune:halftone pdsynth:edgewear laser:flake singlecoil:stage pedal-12:grit pedal-20:stage pedal-31:brushed pedal-44:flake""".split()):
-    LOOKS[_art] = dict(finish=_finish)
+hardtune:halftone pdsynth:brushed laser:flake singlecoil:stage pedal-12:scratches pedal-20:stage pedal-31:brushed pedal-44:flake""".split()):
+    LOOKS[_art] = dict(finish=_finish, smooth=True)
+# The EQs in the blackest finish there is (owner, 2026-12-23: "they look best very dark, especially the rack unit")
+for _art in ("eq.graphic", "eq.parametric", "eq.graphic10", "eq.graphic15"):
+    LOOKS[_art] = dict(finish="brushed", shade=.5, tint=0)
 SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
 LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5)   # whose light parts are light already
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}  # instead of knobs
@@ -247,7 +251,7 @@ class Pedal(pedal_hardware.Hardware):
         c = self.light
         tint = [(1 - sp["tint"] + sp["tint"] * v * 3 / sum(c)) * q for v, q in zip(c, (1, 1, 1.05))]
         x, _, z, _ = self.switch
-        p = pedal_finishes.Paint(self.W * s, self.L * s, self.corner * s, sp["seed"], sp["shade"], tint, (x * s, z * s), "cut" in self.make)
+        p = pedal_finishes.Paint(self.W * s, self.L * s, self.corner * s, sp["seed"], sp["shade"], tint, (x * s, z * s), "cut" in self.make, sp.get("smooth", False))
         getattr(p, sp["finish"])()
         colour, rough, metal, height, top = p.maps()
         nt, b = self.body.node_tree, ra.bsdf(self.body)
