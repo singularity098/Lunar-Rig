@@ -347,6 +347,16 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
         CHECK(n > 4000 / static_cast<int>(amps) / 2);
 }
 
+TEST_CASE("the built-in models show the Honeycomb, a combo; the Regolith while there's no Honeycomb")
+{
+    const std::string path = "builtin:/Regolith 3844 Combo Red II.nam", name = "Regolith 3844 Combo Red II";
+    const std::string key = ampKeyOf(path, "h");
+    CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lcombo-29", "lstack-29" }, name) == "lcombo-29");
+    CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lstack-13" }, name) == "lcombo-13");
+    const std::string now = defaultStackImage(key, ampIds(), name);
+    CHECK((now == "lcombo-29" || now == "lcombo-13"));
+}
+
 TEST_CASE("an amp image the user picks is every channel's and setting's of that amp")
 {
     const std::vector<std::string> ids = ampIds();
