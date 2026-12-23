@@ -1556,6 +1556,8 @@ AMPS = (
     dict(draft=True, name="Redshift", colour="ff2a44", front="redshift", plate=True, cab=("stripe", "night"), r=1.2, skin="coat", cloth="stripe", knob="flat", deep=6),
     dict(draft=True, name="Hull", colour="35c8ff", front="hull", solo=True, up=True, plate=8.8, cab=("jute", "silver"), r=3.4, skin="white", cloth="jute", knob="flat", panel="white"),
     dict(draft=True, name="Ion", colour="6f8cff", front="ion", solo=True, plate=6.6, cab=("punched", "steel"), r=2.6, cut=True, skin="levant", cloth="punched", knob="collar"),
+    # the built-in NAM models' own: the Honeycomb (29) lit red
+    dict(draft=True, name="Honeycomb", colour="ff2a1e", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
 )
 # The cabinets of each size: whose (an amp's number) each is like. Never reorder; new ones at the end
 CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),

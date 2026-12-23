@@ -347,14 +347,16 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
         CHECK(n > 4000 / static_cast<int>(amps) / 2);
 }
 
-TEST_CASE("the built-in models show the Honeycomb, a combo; the Regolith while there's no Honeycomb")
+TEST_CASE("the built-in models show the red Honeycomb, a combo, and no other file does; the Regolith while there's none")
 {
-    const std::string path = "builtin:/Regolith 3844 Combo Red II.nam", name = "Regolith 3844 Combo Red II";
+    const std::string path = "builtin:/Honeycomb 3844 Combo Red II.nam", name = "Honeycomb 3844 Combo Red II";
     const std::string key = ampKeyOf(path, "h");
-    CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lcombo-29", "lstack-29" }, name) == "lcombo-29");
+    CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lcombo-29", "lcombo-35", "lstack-35" }, name) == "lcombo-35");
     CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lstack-13" }, name) == "lcombo-13");
     const std::string now = defaultStackImage(key, ampIds(), name);
-    CHECK((now == "lcombo-29" || now == "lcombo-13"));
+    CHECK((now == "lcombo-35" || now == "lcombo-13"));
+    for (int i = 0; i < 200; ++i)
+        CHECK(defaultAmpImage("amp " + std::to_string(i), { "lhead-1", "lhead-29", "lhead-35" }) != "lhead-35");
 }
 
 TEST_CASE("an amp image the user picks is every channel's and setting's of that amp")

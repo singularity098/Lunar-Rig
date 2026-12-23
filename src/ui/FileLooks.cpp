@@ -193,7 +193,7 @@ std::vector<std::string> nameParts(std::string_view path, int folders, bool keep
 // makers' lines. A * stands for more letters and digits ("jcm*" in "jcm800"); a space also for a hyphen or nothing
 // ("ac 30": "AC30", "ac-30"), and before the end of a name with a *, too ("JCM 800").
 constexpr const char* kAmpModels[] = {
-    "regolith 3844", // a built-in one (resources/nam/), always on one amp: kNamedAmps
+    "honeycomb 3844", // a built-in one (resources/nam/), always on one amp: kNamedAmps
     "5150 iii", "5153", "5150 ii", "5150", "6505*", "6534", "invective", "jsx",
     "dual rec*", "triple rec*", "rectifier", "recto", "mark iv", "mark v", "mark iic*", "mark 2c*", "mark iii", "triple crown",
     "badlander", "road king", "powerball", "savage", "invader", "fireball", "vh 4", "herbert", "hagen", "d moll",
@@ -336,18 +336,20 @@ std::string ampKeyOf(std::string_view path, std::string_view hash)
 
 namespace {
 
-// Amp keys (ampKeyOf()) that always show one amp, by the image's number; the first there is. The built-in models: the
-// Honeycomb, a 1x12 combo (owner, 2026-12-23: "the best match"), or the Regolith, theirs before it, while there's none
+// Amp keys (ampKeyOf()) that always show one amp, by the image's number; the first there is. The built-in models: a Honeycomb
+// lit red, made for them (owner, 2026-12-23), or the Regolith, theirs before it, while there's none
 struct NamedAmp {
     std::string_view key;
     std::string_view number;
 };
-constexpr NamedAmp kNamedAmps[] = { { "regolith3844", "29" }, { "regolith3844", "13" } };
+constexpr NamedAmp kNamedAmps[] = { { "honeycomb3844", "35" }, { "honeycomb3844", "13" } };
+// Amps no other file shows unless the user picks them
+constexpr std::string_view kReservedAmps[] = { "35" };
 
 // The amp of a key among one kind of image: the same number for every kind, as long as they have as many
 std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids, std::string_view kind)
 {
-    const std::vector<std::string> sorted = imagesOfKind(ids, kind);
+    std::vector<std::string> sorted = imagesOfKind(ids, kind);
     if (sorted.empty())
         return {};
     if (key.empty())
@@ -357,6 +359,11 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
             if (const std::string id = std::string(kind) + "-" + std::string(amp.number);
                 std::find(sorted.begin(), sorted.end(), id) != sorted.end())
                 return id;
+    std::erase_if(sorted, [](const std::string& id) {
+        return std::find(std::begin(kReservedAmps), std::end(kReservedAmps), id.substr(id.rfind('-') + 1)) != std::end(kReservedAmps);
+    });
+    if (sorted.empty())
+        return {};
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
 }
