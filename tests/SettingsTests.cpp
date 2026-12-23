@@ -22,7 +22,7 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.parallel = false;
     settings.namLevel = -22.0f;
     settings.irLevel = 3.0f;
-    settings.theme = "Glacier";
+    settings.theme = "Ember";
     settings.favorites = { "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100" };
     settings.embedFiles = false;
     settings.recentPresets = { "/a.lunar", "/b.lunar" };
@@ -55,7 +55,7 @@ TEST_CASE("settings fall back to defaults for missing or broken values")
     const Settings partial = Settings::fromJson(R"({"namDir": "/nam", "theme": 7, "a2Lite": true})");
     CHECK(partial.namDir == "/nam");
     CHECK(partial.a2Lite);
-    CHECK(partial.theme == "Iris"); // wrong type: default
+    CHECK(partial.theme == "Glacier"); // wrong type: default
     CHECK(partial.normalize);
 
     // levels are clamped to their ranges; a wrong type keeps the default

@@ -29,10 +29,10 @@ struct Settings {
     static constexpr float kNamLevelMin = -30.0f, kNamLevelMax = -6.0f;
     static constexpr float kIrLevelMin = -12.0f, kIrLevelMax = 12.0f;
     bool parallel = true;        // run split branch B on a second core
-    // The look (ink::themes(); owner, 2026-11-08): a theme's name, Iris to start. It replaced the accent colour and the
+    // The look (ink::themes(); owner, 2026-11-08): a theme's name, Glacier to start (owner, 2026-12-23). It replaced the accent colour and the
     // highlight style and colours ("accent", "accentColor", "highlightStyle", "highlightColors", "savedColors"),
     // which are ignored now.
-    std::string theme = "Iris";
+    std::string theme = "Glacier";
     // (The gear type, "alienGear", and the pedal colour schemes, "pedalScheme", are gone, owner 2026-12-10: alien
     // pedals with real amps and cabinets only; their keys are ignored.)
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)

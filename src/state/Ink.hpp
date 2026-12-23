@@ -22,8 +22,8 @@ struct Rgb
     bool operator==(const Rgb&) const = default;
 };
 
-// A theme (owner, 2026-11-08): a fixed look picked by name in Settings. Iris, Lunar Rig's own, is the default
-// (owner, 2026-12-10; Glacier was from 2026-12-09); the others came from Kaia (the owner's drum sampler), all but
+// A theme (owner, 2026-11-08): a fixed look picked by name in Settings. Glacier is the default
+// (owner, 2026-12-23; Iris, Lunar Rig's first look, was before); the others came from Kaia (the owner's drum sampler), all but
 // its Default.
 struct Theme
 {
@@ -45,7 +45,7 @@ struct Theme
 // The themes Settings offers, in the order they're shown; the first is the default. Their names are stored in
 // the settings: never rename one.
 const std::vector<Theme>& themes();
-// The theme called `name`, or the default (Iris) for an unknown name
+// The theme called `name`, or the default (Glacier) for an unknown name
 const Theme& themeNamed(std::string_view name);
 
 // The smallest relative luminance a colour may have (WCAG-style, 0..1): about 3:1 against the window's darkest

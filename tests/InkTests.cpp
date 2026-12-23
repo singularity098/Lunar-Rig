@@ -25,16 +25,16 @@ TEST_CASE("every theme's paint, accent and text are light enough to read on the 
     }
 }
 
-TEST_CASE("the themes offered, in order: Iris first (the default), Glacier, then Kaia's")
+TEST_CASE("the themes offered, in order: Glacier first (the default), Iris, then Kaia's")
 {
     const auto& list = themes();
-    const std::vector<std::string_view> names = { "Iris", "Glacier", "Ember", "Abyss", "Phosphor", "Synthwave",
+    const std::vector<std::string_view> names = { "Glacier", "Iris", "Ember", "Abyss", "Phosphor", "Synthwave",
                                                   "Gold Leaf", "Aurora", "Blood Moon", "Graphite", "Oxide" };
     REQUIRE(list.size() == names.size());
     for (size_t i = 0; i < names.size(); ++i)
         CHECK(list[i].name == names[i]);
     // Iris is the look Lunar Rig always had: Splotchy in the owner's colours, white accent
-    const Theme& iris = list[0];
+    const Theme& iris = list[1];
     CHECK(iris.mode == Mode::Splotch);
     CHECK(toHex(iris.colors[0]) == "#7278fe");
     CHECK(toHex(iris.colors[1]) == "#c688d6");
@@ -46,10 +46,10 @@ TEST_CASE("the themes offered, in order: Iris first (the default), Glacier, then
     CHECK(!iris.scanlines);
     CHECK(themeNamed("Phosphor").scanlines);
     CHECK(themeNamed("Gold Leaf").name == "Gold Leaf");
-    CHECK(themeNamed("Default").name == "Iris"); // unknown names get the default
-    CHECK(themeNamed("").name == "Iris");
+    CHECK(themeNamed("Default").name == "Glacier"); // unknown names get the default
+    CHECK(themeNamed("").name == "Glacier");
     // Glacier's wordmark is white and its logo's ring blue, light enough; the others' isn't tinted
-    const Theme& glacier = list[1];
+    const Theme& glacier = list[0];
     CHECK(glacier.logoTint);
     CHECK(toHex(glacier.logoText) == "#ffffff");
     CHECK(glacier.logoMark.b > glacier.logoMark.r + 0x60);
@@ -132,10 +132,10 @@ TEST_CASE("the splotch texture uses every colour and is the same every time")
     CHECK(hasLast);
 }
 
-TEST_CASE("the theme setting round-trips and defaults to Iris")
+TEST_CASE("the theme setting round-trips and defaults to Glacier")
 {
     Settings defaults;
-    CHECK(defaults.theme == "Iris");
+    CHECK(defaults.theme == "Glacier");
 
     Settings settings;
     settings.theme = "Synthwave";
