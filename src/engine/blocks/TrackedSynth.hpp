@@ -67,6 +67,7 @@ public:
             }
             Note note;
             note.onset = tracked.onset;
+            note.back = tracked.back;
             fHz += (fTargetHz - fHz) * fGlideCoef;
             note.hz = std::min(fHz * fOctaveRatio, 0.45 * fSampleRate);
             note.target = std::min(fTargetHz * fOctaveRatio, 0.45 * fSampleRate);
@@ -110,6 +111,7 @@ protected:
         float amp = 0.0f;    // the amplitude to play at (0..1)
         bool on = false;     // a note is sounding
         bool onset = false;  // a new pick, this sample
+        bool back = false;   // the last note again, with no pick heard (NoteTracker::Note)
     };
 
     virtual void prepareVoice() {}

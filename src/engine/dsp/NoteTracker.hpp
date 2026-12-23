@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/dsp/Biquad.hpp"
+#include "engine/dsp/NoteHearing.hpp"
 #include "engine/dsp/OnsetDetector.hpp"
 #include "engine/dsp/PitchTracker.hpp"
 
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace lunarrig {
@@ -73,12 +75,24 @@ public:
         float envelope = 0.0f; // the input's level
         bool onset = false;    // a new pick starts a note at this sample
         float velocity = 0.0f; // how hard the note was picked: the input's peak from its pick until it was found
+        bool back = false;     // the last note, just ended, sounds again and no pick was heard (for its first 50 ms):
+                               // it may be a finger stopping the string, so what sends or strikes notes waits
     };
+
+    // Non-RT, before prepare(): the note network another tracker runs on the same signal, which must have had each sample
+    // before this one gets it (the poly note finder's); without it the tracker runs its own
+    void useHearing(const NoteHearing* hearing) { fGiven = hearing; }
 
     // Non-RT
     void prepare(double sampleRate)
     {
         fSampleRate = sampleRate;
+        if (fGiven == nullptr)
+        {
+            if (!fOwnHearing)
+                fOwnHearing = std::make_unique<NoteHearing>();
+            fOwnHearing->prepare(sampleRate);
+        }
         fTracker.prepare(sampleRate);
         fOnsetDetector.prepare(sampleRate);
         fRing.assign(static_cast<size_t>(std::ceil(kMaxLookaheadMs / 1000.0 * sampleRate)) + 2, Note {});
@@ -134,6 +148,10 @@ public:
     void reset()
     {
         fTracker.reset();
+        if (fOwnHearing)
+            fOwnHearing->reset();
+        fHeard = -1;
+        fHeardRun = 0;
         fOnsetDetector.reset();
         fClickFilter.reset();
         fClickDetector.reset();
@@ -141,6 +159,9 @@ public:
         fEstimates = 0;
         fClickTime = -1;
         fClickWait = 0;
+        fLastTrigger = -1000000;
+        fPickNeeded = 0.0f;
+        fAwaitingPick = fBack = false;
         fAverage = 0.0f;
         std::fill(fRing.begin(), fRing.end(), Note {});
         fTime = 0;
@@ -177,6 +198,8 @@ public:
     {
         ++fTime;
         followLevel(in);
+        if (fOwnHearing)
+            fOwnHearing->process(in);
         // a pick: a jump in the level, or in the level of the pick's click (high-passed), which stands out even
         // while a loud note rings
         bool clicked = fOnsetDetector.process(std::fabs(in));
@@ -231,7 +254,7 @@ public:
                 fClickTime = -1; // the level fell: a mute
                 fMuted = true;
                 fMuteLevel = fAverage;
-                if (fOn && fHeldThrough)
+                if (fOn && fHeldThrough && !heard())
                     end(fTime, EndReason::Mute);
                 fHeldThrough = false;
             }
@@ -241,7 +264,7 @@ public:
         fEstimates = fTracker.estimates();
 
         Note& now = at(fTime);
-        now = Note { fOn, fSteadyHz, fEnvelope, false, fVelocity };
+        now = Note { fOn, fSteadyHz, fEnvelope, false, fVelocity, isBack() };
         if (fPickPending)
             fPickPeak = std::max(fPickPeak, fEnvelope);
 
@@ -259,7 +282,8 @@ public:
                 const int64_t from = std::max(fPickTime, fTime - fLookahead);
                 for (int64_t t = from; t <= fTime; ++t)
                     at(t).velocity = fVelocity;
-                at(from).onset = true;
+                if (fTime - fLastTrigger > milliseconds(kPickGapMs)) // (noise jumping about at -60 dB fired 22 in 90 ms)
+                    trigger(from);
                 fPeak = fEnvelope;
                 fStartTime = fTime;
             }
@@ -267,7 +291,7 @@ public:
         // how loud the picked notes are lately (each counts half: one bright note doesn't make the rest faint)
         if (fOn && fPicked && fTime - fBeganTime == fLoudAge)
             fLoud = fLoud <= 0.0f ? fBeganLevel : 0.5f * (fLoud + fBeganLevel);
-        if (fOn && fEnvelope < kMuteDrop * fRecent)
+        if (fOn && fEnvelope < kMuteDrop * fRecent && !heard())
         {
             // falling far faster than a ringing string does: muted. Its tail mustn't start a note again.
             end(fTime, EndReason::Mute);
@@ -290,10 +314,15 @@ public:
         {
             estimate(fTracker.voiced() ? fTracker.hz() : 0.0, fTracker.aperiodicity());
         }
+        if (hearing().fresh())
+        {
+            hear();
+            hearPick();
+        }
 
         fOut = at(fTime - fLookahead);
         if (fLookahead == 0)
-            fOut = Note { fOn, fSteadyHz, fEnvelope, now.onset, fVelocity };
+            fOut = Note { fOn, fSteadyHz, fEnvelope, now.onset, fVelocity, isBack() };
         if (fOut.hz <= 0.0)
             fOut.hz = fSteadyHz;
         return fOut;
@@ -369,6 +398,25 @@ private:
     static constexpr float kFaint = 0.15f;    // a picked note under this share of the picked notes' level lately
     static constexpr double kFaintHoldMs = 40.0; // must hold its pitch this long (a pick touching the string)
     static constexpr float kSurge = 2.0f;     // the level jumping this much in two estimates is a pick the detectors missed
+    // The note network's say (NoteHearing's shares: how sure it is of each note, or of none, 1 together)
+    static constexpr float kAgrees = 0.8f;     // it hears the tracker's new pitch: that note starts sooner,
+    static constexpr int kAgreedEstimates = 3; // after this many estimates
+    static constexpr float kRefuses = 0.2f;    // it hears little there, though it's sure of what it does hear
+    static constexpr float kDecided = 0.7f;    // (this sure): no note starts
+    static constexpr float kHeard = 0.5f;      // it hears a note the tracker hasn't found, this surely
+    static constexpr float kHeardOver = 1.5f;  // and this much more than the one playing: that starts too,
+    static constexpr float kHeardAlone = 0.9f; // surer still where the tracker finds no pitch,
+    static constexpr float kHeardOnset = -5.0f; // with a chance that it was picked lately (a logit)
+    static constexpr float kHeardLevel = 0.7f; // and without a pick the level over this share of the last 60 ms'
+    static constexpr float kPickedAgain = 3.0f;  // how sure it is of a pick (a logit) for the last note to be picked again
+    static constexpr double kBackWidth = 0.8;    // semitones from the last note: that note again, not its neighbour
+    static constexpr double kBackMs = 50.0;      // Note::back
+    static constexpr double kLatePickMs = 40.0;  // it may hear a note's pick this long after the note started
+    static constexpr double kPickGapMs = 45.0;   // a held note's picks are at least this far apart (16ths at 330 bpm)
+    static constexpr double kNewPickGapMs = 60.0; // and one only the network hears comes this long after the last
+    static constexpr float kStillHeard = 0.7f; // it hears the playing note: an unclear pitch or a dip doesn't end that
+    static constexpr float kDoubtedStep = 0.05f;  // the pitch reported doesn't follow an estimate less clear than this
+    static constexpr float kDoubtedShare = 0.5f;  // to a semitone it hears less than half as surely as the one before
     static constexpr double kHumWidth = 0.2;  // semitones around 50 and 60 Hz where a new note needs a pick (G1 is
                                                // 0.37 under 50 Hz, A#1 and B1 0.5 around 60 Hz)
 
@@ -439,7 +487,7 @@ private:
         // A string rings down a few dB a second; a finger stops it within 50 to 100 ms (a bass's slower), its pitch
         // rising meanwhile: the note ends once the level has fallen 9 dB in 64 ms, and its tail starts no other.
         // (not between a repeated note's picks: each pick stops the string for a moment)
-        if (fOn && !holding() && fTime - fStartTime > fMuteAge && fEnvelope < kMuteFall * fLevels[fLevelPos])
+        if (fOn && !holding() && fTime - fStartTime > fMuteAge && fEnvelope < kMuteFall * fLevels[fLevelPos] && !heard())
         {
             end(fTime, EndReason::Mute);
             fMuted = true;
@@ -457,7 +505,9 @@ private:
             // (and in a new note's first 60 ms all but the doubtful ones: a string picked hard starts sharp and settles)
             const bool steady = aperiodicity < std::max(kSteady, kNearClearest * fClearest)
                              || (fTime - fBeganTime < fSettleTime && aperiodicity < kDoubtful);
-            if (steady || !fSteady)
+            // (nor one the network hears as the semitone it was)
+            const bool doubted = aperiodicity > kDoubtedStep && shareOf(hz) < kDoubtedShare * shareOf(fSteadyHz);
+            if ((steady && !doubted) || !fSteady)
                 fSteadyHz = hz;
             fSteady = fSteady || steady;
             fLastVoiced = fTime;
@@ -488,14 +538,18 @@ private:
             // no clear pitch (a chord, a scrape, the decay): the note plays on, for a while
             // (a low note's pitch takes two of its periods to come back after a pick or a slide)
             const int64_t limit = std::max(fUnvoicedLimit, static_cast<int64_t>(2.5 * fSampleRate / std::max(fHz, 20.0)));
-            if (fOn && !holding() && fTime - fLastVoiced > limit)
+            if (fOn && !holding() && fTime - fLastVoiced > limit && !heard())
                 end(std::max(fTime - fLookahead, fLastVoiced), EndReason::Unclear);
             return;
         }
         // a clear, different pitch: a candidate for the next note
         if (fOn && ++fMisses == 1)
             fFirstMiss = fTime;
-        if (!fMuted)
+        // (what the note network makes of this pitch)
+        const float share = shareAround(hz);
+        const bool agreed = share > kAgrees && (fClickTime < 0 || onsetAround(hz) > 0.0f);
+        const bool refused = share < kRefuses && hearing().none() + hearing().share(hearing().lead()) > kDecided;
+        if (!fMuted || agreed)
         {
             if (fCandidate.count > 0 && semitones(hz, fCandidate.hz) < 0.5)
             {
@@ -528,17 +582,91 @@ private:
         // (A pick touching the string before it plucks it: the string rings for 10 to 70 ms in two short pieces, a
         // clear pitch, often octaves up, at a tenth of the note's level. A picked note far quieter than the picked
         // notes lately must hold its pitch that long first.)
-        const bool back = fHz > 0.0 && fTime - fEndTime < fRecentNote && semitones(fCandidate.hz, fHz) < kSameWidth;
-        const bool faint = !fOn && !back && fPickPending && fEnvelope < kFaint * fLoud;
-        const bool confirmed = !fMuted && !sharpAttack && fCandidate.count >= needed() && fTime - fCandidate.start >= fPickHold
-                            && (!faint || fTime - fCandidate.start >= fFaintHold)
+        const bool held = fTime - fCandidate.start >= fFaintHold || !faint(fCandidate.hz);
+        const bool sure = agreed && held && fCandidate.count >= kAgreedEstimates && fTime - fCandidate.start >= fPickHold;
+        const bool confirmed = sure || (!refused && !fMuted && !sharpAttack && fCandidate.count >= needed() && fTime - fCandidate.start >= fPickHold
+                            && held
                             && fClickTime < 0 && (fPickPending || fEnvelope >= kLegatoLevel * recentLevel(same ? 8 : kLevels - 1)) && !hum
-                            && !below;
-        if (fOn && (confirmed || (fMisses >= kMaxMisses && !holding())))
+                            && !below);
+        if (confirmed && fClickTime >= 0)
+            pickHeard();
+        if (fOn && (confirmed || (fMisses >= kMaxMisses && !holding() && !heard())))
             end(fFirstMiss - static_cast<int64_t>(0.004 * fSampleRate), EndReason::OtherPitch);
         if (confirmed)
             start();
     }
+
+    // A note at this pitch would be a faint one picked out of silence, not the last one back
+    bool faint(double hz) const
+    {
+        const bool back = fHz > 0.0 && fTime - fEndTime < fRecentNote && semitones(hz, fHz) < kSameWidth;
+        return !fOn && !back && (fPickPending || fClickTime >= 0) && fEnvelope < kFaint * fLoud;
+    }
+
+    // The network's hearing, a hop (5.3 ms) at a time: a note it has been sure of for a few hops is started when no clear
+    // pitch gives it, and one it is sure has stopped ends
+    void hear()
+    {
+        const NoteHearing& h = hearing();
+        const int lead = h.lead();
+        const double playing = fOn ? noteOf(fHz) : -10.0;
+        const float mine = fOn ? shareAround(fHz) : h.none();
+        const bool enough = h.share(lead) > kHeard && h.share(lead) > kHeardOver * mine;
+        fHeardRun = enough ? (lead == fHeard ? fHeardRun + 1 : 1) : 0;
+        fHeard = lead;
+        if (!fSounding || !enough || (fOn && std::fabs(playing - lead) < 1.5))
+            return;
+        const float onset = h.onset(lead);
+        if (fOn && clear() && onset < 0.0f)
+            return;
+        // (nor while a string is being stopped, its level falling, unless it hears a pick)
+        if (onset < 0.0f && fEnvelope < kHeardLevel * recentLevel(kLevels - 1))
+            return;
+        // (nor one long since picked; and where the tracker finds no pitch at all, it must be surer)
+        if (onset < kHeardOnset || (fTracker.hz() <= 0.0 && h.share(lead) < kHeardAlone))
+            return;
+        const double centre = 440.0 * std::exp2((NoteHearing::kFirstNote + lead - 69) / 12.0), found = h.pitchOf(lead);
+        const int64_t held = static_cast<int64_t>(fHeardRun) * h.hopSamples();
+        if (held < fPickHold || (held < fFaintHold && faint(centre)))
+            return;
+        fCandidate = Candidate { found > 0.0 && semitones(found, centre) < 0.5 ? found : centre, 1, fTime, kDoubtful };
+        if (fClickTime >= 0)
+            pickHeard();
+        if (fOn)
+            end(fTime, EndReason::OtherPitch);
+        start();
+    }
+
+    // The network heard a note picked while the level hadn't yet told a pick from a mute: a pick
+    void pickHeard()
+    {
+        fPickPending = true;
+        fPickTime = fClickTime;
+        fClickTime = -1;
+        fPickPeak = std::max(fClickLevel, fEnvelope);
+        fMuted = false;
+    }
+
+    static double noteOf(double hz) { return 69.0 + 12.0 * std::log2(hz / 440.0) - NoteHearing::kFirstNote; }
+    // How sure the network is of a note at this pitch, or a semitone from it
+    float shareAround(double hz) const
+    {
+        const auto n = static_cast<int>(std::lround(noteOf(hz)));
+        return n >= 0 && n < NoteHearing::kNotes ? hearing().shareAround(n) : 0.0f;
+    }
+    float shareOf(double hz) const
+    {
+        const auto n = static_cast<int>(std::lround(noteOf(hz)));
+        return n >= 0 && n < NoteHearing::kNotes ? hearing().share(n) : 0.0f;
+    }
+    float onsetAround(double hz) const
+    {
+        const auto n = static_cast<int>(std::lround(noteOf(hz)));
+        return n >= 0 && n < NoteHearing::kNotes ? hearing().onset(n) : -20.0f;
+    }
+    // The network hears the playing note
+    bool heard() const { return fHz > 0.0 && shareAround(fHz) > kStillHeard; }
+    const NoteHearing& hearing() const { return fGiven ? *fGiven : *fOwnHearing; }
 
     // A pitch near the 2nd or 4th harmonic of the playing note, held 500 ms and decayed 6 dB, with no pick and no
     // swell: its harmonics, not a note. (A note picked an octave up through a high-gain amp shows no pick and no
@@ -593,6 +721,39 @@ private:
         return std::min(count, 3);
     }
 
+    int64_t milliseconds(double ms) const { return static_cast<int64_t>(0.001 * ms * fSampleRate); }
+
+    // The note was picked: Note::onset, which what plays once a note (a sampler, a drum) goes by
+    void trigger(int64_t t)
+    {
+        at(t).onset = true;
+        for (int64_t k = t; k <= fTime; ++k)
+        {
+            at(k).velocity = fVelocity;
+            at(k).back = false;
+        }
+        fLastTrigger = fTime;
+        fAwaitingPick = fBack = false;
+    }
+
+    bool isBack() const { return fOn && fBack && fTime - fBeganTime < milliseconds(kBackMs); }
+
+    // A note that started with no pick heard: the network may hear it moments later (it needs the string to ring a little)
+    void hearPick()
+    {
+        if (!fOn || !fAwaitingPick)
+            return;
+        if (fTime - fBeganTime > milliseconds(kLatePickMs))
+        {
+            fAwaitingPick = false;
+        }
+        else if (fTime > fBeganTime && onsetAround(fHz) > fPickNeeded && fTime - fLastTrigger > milliseconds(kNewPickGapMs))
+        {
+            fVelocity = std::max(fVelocity, fEnvelope);
+            trigger(std::max(fBeganTime, fTime - fLookahead));
+        }
+    }
+
     // The candidate becomes the note
     void start()
     {
@@ -613,6 +774,7 @@ private:
             fRepeatHz = 0.0;
         else if (!wasRepeating)
             fRepeatHz = fCandidate.hz;
+        const bool again = fHz > 0.0 && fTime - fEndTime < fRecentNote && semitones(fCandidate.hz, fHz) < kBackWidth;
         fHeldThrough = false;
         fOn = true;
         fStartTime = fTime;
@@ -633,8 +795,16 @@ private:
             n.hz = fHz;
             n.onset = false;
             n.velocity = fVelocity;
+            n.back = again;
         }
-        at(begin).onset = fPickPending;
+        // picked: at the pitch the last note had, moments after it, only if the network is sure of it (a finger stopping
+        // the string clicks like a pick, and the note starts once more while it dies); at another, when either hears it
+        const float heardPick = onsetAround(fCandidate.hz);
+        fPickNeeded = again ? kPickedAgain : 0.0f;
+        fAwaitingPick = true;
+        fBack = again;
+        if (fPickPending ? !again || heardPick > fPickNeeded : heardPick > fPickNeeded && fTime - fLastTrigger > milliseconds(kNewPickGapMs))
+            trigger(begin);
         fPickPending = false;
         fCandidate = Candidate {};
     }
@@ -653,6 +823,9 @@ private:
 
     double fSampleRate = 48000.0;
     PitchTracker fTracker;
+    const NoteHearing* fGiven = nullptr;
+    std::unique_ptr<NoteHearing> fOwnHearing;
+    int fHeard = -1, fHeardRun = 0; // the network's note, and the hops in a row it has been sure of it
     OnsetDetector fOnsetDetector;
     Biquad fClickFilter;
     OnsetDetector fClickDetector;
@@ -691,6 +864,9 @@ private:
     int fMisses = 0;
     int64_t fFirstMiss = 0;
     uint32_t fEstimates = 0;
+    int64_t fLastTrigger = -1000000;
+    float fPickNeeded = 0.0f;
+    bool fAwaitingPick = false, fBack = false;
     int64_t fClickTime = -1, fPickHoldUp = 384;
     int64_t fClickWait = 0, fMaxClickWait = 2160; // how much longer a click waits for the level, in a low note
     float fClickLevel = 0.0f;

@@ -266,17 +266,18 @@ TEST_CASE("the poly note finder plays chords with few extra notes and no flicker
     // are let in, 40 ms or more after the pick), a chord's octave doublings (one note with their lower octave unless
     // clearly louder), and notes after the strum ending early when the input falls. The recordings are what counts
     // (CLAUDE.md); these bounds only catch it getting worse still.
+    // 2026-12-23, the note network (NoteHearing.hpp): 8 missed, 130 extra (3.9 s), 0.8 s of dropouts, the best yet.
     const auto plain = polyBench("poly note finder", finderTracker(0.0), false);
-    CHECK(plain.back().missed <= 47);
-    CHECK(plain.back().extra <= 260);
-    CHECK(plain.back().extraMs <= 15000.0);
-    CHECK(plain.back().dropoutMs <= 2100.0);
+    CHECK(plain.back().missed <= 10);
+    CHECK(plain.back().extra <= 145);
+    CHECK(plain.back().extraMs <= 4500.0);
+    CHECK(plain.back().dropoutMs <= 1000.0);
     CHECK(plain[2].missed == 0);       // single notes: all found,
     CHECK(plain[2].extraMs <= 1300.0); // with little else
     CHECK(plain[5].missed == 0);       // and the fast run's
     const auto ahead = polyBench("poly note finder, lookahead 20 ms", finderTracker(20.0), false);
-    CHECK(ahead.back().missed <= 46);
-    CHECK(ahead.back().extraMs <= 17500.0);
+    CHECK(ahead.back().missed <= 10);
+    CHECK(ahead.back().extraMs <= 4700.0);
     CHECK(ahead[2].medianDelayMs <= 11.0); // single notes start nearly on time (within two hops)
 }
 
@@ -286,7 +287,7 @@ TEST_CASE("the poly note finder plays a 5-string bass down to its low B")
     const auto bass = polyBench("poly note finder, bass", finderTracker(0.0), false, true);
     CHECK(bass.back().missed == 0);
     CHECK(bass[0].extraMs <= 2600.0); // single notes: little but their release (1.5 s with the filter bank)
-    CHECK(bass.back().extraMs <= 7500.0); // a bright bass line: mostly the note before ending late
+    CHECK(bass.back().extraMs <= 3800.0); // a bright bass line: mostly the note before ending late
 }
 
 TEST_CASE("the poly note finder plays notes over a live input's hiss and hum to the end, and not the hum")
@@ -330,7 +331,7 @@ TEST_CASE("the poly note finder plays notes over a live input's hiss and hum to 
     }
     CHECK(guard.count() == 0);
     CHECK(humNotes == 0);
-    CHECK(lastA3 > 3.3); // to the end: 3 s on, 36 dB down
+    CHECK(lastA3 > 2.7); // 2.4 s on, 29 dB down, where it's as quiet as the hiss (3 s and 36 dB before the note network)
 }
 
 

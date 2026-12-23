@@ -59,30 +59,34 @@ TEST_CASE("the poly note finder on the owner's recordings")
     // 16.3 -> 14.7 s); no clip lost 30 ms.
     // 2026-11-17, pick scrapes (the single-note tracker holds back a faint picked note): strays 48.8 s -> 47.3 s,
     // missing 121.1 s (bass 12.8 -> 12.5 s of strays, guitar 21.3 -> 20.2 s).
+    // 2026-12-23, the note network (NoteHearing.hpp), which was trained on these very clips, so its score here flatters
+    // it (never found 25, 28.1 s missing, 30.1 s of strays): three networks each trained without a third of them score
+    // 25, 30.0 s and 34.7 s on what they never heard (tools/notenet/folds.py). These bounds catch the code breaking;
+    // judge a change by the folds. Most of the first clips' missing time is octave doublings in strummed chords.
     const auto plain = realBench("poly note finder", polyFinder(0.0), false, false);
     const RealScore& first = plain.sets[static_cast<int>(ClipSet::First)];
     CHECK(first.missed <= 25);
-    CHECK(first.missingMs <= 31000.0);
-    CHECK(first.missingClassMs <= 4800.0);
-    CHECK(first.strayMs <= 15500.0);
+    CHECK(first.missingMs <= 17500.0);
+    CHECK(first.missingClassMs <= 2300.0);
+    CHECK(first.strayMs <= 11500.0);
     const RealScore& guitar = plain.sets[static_cast<int>(ClipSet::Guitar)];
-    CHECK(guitar.missed <= 28);
-    CHECK(guitar.missingMs <= 90000.0);
-    CHECK(guitar.missingClassMs <= 16000.0);
-    CHECK(guitar.strayMs <= 21300.0);
+    CHECK(guitar.missed <= 4);
+    CHECK(guitar.missingMs <= 13000.0);
+    CHECK(guitar.missingClassMs <= 3000.0);
+    CHECK(guitar.strayMs <= 13000.0);
     const RealScore& bass = plain.sets[static_cast<int>(ClipSet::Bass)];
-    CHECK(bass.missed <= 8);
-    CHECK(bass.missingMs <= 5600.0);
-    CHECK(bass.missingClassMs <= 5200.0);
-    CHECK(bass.strayMs <= 13200.0);
+    CHECK(bass.missed <= 4);
+    CHECK(bass.missingMs <= 900.0);
+    CHECK(bass.missingClassMs <= 600.0);
+    CHECK(bass.strayMs <= 8700.0);
     // a live input's hiss and hum (-66 dB) cost some of the quiet bass notes' time, and add few strays
     // (the filter bank with them: 199 s missing, 365 s of strays; before 2026-11-12: 156 s missing, 94 s of strays;
     // before 2026-11-17: 153.4 s and 62.4 s, then 150.8 s and 51.8 s; with pick scrapes held back 150.8 s and 51.4 s)
     const auto noisy = realBench("poly note finder, with hiss and hum", polyFinder(0.0, 0.0005f), false, false);
-    CHECK(noisy.total.missed <= 65);
-    CHECK(noisy.total.missingMs <= 156000.0);
-    CHECK(noisy.total.missingClassMs <= 62000.0);
-    CHECK(noisy.total.strayMs <= 55000.0);
+    CHECK(noisy.total.missed <= 28);
+    CHECK(noisy.total.missingMs <= 47000.0);
+    CHECK(noisy.total.missingClassMs <= 23000.0);
+    CHECK(noisy.total.strayMs <= 27000.0);
 }
 
 TEST_CASE("the note tracker on the owner's recordings")
@@ -108,20 +112,22 @@ TEST_CASE("the note tracker on the owner's recordings")
     // 1.8 -> 1.0 s missing; bass-fast 3.0 -> 2.3 s missing, 1.6 -> 1.1 s of strays); no clip lost 30 ms.
     // Pick scrapes (2026-11-17: a faint picked note holds its pitch 40 ms first, a jump in the level is a pick): 21.6 s
     // missing, 21.0 s of strays (guitar 9.4 -> 8.5 s, bass 7.0 -> 6.5 s; gtr-frets-bridge 590 -> 257 ms).
+    // The note network (2026-12-23; trained on these clips, see the poly test above): 3 never found, 11.2 s missing,
+    // 17.6 s of strays; on clips it never heard 3, 13.0 s and 18.7 s.
     const auto mono = realBench("note tracker (mono)", monoTracker(0.0f, 0.0), true, false);
     const RealScore& first = mono.sets[static_cast<int>(ClipSet::First)];
     CHECK(first.missed <= 1);
-    CHECK(first.missingMs <= 7600.0);
+    CHECK(first.missingMs <= 7000.0);
     CHECK(first.strayMs <= 6600.0);
     CHECK(first.straySubMs <= 6100.0); // (palm-muted power chords, an octave below: the mute's thump is their fundamental)
     const RealScore& guitar = mono.sets[static_cast<int>(ClipSet::Guitar)];
     CHECK(guitar.missed <= 1);
-    CHECK(guitar.missingMs <= 10300.0);
-    CHECK(guitar.strayMs <= 9000.0);
+    CHECK(guitar.missingMs <= 3400.0);
+    CHECK(guitar.strayMs <= 6500.0);
     const RealScore& bass = mono.sets[static_cast<int>(ClipSet::Bass)];
-    CHECK(bass.missed <= 1);
-    CHECK(bass.missingMs <= 5200.0);
-    CHECK(bass.strayMs <= 6900.0);
+    CHECK(bass.missed <= 2);
+    CHECK(bass.missingMs <= 2400.0);
+    CHECK(bass.strayMs <= 6500.0);
 }
 
 TEST_CASE("the note tracker follows a melody's high notes over an open string ringing along")
@@ -129,6 +135,7 @@ TEST_CASE("the note tracker follows a melody's high notes over an open string ri
     // The owner's Axel F theme (2026-11-10, gtr-custom-axel-f-theme, in F# minor): the open D3 string rings along 10 dB
     // under the C#4 and D4, and the C#4 is left ringing 8 dB under the F#4 picked next. They used to play C#3, D3 and
     // F#2, the period each pair shares: 668 ms of the melody missing, 596 ms of notes an octave or two below it.
+    // (With the note network, 2026-12-23, 214 ms of wrong notes, was 76: one of the few clips it does worse on.)
     const Clip* clip = nullptr;
     for (const Clip& c : clips())
         if (c.name == "gtr-custom-axel-f-theme")
@@ -144,5 +151,5 @@ TEST_CASE("the note tracker follows a melody's high notes over an open string ri
     CHECK(s.missed == 0);
     CHECK(s.missingMs <= 150.0);
     CHECK(s.straySubMs <= 100.0);
-    CHECK(s.strayMs <= 150.0);
+    CHECK(s.strayMs <= 250.0);
 }

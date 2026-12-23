@@ -224,6 +224,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/TempoSync.cpp
   src/engine/metronome/Metronome.cpp
   src/engine/tuner/PitchDetector.cpp
+  src/engine/dsp/NoteNetWeights.cpp
   src/engine/tuner/Tuner.cpp
   src/engine/Params.cpp
   src/state/ChainExchange.cpp
@@ -433,6 +434,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/MorePedalTests.cpp
     tests/MoreSynthTests.cpp
     tests/NamBlockTests.cpp
+    tests/NoteNetTests.cpp
     tests/ParamHelpTests.cpp
     tests/PedalFaceTests.cpp
     tests/LedFlareTests.cpp
