@@ -969,3 +969,22 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     lamps lit up to the value, the last one partly, with no glow (at the owner's word the lamps are 18% smaller than the mockup's and the cap 50% darker). A knob whose zero is halfway (-12 to +12 dB) lights from
     the middle, so at zero only the top lamp is lit (`zeroInMiddle()`); other ranges, -24 to +12 dB too, light from the
     left. All drawn with NanoVG shapes (`drawKnobDial()`). Before: a black disc with 21 ticks and a dot.
+61. **The EQs charcoal, each its own shade** (owner, 2026-12-23: "I was wrong to ask for near-black, it's too dark", then "make each of
+    the eqs slightly different shades"; then, of a first try, "50% between the before and after"). Still brushed metal: `EQS` in `decal_pedals.py`, from the 15-band rack unit (the darkest)
+    through the Graphic EQ and the 10-band to the Parametric EQ (the lightest). Replaces log 56's blackest finish.
+62. **Mockups of amps from outer space** (owner, 2026-12-23: the amps and cabinets don't "match the subdued but definitely there
+    kind of outer space and futuristic theme"). Not in the plugin yet: `tools/blender/gear_space.py`, for the owner to pick from.
+    What the owner has said so far:
+    - The makers' names smaller and out of the way, above all on cabinets. The mockups' cabinets have none; on the heads the
+      first small ones were "too small", so they're in between, in a corner.
+    - The first round (`--first`: whole fronts of moons, craters, warped nets, on the cabinets too) was "a little bit too out
+      there, especially the cabinets": heads "about 50% closer to normal", cabinets "80-90%". So eight ordinary heads, a grille
+      over a panel, with one small lit thing on the grille, and ordinary 4x12s in cloth or steel.
+    - The first round's Umbra, Horizon and Orrery were liked for their shape: back (`face-*`), with four more like them,
+      Transit, Perigee, Aurora and Comet, "just nothing too outrageous": a clean face, one thin lit figure.
+    - The cabinets' fronts differ (`FRONTS`): cloth so dark the speakers are barely there, cloth they show through, steel mesh,
+      punched steel, a barred grate.
+    - The owner's idea: a channel light on every amp in the colour its NAM file names ("green", "red", "amber", "blue"), so one
+      amp's channels look alike but for it. The mockups have the light (`--channel`). To build it: a white glow part tinted by
+      the UI, as the pedals' LEDs are, the colour from the file's words (`hasWord()`), and one amp's captures picking the same
+      image: `defaultAmpImage()` goes by content hash and style now, which would give each channel another head.
