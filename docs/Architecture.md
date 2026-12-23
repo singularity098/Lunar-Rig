@@ -930,3 +930,11 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     light on the glossy ones, which read as leather too, so flake, burst, smoke and scratches are smooth now (`LACQUER` in
     `pedal_finishes.py`). Still to be rendered in the new finishes: all but tubepreamp, reverb.spring, hardtune, pedal-20 and
     pedal-31.
+57. **Cabinets that fit their speakers** (owner, 2026-12-23: "a lot of wasted space between the edge of a speaker and the top
+    of the cab or the side of it or both"). The boxes had the real cabinets' outer sizes with the speakers spread or bunched
+    inside. Now `gear_lineup.py` works out the size from the speakers (`fit_cab()`): `MARGIN` (4.6 cm) from the speakers to
+    the frame on all four sides, `BETWEEN` (3.5 cm) between them, a strip of its own for ports (`PORTS`) and tread plates
+    (`PLATE`). Combos the same (`fit_combo()`), but as wide as their controls need, which leaves a single speaker a little
+    more at the sides. A stack's cabinet is at least as wide as its head (the Granite's 1x12 became a 2x12 for it). The
+    speakers are set a little low in the box, by as much as the raised camera shows them high. The plain 4x12s were even
+    already and are unchanged. The scripts are done; the images in `resources/` are still the old ones, being rendered.

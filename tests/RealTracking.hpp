@@ -344,8 +344,13 @@ inline RealScore score(const Clip& clip, const std::vector<Notes>& out, size_t l
 
     // stray notes: per note, stretches of 3 ms or more (gaps under 5 ms joined)
     const size_t minimum = at(0.003), join = at(0.005);
+    Notes ever;
+    for (const Notes& notes : out)
+        ever |= notes;
     for (size_t n = 0; n < 128; ++n)
     {
+        if (!ever[n])
+            continue;
         size_t begin = 0, end = 0;
         bool open = false;
         auto close = [&]() {
