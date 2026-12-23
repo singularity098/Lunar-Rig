@@ -21,6 +21,7 @@ No GitHub account needed:
 ## Features
 
 **Amps and cabs**
+- Ready to play when it's installed: six NAM models of a two-channel combo amp are built in (**Add Block → NAM**).
 - NAM models, both A1 and the newer A2. One A2 file runs in Full or Lite mode (Lite costs less CPU), set globally or per block.
 - Cab IRs from `.wav` files, at any sample rate, with low and high cut, and zero latency.
 - Bass, middle and treble on every NAM block, to shape each side of a split.

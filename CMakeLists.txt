@@ -290,6 +290,18 @@ add_custom_command(
   VERBATIM)
 target_sources(lunar-rig-engine PRIVATE ${LUNAR_RIG_FART_SAMPLES_CPP})
 
+# The built-in NAM models: resources/nam/ (made by tools/prepare_builtin_nams.py), embedded as byte arrays at build time
+file(GLOB LUNAR_RIG_NAMS CONFIGURE_DEPENDS resources/nam/*.nam)
+set(LUNAR_RIG_NAMS_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/BuiltinNams.cpp)
+add_custom_command(
+  OUTPUT ${LUNAR_RIG_NAMS_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/nam -DOUT=${LUNAR_RIG_NAMS_CPP}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedNams.cmake
+  DEPENDS ${LUNAR_RIG_NAMS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedNams.cmake
+  COMMENT "Embedding the built-in NAM models"
+  VERBATIM)
+target_sources(lunar-rig-engine PRIVATE ${LUNAR_RIG_NAMS_CPP})
+
 set(LUNAR_RIG_WARNINGS $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall -Wextra -Wpedantic>)
 target_compile_options(lunar-rig-engine PRIVATE ${LUNAR_RIG_WARNINGS})
 
