@@ -278,9 +278,18 @@ find_package(Threads REQUIRED)
 target_link_libraries(lunar-rig-engine PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,nam>" fftconvolver miniz xxhash audiocodecs
   Threads::Threads)
 
+# Adds to a list of files to embed a file naming them all, so taking one away re-embeds the rest: its own absence from a
+# command's DEPENDS doesn't
+function(lunar_rig_rebuild_on_removal list)
+  set(names ${CMAKE_CURRENT_BINARY_DIR}/generated/${list}.txt)
+  file(CONFIGURE OUTPUT ${names} CONTENT "${${list}}\n" @ONLY) # (written only when it changes)
+  set(${list} ${${list}} ${names} PARENT_SCOPE)
+endfunction()
+
 # The Fart pedal's samples: the WAVs in resources/farts/ (made by tools/prepare_fart_samples.py), embedded as byte
 # arrays at build time
 file(GLOB LUNAR_RIG_FART_SAMPLES CONFIGURE_DEPENDS resources/farts/*.wav)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_FART_SAMPLES)
 set(LUNAR_RIG_FART_SAMPLES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/FartSamples.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_FART_SAMPLES_CPP}
@@ -293,6 +302,7 @@ target_sources(lunar-rig-engine PRIVATE ${LUNAR_RIG_FART_SAMPLES_CPP})
 
 # The built-in NAM models: resources/nam/ (made by tools/prepare_builtin_nams.py), embedded as byte arrays at build time
 file(GLOB LUNAR_RIG_NAMS CONFIGURE_DEPENDS resources/nam/*.nam)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_NAMS)
 set(LUNAR_RIG_NAMS_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/BuiltinNams.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_NAMS_CPP}
@@ -319,6 +329,7 @@ endif()
 # tools/blender/gear_space.py), embedded as byte arrays at build time (cmake/EmbedBlockImages.cmake), so only the WebPs
 # are committed
 file(GLOB LUNAR_RIG_CAB_IMAGES CONFIGURE_DEPENDS resources/cabs/*.webp resources/cabs/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_CAB_IMAGES)
 set(LUNAR_RIG_CAB_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/CabImages.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_CAB_IMAGES_CPP}
@@ -330,6 +341,7 @@ add_custom_command(
 # The built-in generic pedal images for NAM pedals and pedals awaiting their own photo: resources/pedals/ (made by
 # tools/blender/decal_pedals.py), the same way
 file(GLOB LUNAR_RIG_PEDAL_IMAGES CONFIGURE_DEPENDS resources/pedals/*.webp resources/pedals/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_PEDAL_IMAGES)
 set(LUNAR_RIG_PEDAL_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalImages.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_PEDAL_IMAGES_CPP}
@@ -340,6 +352,7 @@ add_custom_command(
   VERBATIM)
 # The built-in amp images for NAM amp models: resources/amps/ (made by tools/blender/gear_space.py), the same way
 file(GLOB LUNAR_RIG_AMP_IMAGES CONFIGURE_DEPENDS resources/amps/*.webp resources/amps/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_AMP_IMAGES)
 set(LUNAR_RIG_AMP_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpImages.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_AMP_IMAGES_CPP}
@@ -351,6 +364,7 @@ add_custom_command(
 # The rendered amps' pointers and lights: resources/amps/parts/ (tools/blender/gear_space.py), and the rendered pedals'
 # (decal_pedals.py)
 file(GLOB LUNAR_RIG_AMP_PART_IMAGES CONFIGURE_DEPENDS resources/amps/parts/*.webp resources/amps/parts/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_AMP_PART_IMAGES)
 set(LUNAR_RIG_AMP_PART_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/AmpPartImages.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_AMP_PART_IMAGES_CPP}
@@ -363,6 +377,7 @@ add_custom_command(
 # The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"
 # (tools/blender/decal_pedals.py), with thumbs/ for the chain's tiles
 file(GLOB LUNAR_RIG_PEDAL_ROCK_IMAGES CONFIGURE_DEPENDS resources/pedals/rock/*.webp resources/pedals/rock/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_PEDAL_ROCK_IMAGES)
 set(LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PedalRockImages.cpp)
 add_custom_command(
   OUTPUT ${LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP}

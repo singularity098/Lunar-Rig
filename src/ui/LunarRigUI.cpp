@@ -1768,9 +1768,11 @@ protected:
             const std::string id = hit->index >= 0 && hit->index < static_cast<int>(ids.size()) ? ids[hit->index]
                                                                                                  : std::string();
             const std::string key = cabKey(fCabHash, fCabPath);
-            updateSettings([&key, &id, kind](Settings& settings) {
+            const std::string amp = ampKey(fCabHash, fCabPath);
+            updateSettings([&key, &id, &amp, kind, stack = fCabStack](Settings& settings) {
+                if (kind == PhotoKind::Amp) // for every channel and setting of the amp (owner, 2026-12-23)
+                    return pickAmpImage(settings.ampImages, amp, key, stack, id);
                 std::map<std::string, std::string>& picks = kind == PhotoKind::Pedal ? settings.pedalImages
-                                                          : kind == PhotoKind::Amp   ? settings.ampImages
                                                                                      : settings.cabImages;
                 if (id.empty())
                     picks.erase(key);
@@ -5287,23 +5289,29 @@ private:
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
-    // The amp a NAM amp shows: the one the user picked for it (Settings::ampImages), else the one its path or hash gives
+    // Which amp a NAM model is of (ampKeyOf())
+    static std::string ampKey(const std::string& hash, const std::string& path)
+    {
+        return path.empty() ? hash : ampKeyOf(shortenHomePath(path), cabKey(hash, path));
+    }
+
+    // The amp a NAM amp shows: the one the user picked for that amp (Settings::ampImages), else the one its path or hash gives
     // (ampKeyOf(): the same for every channel of one amp), as a head, or for an amp with its cab (`stack`,
     // showsHalfStack()) a half stack or combo
     std::string ampImageFor(const std::string& hash, const std::string& path, bool stack) const
     {
         const std::vector<std::string>& ids = builtinAmpIds();
-        const auto picked = fSettings.ampImages.find(cabKey(hash, path));
-        if (picked != fSettings.ampImages.end()
-            && std::find(ids.begin(), ids.end(), picked->second) != ids.end())
-            return picked->second;
-        return defaultAmpImageFor(hash, path, stack);
+        std::string picked = fSettings.ampImages.empty()
+                               ? std::string()
+                               : pickedAmpImage(fSettings.ampImages, ampKey(hash, path), cabKey(hash, path), stack, ids,
+                                                path.empty() ? std::string() : fileStem(path));
+        return picked.empty() ? defaultAmpImageFor(hash, path, stack) : picked;
     }
 
     std::string defaultAmpImageFor(const std::string& hash, const std::string& path, bool stack) const
     {
         const std::vector<std::string>& ids = builtinAmpIds();
-        const std::string key = path.empty() ? hash : ampKeyOf(shortenHomePath(path), cabKey(hash, path));
+        const std::string key = ampKey(hash, path);
         return stack ? defaultStackImage(key, ids, path.empty() ? std::string() : fileStem(path)) : defaultAmpImage(key, ids);
     }
 
@@ -7417,8 +7425,9 @@ private:
                          "Its channel light takes the colour in the file's name (green, red, amber, blue...), or else suits "
                          "the sound the name gives: clean green, crunch amber, lead red. The amp's knobs turn the block's "
                          "Input, Bass, Middle, Treble and Output, and its power button turns the block on or off. Right-click "
-                         "it (or use Image…) to pick another amp, or one of your own images: a built-in pick follows the "
-                         "file into every chain and preset, until you pick again or reset it to the default." };
+                         "it (or use Image…) to pick another amp, or one of your own images: a built-in pick is for every "
+                         "capture of that amp, told by their names (\"Red Gain 7\" and \"Green\" of the same amp), in every "
+                         "chain and preset, until you pick again or reset it to the default." };
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size()) && isNamPedal(fChain.blocks[hit.index]))
                 return { "Pedal Image",
                          "The pedal shown for this NAM pedal capture. Each capture gets one of the built-in pedals "
@@ -12353,8 +12362,9 @@ private:
         }
         restore();
 
-        const bool picked = (amp ? fSettings.ampImages : pedal ? fSettings.pedalImages : fSettings.cabImages)
-                                .count(cabKey(fCabHash, fCabPath)) != 0;
+        const std::string fileKey = cabKey(fCabHash, fCabPath);
+        const bool picked = amp ? ampImagePicked(fSettings.ampImages, ampKey(fCabHash, fCabPath), fileKey)
+                                : (pedal ? fSettings.pedalImages : fSettings.cabImages).count(fileKey) != 0;
         const Rect reset { x + w - 24.0f - 150.0f, y + h - 48.0f, 150.0f, 30.0f };
         const bool stockOverSidecar = block != nullptr && block->image == kStockImageId;
         if (picked || own || stockOverSidecar)
@@ -12362,7 +12372,7 @@ private:
         label(x + 20.0f, y + h - 40.0f,
               own ? "This block shows one of your images, as it is: no knobs, power light or footswitch on it."
               : showsSidecar ? "This block shows the image next to its file, as it is: no knobs, power light or footswitch."
-              : amp ? (picked ? "You picked this model's amp. It follows the file into every chain and preset."
+              : amp ? (picked ? "You picked this amp. Its other channels and settings, files named alike, show it too."
                        : fCabStack ? "This model includes its cab, so it shows a half stack or combo, picked from the file's name."
                                    : "This model shows its default head, picked from the file's name.")
               : typePedal ? (picked ? "You picked this pedal's look. Every block of its kind shows it."
@@ -12373,7 +12383,7 @@ private:
                               : "This IR shows its default cab, picked from the file's content."),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         label(x + 20.0f, y + h - 24.0f,
-              amp ? "Click an amp to show it for this model from now on."
+              amp ? "Click an amp to show it for this model and the others of the same amp, by their names."
               : typePedal ? "Click a pedal to show it for this kind of pedal from now on."
               : pedal ? "Click a pedal to show it for this capture from now on."
                     : "Click a cab to show it for this IR from now on.",

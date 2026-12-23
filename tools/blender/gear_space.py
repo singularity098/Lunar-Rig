@@ -391,87 +391,6 @@ class Rig(gs.Bench):
         self.power(27.4, kz, y, .95, led=(-5.2, 0))
         return W, D, H
 
-    def horizon(self, z0):
-        """A planet's edge from orbit: air lit along it, stars over it, the knobs in line with it"""
-        W, D, H = 72, 26, 15 if self.low else 24
-        ow, oh, zc = self.box(W, D, H, z0, 3.4, self.coat, frame=1.0, recess=4, cut=True)
-        F = -D / 2
-        sky, y = F + 2.6, F + .75
-        slab(ow, oh, 2.8, sky + .4, sky, 0, zc, self.deep, cut=True)
-        R, top = 82.0, zc + 3.6
-        def limb(x, up=0): return top - R + np.sqrt((R + up) ** 2 - x ** 2)
-        xs = np.linspace(-ow / 2 + .02, ow / 2 - .02, 400)
-        fall = np.exp(-(np.abs(xs + 7) / 21) ** 2.2)
-        ups = np.linspace(-.3, 7.5, 60)
-        X, U = np.meshgrid(xs, ups)
-        Z = limb(X, U)
-        ok = Z < zc + oh / 2 - .1
-        v = np.stack([X, np.full(X.shape, sky - .05), Z], -1).reshape(-1, 3)
-        i, j = np.meshgrid(np.arange(399), np.arange(59))
-        c = (j * 400 + i)[ok[1:, 1:]].ravel()
-        u = np.clip(U, 0, None)
-        raw(v, np.stack([c, c + 1, c + 401, c + 400], -1), self.glow(1.0, 0, True, (.0016, .0016, .002)), ((.55 * np.exp(-u / .42) + .085 * np.exp(-u / 1.5)) * np.clip(1 - u / 7.4, 0, 1) ** 1.5 * (.03 + .97 * fall)).ravel(), True)
-        rng = np.random.default_rng(4)
-        sx, sz = rng.uniform(-ow / 2 + 1, ow / 2 - 1, 260), rng.uniform(zc - 2, zc + oh / 2 - .5, 260)
-        ok = (sz > limb(sx) + 1.4)
-        discs(sx[ok], sz[ok], .035 + .07 * rng.random(ok.sum()) ** 5, sky - .06, self.glow(1.6, .8, True), .15 + .85 * rng.random(ok.sum()) ** 2, 10)
-        # the planet, standing out from the sky, its edge the brightest line
-        x = np.linspace(-ow / 2 + .02, ow / 2 - .02, 200)
-        bottom = zc - oh / 2 + .02
-        lo = np.maximum(bottom, bottom + np.abs(x) - (ow / 2 - 2.8))
-        v = np.concatenate([np.stack([x, np.full(200, q), z], -1) for q, z in ((sky, limb(x)), (y + .12, limb(x)), (y, limb(x) - .12), (y, lo))])
-        a = np.concatenate([np.arange(199) + k * 200 for k in range(3)])
-        raw(v, np.stack([a, a + 1, a + 201, a + 200], -1), self.char)
-        f = np.exp(-(np.abs(x + 7) / 19) ** 2.2)
-        ribbon(np.stack([x, limb(x) + .02], -1), .07 + .22 * f, y - .02, self.glow(3.0, .5, True), .05 + .95 * f)
-        self.name("HORIZON", -ow / 2 + 5.6, bottom + 1.5, y)
-        for i, kx in enumerate(np.linspace(-19.6, 19.6, 5)): self.dial(i, kx, limb(kx) - 5.6, y, 1.9, below=True)
-        self.input(-29.0, limb(-29.0) - 5.0, y, False); self.power(29.0, limb(29.0) - 5.0, y, .95, False)
-        return W, D, H
-
-    def bolts(self, pts, y, r=.36):
-        for k, (x, z) in enumerate(pts):
-            gs.lathe("bolt", [(r, 0), (r, r * .5), (r * .85, r * .65)], x, y, z, self.fin, n=24, auto=30)
-            gs.lathe("bolt_hex", [(r * .5, r * .66), (r * .5, r * .67)], x, y, z, self.m.hole, n=6)
-
-    def valve(self, x, y, z, h=8.6, r=1.75):
-        """A power valve, seen through its window: glass, plates, the heater's glow"""
-        n = 40
-        self.anode = getattr(self, "anode", None) or ra.principled("anode", (.16, .155, .15), metallic=1.0, roughness=.42)
-        glass = bpy.data.materials.new("glass")      # thin: clear, but for what its edges reflect
-        glass.use_nodes = True
-        nt = glass.node_tree
-        clear, shine, mix, face = (nt.nodes.new("ShaderNode" + k) for k in ("BsdfTransparent", "BsdfGlossy", "MixShader", "LayerWeight"))
-        shine.inputs["Roughness"].default_value, face.inputs["Blend"].default_value = .06, .22
-        for q, i in ((face.outputs["Fresnel"], 0), (clear.outputs[0], 1), (shine.outputs[0], 2)): nt.links.new(q, mix.inputs[i])
-        nt.links.new(mix.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
-        ring = lambda q, zz: [(x + q * math.cos(TAU * i / n), y + q * math.sin(TAU * i / n), zz) for i in range(n)]
-        # (owner, 2026-12-23: "the tubes look upside down": the base plain to see at the foot, the round top inside the window)
-        foot, dome = z + .20 * h, z + h - r * .95
-        wall = [(r * .74, foot), (r * .80, foot + .07 * h), (r, foot + .17 * h), (r, dome)] + [(r * math.cos(a), dome + .95 * r * math.sin(a)) for a in np.linspace(.15, 1.56, 12)]
-        gs.bridge("glass", [ring(*q) for q in wall], glass)
-        gs.bridge("base", [ring(r * .98, z - 1.5), ring(r * .98, foot - .25), ring(r * .90, foot), ring(r * .70, foot + .05)], ra.principled("bakelite", (.05, .038, .032), roughness=.35, coat=.3), auto=40)
-        gs.bridge("collar", [ring(r * 1.01, foot - .75), ring(r * 1.01, foot - .45)], self.m.steel, auto=40)
-        top = dome + .1 * r
-        for s in (-1, 1): gs.plate("anode", .30 * r, top - foot - .16 * h, .2, y + .3, y - .5, x + s * .40 * r, (top + foot + .16 * h) / 2, self.anode, .1)
-        gs.plate("mica", 1.25 * r, .12, .05, y + .4, y - .4, x, top + .1, self.anode, .03)
-        rod([(x, y - .85, foot + .12 * h), (x, y - .85, top - .06 * h)], .10, self.glow(7, .12))
-        line = np.array([(x - q, zz) for q, zz in wall] + [(x + q, zz) for q, zz in wall[::-1]])      # the glass's edge, catching it
-        fade = np.clip((line[:, 1] - foot) / (.3 * h), .15, 1)
-        ribbon(line, .07, y - r, self.glow(.55, .1, True), fade)
-        a, q = np.meshgrid(np.linspace(0, TAU, 49), np.linspace(0, 1, 20))      # and the glow round it, brightest low in the glass
-        i, j = np.meshgrid(np.arange(48), np.arange(19))
-        c = (j * 49 + i).ravel()
-        v = np.stack([x + 1.75 * r * q * np.cos(a), np.full(a.shape, y - r - .1), z + .47 * h + .56 * h * q * np.sin(a)], -1).reshape(-1, 3)
-        self.air(v, np.stack([c, c + 1, c + 50, c + 49], -1), ((.55 * np.exp(-(q / .30) ** 2) + .36 * np.exp(-(q / .60) ** 2)) * (1 - q)).ravel())
-        ld = bpy.data.lights.new("heater", "POINT")
-        ld.energy, ld.color, ld.shadow_soft_size = 2600, self.light, .4
-        for zz in (z + h * .34, z + h * .50, z + h * .64):      # all up the plates
-            ob = bpy.data.objects.new("heater", ld)
-            ob.location = (x, y - .72 * r, zz)
-            bpy.context.collection.objects.link(ob)
-            self.lamps.append(ob)
-
     def orrery(self, z0):
         """Orbits round the power button; each knob is a planet on its own"""
         W, D, H = 72, 26, 24
@@ -507,19 +426,6 @@ class Rig(gs.Bench):
         self.name("ORRERY", ow / 2 - 1.8, zc - oh / 2 + 1.9, y, align="RIGHT")
         return W, D, H
 
-    def galaxy(self, X, Z, cx, cz, k, stars=.015, seed=77):
-        """How bright each hole at X, Z is: a tilted spiral, k times the first one's size"""
-        X, Z = (X - cx) / k, (Z - cz) / k
-        q = math.radians(-9)      # two arms, a bright middle, dust between
-        u, v = X * math.cos(q) + Z * math.sin(q), (-X * math.sin(q) + Z * math.cos(q)) / .30
-        r, a = np.hypot(u, v), np.arctan2(v, u)
-        arms = (.5 + .5 * np.cos(2 * (a + 2.6 * np.log(r / 3 + .35)))) ** 2.2
-        rng = np.random.default_rng(seed)
-        b = 1.15 * np.exp(-(r / 3.4) ** 1.5) + arms * np.exp(-r / 12.5) * 1.0 + .10 * np.exp(-r / 14)
-        b *= .72 + .5 * rng.random(len(r))
-        far = rng.random(len(r))
-        return np.clip(np.maximum(b, np.where(far > 1 - stars, rng.uniform(.15, .8, len(r)), 0)), .006, 1.25)
-
     def plain(self, z0, W, H, r, cut=False, frame=.9):
         ow, oh, zc = self.box(W, 26, H, z0, r, self.coat, frame=frame, recess=2, cut=cut)
         y = -13 + .6
@@ -552,28 +458,6 @@ class Rig(gs.Bench):
         for i in range(5): self.dial(i, -17.6 + i * 8.8, kz, y, 1.9, "flat", below=True)
         self.input(-30.2, kz, y, False); self.power(30.2, kz, y, .95, False, (0, 4.4))
         self.name("TRANSIT", -ow / 2 + 5.2, zc + oh / 2 - 3.0, y)
-        return W, 26, H
-
-    def aurora(self, z0):
-        """Curtains of light, in fine upright lines"""
-        W, H = 72, 14.5 if self.low else 25
-        ow, oh, zc, y = self.plain(z0, W, H, 2.4)
-        base, n = zc + (3.2 - oh / 2 if self.low else .6), 150
-        rng = np.random.default_rng(3)
-        for k, x in enumerate(np.linspace(-ow / 2 + 3.2, ow / 2 - 3.2, n)):
-            u = x / ow
-            foot = base + 1.1 * math.sin(7.5 * u + .6) + .5 * math.sin(17 * u)
-            hgt = (3.6 + 2.6 * math.sin(9 * u + 2.0) + 1.5 * math.sin(23 * u)) * (.85 + .3 * rng.random())
-            hgt = min(max(hgt, .8), zc + oh / 2 - 1.1 - foot)
-            g = (.30 + .70 * (.5 + .5 * math.sin(9 * u + 2.0)) ** 1.5) * min(1, (ow / 2 - abs(x)) / 9)
-            t = np.linspace(0, 1, 14)
-            self.streaks = getattr(self, "streaks", []) + [(np.stack([np.full(14, x), foot + hgt * t], -1), g * (1 - t) ** 1.5)]
-        m = self.glow(1.7, .1, True)
-        for pts, g in self.streaks: ribbon(pts, .13, y - .012, m, g)
-        kz = zc - 6.4
-        self.input(-28.4, kz, y, False); self.power(28.4, kz, y, .95, False)
-        for i in range(5): self.dial(i, -17.2 + i * 8.6, kz, y, 1.85, "flat")
-        self.name("AURORA", ow / 2 - 2.4, zc + oh / 2 - 2.4, y, 1.4, "RIGHT")
         return W, 26, H
 
     # ---- the second round (owner, 2026-12-23: the first was "a little bit too out there, especially the cabinets"; heads
@@ -718,16 +602,9 @@ class Rig(gs.Bench):
 
     def combo(self, z0, look):
         """The amp and two 12s in one box: its controls along the top of the front, or on top (`up`); under them its figure, on
-        the speakers' own cloth or on a band over them"""
+        the panel or a plate over them"""
         self.up = look.get("up", False)
-        if "face" in look and look.get("band"):      # its face, lower, over the speakers
-            W, frame = {"horizon": (72, 1.0), "aurora": (72, .9)}[look["face"]]
-            self.low = LOW = opening(W - 2 * frame)[0] + frame + .25
-            W, D, H = getattr(self, look["face"])(z0 + LOW)
-            H += LOW
-            if self.up: self.led(*{"horizon": (W / 2 - 5.0, z0 + LOW + 2.6, -D / 2 + .75), "aurora": (-W / 2 + 3.6, z0 + H - 3.3, -D / 2 + .6)}[look["face"]], label=False)
-            self.feet(W, D, z0)
-        elif "face" in look:
+        if "face" in look:
             self.low = 1
             getattr(self, "combo_" + look["face"])(z0, look)
             W, D, H = self.size
@@ -843,12 +720,6 @@ class Rig(gs.Bench):
         ow, gb, top, y, r_in, cut = box
         ra.text(body, self.med, 1.12, ow / 2 - 2.0 if x is None else x, y - .05, gb + 1.75, self.tagink, align="RIGHT", spacing=1.4, extrude=.03)
 
-    def front_umbra(self, z0, look):
-        box = self.amp(z0, look)
-        cz = self.front(box, look)
-        if not self.low: self.moon(-box[0] / 2 + 9.0, cz - .15, box[3] - .05, .40)       # none on the combo (owner, 2026-12-23)
-        self.tag("UMBRA", box)
-
     def front_horizon(self, z0, look):
         """The panel's top edge a shallow curve, lit"""
         box = self.amp(z0, look)
@@ -888,41 +759,6 @@ class Rig(gs.Bench):
         nt.links.new(s.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
         raw(v, f, m, g, True)
 
-    def pane(self, w, h, y, cz):
-        """Smoked glass: what's behind it is hard to make out until it's lit (owner, 2026-12-23)"""
-        m = bpy.data.materials.new("smoked")
-        m.use_nodes = True
-        nt = m.node_tree
-        clear, body, shine, a, b = (nt.nodes.new("ShaderNode" + k) for k in ("BsdfTransparent", "BsdfDiffuse", "BsdfGlossy", "MixShader", "MixShader"))
-        clear.inputs["Color"].default_value = (.42, .36, .32, 1)
-        body.inputs["Color"].default_value = (.012, .011, .011, 1)
-        shine.inputs["Roughness"].default_value = .22
-        a.inputs[0].default_value, b.inputs[0].default_value = .36, .035
-        for q, i in ((clear.outputs[0], a.inputs[1]), (body.outputs[0], a.inputs[2]), (a.outputs[0], b.inputs[1]), (shine.outputs[0], b.inputs[2]),
-                     (b.outputs[0], nt.nodes["Material Output"].inputs["Surface"])): nt.links.new(q, i)
-        raw([(-w / 2, y, cz - h / 2), (w / 2, y, cz - h / 2), (w / 2, y, cz + h / 2), (-w / 2, y, cz + h / 2)], [[0, 1, 2, 3]], m)
-
-    def front_lander(self, z0, look):
-        """A steel front with a small port, the power valves behind it"""
-        box = self.amp(z0, look)
-        ow, gb, top, y, *_ = box
-        cz, h = (top + gb) / 2, top - gb - .3
-        ww, wh = 23.0, h - 3.2
-        w = (ow - ww) / 2 - .9
-        for s in (-1, 1):
-            cx = s * (ow / 2 - w / 2 - .15)
-            slab(w, h, .5, y + 1, y, cx, cz, self.coat, edge=.1)
-            slab(w - 5.0, h - 4.2, .4, y + .1, y - .03, cx, cz + .5, self.m.hole, edge=.02)
-            for k in range(8): slab(w - 5.0, .55, .15, y + .1, y - .12, cx, cz + .5 + (k - 3.5) * (h - 4.2) / 8, self.coat, edge=.08)
-            self.bolts([(cx + a * (w / 2 - 1.1), cz + b * (h / 2 - 1.1)) for a in (-1, 1) for b in (-1, 1)], y, .32)
-        fw, fh = ww + 1.7, h - .1
-        gs.bridge("port", [[(x, q, cz + z) for x, z in outline(a, b, c, False)] for a, b, c, q in (
-            (fw / 2, fh / 2, .6, y + 1), (fw / 2, fh / 2, .6, y - .1), (fw / 2 - .12, fh / 2 - .12, .5, y - .22), (ww / 2, wh / 2, 1.3, y - .22), (ww / 2 - .15, wh / 2 - .15, 1.2, y), (ww / 2 - .15, wh / 2 - .15, 1.2, y + 2))],
-            self.m.satin, False, False, auto=30)
-        for i in range(4): self.valve(-8.4 + i * 5.6, y + 3.4, cz - wh / 2 - .35, wh - .35, min(1.9, wh * .27))
-        self.pane(ww + .4, wh + .4, y + .9, cz)
-        ra.text("LANDER", self.med, 1.12, -ow / 2 + 2.6, y - .012, gb + 1.25, self.ink, align="LEFT", spacing=1.35)
-
     def front_regolith(self, z0, look):
         """Where others have tread plate, a plate cast from the moon's ground; one thin lit line under it"""
         box = self.amp(z0, look)
@@ -937,24 +773,6 @@ class Rig(gs.Bench):
         self.rake(-35, y - 9, cz + 24, 12, cz, .72)
         slab(10.6, 2.1, .2, y + .5, y - .62, ow / 2 - 6.9, gb + 2.0, self.face, edge=.05)
         ra.text("REGOLITH", self.med, 1.12, ow / 2 - 6.9, y - .64, gb + 2.0, self.ink, spacing=1.4)
-
-    def front_deepfield(self, z0, look):
-        """A punched steel front, a small galaxy behind some of its holes"""
-        box = self.amp(z0, look)
-        ow, gb, top, y, *_ = box
-        cz, h, p = (top + gb) / 2, top - gb - .35, .52
-        slab(ow - .3, h, .4, y + 1, y, 0, cz, self.plate, edge=.12)
-        X, Z = [], []
-        n = int((h - 1.7) / (p * .866))
-        for j in range(n + 1):
-            x = np.arange(-ow / 2 + 1.3, ow / 2 - 1.3, p) + (j % 2) * p / 2
-            X.append(x); Z.append(np.full(len(x), cz + (j - n / 2) * p * .866))
-        X, Z = np.concatenate(X), np.concatenate(Z)
-        b = self.galaxy(X, Z, 0, cz, .62, .006) * np.exp(-(np.hypot(X, Z - cz) / 15) ** 6)
-        discs(X, Z, .165, y - .006, self.glow(1.5, .12, True, (.0016, .0016, .002)), b, 12)
-        x = ow / 2 - 7.4
-        slab(12.2, 2.1, .2, y + .1, y - .05, x, gb + 2.0, self.face, edge=.03)
-        ra.text("DEEP FIELD", self.med, 1.12, x, y - .07, gb + 2.0, self.ink, spacing=1.35)
 
     # ---- the third round (owner, 2026-12-23: twenty new heads to choose from; some white, one or two orange "like orange amps",
     # one or two "modelled after a Marshall"; of a first try, with planets, suns and star trails on them: "really odd", but for the
@@ -1005,14 +823,6 @@ class Rig(gs.Bench):
             V.append(np.stack([q[:, 0], np.full(2 * n, y), q[:, 1]], -1)); F.append(np.stack([a, a + 1, a + n + 1, a + n], -1))
             G.append(np.tile(np.broadcast_to(g, n), 2)); at += 2 * n
         raw(np.concatenate(V), np.concatenate(F), mat, np.concatenate(G))
-
-    def lamp(self, x, y, z, energy, size=.5):
-        ld = bpy.data.lights.new("lamp", "POINT")
-        ld.energy, ld.color, ld.shadow_soft_size = energy, self.light, size
-        ob = bpy.data.objects.new("lamp", ld)
-        ob.location = (x, y, z)
-        bpy.context.collection.objects.link(ob)
-        self.lamps.append(ob)
 
     def pipe(self, box):
         """Piping round the cloth and round the panel, as on the British heads"""
@@ -1706,25 +1516,25 @@ FRONTS = {"night": lambda g, c: g.cloth(c, .05, .38), "dusk": lambda g, c: g.clo
 SKINS = {"white": ("levant", "f0ede4", 12.0, .8, (.70, .40), .035, 0), "orange": ("levant", "c2470a", 12.0, .8, (.70, .38), .035, 0)}
 
 # The amps: the colour each lights in, its cabinet's front, its corners (radius, or cut off), covering, grille, knobs, trim. The
-# first seven are a face (`face` the method that makes it), no grille and no handle. In a combo: `up`, its controls on top; `band`, its
-# face, lower, over the speakers; `plate`, its figure on a plate of its own; `tall`, on the panel, so much
+# first seven are a face (`face` the method that makes it), no grille and no handle. In a combo: `up`, its controls on top;
+# `plate`, its figure on a plate of its own; `tall`, on the panel, so much
 # taller: nothing goes on the speakers' cloth but a small thing in a corner (owner, 2026-12-23: "things in the middle of speaker grill cloth
 # look wrong"). An amp's number is its place: never reorder.
 AMPS = (
     dict(name="Umbra", colour="7f7cff", face="umbra", up=True, cab=("jute", "night"), r=5.0, skin="coat", trim=True),
-    dict(name="Horizon", colour="3fa9ff", face="horizon", up=True, band=True, cab=(None, "sheet"), r=3.4, cut=True, skin="coat"),
+    dict(gone=True, colour="3fa9ff", face="", cab=(None, "sheet"), r=3.4, cut=True, skin="coat"),
     dict(name="Orrery", colour="4fe0b4", face="orrery", cab=("jute", "dusk"), r=2.2, skin="coat", trim=True, ring=True),
     dict(name="Transit", colour="ffb648", face="transit", tall=6.6, cab=("basket", "day"), r=6.0, skin="coat", trim=True),
     dict(gone=True, colour="ff5f7a", face="", cab=("wire", "steel"), r=6.5, skin="coat"),
-    dict(name="Aurora", colour="5fe88a", face="aurora", up=True, band=True, cab=("stripe", "night"), r=2.4, skin="coat"),
+    dict(gone=True, colour="5fe88a", face="", cab=("stripe", "night"), r=2.4, skin="coat"),
     dict(gone=True, colour="8fc8ff", face="", cab=(None, "sheet"), r=3.2, cut=True, skin="coat"),
-    dict(name="Umbra", colour="7f7cff", front="umbra", cab=("jute", "day"), r=3.4, skin="levant", cloth="jute", knob="flat", trim=True),
+    dict(gone=True, colour="7f7cff", front="", cab=("jute", "day"), r=3.4, skin="levant", cloth="jute", knob="flat", trim=True),
     dict(name="Horizon", colour="3fa9ff", front="horizon", cab=("basket", "night"), r=1.8, skin="coat", cloth="basket", knob="flat", brow=True),
     dict(gone=True, colour="dfe6ff", front="", cab=("stripe", "dusk"), r=1.2, skin="levant", cloth="stripe", knob="dome", trim=True),
-    dict(name="Lander", colour="ff9a3c", front="lander", plate=True, cab=("punched", "steel"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl", deep=9),
+    dict(gone=True, colour="ff9a3c", front="", cab=("punched", "steel"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl", deep=9),
     dict(gone=True, colour="4fe0b4", front="", cab=("graphite", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True, ring=True),
     dict(name="Regolith", colour="c566ff", front="regolith", plate=True, cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar"),
-    dict(name="Deep Field", colour="4fd2ec", front="deepfield", up=True, plate=True, cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", metal=True),
+    dict(gone=True, colour="4fd2ec", front="", cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", metal=True),
     # drafts, for the owner to look at. A combo with one speaker is `solo`; a plate's height can be given
     dict(draft=True, name="Airlock", colour="ff4a36", front="airlock", solo=True, up=True, plate=8.8, cab=(None, "sheet"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl"),
     dict(draft=True, name="Avionics", colour="ffc26a", front="avionics", plate=11.6, cab=("punched", "steel"), r=1.2, skin="paint", cloth="punched", knob="knurl"),
