@@ -436,7 +436,15 @@ void pickAmpImage(std::map<std::string, std::string>& picks, std::string_view am
 unsigned ampChannelColour(std::string_view path)
 {
     constexpr unsigned green = 0x30e060, amber = 0xff9c1c, red = 0xff2418;
-    const std::vector<std::string> parts = nameParts(path, 1);
+    std::vector<std::string> parts = nameParts(path, 1, true);
+    for (std::string& part : parts)
+    {
+        // "KrakenRed": two words
+        for (size_t i = part.size(); i-- > 1;)
+            if (part[i] >= 'A' && part[i] <= 'Z' && part[i - 1] >= 'a' && part[i - 1] <= 'z')
+                part.insert(i, 1, ' ');
+        part = lowerAscii(part);
+    }
     // the colour it names, in the file's name first
     for (const std::string& part : parts)
     {

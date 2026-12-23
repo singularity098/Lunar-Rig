@@ -399,6 +399,8 @@ TEST_CASE("an amp's channel LED: the colour its file names, else by the sound")
     CHECK(ampChannelColour("~/NAM/JVM Red/Crunch.nam") == red);    // the folder's colour
     CHECK(ampChannelColour("~/NAM/JVM Red/Green.nam") == green);   // the file's first
     CHECK(ampChannelColour("~/NAM/JVM Orange Channel.nam") == amber);
+    CHECK(ampChannelColour("~/NAM/KrakenRed G8.nam") == red);
+    CHECK(ampChannelColour("~/NAM/MyAmpHighGain.nam") == red);
     // not a channel's colour
     CHECK(ampChannelColour("~/NAM/Orange Rockerverb Lead.nam") == red); // the maker
     CHECK(ampChannelColour("~/NAM/AC30 Alnico Blue Lead.nam") == red);  // the speaker
