@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The pedals' paint (owner, 2026-12-22, picked from twenty samples): eleven finishes, all black to charcoal, some tinted
+"""The pedals' paint (owner, 2026-12-22, picked from twenty samples): eleven finishes (ten worn: hammertone looked like
+leather, owner 2026-12-23), all black to charcoal, some tinted
 very slightly towards the glyph's colour. A finish is maps over the pedal's face (colour, roughness, metal, height), made
 from the pedal's own seed, so no two pedals wear alike. Lengths are in cm of a stompbox (100 pixels), whatever the pedal's
 real size, so the grain looks the same on every one."""
@@ -11,6 +12,7 @@ from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
 P = 130   # map pixels a cm
+LACQUER = .0003   # a glossy finish's grain, all but smooth: the powder coat's (.0022) catches the light on gloss and looks like leather (owner, 2026-12-23)
 
 
 def ss(a, b, x):
@@ -93,7 +95,7 @@ class Paint:
         self.colour += .2 * nd.gaussian_filter(g.astype(np.float32), .8)
 
     def flake(self):
-        self.base(.0045, .24, .3)
+        self.base(.0045, .24, .3, LACQUER)
         g = (self.rng(8).random((self.h, self.w)) > .992) * self.rng(9).random((self.h, self.w))
         k = np.clip(nd.gaussian_filter(g.astype(np.float32), .75) * 6, 0, 1)
         self.colour += .16 / self.shade * k
@@ -106,13 +108,13 @@ class Paint:
         self.colour *= .55 + .9 * n
 
     def burst(self):
-        self.base(.004, .30, .4)
+        self.base(.004, .30, .4, LACQUER)
         d = np.hypot(self.X / (self.W * .456), (self.Z - self.L * .508) / (self.L * .459))
         self.colour = (.0215 * (1 - ss(.35, 1.12, d)) + .0016).astype(np.float32) * (.94 + .12 * self.noise(11, .03, 2))
 
     def smoke(self):
         """A faint haze, a quarter as light as the sample's (owner, 2026-12-22: "darker", twice)"""
-        self.base(.004, .30, .4, .0011)
+        self.base(.004, .30, .4, LACQUER)
         a, b, n = self.noise(23, 1.4, 2) - .5, self.noise(24, 1.4, 2) - .5, self.noise(25, 1.5, 5)
         n = nd.map_coordinates(n, [np.clip((self.Z + a * 3.2) * P, 0, self.h - 1), np.clip((self.X + self.W / 2 + b * 3.2) * P, 0, self.w - 1)], order=1)
         self.colour = (.0014 + .0058 * ss(.40, .82, n)).astype(np.float32)
@@ -134,7 +136,7 @@ class Paint:
 
     def scratches(self):
         """Hairlines (owner, 2026-12-22: "a little more subtle" than the sample's)"""
-        self.base(.0045, .36, .35)
+        self.base(.0045, .36, .35, LACQUER)
         area = self.W * self.L / 83
         k = self.lines(17, int(150 * area), .3, 1.8, 1)
         self.colour += .030 * k

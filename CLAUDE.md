@@ -341,9 +341,11 @@ The file browser opens in the host's working directory. Final checks happen in R
   of its own on every pedal but the plain treadles, related to what the pedal does, in one colour (two tones of it at most; no bone, no pictures
   of things in detail); a colour of its own that suits it (`COLOURS`; owner, 2026-12-22: not a hue per category, "everything is the same
   looking"; each EQ a different one); bodies black to
-  charcoal, some tinted very slightly towards the glyph, never saturated, always dark; eleven finishes the owner picked
-  (`pedal_finishes.py`: hammertone, crinkle, grit, flake, brushed, burst, smoke, halftone, edgewear, scratches, stage;
-  the last two subtle, smoke only a faint haze); an EQ's glyph never looks like sliders, which clash with its real ones; no windows, no maker lettering. The hardware is
+  charcoal, some tinted very slightly towards the glyph, never saturated, always dark; ten finishes the owner picked
+  (`pedal_finishes.py`: crinkle, grit, flake, brushed, burst, smoke, halftone, edgewear, scratches, stage;
+  the last two subtle, smoke only a faint haze; never the eleventh, hammertone, which looked like leather: owner, 2026-12-23,
+  "you don't ever see leather on pedals"; it's still dealt so the others keep theirs, and `LOOKS` replaces it; for the same reason the glossy ones, flake, burst,
+  smoke and scratches, are smooth: `LACQUER`); an EQ's glyph never looks like sliders, which clash with its real ones; no windows, no maker lettering. The hardware is
   mixed (owner, 2026-12-22: "identical stomp switches, identical knobs, identical box dimensions ... and the placement";
   Architecture decisions log 54): `pedal_hardware.py` has 12 stompbox enclosures, 10 knobs, 8 footswitches, 6 LEDs, 4 jacks,
   3 power inlets and 3 slider caps, and `outfit()` deals them, and where they sit (knobs in ten arrangements, mixed sizes),

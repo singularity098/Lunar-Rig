@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The pedals (owner, 2026-12-22): dark enclosures in eleven finishes (pedal_finishes.py), each with a glyph of its own in
+"""The pedals (owner, 2026-12-22): dark enclosures in ten finishes (pedal_finishes.py), each with a glyph of its own in
 a colour of its own (pedal_art.py, palette()), the glyph, the knobs' pointers and the dots round them lit while the block
 is on. Stompboxes, square DI boxes, treadles, slider EQs and a rack unit; the enclosures, knobs, footswitches, LEDs and
 jacks and where they sit are pedal_hardware.py's, mixed so that no two near each other are alike.
@@ -99,9 +99,15 @@ chipsynth:6fdc5a theremin:ffcf70 synclead:ff4f4f pdsynth:b26cff wavetable:38b8ff
 harmonicpainter:4ee8c8 trumpet:ffc83a violin:e07848 piano:efe6d0 drumtrigger:ff6b5a fart:a6c84a midiout:5ad0c0 sampler:ff8fd0
 filter:6ec8ff robotfilter:8fe8d8 wah:ffcc33 autowah:ffa04a talkbox:ff5a7a
 """.split())}
-LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0)}
+LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0),
+         "autowah": dict(finish="brushed", shade=1.0, tint=0)}   # (owner, 2026-12-23: halftone "just doesn't work with the wah"; tinted, brushed metal looks like wood)
+# Hammertone looked like leather (owner, 2026-12-23: "you don't ever see leather on pedals"): it's still dealt, so everyone
+# else's finish stays, but no pedal wears it: these do instead, unlike their neighbours'
+for _art, _finish in (p.split(":") for p in """tubepreamp:brushed overdrive:flake chorus:halftone reverb.spring:brushed duckdelay:flake
+hardtune:halftone pdsynth:edgewear laser:flake singlecoil:stage pedal-12:grit pedal-20:stage pedal-31:brushed pedal-44:flake""".split()):
+    LOOKS[_art] = dict(finish=_finish)
 SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
-LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5, hammertone=1.5)   # whose light parts are light already
+LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5)   # whose light parts are light already
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}  # instead of knobs
 
 SHAPES = {  # width, length, depth, the front edge's radius, corner radius, pixels a cm; a stompbox has one of pedal_hardware.BOXES
@@ -150,9 +156,10 @@ def pedal_specs():
                     shade=rnd.choice(SHADES), tint=rnd.choice([0, 0, 0, .14, .20, .27]), seed=rnd.randrange(1 << 30),
                     fs_side=rnd.choice([1, -1]), toggles=rnd.choice([1, 2, 2, 3]),
                     sliders=SLIDERS.get(art, 0))
-        spec["shade"] = min(spec["shade"], LIGHTEST.get(finish, 9))
         spec.update(LOOKS.get(art, {}))
+        spec["shade"] = min(spec["shade"], LIGHTEST.get(spec["finish"], 9))
         out[mid] = spec
+    assert not any(s["finish"] == "hammertone" for s in out.values()), "give it a finish in LOOKS"
     pedal_hardware.outfit(out, SHAPES, TREADLES)
     return out
 
