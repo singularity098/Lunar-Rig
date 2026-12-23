@@ -7902,7 +7902,7 @@ private:
         const float cap = radius - 5.0f * scale;
         beginPath();
         circle(cx, cy, cap);
-        fillPaint(linearGradient(cx, cy - radius, cx, cy + radius, Color(0x23, 0x24, 0x28), Color(0x09, 0x09, 0x0b)));
+        fillPaint(linearGradient(cx, cy - radius, cx, cy + radius, Color(0x12, 0x12, 0x14), Color(0x05, 0x05, 0x06)));
         fill();
         strokeColor(Color(1.0f, 1.0f, 1.0f, 0.1f));
         strokeWidth(1.0f);
