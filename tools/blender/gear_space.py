@@ -1556,8 +1556,8 @@ AMPS = (
     dict(draft=True, name="Redshift", colour="ff2a44", front="redshift", plate=True, cab=("stripe", "night"), r=1.2, skin="coat", cloth="stripe", knob="flat", deep=6),
     dict(draft=True, name="Hull", colour="35c8ff", front="hull", solo=True, up=True, plate=8.8, cab=("jute", "silver"), r=3.4, skin="white", cloth="jute", knob="flat", panel="white"),
     dict(draft=True, name="Ion", colour="6f8cff", front="ion", solo=True, plate=6.6, cab=("punched", "steel"), r=2.6, cut=True, skin="levant", cloth="punched", knob="collar"),
-    # the built-in NAM models' own: the Honeycomb (29) lit red
-    dict(draft=True, name="Honeycomb", colour="ff2a1e", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
+    # the built-in NAM models' own: the Honeycomb (29), all its light in the channel's colour. White here, for the plugin to tint
+    dict(draft=True, name="Honeycomb", colour="ffffff", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
 )
 # The cabinets of each size: whose (an amp's number) each is like. Never reorder; new ones at the end
 CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),
@@ -1763,7 +1763,8 @@ def shown(mid, out, channel="green"):
         q0, r0, q1, r1 = max(0, x), max(0, y), min(W, x + b.shape[1]), min(H, y + b.shape[0])
         a[r0:r1, q0:q1] += b[r0 - y:r1 - y, q0 - x:q1 - x]
     rgb = lambda c: [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    add(part("lights"), 0, 0)
+    own = CHANNELS[channel] if info["colour"] == "ffffff" else info["colour"]      # white: it's all lit in the channel's
+    add(part("lights"), 0, 0, rgb(own) if info["colour"] == "ffffff" else (1, 1, 1))
     add(part("glow"), round(info["on"][0] * W), round(info["on"][1] * H), rgb(CHANNELS[channel]))
     yy, xx = np.mgrid[0:H, 0:W]
     ptr = part("pointer", "RGBA") if info["half"] else None
@@ -1777,7 +1778,7 @@ def shown(mid, out, channel="green"):
             t = math.radians(-135 + 27 * j)
             if j <= v * 10 + .01:
                 d = np.hypot(xx - x - info["dots"] * W * math.sin(t), yy - y + info["dots"] * W * math.cos(t))
-                a += np.clip(info["dots"] * W * .045 - d + .5, 0, 1)[..., None] * np.array(rgb(info["colour"]))
+                a += np.clip(info["dots"] * W * .045 - d + .5, 0, 1)[..., None] * np.array(rgb(own))
     return Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
 
 
