@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
 """The amps NAM models show and the cabinets IRs show, out of the same space as the pedals and the logo (owner, 2026-12-23;
-Architecture decisions log 62 to 64): heads, a combo and a half stack of each, and cabinets in nine sizes.
+Architecture decisions log 62 to 64): heads, a combo (two 12s, or one) and a half stack of each, a full stack of a few, and cabinets in nine sizes.
 
     python3 tools/blender/gear_space.py render OUTDIR [--only ID ...] [--drafts] [--skip-done] [--shard K/N] [--samples N] [--scale S]
     python3 tools/blender/gear_space.py sheet OUTDIR PICTURE ID ... [--cols N] [--cell W H] [--channel green|amber|red|blue]
     python3 tools/blender/gear_space.py install OUTDIR [--only ID ...]
 
-ids: lhead-<n>, lcombo-<n>, lstack-<n> (n: the amp's place in AMPS), l<size>-<n> (CABS). An amp is a plain dark enclosure with
+ids: lhead-<n>, lcombo-<n>, lstack-<n>, lfull-<n> (n: the amp's place in AMPS), l<size>-<n> (CABS). An amp is a plain dark enclosure with
 one idea out of space, lit in one colour, as a pedal has its glyph; the first seven are one clean face without a handle, the
 others a grille over a panel. The cabinets are nearly ordinary: cloth of every darkness, steel mesh, punched black sheet (no bars: owner); no light, no
 name on them. Built from gear_studio.py's parts, light and camera.
@@ -286,7 +286,7 @@ class Rig(gs.Bench):
             t = -135 + 27 * k
             dx, dz = arc(x, z, r * 1.36, t, t, 1)[0]
             discs([dx], [dz], self.dot, y - .012, self.off)
-        if label: ra.text(name or NAMES[i], self.med, .92, x, y - .01, z + (-1 if below else 1) * (r + 1.62), self.ink, spacing=1.22)
+        if label: ra.text(name or NAMES[i], self.med, .92 if r > 1.6 else .76, x, y - .01, z + (-1 if below else 1) * (r + 1.62), self.ink, spacing=1.22)
 
     def led(self, x, z, y, r=.42, label=True):
         """The channel light: the UI lights it in the colour the model's file names (owner, 2026-12-23): "green", "red"..."""
@@ -699,12 +699,18 @@ class Rig(gs.Bench):
 
     def row(self, kz, y, look):
         """The controls: the jack, the knobs, the channel light and the power button"""
-        self.input(-26.6, kz + .1, y)
-        signs = look.get("signs", False)
-        for i in range(5):
-            self.dial(i, -16.4 + i * 8.2, kz, y, 1.85, look.get("knob", "flat"), label=not signs)
-            if signs: ra.text(NAMES[i], self.med, .62, -16.4 + i * 8.2, y - .01, kz - 3.1, self.ink, spacing=1.2)
-        self.power(26.8, kz + .1, y, .85, led=(-5.0, 0))
+        xs, jack, power, led, r = self.places(look)
+        self.input(jack, kz + .1, y)
+        signs, self.kz = look.get("signs", False), (y, kz)
+        for i, x in enumerate(xs):
+            self.dial(i, x, kz, y, r, look.get("knob", "flat"), label=not signs)
+            if signs: ra.text(NAMES[i], self.med, .62, x, y - .01, kz - 3.1, self.ink, spacing=1.2)
+        self.power(power, kz + .1, y, .85, led=(led, 0))
+
+    def places(self, look):
+        """Along the panel: the knobs, the jack, the power button, how far from it the channel light is; a knob's radius"""
+        if self.low and look.get("solo"): return [-10.6 + i * 4.9 for i in range(5)], -16.4, 16.9, -3.9, 1.55
+        return [-16.4 + i * 8.2 for i in range(5)], -26.6, 26.8, -5.0, 1.85
 
     # ---- the combos (owner, 2026-12-23): "typically combo amps have their controls all the way at the top if they're on the
     # front, or they're on the top facing upwards, which would not be viewable from the front very well which is perfectly fine"
@@ -737,12 +743,14 @@ class Rig(gs.Bench):
     def combo_amp(self, z0, look):
         """A combo's box, panel and speakers, the speakers' front no higher than they need. Returns the place for its figure as
         amp() does its box: that front, or the plate over it"""
-        W, D = 70, 27
+        solo = look.get("solo")      # one speaker: its front is square, the margin even all round
+        W, D = 43 if solo else 70, 27
         face = "face" in look
         r, cut, fr = look["r"], look.get("cut", False), 1.0 if face else 1.7
         tall = look.get("tall", 0)      # the panel's part under its knobs, where its figure is
-        ph, plate = 0 if self.up else 8.9 + tall, 9.6 if look.get("plate") else 0
-        h, sx = opening(W - 2 * fr)
+        ph, plate = 0 if self.up else 8.9 + tall, look.get("plate", 0)
+        if plate is True: plate = 9.6
+        h, sx = opening(W - 2 * fr) if not solo else (W - 2 * fr, 0)
         H = 2 * fr + ph + (.35 if ph else 0) + plate + h
         ow, oh, zc = enclosure(W, D, H, z0, r, self.cover(look["skin"]), frame=fr, recess=12, cut=cut, edge=.8, lip=.25)
         F, bot, top = -D / 2, zc - oh / 2, zc + oh / 2
@@ -754,24 +762,28 @@ class Rig(gs.Bench):
             self.row(top - 8.9 + 3.95, F + 1.0, look)
             self.below = top - ph, F + 1.0
         g, cz = bot + h, bot + h / 2      # the speakers' front: its top, its middle
-        self.spots = [seen_at(k * sx, cz, 4.1, z0 + H, W) for k in (-1, 1)]
+        self.spots = [seen_at(k * sx, cz, 4.1, z0 + H, W) for k in ((0,) if solo else (-1, 1))]
         q, c, light = max(min(r_in, 6), .4), *look["cab"]
         self.grille(ow - .4, h + curve - .1, q, cut, y, cz + curve / 2, FRONTS[light](self, c), [(a, b - cz - curve / 2) for a, b in self.spots], TONES[light], R)
         slab(ow, oh, r_in, F + 10, F + 9.8, 0, zc, self.deep, cut)
-        if look.get("trim"): self.rim(ow - .65, h - .35, q, cut, y - .15, cz, .14, self.trim)
+        if look.get("trim") or look.get("piping"): self.rim(ow - .65, h - .35, q, cut, y - .15, cz, .22 if look.get("piping") else .14, self.trim)
         if not face and not self.up: gs.strap_handle(z0 + H, 18, self.m, gs.vinyl(self.tex, "060606", 7.0, .3), self.m.gunmetal, depth=2.6, rise=1.7)
         self.size = (W, D, H)
-        if self.up: self.led(-ow / 2 + 3.4, (g if plate else bot) + 2.15, y - .02, label=False)
+        if self.up and look.get("front") != "deepfield" and plate:      # on a small plate, as the name is
+            slab(1.9, 1.9, .3, y + .3, y - .62, -ow / 2 + 1.9, g + 1.65, self.black, edge=.04)
+            self.led(-ow / 2 + 1.9, g + 1.65, y - .62, .34, label=False)
+        elif self.up: self.led(-ow / 2 + 3.4, (g if plate else bot) + 2.15, y - .02, label=False)
         return ow, g if plate else bot, g + plate, y, r_in, cut
 
     def controls_on_top(self, zt, D, look):
         """The panel let into the box's top, its knobs standing up: from the front, a row of them along the edge"""
         before, self.up = set(self.scene.objects), False
         led = self.led_at, self.led_lit
-        slab(62, 9.6, .8, 0, -.12, 0, 0, self.face)      # built upright, then laid down
-        self.input(-26.6, 0, -.12)
-        for i in range(5): self.dial(i, -16.4 + i * 8.2, -.5, -.12, 1.85, look.get("knob", "flat"))
-        self.power(26.8, 0, -.12, .95, led=None)
+        xs, jack, power, _, r = self.places(look)
+        slab(2 * power + 8.4 if not look.get("solo") else 38, 9.6, .8, 0, -.12, 0, 0, self.face)      # built upright, then laid down
+        self.input(jack, 0, -.12)
+        for i, x in enumerate(xs): self.dial(i, x, -.5, -.12, r, look.get("knob", "flat"))
+        self.power(power, 0, -.12, .95, led=None)
         self.led_at, self.led_lit = led
         lay = Matrix.Translation((0, -D / 2 + 7.0, zt)) @ Matrix.Rotation(-pi / 2, 4, "X")
         for q in self.pointers:      # which way they point can't be seen from the front
@@ -1043,7 +1055,8 @@ class Rig(gs.Bench):
         ow, gb, top, y, *_ = box
         cz, h, w = (top + gb) / 2, top - gb - .3, ow - .4
         slab(w, h, .4, y + 1, y + .2, 0, cz, self.fin, edge=.1)
-        cols, rows, gap = 14, 3, .22
+        (kx, kz), gap = self.fit(box), .22
+        cols, rows = round(14 * kx), max(1, round(3 * kz))
         cw, ch = (w - .9 + gap) / cols, (h - .9 + gap) / rows
         rng = np.random.default_rng(17)
         glass = []
@@ -1058,7 +1071,7 @@ class Rig(gs.Bench):
                 a, b, q = (cw - gap) / 2, (ch - gap) / 2, .55
                 pts = [(x + a - q, z + b), (x - a + q, z + b), (x - a, z + b - q), (x - a, z - b + q), (x - a + q, z - b), (x + a - q, z - b), (x + a, z - b + q), (x + a, z + b - q)]
                 self.poly(pts, y + .3, y, glass[rng.integers(3)], .05, tuple(rng.normal(0, .006, 2)))
-                s = (c - 8.6) * .82 + (r - 1) * 1.5      # a band of light, leaning across
+                s = (c - .614 * cols) * .82 + (r - (rows - 1) / 2) * 1.5      # a band of light, leaning across
                 g = math.exp(-(s / 1.9) ** 2)
                 for k in range(11):
                     zz = z - b + .38 + k * (2 * b - .76) / 10
@@ -1077,7 +1090,7 @@ class Rig(gs.Bench):
         return np.hypot(X - a[0] - t * d[0], Z - a[1] - t * d[1])
 
     def front_lagrange(self, z0, look):
-        """A telescope's mirror: dark gilded hexagons, the light between them"""
+        """A telescope's mirror: dark hexagons, violet between them (owner, 2026-12-23: "purple instead of the gold")"""
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
         from shapely.geometry import Polygon, box as rect
@@ -1085,8 +1098,9 @@ class Rig(gs.Bench):
         room = rect(-w / 2, cz - h / 2, w / 2, cz + h / 2)
         rng = np.random.default_rng(12)
         s = h / 3 / math.sqrt(3) * 1.0      # three rows, the middle one whole
-        gold = [ra.principled("mirror", (v, v * .97, v * .92), metallic=1.0, roughness=.30) for v in (.034, .048, .064)]
-        for c in range(-10, 11):
+        gold = [ra.principled("mirror", (v, v, v * 1.05), metallic=1.0, roughness=.30) for v in (.034, .048, .064)]
+        n = int(w / 3 / s) + 2
+        for c in range(-n, n + 1):
             for r in range(-3, 4):
                 x, z = c * 1.5 * s, cz + (r + .5 * (c % 2)) * math.sqrt(3) * s
                 hexa = Polygon([(x + (s - .11) * math.cos(pi / 3 * k), z + (s - .11) * math.sin(pi / 3 * k)) for k in range(6)]).intersection(room)
@@ -1097,7 +1111,7 @@ class Rig(gs.Bench):
                 self.poly(pts, y + 1, y, gold[rng.integers(3)], .09, tuple(rng.normal(0, .016, 2)))
         xs, zs = np.linspace(-w / 2, w / 2, 240), np.linspace(cz - h / 2, cz + h / 2, 60)
         X, Z = np.meshgrid(xs, zs)
-        grid(xs, zs, y + .55, self.glow(1.7, .10, True, (.002, .002, .002)), .05 + .95 * np.exp(-(np.hypot(X + 11, (Z - cz) * 1.3) / 13.5) ** 2))
+        grid(xs, zs, y + .55, self.glow(1.7, .10, True, (.002, .002, .002)), .05 + .95 * np.exp(-(np.hypot(X + 11 * ow / 66.6, (Z - cz) * 1.3) / 13.5) ** 2))
         self.plaque("LAGRANGE", box, y=y - .06)
 
     def meteorite(self):
@@ -1138,7 +1152,7 @@ class Rig(gs.Bench):
         w, h, cz = ow - .5, top - gb - .95, (top + gb) / 2 + .35
         slab(w, h, .35, y + 1, y, 0, cz, self.meteorite(), edge=.16)
         x = np.linspace(-w / 2, w / 2, 200)
-        self.lines([(np.stack([x, np.full(200, gb + .2)], -1), .2, np.exp(-(x / 25) ** 4))], y - .35, self.glow(1.8, .15, True))
+        self.lines([(np.stack([x, np.full(200, gb + .2)], -1), .2, np.exp(-(x / (.37 * w)) ** 4))], y - .35, self.glow(1.8, .15, True))
         i, j = np.meshgrid(np.arange(199), np.arange(15)); c = (j * 200 + i).ravel()
         X, U = np.meshgrid(x, np.linspace(0, 3, 16))
         self.air(np.stack([X, np.full(X.shape, y - .03), gb + .42 + U], -1).reshape(-1, 3), np.stack([c, c + 1, c + 201, c + 200], -1), (.30 * np.exp(-U / .7) * (1 - U / 3) * np.exp(-(X / 23) ** 4)).ravel())
@@ -1160,6 +1174,11 @@ class Rig(gs.Bench):
         g = (.10 + .90 * np.clip(u, 0, 1) ** 1.4) * np.exp(-((Z - cz) / (h * .40)) ** 4) * np.clip((1 - u) / .10, 0, 1) ** .6
         grid(xs, zs, y + 3.9, self.glow(.13, 0, True, (.003, .003, .003)), g)
         self.plaque("REDSHIFT", box, left=True)
+
+    @staticmethod
+    def fit(box):
+        """How wide and how high a front is, by a head's: a combo's plate is lower, and with one speaker narrower"""
+        return box[0] / 66.6, (box[2] - box[1]) / 13.85
 
     def plaque(self, body, box, w=None, left=False, up=0.0, y=None):
         """The name on a small black plate in the front's corner"""
@@ -1216,16 +1235,18 @@ class Rig(gs.Bench):
         w, cz, h = ow - .4, (top + gb) / 2, top - gb - .3
         xs, zs = np.linspace(-w / 2, w / 2, 260), np.linspace(cz - h / 2, cz + h / 2, 70)
         X, Z = np.meshgrid(xs, zs)
-        grid(xs, zs, y, self.glow(strength, .05, True, unlit), np.broadcast_to(g(X, Z - cz), X.shape))
+        kx, kz = self.fit(box)
+        grid(xs, zs, y, self.glow(strength, .05, True, unlit), np.broadcast_to(g(X / kx, (Z - cz) / kz), X.shape))      # g is a head's
 
     def stripe(self, box, y, z, strength=1.7, up=.9, reach=24, air=.30):
-        """A line of light under the front, and what it throws on it"""
+        """A line of light under the front, and what it throws on it (up < 0: from over it, down)"""
         ow, w = box[0], box[0] - .6
+        reach *= self.fit(box)[0]
         x = np.linspace(-w / 2, w / 2, 200)
         self.lines([(np.stack([x, np.full(200, z)], -1), .17, np.exp(-(x / reach) ** 4))], y - .02, self.glow(strength, .15, True))
         i, j = np.meshgrid(np.arange(199), np.arange(15)); c = (j * 200 + i).ravel()
         X, U = np.meshgrid(x, np.linspace(0, up * 4, 16))
-        self.air(np.stack([X, np.full(X.shape, y - .01), z + .12 + U], -1).reshape(-1, 3), np.stack([c, c + 1, c + 201, c + 200], -1),
+        self.air(np.stack([X, np.full(X.shape, y - .01), z + .12 * np.sign(up) + U], -1).reshape(-1, 3), np.stack([c, c + 1, c + 201, c + 200][::1 if up > 0 else -1], -1),
                  (air * np.exp(-U / up) * (1 - U / (up * 4)) * np.exp(-(X / (reach * .92)) ** 4)).ravel())
 
     def front_airlock(self, z0, look):
@@ -1234,7 +1255,9 @@ class Rig(gs.Bench):
         ow, gb, top, y, *_ = box
         cz, h, w = (top + gb) / 2, top - gb - .3, ow - .4
         t, b, L, R = cz + h / 2, cz - h / 2, -w / 2, w / 2
-        seam = [(2.6, t), (2.6, cz + 2.3), (-2.6, cz - 2.3), (-2.6, b)]
+        kx, kz = self.fit(box)
+        q = 2.6 * max(kx, .7)
+        seam = [(q, t), (q, cz + 2.3 * kz), (-q, cz - 2.3 * kz), (-q, b)]
         g = .10
         doors = self.grain("door", (.0165, .017, .019), .42, .10)
         self.poly([(L, t), (L, b)] + [(x - g, z) for x, z in seam[::-1]], y + 1.6, y, doors, .20)
@@ -1246,13 +1269,13 @@ class Rig(gs.Bench):
         i, j = np.meshgrid(np.arange(159), np.arange(89)); c = (j * 160 + i).ravel()
         self.air(np.stack([X, np.full(X.shape, y - .03), Z], -1).reshape(-1, 3), np.stack([c, c + 1, c + 161, c + 160], -1), (.13 * np.exp(-d / .4) + .025 * np.exp(-d / 1.8)).ravel())
         for s in (-1, 1):
-            cx = s * 19.6
-            slab(23.5, h - 3.2, .9, y + .2, y - .20, cx, cz, doors, edge=.2)
-            slab(21.7, h - 5.0, .6, y, y - .21, cx, cz, self.coat, edge=.01)
-            for q in range(5): slab(20.2, .66, .3, y, y - .50, cx, cz + (q - 2) * 1.72, doors, edge=.18)
-            self.screws([(cx + a * 11.2, cz + e) for a in (-1, 1) for e in (-4.4, 0, 4.4)], y - .19, .27)
-            for q in (-1, 1): slab(.9, 2.6, .25, y, y - .5, s * 5.2 + (0 if s > 0 else 0), cz + q * 3.6, self.fin, edge=.12)      # latches by the seam
-        self.name("AIRLOCK", w / 2 - 1.0, b + .85, y, .9, align="RIGHT", spacing=1.5, mat=self.tagink)
+            cx, vw = s * 19.6 * kx, 23.5 * kx
+            slab(vw, h - 3.2 * kz, .9, y + .2, y - .20, cx, cz, doors, edge=.2)
+            slab(vw - 1.8, h - 5.0 * kz, .6, y, y - .21, cx, cz, self.coat, edge=.01)
+            for q in range(5): slab(vw - 3.3, .66 * kz, .3 * kz, y, y - .50, cx, cz + (q - 2) * 1.72 * kz, doors, edge=.18 * kz)
+            self.screws([(cx + a * (vw / 2 - .55), cz + e * kz) for a in (-1, 1) for e in (-4.4, 0, 4.4)], y - .19, .27)
+            for q in (-1, 1): slab(.9 * max(kx, .7), 2.6 * kz, .25, y, y - .5, s * 5.2 * (kx if kx == 1 else .72), cz + q * 3.6 * kz, self.fin, edge=.12)      # latches by the seam
+        self.name("AIRLOCK", w / 2 - 1.0, b + .85 * max(kz, .75), y, .9 * max(kz, .75), align="RIGHT", spacing=1.5, mat=self.tagink)
 
     def front_avionics(self, z0, look):
         """A rack of flight boxes: vents, pull handles, quarter-turn screws, a small lamp on each"""
@@ -1260,7 +1283,8 @@ class Rig(gs.Bench):
         ow, gb, top, y, *_ = box
         cz, h = (top + gb) / 2, top - gb - .3
         plate = [self.grain("unit", tuple(v * k for v in (.0150, .0155, .0172)), .46, .10) for k in (.8, 1.0, 1.35)]
-        units = (("GUIDANCE", 10.6, "vent"), ("COMM 2", 8.0, "lamps"), ("PWR 28V", 12.4, "fuse"), ("INERTIAL", 10.6, "vent"), ("TELEM", 8.0, "lamps"), ("AVIONICS", 13.4, "ports"))
+        units = (("GUIDANCE", 10.6, "vent"), ("COMM 2", 8.0, "lamps"), ("PWR 28V", 12.4, "fuse"), ("INERTIAL", 10.6, "vent"), ("TELEM", 8.0, "lamps"), ("AVIONICS", 13.4, "keys"))
+        kz = self.fit(box)[1]
         k = (ow - .5 - .16 * 5) / sum(u[1] for u in units)
         x = -ow / 2 + .25
         rng = np.random.default_rng(5)
@@ -1272,35 +1296,57 @@ class Rig(gs.Bench):
             self.screws([(cx + a * (w / 2 - .75), cz + b * (h / 2 - .75)) for a in (-1, 1) for b in (-1, 1)], y, .30)
             ra.text(name, self.med, .62, cx, y - .012, cz + h / 2 - .78, self.tagink if n == 5 else self.dim, spacing=1.2)
             if kind == "vent":
-                for q in range(6): slab(w - 3.2, .42, .2, y + .1, y - .012, cx, cz + 2.9 - q * .92, self.m.hole, edge=.005)
-                rod([(cx - w / 2 + 2.0, y, cz - 4.6), (cx - w / 2 + 2.0, y - 1.3, cz - 4.6), (cx + w / 2 - 2.0, y - 1.3, cz - 4.6), (cx + w / 2 - 2.0, y, cz - 4.6)], .24, self.m.gunmetal)
+                for q in range(6): slab(w - 3.2, .42, .2, y + .1, y - .012, cx, cz + (2.9 - q * .92) * kz, self.m.hole, edge=.005)
+                rod([(cx - w / 2 + 2.0, y, cz - 4.6 * kz), (cx - w / 2 + 2.0, y - 1.3, cz - 4.6 * kz), (cx + w / 2 - 2.0, y - 1.3, cz - 4.6 * kz), (cx + w / 2 - 2.0, y, cz - 4.6 * kz)], .24, self.m.gunmetal)
             elif kind == "lamps":
                 for r in range(5):
                     for c in range(3):
                         on = rng.random() < .5
-                        slab(1.05, .42, .1, y, y - .06, cx + (c - 1) * 1.6, cz + 3.0 - r * 1.05, lit if on else dead, edge=.02)
-                gs.lathe("selector", [(1.15, 0), (1.15, .9), (1.05, 1.0), (.05, 1.0)], cx, y, cz - 4.1, self.m.satin, n=60)
-                slab(.26, 2.0, .1, y - .98, y - 1.12, cx, cz - 4.1, self.edge, edge=.03)
+                        slab(1.05, .42 * kz, .1, y, y - .06, cx + (c - 1) * 1.6, cz + (3.0 - r * 1.05) * kz, lit if on else dead, edge=.02)
+                gs.lathe("selector", [(1.15, 0), (1.15, .9), (1.05, 1.0), (.05, 1.0)], cx, y, cz - 4.1 * kz, self.m.satin, n=60)
+                slab(.26, 2.0, .1, y - .98, y - 1.12, cx, cz - 4.1 * kz, self.edge, edge=.03)
             elif kind == "fuse":
                 for q in range(4):
                     fx = cx + (q - 1.5) * 2.55
-                    gs.lathe("fuse", [(.92, 0), (.92, .28), (.78, .36), (.78, .95), (.68, 1.05), (.05, 1.05)], fx, y, cz + 1.9, self.m.satin, flute=(24, .06, .4, .9), auto=40)
-                    slab(1.5, .95, .12, y, y - .08, fx, cz - 1.0, self.black, edge=.02)
-                    gs.lathe("bat", [(.42, 0), (.42, .3), (.2, .4), (.2, 1.4), (.05, 1.45)], fx, y, cz - 3.3, self.m.nickel, n=24)
-                discs([cx + (q - 1.5) * 2.55 for q in range(4)], [cz - 1.0] * 4, .16, y - .09, lit)
-            else:
-                for q in range(3):
-                    fx = cx + (q - 1) * 3.7
-                    gs.lathe("port", [(1.45, 0), (1.45, .35), (1.3, .5), (1.12, .5), (1.08, .1)], fx, y, cz + 1.2, self.m.gunmetal, n=50, cap1=False)
-                    gs.lathe("port_in", [(1.1, .1), (.05, .1)], fx, y, cz + 1.2, self.m.hole, n=40)
-                    a = np.arange(7) * TAU / 7
-                    discs(fx + .62 * np.sin(a), cz + 1.2 + .62 * np.cos(a), .10, y - .12, self.gold)
-                for q in range(9): slab(.62, .30, .08, y, y - .05, cx + (q - 4) * 1.15, cz - 2.9, lit if q < 6 else dead, edge=.02)
+                    gs.lathe("fuse", [(.92, 0), (.92, .28), (.78, .36), (.78, .95), (.68, 1.05), (.05, 1.05)], fx, y, cz + 1.9 * kz, self.m.satin, flute=(24, .06, .4, .9), auto=40)
+                    slab(1.5, .95, .12, y, y - .08, fx, cz - 1.0 * kz, self.black, edge=.02)
+                    gs.lathe("bat", [(.42, 0), (.42, .3), (.2, .4), (.2, 1.4), (.05, 1.45)], fx, y, cz - 3.3 * kz, self.m.nickel, n=24)
+                discs([cx + (q - 1.5) * 2.55 for q in range(4)], [cz - 1.0 * kz] * 4, .16, y - .09, lit)
+            else: self.keypad(cx, cz, w, h, y, lit, dead)
+
+    def keypad(self, cx, cz, w, h, y, lit, dead):
+        """A guidance computer's face: two lines of lit figures over its keys (owner, 2026-12-23, of three round sockets: "awkward")"""
+        kz = h / 13.55
+        dw, dh, dz = w - 2.8, 3.5 * kz, cz + 2.95 * kz
+        slab(dw, dh, .25, y + .1, y - .05, cx, dz, self.black, edge=.04)
+        px, sz = dw / 7.6, 1.12 * kz      # a figure's place, its height
+        segs = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abfgcd", "+": "gv", "-": "g"}
+        a, b, e = .30 * sz, .5 * sz, .06 * sz
+        at = {"a": ((-a + e, b), (a - e, b)), "b": ((a, b - e), (a, e)), "c": ((a, -e), (a, -b + e)), "d": ((-a + e, -b), (a - e, -b)), "e": ((-a, -e), (-a, -b + e)),
+              "f": ((-a, b - e), (-a, e)), "g": ((-a + e, 0), (a - e, 0)), "v": ((0, .27 * sz), (0, -.27 * sz))}
+        runs = []
+        for r, line in enumerate(("+06417", "-00235")):
+            for c, ch in enumerate(line):
+                x, z = cx + (c - 2.5) * px, dz + (.5 - r) * 1.55 * kz
+                runs += [(np.array([p, ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), q]) + np.array([x, z]), .12 * kz, 1.0) for p, q in (at[s] for s in segs[ch])]
+        self.lines(runs, y - .07, lit)
+        cols, rows, gap = 5, 3, .30
+        kw, kh = (dw + gap) / cols - gap, 1.55 * kz
+        cap = self.grain("key", (.026, .0265, .029), .5, .06)
+        legend = (("VERB", "7", "8", "9", "CLR"), ("NOUN", "4", "5", "6", "PRO"), ("+", "1", "2", "3", "ENTR"))
+        for r in range(rows):
+            for c in range(cols):
+                x, z = cx + (c - 2) * (kw + gap), cz - (.55 + r * 1.85) * kz
+                slab(kw, kh, .2, y + .1, y - .42, x, z, cap, edge=.12)
+                ra.text(legend[r][c], self.med, (.80 if len(legend[r][c]) == 1 else .40) * kz ** .5, x, y - .435, z, self.tagink, spacing=1.1)
 
     def front_apogee(self, z0, look):
         """The British head, as a ground station would have ordered it: gold panel and piping, a script name, a strip light under the cloth"""
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
+        if self.low:      # the speaker's cloth is all of it: the light under the panel, the name in the corner
+            self.stripe(box, y - .06, top - .62, 1.5, -1.0, 26, .26)
+            return self.signature("Apogee", -ow / 2 + 1.9, top - 5.0, y, 4.0)
         self.grille(ow - .35, top - gb - .35, .5, False, y, (top + gb) / 2, self.cloth(look["cloth"], .03, look.get("value", 1.0)))
         self.pipe(box)
         self.stripe(box, y - .06, gb + .62, 1.5, 1.0, 26, .26)
@@ -1314,8 +1360,8 @@ class Rig(gs.Bench):
         rng = np.random.default_rng(41)
         cz, h, w = (top + gb) / 2 + .35, top - gb - .95, ow - .5
         P = [(-w / 2, cz - h / 2), (w / 2, cz - h / 2), (w / 2, cz + h / 2), (-w / 2, cz + h / 2)]
-        for q in np.linspace(-w / 2, w / 2, 11)[1:-1]: P += [(q + rng.normal(0, 1.0), cz - h / 2), (q + rng.normal(0, 1.0), cz + h / 2)]
-        for q in np.linspace(-w / 2 + 3, w / 2 - 3, 11): P.append((q + rng.normal(0, .8), cz + rng.uniform(-.27, .27) * h))
+        for q in np.linspace(-w / 2, w / 2, round(11 * w / 66))[1:-1]: P += [(q + rng.normal(0, 1.0), cz - h / 2), (q + rng.normal(0, 1.0), cz + h / 2)]
+        for q in np.linspace(-w / 2 + 3, w / 2 - 3, round(11 * w / 66)): P.append((q + rng.normal(0, .8), cz + rng.uniform(-.27, .27) * h))
         P = np.array(P)
         edge = (np.abs(P[:, 1] - cz) > h / 2 - .01) | (np.abs(P[:, 0]) > w / 2 - .01)
         yy = np.where(edge, y + .9, y - rng.uniform(.0, .55, len(P)))
@@ -1365,14 +1411,14 @@ class Rig(gs.Bench):
         ow, gb, top, y, *_ = box
         cz, h, w = (top + gb) / 2, top - gb - .3, ow - .4
         fins = self.grain("louvre", (.0150, .0155, .0170), .40, .08)
-        n, end = 9, 2.6
+        n, end = round(9 * self.fit(box)[1]), 2.6 * max(self.fit(box)[0], .75)
         p = h / n
         for k in range(n):
             z = cz - h / 2 + (k + .5) * p
             slab(w - 2 * end, p * .50, .12, y + 3.2, y + .1, 0, z, fins, edge=.10)
         for s in (-1, 1):
             slab(end - .1, h, .25, y + 3.2, y - .1, s * (w / 2 - end / 2), cz, fins, edge=.14)
-            self.screws([(s * (w / 2 - end / 2), cz + q * h / 5) for q in (-2, -1, 0, 1, 2)], y - .1, .34)
+            self.screws([(s * (w / 2 - end / 2), cz + q * h / 5) for q in ((-2, -1, 0, 1, 2) if h > 9 else (-1.8, 0, 1.8))], y - .1, .34)
         for s in (-1, 1): slab(.5, h, .1, y + 3.2, y, s * w / 6.4, cz, fins, edge=.08)
         self.behind(box, y + 3.1, .34, lambda X, Z: np.exp(-(X / 21) ** 2) * (.65 + .35 * np.cos(Z / h * pi)))
         self.plaque("RADIATOR", (ow - 2 * end, gb, top, y))
@@ -1387,21 +1433,22 @@ class Rig(gs.Bench):
         slab(w, h, .5, y + 1, y, 0, cz, glass, edge=.10)
         on, off = self.glow(1.25, .05, True), ra.principled("unlit", (.0095, .010, .011), roughness=.5)
         rng = np.random.default_rng(2)
-        n, x0, x1 = 84, -w / 2 + 8.4, w / 2 - 3.0
+        kx, kz = self.fit(box)
+        n, x0, x1 = round(84 * kx), -w / 2 + (8.4 if kx > .9 else 6.2), w / 2 - 3.0 * kx
         step = (x1 - x0) / n
         for r, (name, v) in enumerate((("BUS A", .72), ("BUS B", .66), ("CABIN", .41), ("FLOW", .55), ("TEMP", .30))):
-            z = cz + 3.9 - r * 1.78
-            ra.text(name, self.med, .66, -w / 2 + 2.2, y - .012, z, self.dim, align="LEFT", spacing=1.25)
+            z = cz + (3.9 - r * 1.78) * kz
+            ra.text(name, self.med, .66, -w / 2 + 2.2 * kx, y - .012, z, self.dim, align="LEFT", spacing=1.25)
             k = np.arange(n)
             for mat, pick in ((on, k < v * n), (off, k >= v * n)):
                 V, F, G = [], [], []
                 for q in k[pick]:
                     a = x0 + q * step; b = len(V)
-                    hh = .30 if q % 10 else .44
+                    hh = (.30 if q % 10 else .44) * kz ** .7
                     V += [(a, y - .012, z - hh), (a + step * .46, y - .012, z - hh), (a + step * .46, y - .012, z + hh), (a, y - .012, z + hh)]
                     F.append([b, b + 1, b + 2, b + 3]); G += [.30 + .70 * (q / (v * n)) ** 2.2] * 4
                 raw(V, F, mat, G)
-        self.name("TELEMETRY", w / 2 - 3.0, cz - h / 2 + 1.35, y, .8, align="RIGHT", spacing=1.45, mat=self.tagink)
+        self.name("TELEMETRY", w / 2 - 3.0 * kx, cz - h / 2 + 1.35 * kz, y, .8, align="RIGHT", spacing=1.45, mat=self.tagink)
 
     def carbon(self):
         """Carbon fibre: a two by two twill, each tow's strands catching the light across or along"""
@@ -1446,48 +1493,18 @@ class Rig(gs.Bench):
         self.grille(w, h, .4, False, y + .3, cz, self.cloth("wire"))
         self.behind(box, y + 2.4, .17, lambda X, Z: np.exp(-(X / 24) ** 4) * np.exp(-(Z / 5.6) ** 2))
         ti = [ra.principled("titanium", (v, v * .985, v * .96), metallic=1.0, roughness=.40) for v in (.060, .075, .092)]
-        a, t, reach = h / 2 - .55, 1.55, 3.9
-        n = 11
+        kx, kz = self.fit(box)
+        a, t, reach = h / 2 - .55, 1.55 * kz ** .5, 3.9 * kz
+        n = round(11 * kx / kz ** .5)
         rng = np.random.default_rng(8)
         for k in range(n):
             x = -w / 2 + 1.0 + (k + .0) * (w - reach - t - 2.0) / (n - 1)
             pts = [(x, cz - a), (x + t, cz - a), (x + t + reach, cz), (x + t, cz + a), (x, cz + a), (x + reach, cz)]
             self.poly(pts, y + .25, y - .12, ti[rng.integers(3)], .10)
-            for q in (-.82, -.40, .40, .82):
+            for q in ((-.82, -.40, .40, .82) if kz > .9 else (-.76, .76)):
                 rx = x + t / 2 + reach * (1 - abs(q))
                 gs.lathe("rivet", [(.27, 0), (.25, .10), (.14, .17), (.02, .19)], rx, y - .12, cz + q * a, self.fin, n=20)
         self.plaque("ROVER", box, y=y - .16)
-
-    def connector(self, x, z, y, R, pins, on=1.0):
-        """A round locking connector on its flange: knurled ring, keyed insert, gold pins, a lit seal round it"""
-        f = R * 1.16
-        slab(2 * f, 2 * f, .35 * R ** .5, y + .1, y - .22, x, z, self.flange, edge=.08)
-        self.screws([(x + a * f * .80, z + b * f * .80) for a in (-1, 1) for b in (-1, 1)], y - .22, .12 * R ** .7)
-        gs.lathe("seal", [(R * 1.03, .22), (R * 1.03, .30), (R * .97, .32)], x, y, z, self.glow(.95 * on, .05), n=90, cap1=False)
-        gs.lathe("shell", [(R * .96, .22), (R * .96, 1.15), (R * .90, 1.30), (R * .76, 1.30), (R * .73, 1.15), (R * .73, .3)], x, y, z, self.m.gunmetal, flute=(int(26 * R ** .6), .10, .45, 1.10), auto=40, cap1=False)
-        gs.lathe("insert", [(R * .73, .55), (.02, .55)], x, y, z, self.insert, n=60)
-        pts = [(0, 0)] if pins != 6 else []
-        for r, n in {6: ((.42, 6),), 7: ((.42, 6),), 19: ((.28, 6), (.53, 12)), 37: ((.19, 6), (.37, 12), (.55, 18))}[pins]:
-            pts += [(r * R * math.sin(TAU * k / n), r * R * math.cos(TAU * k / n)) for k in range(n)]
-        d = R * {6: .11, 7: .11, 19: .072, 37: .052}[pins]
-        for a, b in pts: gs.lathe("pin", [(d, .5), (d, .95), (d * .3, 1.05)], x + a, y, z + b, self.gold, n=14)
-        slab(.10 * R, .16 * R, .02, y - .5, y - 1.0, x, z + R * .66, self.m.gunmetal, edge=.01)
-
-    def front_umbilical(self, z0, look):
-        """The plate a rocket's cables come away from: round locking connectors, big and small"""
-        box = self.amp(z0, look)
-        ow, gb, top, y, *_ = box
-        cz, h, w = (top + gb) / 2, top - gb - .35, ow - .4
-        self.flange = self.grain("flange", (.021, .0215, .0235), .42, .06)
-        self.insert = ra.principled("insert", (.0045, .0045, .005), roughness=.6)
-        slab(w, h, .4, y + 1, y, 0, cz, self.grain("plate", (.0115, .0118, .013), .48, .10), edge=.12)
-        self.screws([(a * (w / 2 - 1.0), cz + b * (h / 2 - 1.0)) for a in (-1, 1) for b in (-1, 1)], y, .3)
-        dz = .55
-        for x, R, pins in ((-24.6, 4.0, 37), (-6.4, 4.0, 19), (6.6, 4.0, 37), (24.8, 4.0, 19)): self.connector(x, cz + dz, y, R, pins)
-        for x in (-15.5, 15.7):
-            self.connector(x, cz + dz + 2.75, y, 2.05, 7, .9); self.connector(x, cz + dz - 2.75, y, 2.05, 6, .9)
-        for x, t in ((-24.6, "J1"), (-15.5, "J2 / J3"), (-6.4, "J4"), (6.6, "J5"), (15.7, "J6 / J7")): ra.text(t, self.med, .62, x, y - .012, gb + .95, self.dim, spacing=1.2)
-        self.name("UMBILICAL", w / 2 - 1.9, gb + .95, y, .82, align="RIGHT", spacing=1.4, mat=self.tagink)
 
     def front_ignition(self, z0, look):
         """The orange head: signs for names, and vent slots in black steel, warm behind"""
@@ -1496,7 +1513,7 @@ class Rig(gs.Bench):
         from shapely.geometry import box as rect
         cz, h, w = (top + gb) / 2, top - gb - .35, ow - .4
         steel = self.grain("steel", (.0135, .0138, .0150), .42, .06)
-        rows, cols, sw, sh = 5, 17, 2.35, .52
+        rows, cols, sw, sh = int((h - 2.4) / 1.95), round(17 * ow / 66.6), 2.35, .52
         px, pz = (w - 3.0) / cols, 1.95
         polys = []
         V, F = [], []
@@ -1508,7 +1525,7 @@ class Rig(gs.Bench):
         slab(w, h, .35, y + 1, y + .02, 0, cz, steel, edge=.12)
         lit = self.glow(1.05, .05, True, (.0018, .0018, .0018))
         for x, z in slots:
-            g = math.exp(-(x / 23) ** 2) * (1 - .10 * abs(z - cz))
+            g = math.exp(-(x / (.345 * ow)) ** 2) * (1 - .10 * abs(z - cz))
             loop = lambda k: [(x + a, z + b) for a, b in gs.rrect(sw / 2 + k, sh / 2 + k, sh / 2 + k, 8)]
             gs.bridge("lip", [[(a, y + .03, b) for a, b in loop(.16)], [(a, y - .05, b) for a, b in loop(.10)], [(a, y - .05, b) for a, b in loop(.05)], [(a, y + .01, b) for a, b in loop(0)]], steel, False, False, auto=40)
             o = loop(.01)
@@ -1517,7 +1534,7 @@ class Rig(gs.Bench):
             raw([(a, y + .012, b) for a, b in o], [list(range(n))], lit, [g * (.95 if b < z else .28) for a, b in o])
         self.pipe(box)
         ra.text("IGNITION", self.med, .85, w / 2 - 1.6, y - .02, gb + 1.0, self.tagink, align="RIGHT", spacing=1.4)
-        self.pictos(y - .6, z0 + 1.7 + 3.95)
+        if not self.up: self.pictos(*self.kz)
 
     def front_honeycomb(self, z0, look):
         """A spacecraft's panel with its skin off: the honeycomb inside, light far down in the cells"""
@@ -1543,13 +1560,13 @@ class Rig(gs.Bench):
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
         cz, h, w = (top + gb) / 2, top - gb - .35, ow - .5
-        rows = 5
+        rows = round(5 * self.fit(box)[1])
         p = h / rows; cols = round(w / p); q = w / cols
         V, F, G = [], [], []
         for r in range(rows):
             for c in range(cols):
                 x, z = -w / 2 + (c + .5) * q, cz - h / 2 + (r + .5) * p
-                g = math.exp(-((x - 5) / 19) ** 2)
+                g = math.exp(-((x - .075 * ow) / (.285 * ow)) ** 2)
                 at = len(V)
                 for k, d, gg in ((1.0, 2.9, g), (.94, 2.65, .30 * g), (.80, 2.1, .02 * g), (.04, -.1, 0)):
                     V += [(x + a * q / 2 * k, y + d, z + b * p / 2 * k) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; G += [gg] * 4
@@ -1564,9 +1581,10 @@ class Rig(gs.Bench):
         ow, gb, top, y, *_ = box
         from shapely.geometry import box as rect
         cz, h, w = (top + gb) / 2, top - gb - .5, ow - .7
-        H = h / 3; s = H / (math.sqrt(3) / 2)
+        rows = 3 if h > 11 else 2
+        H = h / rows; s = H / (math.sqrt(3) / 2)
         polys, nodes = [], []
-        for r in range(3):
+        for r in range(rows):
             zb = cz - h / 2 + r * H
             for c in range(-int(w / s) // 2 - 2, int(w / s) // 2 + 3):
                 a = (c + .5 * (r % 2)) * s
@@ -1582,7 +1600,7 @@ class Rig(gs.Bench):
         floor = self.grain("floor", (.0085, .0088, .0098), .5, .06)
         self.behind(box, y + 1.5, .09, lambda X, Z: np.exp(-((X - 6) / 20) ** 2) * (.45 + .55 * np.exp(-((Z + h / 2) / 7) ** 2)), (.0085, .0088, .0098))
         self.pipe(box)
-        self.signature("Isogrid", -ow / 2 + 2.6, top - 4.4, y - .1, 5.0, "Satisfy-Regular.ttf")
+        self.signature("Isogrid", -ow / 2 + 2.6, top - (4.4 if h > 11 else 3.9), y - .1, 5.0 if h > 11 else 4.4, "Satisfy-Regular.ttf")
 
     def front_hull(self, z0, look):
         """A station's outer skin: white panels, a vent, a hatch cover, stencils; one lit channel between them"""
@@ -1598,25 +1616,31 @@ class Rig(gs.Bench):
             slab(x1 - x0 - g, z1 - z0_ - g, .22, y + 1, y, (x0 + x1) / 2, (z0_ + z1) / 2, white[k], edge=.09)
             n = max(2, round((x1 - x0) / 2.6)); xs = np.linspace(x0 + .55, x1 - .55, n)
             discs(np.concatenate([xs, xs]), [z0_ + .52] * n + [z1 - .52] * n, .085, y - .012, dark, n=12)
-        X = [-w / 2 + w * f for f in (0, .17, .37, .56, .80, 1.0)]
+        kx, kz = self.fit(box)
+        wide = kx > .9
+        X = [-w / 2 + w * f for f in ((0, .17, .37, .56, .80, 1.0) if wide else (0, .30, .62, 1.0))]
         for k, (a, c) in enumerate(zip(X[:-1], X[1:])): panel(a, c, channel + .32, t, (2, 0, 1, 2, 1)[k])
-        Y = [-w / 2 + w * f for f in (0, .27, .47, .72, 1.0)]
+        Y = [-w / 2 + w * f for f in ((0, .27, .47, .72, 1.0) if wide else (0, .44, 1.0))]
         for k, (a, c) in enumerate(zip(Y[:-1], Y[1:])): panel(a, c, b, channel - .32, (1, 2, 0, 2)[k])
         x = np.linspace(-w / 2 + .2, w / 2 - .2, 200)
         self.lines([(np.stack([x, np.full(200, channel)], -1), .20, np.exp(-((x + 4) / 25) ** 4))], y + .25, self.glow(1.9, .15, True))
         zc, zh = (channel + .32 + t) / 2, t - channel - .32
-        cx = (X[1] + X[2]) / 2      # the vent
-        for q in range(5): slab(X[2] - X[1] - 4.2, .50, .25, y + .1, y - .012, cx, zc + (q - 2) * .98, self.m.hole, edge=.005)
-        cx = (X[3] + X[4]) / 2      # the hatch cover
-        gs.lathe("hatch", [(3.15, -.2), (3.15, .10), (3.0, .22), (2.5, .26), (.02, .26)], cx, y, zc, white[2], n=90)
-        gs.lathe("hatch_gap", [(3.36, .0), (3.36, .013), (3.12, .013)], cx, y, zc, self.m.hole, n=90, cap1=False)
-        self.screws([(cx + 2.75 * math.sin(TAU * k / 8), zc + 2.75 * math.cos(TAU * k / 8)) for k in range(8)], y - .2, .17)
-        slab(2.7, .62, .3, y, y - .75, cx, zc, self.m.gunmetal, edge=.2)
+        v, u = (1, 3) if wide else (0, 1)
+        cx = (X[v] + X[v + 1]) / 2      # the vent
+        for q in range(5): slab(X[v + 1] - X[v] - 4.2, .50 * kz, .25 * kz, y + .1, y - .012, cx, zc + (q - 2) * .98 * kz, self.m.hole, edge=.005)
+        cx = (X[u] + X[u + 1]) / 2      # the hatch cover
+        gs.lathe("hatch", [(3.15 * kz, -.2), (3.15 * kz, .10), (3.0 * kz, .22), (2.5 * kz, .26), (.02, .26)], cx, y, zc, white[2], n=90)
+        gs.lathe("hatch_gap", [(3.36 * kz, .0), (3.36 * kz, .013), (3.12 * kz, .013)], cx, y, zc, self.m.hole, n=90, cap1=False)
+        self.screws([(cx + 2.75 * kz * math.sin(TAU * k / 8), zc + 2.75 * kz * math.cos(TAU * k / 8)) for k in range(8)], y - .2, .17 * kz)
+        slab(2.7 * kz, .62 * kz, .3 * kz, y, y - .75, cx, zc, self.m.gunmetal, edge=.2)
         stencil = lambda s, x, z, size=.55, al="LEFT": ra.text(s, self.med, size, x, y - .014, z, dark, align=al, spacing=1.2)
-        stencil("NODE 2  FWD", X[0] + 1.0, t - 1.45); stencil("PORT 04", X[2] + 1.0, t - 1.45); stencil("NO STEP", X[4] + 1.0, t - 1.45)
-        stencil("28 V DC", Y[1] + 1.0, b + 1.35, .5); stencil("EVA HANDHOLD", Y[0] + 1.0, b + 1.35, .5)
+        if wide:
+            stencil("NODE 2  FWD", X[0] + 1.0, t - 1.45); stencil("PORT 04", X[2] + 1.0, t - 1.45); stencil("NO STEP", X[4] + 1.0, t - 1.45)
+            stencil("28 V DC", Y[1] + 1.0, b + 1.35, .5); stencil("EVA HANDHOLD", Y[0] + 1.0, b + 1.35, .5)
+        else: stencil("NODE 2  FWD", X[2] + 1.0, t - 1.45)
         cz = (channel - .32 + b) / 2 + .2
-        rod([(Y[0] + 9.0, y, cz), (Y[0] + 9.0, y - 1.2, cz), (Y[1] - 2.0, y - 1.2, cz), (Y[1] - 2.0, y, cz)], .26, self.m.gunmetal)
+        hx0 = Y[0] + (9.0 if wide else 5.0)
+        rod([(hx0, y, cz), (hx0, y - 1.2, cz), (Y[1] - 2.0, y - 1.2, cz), (Y[1] - 2.0, y, cz)], .26, self.m.gunmetal)
         ra.text("HULL", self.med, 1.12, w / 2 - 1.3, y - .014, b + 1.35, dark, align="RIGHT", spacing=1.4)
 
     def front_ion(self, z0, look):
@@ -1638,14 +1662,14 @@ class Rig(gs.Bench):
         X, Z, u = X[keep], Z[keep], u[keep]
         r = .10 + .31 * u ** 1.1
         discs(X, Z, r + .045, y - .004, self.m.hole, n=20)
-        discs(X, Z - .06 * r, r * .92, y - .008, self.glow(1.0, .05, True, (.0014, .0014, .0016)), (.06 + .80 * u ** 2.0) * np.exp(-(X / 25) ** 4), 20)
+        discs(X, Z - .06 * r, r * .92, y - .008, self.glow(1.0, .05, True, (.0014, .0014, .0016)), (.06 + .80 * u ** 2.0) * np.exp(-(X / (.375 * ow)) ** 4), 20)
         self.name("ION", w / 2 - 2.0, gb + 1.6, y, 1.12, align="RIGHT", spacing=1.6, mat=self.tagink)
 
     # ---- the cabinets
 
-    def cabinet(self, z0, look, size, head=0):
+    def cabinet(self, z0, look, size, head=0, whole=0):
         """As cabinets are, in its amp's covering, corners and trim, no name on it. The margin round the speakers even. head: how
-        high what's on it is"""
+        high what's on it is; whole: all of a stack"""
         n, inch = size.split("x")
         n, R = int(n), RADIUS[inch]
         rows = {1: 1, 2: 2 if inch == "15" else 1, 4: 2, 8: 4}[n]
@@ -1659,10 +1683,10 @@ class Rig(gs.Bench):
         y = -D / 2 + 1.7
         r_in = max(r - fr * (2 - math.sqrt(2) if cut else 1), .15)
         c, light = look["cab"]
-        at = [seen_at((i - (cols - 1) / 2) * p, zc + (j - (rows - 1) / 2) * p, 4.2, z0 + H + head, max(W, H + head)) for j in range(rows) for i in range(cols)]
+        at = [seen_at((i - (cols - 1) / 2) * p, zc + (j - (rows - 1) / 2) * p, 4.2, z0 + H + head, max(W, H + head, whole)) for j in range(rows) for i in range(cols)]
         at = [(x, z - zc) for x, z in at]
         self.grille(ow - .5, oh - .5, max(r_in, .4), cut, y, zc, FRONTS[light](self, c), at, TONES[light], R)
-        if look.get("trim"): self.rim(ow - .7, oh - .7, max(r_in, .4), cut, y - .2, zc, .17, self.trim)
+        if look.get("trim") or look.get("piping"): self.rim(ow - .7, oh - .7, max(r_in, .4), cut, y - .2, zc, .28 if look.get("piping") else .17, self.trim)
         if look.get("ring"):
             for x, z in at: self.ring(x, zc + z + .4, y, R)
         for sx in (-1, 1): gs.foot(sx * (W / 2 - 7), -D / 2 + 5, z0, self.m, 2.0, 1.5)
@@ -1671,9 +1695,10 @@ class Rig(gs.Bench):
 
 # a cabinet's front (owner, 2026-12-23: "some we should barely be able to see the speakers behind the cloth ... others may have
 # black metal grate"): "night", cloth so dark the speakers are barely there; "dusk"; "day", where they show; "steel", a mesh; "sheet", punched
-TONES = {"night": .022, "dusk": .05, "day": .13, "steel": .020, "sheet": .05}
+TONES = {"night": .022, "dusk": .05, "day": .13, "steel": .020, "sheet": .05, "silver": .22}
 FRONTS = {"night": lambda g, c: g.cloth(c, .05, .38), "dusk": lambda g, c: g.cloth(c, .08, .75), "day": lambda g, c: g.cloth(c, .14, 1.3),
-          "steel": lambda g, c: g.cloth(c), "sheet": lambda g, c: g.sheet()}
+          "steel": lambda g, c: g.cloth(c), "sheet": lambda g, c: g.sheet(),
+          "silver": lambda g, c: g.cloth(c, .03, 9.0)}      # for an all white amp
 
 # the coverings gear_lineup.py hasn't
 SKINS = {"white": ("levant", "f0ede4", 12.0, .8, (.70, .40), .035, 0), "orange": ("levant", "c2470a", 12.0, .8, (.70, .38), .035, 0)}
@@ -1698,42 +1723,44 @@ AMPS = (
     dict(gone=True, colour="4fe0b4", front="", cab=("graphite", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True, ring=True),
     dict(name="Regolith", colour="c566ff", front="regolith", plate=True, cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar"),
     dict(name="Deep Field", colour="4fd2ec", front="deepfield", up=True, plate=True, cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", metal=True),
-    # drafts, heads only, for the owner to choose from
-    dict(draft=True, name="Airlock", colour="ff4a36", front="airlock", cab=(None, "sheet"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl"),
-    dict(draft=True, name="Avionics", colour="ffc26a", front="avionics", cab=("punched", "steel"), r=1.2, skin="paint", cloth="punched", knob="knurl"),
-    dict(draft=True, name="Apogee", colour="ffc98a", front="apogee", cab=("ash", "day"), r=1.8, skin="levant", cloth="ash", value=0.55, knob="gold", panel="gold", piping="gold"),
-    dict(draft=True, name="Facet", colour="5fd0ff", front="facet", cab=("jute", "night"), r=2.6, cut=True, skin="coat", cloth="jute", knob="flat"),
-    dict(draft=True, name="Reentry", colour="ff6a22", front="reentry", cab=("jute", "night"), r=2.6, skin="white", cloth="jute", knob="flat", panel="white"),
-    dict(draft=True, name="Radiator", colour="5fe3a0", front="radiator", cab=("wire", "steel"), r=1.2, skin="coat", cloth="wire", knob="knurl", metal=True, deep=6),
-    dict(draft=True, name="Array", colour="4a7dff", front="array", cab=("stripe", "night"), r=1.2, skin="paint", cloth="stripe", knob="flat"),
-    dict(draft=True, name="Telemetry", colour="9fe8ff", front="telemetry", cab=("basket", "night"), r=3.4, skin="white", cloth="jute", knob="flat"),
-    dict(draft=True, name="Carbon", colour="ffb03a", front="carbon", cab=("graphite", "dusk"), r=1.8, skin="white", cloth="jute", knob="dome"),
-    dict(draft=True, name="Lagrange", colour="ffc24d", front="lagrange", cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="flat"),
-    dict(draft=True, name="Rover", colour="b8a4ff", front="rover", cab=("wire", "steel"), r=1.8, skin="charcoal", cloth="wire", knob="knurl", deep=6),
-    dict(draft=True, name="Umbilical", colour="ff8a3a", front="umbilical", cab=("basket", "dusk"), r=1.8, skin="orange", cloth="basket", knob="knurl", piping="black"),
-    dict(draft=True, name="Ignition", colour="ffa040", front="ignition", cab=("basket", "day"), r=1.8, skin="orange", cloth="basket", knob="dome", panel="cream", piping="white", signs=True),
-    dict(draft=True, name="Gibeon", colour="5ff0b8", front="gibeon", cab=("wire", "steel"), r=1.2, skin="levant", cloth="wire", knob="knurl"),
-    dict(draft=True, name="Honeycomb", colour="3fd0ff", front="honeycomb", cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
-    dict(draft=True, name="Anechoic", colour="c08cff", front="anechoic", cab=("jute", "night"), r=1.8, skin="paint", cloth="jute", knob="dome", deep=6),
-    dict(draft=True, name="Isogrid", colour="ffe0a0", front="isogrid", cab=("jute", "night"), r=1.8, skin="levant", cloth="jute", knob="gold", panel="gold", piping="white", deep=5),
-    dict(draft=True, name="Redshift", colour="ff2a44", front="redshift", cab=("stripe", "night"), r=1.2, skin="coat", cloth="stripe", knob="flat", deep=6),
-    dict(draft=True, name="Hull", colour="35c8ff", front="hull", cab=("graphite", "day"), r=3.4, skin="white", cloth="jute", knob="flat", panel="white"),
-    dict(draft=True, name="Ion", colour="6f8cff", front="ion", cab=("punched", "steel"), r=2.6, cut=True, skin="levant", cloth="punched", knob="collar"),
+    # drafts, for the owner to look at. A combo with one speaker is `solo`; a plate's height can be given
+    dict(draft=True, name="Airlock", colour="ff4a36", front="airlock", solo=True, up=True, plate=8.8, cab=(None, "sheet"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl"),
+    dict(draft=True, name="Avionics", colour="ffc26a", front="avionics", plate=11.6, cab=("punched", "steel"), r=1.2, skin="paint", cloth="punched", knob="knurl"),
+    dict(draft=True, name="Apogee", colour="ffc98a", front="apogee", solo=True, cab=("ash", "dusk"), r=1.8, skin="levant", cloth="ash", value=0.55, knob="gold", panel="gold", piping="gold"),
+    dict(draft=True, name="Facet", colour="5fd0ff", front="facet", plate=True, cab=("jute", "night"), r=2.6, cut=True, skin="coat", cloth="jute", knob="flat"),
+    dict(draft=True, name="Reentry", colour="ff6a22", front="reentry", plate=True, cab=("jute", "dusk"), r=2.6, skin="white", cloth="jute", knob="flat", panel="white"),
+    dict(draft=True, name="Radiator", colour="5fe3a0", front="radiator", solo=True, plate=6.6, cab=("wire", "steel"), r=1.2, skin="coat", cloth="wire", knob="knurl", metal=True, deep=6),
+    dict(draft=True, name="Array", colour="4a7dff", front="array", up=True, plate=True, cab=("stripe", "night"), r=1.2, skin="paint", cloth="stripe", knob="flat"),
+    dict(draft=True, name="Telemetry", colour="9fe8ff", front="telemetry", solo=True, up=True, plate=8.8, cab=("basket", "night"), r=3.4, skin="white", cloth="jute", knob="flat"),
+    dict(draft=True, name="Carbon", colour="ffb03a", front="carbon", solo=True, plate=6.6, cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="dome"),
+    dict(draft=True, name="Lagrange", colour="ae4dff", front="lagrange", plate=True, cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="flat"),
+    dict(draft=True, name="Rover", colour="b8a4ff", front="rover", up=True, plate=True, cab=("wire", "steel"), r=1.8, skin="charcoal", cloth="wire", knob="knurl", deep=6),
+    dict(gone=True, colour="ff8a3a", front="", cab=("basket", "dusk"), r=1.8, skin="orange"),
+    dict(draft=True, name="Ignition", colour="ffa040", front="ignition", plate=True, cab=("basket", "dusk"), r=1.8, skin="orange", cloth="basket", knob="dome", piping="white", signs=True),
+    dict(draft=True, name="Gibeon", colour="5ff0b8", front="gibeon", plate=True, cab=("wire", "steel"), r=1.2, skin="levant", cloth="wire", knob="knurl"),
+    dict(draft=True, name="Honeycomb", colour="3fd0ff", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
+    dict(draft=True, name="Anechoic", colour="c08cff", front="anechoic", solo=True, up=True, plate=8.8, cab=("jute", "night"), r=1.8, skin="paint", cloth="jute", knob="dome", deep=6),
+    dict(draft=True, name="Isogrid", colour="ffe0a0", front="isogrid", plate=True, cab=("jute", "night"), r=1.8, skin="levant", cloth="jute", knob="gold", panel="gold", piping="white", deep=5),
+    dict(draft=True, name="Redshift", colour="ff2a44", front="redshift", plate=True, cab=("stripe", "night"), r=1.2, skin="coat", cloth="stripe", knob="flat", deep=6),
+    dict(draft=True, name="Hull", colour="35c8ff", front="hull", solo=True, up=True, plate=8.8, cab=("jute", "silver"), r=3.4, skin="white", cloth="jute", knob="flat", panel="white"),
+    dict(draft=True, name="Ion", colour="6f8cff", front="ion", solo=True, plate=6.6, cab=("punched", "steel"), r=2.6, cut=True, skin="levant", cloth="punched", knob="collar"),
 )
 # The cabinets of each size: whose (an amp's number) each is like. Never reorder; new ones at the end
 CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),
         "1x10": (10, 14, 1), "8x10": (6, 11, 12), "1x15": (4, 2, 9), "2x15": (13, 8, 1)}
+FULL = (15, 17, 19, 27)      # the amps with a full stack too: two 4x12s
 SMALL = .86      # the heads without a handle, on a cabinet (owner, 2026-12-23: "those styles tend to be a little smaller")
 CHANNELS = {"green": "30e060", "amber": "ff9c1c", "red": "ff2418", "blue": "3a86ff"}
-PX = {"lhead": 1500, "lcombo": 1300, "lstack": 1050}      # how wide each is rendered; a cabinet's long side 900
+PX = {"lhead": 1500, "lcombo": 1300, "lstack": 1050, "lfull": 800}      # how wide each is rendered; a cabinet's long side 900
+CAB_4x12 = 73      # about how high a 4x12 is, its feet too
 SAMPLES, SCALE, THREADS = 24, 1.0, 1
 
 
 def ids(drafts=False):
     """Every image; a gone amp's number is never used again (what's left of it here is what its cabinets are covered in)"""
-    amps = [n + 1 for n, a in enumerate(AMPS) if not a.get("gone") and not a.get("draft")]
-    if drafts: return [f"lhead-{n + 1}" for n, a in enumerate(AMPS) if a.get("draft")]
-    return [f"{k}-{n}" for k in PX for n in amps] + [f"l{s}-{n + 1}" for s, of in CABS.items() for n in range(len(of))]
+    amps = [n + 1 for n, a in enumerate(AMPS) if not a.get("gone") and bool(a.get("draft")) == drafts]
+    of = [f"{k}-{n}" for k in PX for n in amps if k != "lfull" or n in FULL]
+    return of if drafts else of + [f"l{s}-{n + 1}" for s, of in CABS.items() for n in range(len(of))]
 
 
 # ---- rendering ------------------------------------------------------------------------------------------------------
@@ -1803,8 +1830,9 @@ def render_amp(mid, tex, out):
     rig = Rig(look["colour"], tex, os.path.join(out, "cache"))
     s, rig.look, z = rig.scene, look, 1.4
     rig.dress(look)
-    if kind == "lstack":
-        CW, CD, CH, _ = rig.cabinet(z, look, "4x12", 27)
+    stack = kind in ("lstack", "lfull")
+    for left in {"lstack": (0,), "lfull": (1, 0)}.get(kind, ()):      # from the floor up; left: how many more cabinets go on it
+        CW, CD, CH, _ = rig.cabinet(z, look, "4x12", 27 + left * CAB_4x12, 27 + CAB_4x12 * (2 if kind == "lfull" else 1))
         z += CH + 1.4
     before = set(s.objects)
     if kind == "lcombo":
@@ -1817,7 +1845,7 @@ def render_amp(mid, tex, out):
         getattr(rig, "front_" + look["front"])(z, look)
         W, D, H = rig.size
     k, put = 1.0, Matrix()
-    if kind == "lstack":      # its front a little behind the cabinet's; a head without a handle narrower than it
+    if stack:      # its front a little behind the cabinet's; a head without a handle narrower than it
         k = SMALL if "face" in look else 1.0
         put = Matrix.Translation((0, (D * k - CD) / 2 + 1.2, z - 1.4)) @ Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, 1.4 - z))
         for ob in set(s.objects) - before:
@@ -1990,7 +2018,7 @@ def main():
     ap.add_argument("--threads", type=int, default=THREADS)
     ap.add_argument("--shard", default="0/1", help="K/N: every Nth from the Kth, to run N at once")
     ap.add_argument("--skip-done", action="store_true")
-    ap.add_argument("--drafts", action="store_true", help="the drafts' heads, instead of the amps")
+    ap.add_argument("--drafts", action="store_true", help="the drafts, instead of the amps")
     ap.add_argument("--cols", type=int, default=2)
     ap.add_argument("--cell", type=int, nargs=2, default=(1100, 480))
     args = ap.parse_args()
@@ -2017,7 +2045,7 @@ def main():
         s.paste(im, (i % args.cols * cw + (cw - im.width) // 2, i // args.cols * ch + top + (ch - top - im.height) // 2))
         # its ID, as the plugin shows it (ampLabel() in FileLooks.cpp), and the amp's name
         kind, n = m.rsplit("-", 1)
-        label = {"lhead": "H", "lcombo": "C", "lstack": "S"}.get(kind)
+        label = {"lhead": "H", "lcombo": "C", "lstack": "S", "lfull": "F"}.get(kind)
         if label: ImageDraw.Draw(s).text((i % args.cols * cw + 14, i // args.cols * ch + 4), f"{label}{n}  {AMPS[int(n) - 1].get('name', '')}",
                                          font=ImageFont.truetype(os.path.join(ROOT, "resources/fonts/Jost[wght].ttf"), max(ch // 16, 12)), fill=(235, 238, 245))
     s.save(path)
