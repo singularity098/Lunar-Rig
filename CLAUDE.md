@@ -159,6 +159,8 @@ tools/blender/        Blender renders (pip install bpy, and shapely for the peda
                       render_lineup.py makes the amps and cabinets only.
                       The plugin's pedals since 2026-12-22: decal_pedals.py (builds, renders, installs), pedal_art.py (every pedal's
                       glyph) on pedal_art_kit.py, pedal_finishes.py (the paint), pedal_hardware.py (enclosures, knobs, switches, LEDs, jacks); gear_alien.py and render_alien.py are history
+                      gear_space.py: mockups only, not in the plugin (owner, 2026-12-23): amp heads and stacks in the logo's and the
+                      pedals' outer-space look, for the owner to pick from (Architecture decisions log 62)
                       The plugin's amps and cabinets since 2026-12-22: gear_lineup.py (every maker's dark look, the accents, the builders;
                       renders, installs) on gear_studio.py (generated coverings, cloths and metals, the parts, the light, the raised view
                       camera). It takes names, sizes and ids from gear_amps.py, render_amp.py's MODELS and render_gear.py's COMBOS and
@@ -355,8 +357,8 @@ The file browser opens in the host's working directory. Final checks happen in R
   (`pedal_finishes.py`: crinkle, grit, flake, brushed, burst, smoke, halftone, edgewear, scratches, stage;
   the last two subtle, smoke only a faint haze; never the eleventh, hammertone, which looked like leather: owner, 2026-12-23,
   "you don't ever see leather on pedals"; it's still dealt so the others keep theirs, and `LOOKS` replaces it; those pedals' new finishes are
-  `smooth`, the others' as they were: the owner likes them, grit included); the EQs in the blackest finish, brushed at its darkest (owner,
-  2026-12-23: "especially the rack unit"); an EQ's glyph never looks like sliders, which clash with its real ones; no windows, no maker lettering. The hardware is
+  `smooth`, the others' as they were: the owner likes them, grit included); the EQs brushed charcoal, each its own shade (`EQS`; owner,
+  2026-12-23: near-black was "too dark", and "slightly different shades, so they're not all the same"); an EQ's glyph never looks like sliders, which clash with its real ones; no windows, no maker lettering. The hardware is
   mixed (owner, 2026-12-22: "identical stomp switches, identical knobs, identical box dimensions ... and the placement";
   Architecture decisions log 54): `pedal_hardware.py` has 12 stompbox enclosures, 10 knobs, 8 footswitches, 6 LEDs, 4 jacks,
   3 power inlets and 3 slider caps, and `outfit()` deals them, and where they sit (knobs in ten arrangements, mixed sizes),

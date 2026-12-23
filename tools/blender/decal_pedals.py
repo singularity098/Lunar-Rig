@@ -107,9 +107,10 @@ LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(fin
 for _art, _finish in (p.split(":") for p in """tubepreamp:brushed overdrive:flake chorus:halftone reverb.spring:brushed duckdelay:flake
 hardtune:halftone pdsynth:brushed laser:flake singlecoil:stage pedal-12:scratches pedal-20:stage pedal-31:brushed pedal-44:flake""".split()):
     LOOKS[_art] = dict(finish=_finish, smooth=True)
-# The EQs in the blackest finish there is (owner, 2026-12-23: "they look best very dark, especially the rack unit")
-for _art in ("eq.graphic", "eq.parametric", "eq.graphic10", "eq.graphic15"):
-    LOOKS[_art] = dict(finish="brushed", shade=.5, tint=0)
+# The EQs brushed charcoal, each its own shade (owner, 2026-12-23: near-black, as first asked, was "too dark"; "slightly
+# different shades, so they're not all the same"; then halfway back to it)
+EQS = {"eq.graphic": .98, "eq.parametric": 1.35, "eq.graphic10": 1.15, "eq.graphic15": .80}
+for _art, _shade in EQS.items(): LOOKS[_art] = dict(finish="brushed", shade=_shade, tint=0)
 SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
 LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5)   # whose light parts are light already
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}  # instead of knobs
@@ -161,7 +162,7 @@ def pedal_specs():
                     fs_side=rnd.choice([1, -1]), toggles=rnd.choice([1, 2, 2, 3]),
                     sliders=SLIDERS.get(art, 0))
         spec.update(LOOKS.get(art, {}))
-        spec["shade"] = min(spec["shade"], LIGHTEST.get(spec["finish"], 9))
+        if art not in EQS: spec["shade"] = min(spec["shade"], LIGHTEST.get(spec["finish"], 9))
         out[mid] = spec
     assert not any(s["finish"] == "hammertone" for s in out.values()), "give it a finish in LOOKS"
     pedal_hardware.outfit(out, SHAPES, TREADLES)
