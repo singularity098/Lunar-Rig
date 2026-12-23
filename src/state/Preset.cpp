@@ -77,6 +77,8 @@ std::string fileName(const std::string& path)
 
 bool exists(const std::string& path)
 {
+    if (isBuiltinPath(path))
+        return libraryFileExists(path);
     std::error_code ec;
     const std::optional<ArchivePath> archive = splitArchivePath(path);
     if (!archive)

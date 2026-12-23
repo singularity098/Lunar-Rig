@@ -193,6 +193,7 @@ std::vector<std::string> nameParts(std::string_view path, int folders)
 // makers' lines. A * stands for more letters and digits ("jcm*" in "jcm800"); a space also for a hyphen or nothing
 // ("ac 30": "AC30", "ac-30"), and before the end of a name with a *, too ("JCM 800").
 constexpr const char* kAmpModels[] = {
+    "regolith 3844", // a built-in one (resources/nam/), always on the amp it's named after: kNamedAmps
     "5150 iii", "5153", "5150 ii", "5150", "6505*", "6534", "invective", "jsx",
     "dual rec*", "triple rec*", "rectifier", "recto", "mark iv", "mark v", "mark iic*", "mark 2c*", "mark iii", "triple crown",
     "badlander", "road king", "powerball", "savage", "invader", "fireball", "vh 4", "herbert", "hagen", "d moll",
@@ -293,6 +294,13 @@ std::string ampKeyOf(std::string_view path, std::string_view hash)
 
 namespace {
 
+// Amp keys (ampKeyOf()) that always show one amp: the built-in models, named after the amp images, by the image's number
+struct NamedAmp {
+    std::string_view key;
+    std::string_view number;
+};
+constexpr NamedAmp kNamedAmps[] = { { "regolith3844", "13" } };
+
 // The amp of a key among one kind of image: the same number for every kind, as long as they have as many
 std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids, std::string_view kind)
 {
@@ -301,6 +309,11 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
         return {};
     if (key.empty())
         return sorted.front();
+    for (const NamedAmp& amp : kNamedAmps)
+        if (key == amp.key)
+            if (const std::string id = std::string(kind) + "-" + std::string(amp.number);
+                std::find(sorted.begin(), sorted.end(), id) != sorted.end())
+                return id;
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
 }
