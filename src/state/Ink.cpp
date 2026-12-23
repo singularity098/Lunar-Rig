@@ -15,14 +15,15 @@ const std::vector<Theme>& themes()
     // name, style, the paint's colours, accent, text, dim text, glows (top right, bottom left), scanlines, the logo's
     // own colours (wordmark, ring) if any
     static const std::vector<Theme> list = {
-        // the default again (owner, 2026-12-10; Glacier was from 2026-12-09): the owner's colours (2026-10-30), Splotchy; the text and accent as they've always been
-        { "Iris", M::Splotch, { { 0x72, 0x78, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xa8, 0x5e, 0xea } },
-          { 0xff, 0xff, 0xff }, { 0xe6, 0xe6, 0xea }, { 0x8a, 0x8a, 0x94 } },
-        // the owner's (2026-12-09; owner, 2026-12-10: its blue clearer, the wordmark white again, the circle a
+        // the default (owner, 2026-12-23, and from 2026-12-09 to 10); the owner's (2026-12-09; owner, 2026-12-10: its blue clearer, the wordmark white again, the circle a
         // paler blue; 2026-12-21: its palest blues bluer, they read as white), Kaia's colours otherwise
         { "Glacier", M::Splotch, { { 0xbc, 0xdc, 0xff }, { 0x92, 0xc2, 0xff }, { 0x6e, 0xa8, 0xf4 } },
           { 0x92, 0xc2, 0xff }, { 0xe6, 0xee, 0xf7 }, { 0x87, 0x96, 0xa8 }, 0x0faad2ff, 0x08ffffff, false, true,
           { 0xff, 0xff, 0xff }, { 0x6c, 0xb0, 0xff } },
+        // Lunar Rig's first look (the default until 2026-12-23): the owner's colours (2026-10-30), Splotchy; the text and
+        // accent as they've always been
+        { "Iris", M::Splotch, { { 0x72, 0x78, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xa8, 0x5e, 0xea } },
+          { 0xff, 0xff, 0xff }, { 0xe6, 0xe6, 0xea }, { 0x8a, 0x8a, 0x94 } },
         // Kaia's themes (its inkA, inkB, inkC; colours too dark for the window are lifted when drawn, ink::lighten())
         { "Ember", M::Splotch, { { 0xff, 0xb3, 0x6b }, { 0xff, 0x6a, 0x3d }, { 0xe0, 0x33, 0x6f } },
           { 0xff, 0xb3, 0x6b }, { 0xf0, 0xe2, 0xd8 }, { 0x9c, 0x8a, 0x80 }, 0x14ff6e28, 0x0dc8285a },
