@@ -181,6 +181,7 @@ v1 is not rushed: before the v1 release, build a wide set of built-in pedals, fr
 - Pitch Shifter, Whammy, Poly Octave and Detune on the capo's shifter (owner, 2026-12-20: "Yes, please move them too"), their Window controls gone. Status: built (Architecture decisions log 43)
 - Laser Whammy, Harmonizer, Organ, Arpeggiator and Sustainer on the capo's shifter too (owner, 2026-12-20: "Please migrate them all"), their Window controls gone. Status: built (Architecture decisions log 44)
 - Retune (owner, 2026-12-21: the capo renamed): one knob in semitones in the bottom bar, and a button beside it opening a popup with the whole pedal, its photo, Fine and Timbre. Status: built (Architecture decisions log 45)
+- Retune's chords as clean as Hypertune's, if possible, and a polyphonic mode if it makes sense (owner, 2026-12-23). Mode: Poly (the default; it takes to shifting each partial by itself whenever a chord can't be spliced cleanly) or Classic. Status: built, for the owner to judge by ear (Architecture decisions log 66)
 - Hum Eliminator global (owner, 2026-12-21): before Retune, in every preset; the bottom bar has its on/off, Learn (a progress bar pops up, fills to 100% and goes) and a popup with the whole pedal and its photo; dividers between the bar's groups. Status: built (Architecture decisions log 45)
 - Retune shifting up broke up and crackled (owner, 2026-12-21): CPU overruns in the shifter's splice search, fixed. Status: built
 - A preset's amp is selected when it loads (owner, 2026-12-21). Status: built

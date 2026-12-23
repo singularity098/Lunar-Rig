@@ -45,7 +45,7 @@ No GitHub account needed:
 - Up to 32 blocks, left to right. Drag to reorder, middle-click to enable or bypass, double-click to replace, copy and paste. Add Block plays the block you pick in the chain before you commit to it.
 - Split the chain into two parallel paths and merge them back, with balance, level, pan and phase invert per path. Run two amps at once, or a wet/dry rig. A fine time alignment lines the paths up, Lunar Rig warns when two amps or cabs are out of phase, and the second path can run on a second CPU core.
 - Zero latency by default: nothing in the chain adds latency unless you turn on a pedal's Lookahead (a few ms, reported to your DAW).
-- Mono or stereo processing, with a global input level, a capo (semitones and cents, before the chain), bass/middle/treble, output level, meters and an output limiter.
+- Mono or stereo processing, with a global input level, Retune (a virtual capo and drop tuner that keeps chords clean, before the chain), output level, meters and an output limiter.
 
 **Built-in pedals**, written from scratch, most with several types:
 

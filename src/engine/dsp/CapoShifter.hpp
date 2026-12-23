@@ -194,7 +194,7 @@ public:
         }
     }
 
-private:
+protected: // (dsp/RetuneShifter.hpp builds on it)
     void updateRange()
     {
         // a new tap reads the crossfade's length ahead as it fades in, so it starts at least that far back

@@ -4,7 +4,7 @@
 #include "engine/blocks/RetuneBlock.hpp"
 
 #include "engine/dsp/Biquad.hpp"
-#include "engine/dsp/CapoShifter.hpp"
+#include "engine/dsp/RetuneShifter.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -21,6 +21,8 @@ namespace {
 constexpr double kTimbreHz = 1000.0;   // the dry highs mixed in at an attack, and what the detector listens to
 constexpr float kTimbreDuck = 0.3f;    // how far the shifted voice dips under a full attack at 100%
 constexpr float kTimbreFloor = 1e-4f;  // -80 dBFS: quieter than this is no attack
+const char* const kModes[] = { "Poly", "Classic" };
+
 constexpr uint32_t kChunk = 32;        // the dry highs are lined up with the shifted voice once a chunk
 
 class RetuneBlock : public Block {
@@ -54,6 +56,7 @@ public:
         case kRetuneParamShift: fShift = std::round(value); updateRatio(); break;
         case kRetuneParamFine: fFine = value; updateRatio(); break;
         case kRetuneParamTimbre: fTimbre.setTarget(std::clamp(value / 100.0f, 0.0f, 1.0f)); break;
+        case kRetuneParamMode: fShifter.setPoly(std::lround(value) == kRetunePoly); break;
         default: break;
         }
     }
@@ -130,7 +133,7 @@ private:
         return std::clamp((rise - 1.2f) / 1.8f, 0.0f, 1.0f);
     }
 
-    CapoShifter fShifter;
+    RetuneShifter fShifter;
     double fShift = 0.0, fFine = 0.0;
     Smoother fTimbre;
     Biquad fHighs[2];
@@ -152,6 +155,7 @@ const BlockDescriptor kRetuneBlockDescriptor = {
         ParamSpec { "Shift", "st", -12.0f, 12.0f, 0.0f, ParamScale::Stepped }, // whole semitones
         ParamSpec { "Fine", "ct", -50.0f, 50.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Timbre", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Mode", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kModes },
     },
     [] { return std::unique_ptr<Block>(new RetuneBlock()); },
 };
