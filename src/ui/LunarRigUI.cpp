@@ -5826,7 +5826,7 @@ private:
     // (genericFaceParams()), and their names and `title` (the block's name) are printed on it in its ink.
     //
     // An amp's channel LED lights in the colour its file's path names (ampChannelColour(); owner, 2026-12-23): the
-    // block's, or `file` where there's no block (the lists).
+    // block's, or `file` where there's no block (the lists). So does the whole face of one that's kChannelLit.
     //
     // A treadle rocks to where its block has it (`block` given): in the panel (interactive) and on the chain's tiles.
     void drawBlockImage(NanoImage& img, const BlockDescriptor* type, int slot, float x, float y, float w, float h,
@@ -5864,7 +5864,11 @@ private:
         }
         NanoImage* pointer = sprites != nullptr ? ampPart(std::string(sprites->id) + "-pointer") : nullptr;
         const bool ampLit = sprites != nullptr && sprites->accent != 0; // an amp's lights have their own colours
-        const Color accent = rgbColor(sprites == nullptr ? 0u : ampLit ? sprites->accent : sprites->led);
+        const Color channel = ampLit ? rgbColor(ampChannelColour(shortenHomePath(
+                                           block >= 0 ? fChain.blocks[block].config.value("path", std::string()) : file)))
+                                     : Color(0, 0, 0);
+        const bool channelLit = ampLit && sprites->accent == kChannelLit; // all in the channel's colour
+        const Color accent = channelLit ? channel : rgbColor(sprites == nullptr ? 0u : ampLit ? sprites->accent : sprites->led);
         const auto addLight = [&](NanoImage& img, float x, float y, float w, float h, const Color& tint) {
             Paint paint = imagePattern(x, y, w, h, 0.0f, img, 1.0f);
             paint.innerColor = paint.outerColor = tint;
@@ -5879,15 +5883,13 @@ private:
         // does (PedalFaces.hpp, AmpSprites), over the whole image
         if (NanoImage* glow = sprites != nullptr && led == Led::On ? ampPart(std::string(sprites->id) + "-glow") : nullptr)
         {
-            const Color colour = !ampLit ? accent
-                               : rgbColor(ampChannelColour(shortenHomePath(
-                                     block >= 0 ? fChain.blocks[block].config.value("path", std::string()) : file)));
+            const Color colour = ampLit ? channel : accent;
             const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
             const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
             addLight(*glow, ox, oy, ow, oh, colour);
             const std::string key = std::string(kLightsKey) + sprites->id;
             if (NanoImage* lights = interactive ? builtinImage(key) : builtinThumb(key))
-                addLight(*lights, r.x, r.y, r.w, r.h, ampLit ? Color(1.0f, 1.0f, 1.0f) : accent);
+                addLight(*lights, r.x, r.y, r.w, r.h, ampLit && !channelLit ? Color(1.0f, 1.0f, 1.0f) : accent);
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
                 drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), colour);
         }

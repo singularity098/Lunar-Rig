@@ -347,7 +347,7 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
         CHECK(n > 4000 / static_cast<int>(amps) / 2);
 }
 
-TEST_CASE("the built-in models show the red Honeycomb, a combo, and no other file does; the Regolith while there's none")
+TEST_CASE("the built-in models show their own Honeycomb, a combo, and no other file does; the Regolith while there's none")
 {
     const std::string path = "builtin:/Honeycomb 3844 Combo Red II.nam", name = "Honeycomb 3844 Combo Red II";
     const std::string key = ampKeyOf(path, "h");

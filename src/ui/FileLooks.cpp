@@ -337,7 +337,7 @@ std::string ampKeyOf(std::string_view path, std::string_view hash)
 namespace {
 
 // Amp keys (ampKeyOf()) that always show one amp, by the image's number; the first there is. The built-in models: a Honeycomb
-// lit red, made for them (owner, 2026-12-23), or the Regolith, theirs before it, while there's none
+// lit in the channel's colour, made for them (owner, 2026-12-23), or the Regolith, theirs before it, while there's none
 struct NamedAmp {
     std::string_view key;
     std::string_view number;

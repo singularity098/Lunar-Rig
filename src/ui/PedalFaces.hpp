@@ -102,8 +102,12 @@ struct AmpSprites {
     // `accent`: the radius they sit at round the first knob (others by their radius to its), a fraction of the image's
     // width; 0 for none.
     float dots = 0.0f;
-    unsigned accent = 0; // an amp: the colour it lights in; 0 on a pedal
+    unsigned accent = 0; // an amp: the colour it lights in; 0 on a pedal. kChannelLit: all of it in its channel LED's
 };
+
+// An `accent`: an amp whose whole face glows in the channel's colour, not just its LED (owner, 2026-12-23: the built-in models'
+// Honeycomb, "red highlight color for red channel and green for green"); its "-lights" are white
+inline constexpr unsigned kChannelLit = 0xffffff;
 
 // A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them
 const AmpSprites* ampSprites(const char* id);
