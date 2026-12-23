@@ -276,6 +276,7 @@ enum class Hit {
     SettingsParallel,
     SettingsTheme,  // index = position in ink::themes()
     SettingsUpdates, // the update check on/off
+    SettingsChannel, // the update check's channel: index 0 releases, 1 dev builds
     SettingsTouch,  // touch mode on/off
     OpenAbout,      // the About dialog, from Settings
     SettingsEmbed,  // exported presets embed their files on/off (owner, 2026-12-11: was in the preset menu)
@@ -783,8 +784,7 @@ public:
         fSettingsTime = fileTime(Settings::defaultPath());
         applySettings();
         rescan();
-        fUpdateCache = UpdateCache::load();
-        fUpdateCacheTime = fileTime(UpdateCache::defaultPath());
+        loadUpdateCache();
 
         const double scaleFactor = getScaleFactor();
         // below the layout's smallest size the whole UI shrinks to fit (uiScale()), down to kMinZoom
@@ -1613,7 +1613,16 @@ protected:
             return true;
 
         case Hit::SettingsUpdates:
-            updateSettings([](Settings& settings) { settings.checkUpdates = !settings.checkUpdates; });
+            updateSettings([](Settings& settings) {
+                settings.updateCheck = !updateCheckOn(settings.updateCheck, kAppChannel);
+            });
+            return true;
+
+        case Hit::SettingsChannel:
+            updateSettings([index = hit->index](Settings& settings) {
+                settings.updateChannel = channelName(index == 1 ? Channel::Dev : Channel::Release);
+            });
+            loadUpdateCache();
             return true;
 
         case Hit::SettingsEmbed:
@@ -1626,12 +1635,12 @@ protected:
             return true;
 
         case Hit::UpdateOpen:
-            openUrl(kLatestReleasePageUrl);
+            openUrl(releasePageUrl(updateChannel()));
             return true;
 
         case Hit::UpdateDismiss:
-            updateSettings([version = fUpdateCache.latest](Settings& settings) {
-                settings.dismissedUpdate = version;
+            updateSettings([build = fUpdateCache.latest.build](Settings& settings) {
+                settings.dismissedBuild = build;
             });
             return true;
 
@@ -4773,7 +4782,7 @@ private:
     // with loading), stops it when it's turned off, and picks up the result, also when another instance checked
     void pollUpdateCheck()
     {
-        const bool enabled = fSettings.checkUpdates;
+        const bool enabled = updateCheckOn(fSettings.updateCheck, kAppChannel);
         if (!enabled && fUpdateChecker.busy())
             fUpdateChecker.stop();
         const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
@@ -4781,22 +4790,31 @@ private:
                                 .count();
         const bool settled = std::chrono::steady_clock::now() - fOpenedAt > std::chrono::seconds(3);
         if (enabled && settled && fUpdateCache.checkDue(now))
-            fUpdateChecker.start(now);
-        const int64_t time = fileTime(UpdateCache::defaultPath());
-        if (fUpdateChecker.poll() || time != fUpdateCacheTime)
+            fUpdateChecker.start(now, updateChannel());
+        const int64_t time = fileTime(updateCachePath());
+        if (fUpdateChecker.poll() || time != fUpdateCacheTime || updateChannel() != fUpdateCacheChannel)
         {
-            fUpdateCacheTime = time;
-            fUpdateCache = UpdateCache::load();
+            loadUpdateCache();
             repaint();
         }
     }
 
-    // The version the update banner offers, if any
-    std::optional<std::string> availableUpdate() const
+    Channel updateChannel() const { return channelFor(fSettings.updateChannel, kAppChannel); }
+    std::filesystem::path updateCachePath() const { return UpdateCache::path(cacheDir(), updateChannel()); }
+
+    void loadUpdateCache()
     {
-        if (!fSettings.checkUpdates)
+        fUpdateCacheChannel = updateChannel();
+        fUpdateCacheTime = fileTime(updateCachePath());
+        fUpdateCache = UpdateCache::load(updateCachePath());
+    }
+
+    // The build the update banner offers, if any
+    std::optional<PublishedBuild> availableUpdate() const
+    {
+        if (!updateCheckOn(fSettings.updateCheck, kAppChannel) || updateChannel() != fUpdateCacheChannel)
             return std::nullopt;
-        return updateToShow(fUpdateCache, kAppVersion, fSettings.dismissedUpdate);
+        return updateToShow(fUpdateCache, kAppVersion, kAppBuild, fSettings.dismissedBuild);
     }
 
     // Changes the settings file: reloads it first, so changes made meanwhile by other instances aren't lost
@@ -7685,13 +7703,13 @@ private:
                      "normalization for new blocks and the levels it brings NAM models and IRs to, parallel processing of a split on a second CPU core, the "
                      "daily check for a new version, whether exported presets embed their files, touch mode for touchscreens, and the theme." };
         case Hit::UpdateOpen:
-            return { "New Version",
-                     "A newer version of Lunar Rig has been released. Click to open its release page in your web "
-                     "browser, where you can read what's new and download it. Close your DAW before installing. "
+            return { "New Build",
+                     "A newer build of Lunar Rig is out. Click to open its release page in your web browser, where "
+                     "you can download it. Close your DAW before installing. "
                      "Your presets and projects keep working." };
         case Hit::UpdateDismiss:
             return { "Hide",
-                     "Hides this notice until there's an even newer version. To stop checking altogether, turn off "
+                     "Hides this notice until there's an even newer build. To stop checking altogether, turn off "
                      "Check for updates in the settings." };
         case Hit::OpenAbout:
             return { "About Lunar Rig", "Shows Lunar Rig's version, who makes it and its license." };
@@ -7710,9 +7728,13 @@ private:
                      "Save never embed files. TONE3000 models are never embedded." };
         case Hit::SettingsUpdates:
             return { "Check for Updates",
-                     "Once a day, Lunar Rig asks GitHub for the version number of its latest release and shows a "
-                     "notice in the top bar when there's a newer one. Nothing else is sent, and nothing is "
-                     "downloaded or installed. Turn it off to never contact the internet." };
+                     "Once a day, Lunar Rig reads the latest build's number from GitHub and shows a notice in the top "
+                     "bar when it's newer than yours. Nothing about you is sent, and nothing is downloaded or "
+                     "installed. Turn it off to never contact the internet." };
+        case Hit::SettingsChannel:
+            return { "Update Channel",
+                     "Release tells you about finished releases. Dev tells you about every new development build, "
+                     "which is newer and less tested. It starts as whichever your copy is." };
         case Hit::LibraryUp:
             return { "Up", "Goes up one folder in your library." };
         case Hit::LibraryHome:
@@ -8673,7 +8695,7 @@ private:
             fillRect(metro.x, metro.y, iw, metro.h, theme::accent.withAlpha(0.14f * pulse), 6.0f);
 
         // a new release: after Redo (not during MIDI learn, which shows its message there), up to the metronome
-        if (const std::optional<std::string> update = availableUpdate(); update && fLearnParam < 0)
+        if (const std::optional<PublishedBuild> update = availableUpdate(); update && fLearnParam < 0)
             drawUpdateBanner(redo.x + redo.w + 16.0f, metro.x - 12.0f, by, bh, *update);
     }
 
@@ -8737,17 +8759,18 @@ private:
         return x + w - h * 0.06f; // less the image's margin on the right
     }
 
-    // "Lunar Rig 1.2.0 is out" (shorter when space is tight) and a ×, between x and maxX; returns where it ends
-    float drawUpdateBanner(float x, float maxX, float y, float h, const std::string& version)
+    // "Lunar Rig 0.1.0 build 412 is out" (shorter when space is tight) and a ×, between x and maxX; returns where it ends
+    float drawUpdateBanner(float x, float maxX, float y, float h, const PublishedBuild& update)
     {
         constexpr float closeW = 30.0f;
         fontSize(13.0f);
         Rectangle<float> bounds;
-        std::string text = "Lunar Rig " + version + " is out";
+        const std::string build = "build " + std::to_string(update.build);
+        std::string text = "Lunar Rig " + update.version + " " + build + " is out";
         float textW = textBounds(0, 0, text.c_str(), nullptr, bounds);
         if (x + textW + 24.0f + closeW > maxX)
         {
-            text = version + " is out";
+            text = build + " is out";
             textW = textBounds(0, 0, text.c_str(), nullptr, bounds);
         }
         const Rect open { x, y, textW + 24.0f, h };
@@ -13438,10 +13461,14 @@ private:
         row += rowH;
 
         rowLabel("Check for updates");
-        drawButton({ controlX, row, 72.0f, 28.0f }, fSettings.checkUpdates ? "On" : "Off", fSettings.checkUpdates,
-                   theme::accent, Hit::SettingsUpdates, 0);
-        label(controlX + 88.0f, row + 14.0f,
-              "once a day, from GitHub; a notice in the top bar when there's a new version", theme::textDim, 11.0f,
+        const bool checking = updateCheckOn(fSettings.updateCheck, kAppChannel);
+        drawButton({ controlX, row, 72.0f, 28.0f }, checking ? "On" : "Off", checking, theme::accent,
+                   Hit::SettingsUpdates, 0);
+        drawButton({ controlX + 88.0f, row, 72.0f, 28.0f }, "Release", updateChannel() == Channel::Release,
+                   theme::accent, Hit::SettingsChannel, 0);
+        drawButton({ controlX + 166.0f, row, 72.0f, 28.0f }, "Dev", updateChannel() == Channel::Dev, theme::accent,
+                   Hit::SettingsChannel, 1);
+        label(controlX + 254.0f, row + 14.0f, "once a day; a notice in the top bar", theme::textDim, 11.0f,
               ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
@@ -13551,7 +13578,7 @@ private:
         const Size<uint> logo = fLogoWordmark.getSize();
         const float logoW = logo.getHeight() > 0 ? 47.88f * logo.getWidth() / logo.getHeight() : 100.0f;
         drawLogo(cx - logoW / 2, y + 48.0f, 0.0f);
-        const std::string version = std::string("Version ") + kAppVersion;
+        const std::string version = aboutVersion(kAppVersion, kAppBuild, kAppChannel);
         label(cx, y + 88.0f, version.c_str(), theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         label(cx, y + 110.0f, "A guitar rig in a plugin", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
 
@@ -14110,9 +14137,10 @@ private:
 
     LibraryScanner fScanner;
 
-    UpdateChecker fUpdateChecker { std::make_unique<HttpGet>() };
+    UpdateChecker fUpdateChecker { std::make_unique<HttpGet>(), cacheDir() };
     UpdateCache fUpdateCache;      // the last check's result (shared by every instance)
     int64_t fUpdateCacheTime = 0;
+    Channel fUpdateCacheChannel = Channel::Release; // whose check fUpdateCache holds
     std::vector<LibraryEntry> fNamLibrary, fIrLibrary;
     mutable std::unordered_map<std::string, NamFileInfo> fNamInfo; // by path: namFileInfo()
     bool fScanning = false;

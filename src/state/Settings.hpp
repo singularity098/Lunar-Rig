@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -39,13 +40,16 @@ struct Settings {
     bool embedFiles = true;      // exported presets carry the files they use (saved ones never do)
     std::string defaultPreset;   // loaded into new plugin instances; empty for none
     std::vector<std::string> recentPresets; // most recent first
-    bool checkUpdates = true;    // ask GitHub once a day for a newer release (src/state/UpdateCheck.hpp)
+    // The daily update check (src/state/UpdateCheck.hpp): on or off, unset until the user picks (then on, except in a
+    // local build), and its channel, "release" or "dev", empty to follow the build's own
+    std::optional<bool> updateCheck;
+    std::string updateChannel;
     // Touch mode (owner, 2026-11-08: a touchscreen on the pedalboard): a long press acts as a right-click (or shows the
     // help), dragging scrolls the chain and lists, taps reach controls a little outside them, no hover help
     bool touchMode = false;
     // TONE3000 in Add Block and Settings (owner, 2026-12-07; on by default, off hides it)
     bool tone3000 = true;
-    std::string dismissedUpdate; // the release whose banner was closed: it and older ones stay hidden
+    int dismissedBuild = 0;      // the build whose update notice was closed: it and older ones stay hidden
     std::map<std::string, std::string> cabImages; // IR content hash -> the built-in cab image the user picked for it
     // NAM pedal content hash -> the generic pedal image picked for it; also "type:<typeId>" -> the rendered pedal a
     // block type shows in the Real look (owner, 2026-12-09: alternates to pick from)

@@ -75,8 +75,7 @@ std::optional<std::string> HttpGet::get(const char* url, size_t maxBytes)
 
     std::optional<std::string> body;
     if (request != nullptr
-        && WinHttpSendRequest(request, L"Accept: application/vnd.github+json\r\n", static_cast<DWORD>(-1),
-                              WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
+        && WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)
         && WinHttpReceiveResponse(request, nullptr))
     {
         DWORD status = 0, size = sizeof(status);
@@ -157,7 +156,7 @@ std::optional<std::string> HttpGet::get(const char* url, size_t maxBytes)
 #endif
     // -f: HTTP errors give no output; HTTPS only, redirects included
     const char* argv[] = { curl, "-sfL", "--max-time", "15", "--proto", "=https", "--proto-redir", "=https",
-                           "-H", "Accept: application/vnd.github+json", "-A", agent.c_str(), url, nullptr };
+                           "-A", agent.c_str(), url, nullptr };
 
     pid_t pid = 0;
     int spawned = -1;
