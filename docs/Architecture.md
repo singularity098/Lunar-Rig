@@ -1029,6 +1029,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     - The Umbra's moon was its volume knob, the meteor its pointer: "super clever and I love that, but it looks weird in
       practice". Now it's still, posed as in the logo, and Volume is a knob like the others; the "-meteor" part and
       `AmpSprites::meteorHalf` are gone.
+      Then that was "far too big": a third of the size, before the name as in the logo, the knobs spread over the front.
     - IDs, to talk about amps by: `ampLabel()`, "H3", "C3", "S3", one number for one amp. In the Amp Image dialog's tiles and Add
       Block's list.
     - Twenty drafts, 15 to 34 in `AMPS` (`draft`: rendered with `--drafts`, not installed). The first twenty had pictures on
@@ -1040,7 +1041,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     - The owner's picks (2026-12-23): all but the Umbilical (26), with Carbon (23) black instead of white, Lagrange (24) lit purple
       instead of gold, Ignition's (27) panel black instead of cream, and Avionics' (16) last box a guidance computer's
       figures and keys instead of three round sockets ("awkward"). Each then got a half stack in its own covering, piping and cloth,
-      and a combo: nine of the nineteen a 1x12 (`solo`), as there were none. Four have a full stack (`lfull-<n>`: 15, 17, 19, 27).
+      and a combo: nine of the nineteen a 1x12 (`solo`), as there were none. Four have a full stack (`lfull-<n>`: 15, 19, 24, 27).
       One combo an amp, 1x12 or 2x12, keeps an amp's number one amp in every kind. A front fits any box through `fit()`.
 65. **Built-in NAM models** (owner, 2026-12-23). Six of the owner's captures of one combo amp, so there's something to play before
     any file is downloaded. Embedded rather than installed beside the plugin, as everything else is: no installer, and a bundle

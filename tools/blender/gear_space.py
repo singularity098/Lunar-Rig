@@ -375,19 +375,19 @@ class Rig(gs.Bench):
     # ---- the heads: what fills a head's front. (z0: its underside)
 
     def umbra(self, z0):
-        """The logo's moon and meteor, as the logo has them (owner, 2026-12-23: the moon was the volume knob, "super clever", but "it
-        looks weird in practice")"""
+        """The logo's moon and meteor, small, before the name as in the logo (owner, 2026-12-23: the moon was the volume knob, "super
+        clever", but "it looks weird in practice"; then, a picture as big as the front, "far too big")"""
         W, D, H = 72, 26, 25
         ow, oh, zc = self.box(W, D, H, z0, 5.0, self.coat, frame=.9, recess=2)
         y = -D / 2 + .55
         slab(ow - .1, oh - .1, 4.05, y + 1, y, 0, zc, self.face)
-        R, mx = 8.7, W / 2 - 13.4
-        x0 = -W / 2 + 5.2
-        self.name("UMBRA", x0 - .1, zc + oh / 2 - 3.2, y)
-        self.input(x0 + .7, zc - 3.6, y)
-        for i in range(5): self.dial(i, x0 + 8.6 + i * 7.1, zc - 3.6, y, 1.85)
-        self.moon(mx, zc - .5, y)
-        self.power(mx - R - 4.2, zc + 5.6, y, .85, label=False, led=(-3.6, 0))
+        s, kz = .34, zc - 4.4
+        mx, mz = -27.4, zc + 5.4
+        self.moon(mx, mz, y, s)
+        self.name("UMBRA", mx + 6.4, mz, y, 2.1)
+        self.input(-27.2, kz, y)
+        for i in range(5): self.dial(i, -16.4 + i * 8.2, kz, y, 1.95)
+        self.power(27.4, kz, y, .95, led=(-5.2, 0))
         return W, D, H
 
     def horizon(self, z0):
@@ -1748,7 +1748,7 @@ AMPS = (
 # The cabinets of each size: whose (an amp's number) each is like. Never reorder; new ones at the end
 CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),
         "1x10": (10, 14, 1), "8x10": (6, 11, 12), "1x15": (4, 2, 9), "2x15": (13, 8, 1)}
-FULL = (15, 17, 19, 27)      # the amps with a full stack too: two 4x12s
+FULL = (15, 19, 24, 27)      # the amps with a full stack too: two 4x12s
 SMALL = .86      # the heads without a handle, on a cabinet (owner, 2026-12-23: "those styles tend to be a little smaller")
 CHANNELS = {"green": "30e060", "amber": "ff9c1c", "red": "ff2418", "blue": "3a86ff"}
 PX = {"lhead": 1500, "lcombo": 1300, "lstack": 1050, "lfull": 800}      # how wide each is rendered; a cabinet's long side 900
