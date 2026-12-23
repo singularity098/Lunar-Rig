@@ -7692,8 +7692,9 @@ private:
                                     "how much it has learned, and its profiles (Profile…), to save what it learned "
                                     "about a pickup under a name and load it again later." }
                        : HelpText { "Retune",
-                                    "Opens the whole Retune pedal: the shift in semitones, Fine (cents) and Timbre, "
-                                    "which gives back the pick attack retuning softens." };
+                                    "Opens the whole Retune pedal: the shift in semitones, Fine (cents), Timbre, "
+                                    "which gives back the pick attack retuning softens, and Mode, which shifts "
+                                    "chords cleanly (Poly) or as before (Classic)." };
         case Hit::PedalPower:
             return hit.index == kHumPedal
                        ? HelpText { "Hum Eliminator On/Off",
