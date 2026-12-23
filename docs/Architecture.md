@@ -966,6 +966,6 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     light version.
 60. **LED ring knobs** (owner, 2026-12-23; the panel's and bottom bar's knobs, not the ones on the gear). Picked from 20
     styles, then 20 variations of that one: a black cap with a line in a paler shade of the highlight, in a ring of 15
-    lamps lit up to the value, the last one partly, with no glow (the lamps 18% smaller than the mockup's, at the owner's word). A knob whose zero is halfway (-12 to +12 dB) lights from
+    lamps lit up to the value, the last one partly, with no glow (at the owner's word the lamps are 18% smaller than the mockup's and the cap 50% darker). A knob whose zero is halfway (-12 to +12 dB) lights from
     the middle, so at zero only the top lamp is lit (`zeroInMiddle()`); other ranges, -24 to +12 dB too, light from the
     left. All drawn with NanoVG shapes (`drawKnobDial()`). Before: a black disc with 21 ticks and a dot.
