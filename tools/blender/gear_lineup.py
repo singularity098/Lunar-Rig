@@ -151,6 +151,51 @@ def dress(mid, spec, maker):
     return out
 
 
+RADIUS = {8: 9.6, 10: 12.0, 12: 14.4, 15: 18.2}   # a speaker's, by its size in inches
+BETWEEN = 3.5       # cm between two speakers
+MARGIN = 4.6        # ... and from the outer ones to the edge of the front
+BEHIND = 3.2        # how far the speakers are behind the middle of the frame's edge
+PORTS, PLATE = 5.6, 6.2     # how much taller a bass cabinet is for its ports, and a tread plate's height
+
+
+def rows_of(n, w, h): return n if n == 1 or (n == 2 and h > w * 1.2) else n // 2
+
+
+def block(speakers, w, h):
+    """The speakers together, edge to edge: width, height"""
+    n, r = speakers[0], RADIUS[speakers[1]]
+    rows = rows_of(n, w, h)
+    cols = n // rows
+    return cols * 2 * r + (cols - 1) * BETWEEN, rows * 2 * r + (rows - 1) * BETWEEN
+
+
+def frame_of(h): return 2.7 if h > 50 else 2.3
+
+
+def fit_cab(s, least=0.0):
+    """A cabinet as large as its speakers need, the same margin round them on every side (owner, 2026-12-23: some had "a
+    lot of wasted space between the edge of a speaker and the top of the cab or the side of it"); `least` its least
+    width, a head's that stands on it. A plain 4x12 keeps its size: the usual one's margins are even as it is."""
+    w, d, h = s["dims"]
+    if s["speakers"] == (4, 12) and not s.get("plate"): return
+    bw, bh = block(s["speakers"], w, h)
+    fr = frame_of(bh + 2 * MARGIN + 5)
+    margin = max(MARGIN, (least - 2 * fr - bw) / 2)
+    s["dims"] = (bw + 2 * margin + 2 * fr, d, bh + 2 * margin + 2 * fr + (PORTS if s.get("vents") else 0) + (2 * PLATE if s.get("plate") else 0))
+
+
+def fit_combo(s):
+    """... and a combo: as high as its speakers need under the panel, and as wide, but for a single speaker, beside which
+    the panel's five knobs need some room"""
+    w, d, h = s["size"]
+    single = s["speakers"][0] == 1
+    margin = 5.0 if single else 4.0
+    bw, bh = block(s["speakers"], w - 4, h - 13)
+    least = 48 if s["speakers"][1] > 10 else 41
+    grille, panel = bh + 2 * margin + .7, s.get("panel_h", 8.2) + .3
+    s["size"] = (max(bw + 2 * margin + 4, least), d, max(grille + panel, grille / .76 if grille / .76 * .24 < panel else 0) + 4)
+
+
 def specs():
     """Every image: {id: (kind, spec)}"""
     out = {}
@@ -165,11 +210,15 @@ def specs():
     for mid, s in cabs.items():
         n, inch = s["size_name"].split("x")
         out[mid] = ("cab", dict(dress(mid, s, s["maker"]), px=900, speakers=(int(n), int(inch))))
+        fit_cab(out[mid][1])
     cab_ids = list(cabs)   # by size; STACKS counts in gear_amps.CABS' own order
     of = {id(s): m for m, s in cabs.items()}
     for i, s in enumerate(ga.STACKS):
         h, c = f"head-{s['head'] + 1}", of[id(ga.CABS[s["cab"]])]
-        out[f"hstack-{i + 1}"] = ("stack", dict(out[h][1], px=1100, cab=out[c][1], caption=s["caption"]))
+        cab = dict(out[c][1])
+        if cab["speakers"][0] == 1: cab["speakers"] = (2, 12)      # (a head is too wide for one speaker's cabinet)
+        fit_cab(cab, out[h][1]["size"][0] + 1.5)
+        out[f"hstack-{i + 1}"] = ("stack", dict(out[h][1], px=1100, cab=cab, caption=s["caption"]))
     assert len(cab_ids) == len(ga.CABS)
     for mid, s in rg.STACKS.items():
         i = int(mid[-1]) - 1
@@ -178,11 +227,15 @@ def specs():
         head.update({k: s["head"][k] for k in ("name", "code", "size", "labels")})
         if mid in ACCENTS:
             head.update(accent=ACCENTS[mid][0], where=ACCENTS[mid][1].split(), line=ACCENTS[mid][0], lamp=ACCENTS[mid][0])
+        if i == 5: head["size"] = (64, *head["size"][1:])      # (no wider than its 8x10)
         size = s["cab"]["size"]
         cab = dress(f"{mid}-cab", dict(brand="DARKSUN", dims=size, vents=s["cab"].get("bass")), "DARKSUN")
         cab.update({k: head[k] for k in ("skin", "corners", "cloth") if k in head}, speakers=((8, 10) if i == 5 else (2, 12) if i == 3 else (4, 12)))
         if i == 5: cab.update(cloth="punched")
+        fit_cab(cab, head["size"][0] + 1.5)
         out[mid] = ("stack", dict(head, px=1100, cab=cab, caption=s["caption"]))
+    for kind, s in out.values():
+        if kind == "combo": fit_combo(s)
     return out
 
 
@@ -364,19 +417,23 @@ class Gear(gs.Bench):
     def speakers(self, s, ow, oh, ozc):
         """Where a cabinet's speakers go: (x, z, radius)..."""
         n, inch = s["speakers"]
-        r = {8: 9.6, 10: 12.0, 12: 14.4, 15: 18.2}[inch]
-        cols = 1 if n == 1 or (n == 2 and oh > ow * 1.2) else 2
-        rows = n // cols
+        r = RADIUS[inch]
+        rows = rows_of(n, ow, oh)
+        cols = n // rows
         r = min(r, ow / cols / 2 * .965, oh / rows / 2 * .965)
-        px = max(min(ow / cols, 2 * r + 3.5), 2 * r + .5)
-        pz = max(min(oh / rows, 2 * r + 3.5), 2 * r + .5)
-        return [((i - (cols - 1) / 2) * px, ozc + (j - (rows - 1) / 2) * pz, r) for i in range(cols) for j in range(rows)]
+        px = max(min(ow / cols, 2 * r + BETWEEN), 2 * r + .5)
+        pz = max(min(oh / rows, 2 * r + BETWEEN), 2 * r + .5)
+        # (the camera stands over the gear, so what's behind the cloth shows higher against the frame than it is: lower by that)
+        top, size = getattr(self, "seen", (ozc, 1e9))
+        down = lambda z: BEHIND * (top + .42 * size - z) / (4.6 * size)
+        zs = [ozc + (j - (rows - 1) / 2) * pz for j in range(rows)]
+        return [((i - (cols - 1) / 2) * px, z - down(z), r) for i in range(cols) for z in zs]
 
     def cab_box(self, s, z0, slant=False, W=None):
         w, D, H = s["dims"]
         W, F, m = W or w, -D / 2, self.m
-        fr = 2.7 if H > 50 else 2.3
-        fb = fr + 5.6 if s.get("vents") else fr
+        fr = frame_of(H - (PORTS if s.get("vents") else 0))
+        fb = fr + PORTS if s.get("vents") else fr
         side = 40 if slant else 12
         self.speaker_tone(s)
         _, op = gs.shell(W, D, H, z0, fr, 13.0, self.skin(s["skin"]), side=side, frame_bottom=fb)
@@ -392,13 +449,13 @@ class Gear(gs.Bench):
                 gs.tube_rect("port_rim", pw, ph, .9, F, pz, .2, m.gunmetal, cx=cx)
         if s.get("plate"):   # tread plate along the top and the bottom
             t = ra.principled("tread", (.105, .106, .11), metallic=1.0, roughness=.27)
-            for z in (ozc + oh / 2 - 4.4, ozc - oh / 2 + 4.4):
-                gs.plate("sheet", ow - .2, 8.2, .2, F + 2, F + .7, 0, z, t, .08)
-                gs.lozenges(ow - .6, 8.0, 0, z, F + .7, t, clear=(26, 5) if z > ozc else None)
+            for z in (ozc + oh / 2 - PLATE / 2, ozc - oh / 2 + PLATE / 2):
+                gs.plate("sheet", ow - .2, PLATE - .2, .2, F + 2, F + .7, 0, z, t, .08)
+                gs.lozenges(ow - .6, PLATE - .4, 0, z, F + .7, t, clear=(26, 5) if z > ozc else None)
         hmax = min(6.4, H * .085) * (1.15 if s["badge"] != "plate" else .72)
         top = ozc + oh / 2
         small = s["size_name"] in ("1x10", "1x12", "2x10") if "size_name" in s else False
-        if s.get("plate"): x, z, al = 0, top - 4.4, "CENTER"
+        if s.get("plate"): x, z, al = 0, top - PLATE / 2, "CENTER"
         elif s["pos"] == "center" or H > 90: x, z, al = 0, top - hmax * .5 - 2.6, "CENTER"
         elif small: x, z, al = -ow / 2 + 2.6, top - hmax * .5 - 2.4, "LEFT"
         elif s["maker"] in ("Monarch", "Harlan", "HALVERN", "MORTIS"): x, z, al = 0, top - hmax * .5 - 3.2, "CENTER"
@@ -406,7 +463,7 @@ class Gear(gs.Bench):
         self.badge(s, x, F + (.62 if s.get("plate") else 1.1 if s["piping"] else .75), z, min(ow * .42, 26), hmax, al)
         if s["corners"]: gs.corner_caps(W, D, H, z0, self.metal(s["corners"]), m, op, reach=min(2.4, H * .05), rad=min(3.5, H * .07))
         if slant: gs.slant(z0 + H * .5, math.tan(math.radians(11)), D)
-        if s["dims"][2] < 58 and not slant and not getattr(self, "stacked", False):
+        if s["dims"][2] < 58 and s["speakers"] != (1, 15) and not slant and not getattr(self, "stacked", False):
             gs.strap_handle(z0 + H, 19, m, gs.vinyl(self.tex, "070707", 7.0, .4), self.metal(s["handle"]))
         return op
 
@@ -446,11 +503,16 @@ class Gear(gs.Bench):
 def build(kind, s, tex, cache):
     b = Gear(s, tex, cache)
     if kind == "head": b.head_box(s, 1.4)
-    elif kind == "combo": b.combo_box(s, 1.4)
+    elif kind == "combo":
+        W, D, H = s["size"]
+        b.seen = (H + 8, max(W, H + 8))
+        b.combo_box(s, 1.4)
     elif kind == "cab":
         W, D, H = s["dims"]
         rolls = H >= 60 and not s.get("slant") and s["corners"] == "nickel" or H > 90
         z0 = 5.2 if rolls else 1.6
+        high = z0 + H + (6 if H < 58 else 0)
+        b.seen = (high, max(W, high))
         b.cab_box(s, z0, s.get("slant", False))
         if rolls: b.casters(W, D, z0)
         else:
@@ -462,6 +524,7 @@ def build(kind, s, tex, cache):
         W = max(W, HW + 1.5)
         b.stacked = True
         z0 = 5.2
+        b.seen = (z0 + H + HH + 7, max(W, z0 + H + HH + 7))
         b.cab_box(c, z0, W=W)
         b.casters(W, D, z0)
         before = set(b.scene.objects)

@@ -335,7 +335,10 @@ The file browser opens in the host's working directory. Final checks happen in R
   `OWN` what one image differs in. A new one: a line at the end of its table in `gear_amps.py` (a new number, never
   reorder; a new maker gets a `LOOKS` entry), then `gear_lineup.py render OUTDIR --only ID` (`--preview` for a quick
   look), `sheet OUTDIR` to see them as the plugin draws them, `install OUTDIR --only ID`, and reconfigure CMake; a head
-  also needs its style tags in `FileLooks.cpp`. Several run at once with `--threads 1 --shard K/N`.
+  also needs its style tags in `FileLooks.cpp`. Several run at once with `--threads 1 --shard K/N`. A cabinet or combo is as
+  big as its speakers need (owner, 2026-12-23: "a relatively even margin from the speaker edges to the cabinet edge on top,
+  bottom or side"): `fit_cab()` and `fit_combo()` size it from the speakers and `MARGIN`, not from the table's dims; ports and
+  tread plates get their own strip (Architecture decisions log 57).
 - Glyph pedals (owner, 2026-12-22; Architecture decisions log 51; "Decal pedals" elsewhere in these notes means these):
   every `apedal-<n>` and `pedal-<n>` comes from `tools/blender/decal_pedals.py`. The owner's rules: a simple, abstract glyph
   of its own on every pedal but the plain treadles, related to what the pedal does, in one colour (two tones of it at most; no bone, no pictures
