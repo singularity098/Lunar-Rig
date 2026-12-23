@@ -29,15 +29,15 @@ struct Theme
 {
     std::string_view name;
     Mode mode = Mode::Splotch;
-    std::vector<Rgb> colors;  // the highlight paint: outlines, fills, knobs, the logo's ring (2 or 3)
+    std::vector<Rgb> colors;  // the highlight paint: outlines, fills, knobs, the logo's sliver (2 or 3)
     Rgb accent;               // the highlight where the paint can't go (text)
     Rgb text, textDim;
     uint32_t glowA = 0;       // faint glows over the background, top right and bottom left (0xAARRGGBB; 0 for none)
     uint32_t glowB = 0;
     bool scanlines = false;   // faint CRT lines over the whole window (Phosphor)
     // The logo's own colours, when the theme gives it some (Glacier; owner, 2026-12-09: "a lot more blue";
-    // 2026-12-10: the wordmark white, the mark a paler blue): the wordmark and the open ring; otherwise the
-    // wordmark is white and the ring takes the paint (Iris: the logo's own gradient)
+    // 2026-12-10: the wordmark white, the mark a paler blue): the wordmark and the moon's sliver; otherwise
+    // the wordmark is white and the sliver takes the paint (Iris: the logo's own gradient)
     bool logoTint = false;
     Rgb logoText {}, logoMark {};
 };

@@ -1,26 +1,48 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Regenerates src/ui/LogoImage.cpp from resources/logo/lunar-rig-mark.png, -mark-iris.png and -wordmark.png.
+"""Regenerates src/ui/LogoImage.cpp from resources/logo/lunar-rig-moon.png, -mark.png, -mark-iris.png, -meteor.png
+and -wordmark.png.
 
-The logo in the top bar: the open ring (an eclipse whose rim fades out before it closes) left of the wordmark (the
-owner's pick, 2026-12-22). Its master is resources/logo/lunar-rig.svg; tools/render_logo.js renders it in layers of the
-same size: the ring in white, which the UI tints with the theme's highlight colour, the ring in its own gradient for
-the Iris theme, and the letters. Each is embedded as a lossless WebP (decoded with libwebp, src/ui/WebpImage.*), alpha
-and all.
+The logo in the top bar: a dark moon with a lit sliver, struck by a meteor (the owner's pick, 2026-12-23), left of the
+wordmark. Its master is resources/logo/lunar-rig.svg (its mark drawn by tools/make_logo_svg.py); tools/render_logo.js
+renders it in layers of the same size: the moon, the sliver and the strike's light in white, which the UI tints with the
+theme's highlight colour, the same in its own colours for the Iris theme, the meteor, and the letters. Each is embedded
+as a lossless WebP (decoded with libwebp, src/ui/WebpImage.*), alpha and all.
 
-Needs Pillow. Run from the repository root after rendering the logo: python3 tools/embed_logo.py
+Needs Pillow and NumPy. Run from the repository root after rendering the logo: python3 tools/embed_logo.py
 """
 import io
 import pathlib
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageFilter
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-LAYERS = [("kLogoMark", ROOT / "resources" / "logo" / "lunar-rig-mark.png"),
-          ("kLogoMarkIris", ROOT / "resources" / "logo" / "lunar-rig-mark-iris.png"),
-          ("kLogoWordmark", ROOT / "resources" / "logo" / "lunar-rig-wordmark.png")]
+LOGO = ROOT / "resources" / "logo"
+LAYERS = [("kLogoMoon", LOGO / "lunar-rig-moon.png"),
+          ("kLogoMark", LOGO / "lunar-rig-mark.png"),
+          ("kLogoMarkIris", LOGO / "lunar-rig-mark-iris.png"),
+          ("kLogoMeteor", LOGO / "lunar-rig-meteor.png"),
+          ("kLogoWordmark", LOGO / "lunar-rig-wordmark.png")]
 OUT = ROOT / "src" / "ui" / "LogoImage.cpp"
+
+
+def spread_colour(img):
+    """The image with the colour of its edges carried on into its clear pixels, which a browser leaves black: the UI
+    scales it down before it applies the alpha, and black would darken the edges"""
+    rgba = np.asarray(img, dtype=np.float32) / 255
+    alpha = rgba[..., 3:]
+    weighted = Image.fromarray((np.concatenate([rgba[..., :3] * alpha, alpha], 2) * 255).round().astype(np.uint8))
+    out = rgba.copy()
+    left = alpha[..., 0] == 0
+    for radius in (2, 6, 16):
+        near = np.asarray(weighted.filter(ImageFilter.BoxBlur(radius)), dtype=np.float32) / 255
+        fill = left & (near[..., 3] > 0.02)
+        out[fill, :3] = np.clip(near[fill, :3] / near[fill, 3:], 0, 1)
+        left &= ~fill
+    return Image.fromarray((out * 255).round().astype(np.uint8))
+
 
 lines = [
     "// SPDX-License-Identifier: MIT",
@@ -34,6 +56,8 @@ lines = [
 ]
 for name, source in LAYERS:
     img = Image.open(source).convert("RGBA")
+    if name != "kLogoWordmark": # (its thin letters are drawn twice instead, drawLogo())
+        img = spread_colour(img)
     buf = io.BytesIO()
     img.save(buf, "WEBP", lossless=True, quality=100, method=6, exact=True)
     data = buf.getvalue()
