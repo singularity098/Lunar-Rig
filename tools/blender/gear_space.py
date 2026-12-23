@@ -207,6 +207,7 @@ class Rig(gs.Bench):
         self.dot = .085      # the dots round the knobs, unlit
         self.low = 0.0      # a combo's: how much of the box is under what a head has
         self.up = False      # its controls on top, facing up
+        self.dark = None      # how high the part is that its light doesn't reach, if any: no need to render it lit
         self.thin, self.med = ra.jost(cache, 330), ra.jost(cache, 500)
         self.coat = self.grain("coat", (.0062, .0064, .0072), .46, .10)          # the enclosures' powder coat
         self.char = self.grain("char", (.0125, .0128, .0142), .50, .10)           # ... a shade up: charcoal
@@ -762,6 +763,7 @@ class Rig(gs.Bench):
             self.row(top - 8.9 + 3.95, F + 1.0, look)
             self.below = top - ph, F + 1.0
         g, cz = bot + h, bot + h / 2      # the speakers' front: its top, its middle
+        if "front" in look: self.dark = g - 16
         self.spots = [seen_at(k * sx, cz, 4.1, z0 + H, W) for k in ((0,) if solo else (-1, 1))]
         q, c, light = max(min(r_in, 6), .4), *look["cab"]
         self.grille(ow - .4, h + curve - .1, q, cut, y, cz + curve / 2, FRONTS[light](self, c), [(a, b - cz - curve / 2) for a, b in self.spots], TONES[light], R)
@@ -1834,6 +1836,7 @@ def render_amp(mid, tex, out):
     for left in {"lstack": (0,), "lfull": (1, 0)}.get(kind, ()):      # from the floor up; left: how many more cabinets go on it
         CW, CD, CH, _ = rig.cabinet(z, look, "4x12", 27 + left * CAB_4x12, 27 + CAB_4x12 * (2 if kind == "lfull" else 1))
         z += CH + 1.4
+        rig.dark = z - 16
     before = set(s.objects)
     if kind == "lcombo":
         rig.combo(z, look)
@@ -1895,9 +1898,11 @@ def render_amp(mid, tex, out):
     # what it lights, by itself: that's what the UI adds
     room(False)
     light(True)
-    shoot(s, raw_["lights"], 32)
+    foot = size[1] if rig.dark is None else min(size[1], int(ra.to_px(s, cam, Vector((0, -13, rig.dark)))[1]))
+    shoot(s, raw_["lights"], 32, None if foot == size[1] else (0, 0, size[0], foot))
     a = load(raw_["lights"], size)
     lit = a[..., :3] * a[..., 3:]
+    if foot < size[1]: lit *= np.clip((foot - np.arange(size[1])) / (6 * cm), 0, 1)[:, None, None]
     u = cm * k / 20.0      # the lens's glow goes with the head's size
     lens = ((4 * u, .22), (14 * u, .22), (42 * u, .20))
     lit = np.clip(1 - (1 - lit) * (1 - blurred(lit, lens)), 0, 1) * off[..., 3:]
