@@ -921,3 +921,12 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     `render_alien.py`, whose own renders therefore no longer run; `gear_lineup.py` and `decal_pedals.py` import parts of them
     that need no textures). Then the history was rewritten (`git filter-repo`) without any image that isn't in the current
     tree, so commit ids from before changed; an older clone must be cloned afresh, never merged or pushed.
+56. **No leather on pedals** (owner, 2026-12-23: "I see a leathery type finish on some of the pedals, for example the single
+    coil pedal. It's disturbing, you don't ever see leather on pedals"). That was the hammertone: rendered in black, its
+    dimples read as leather's grain. The 13 pedals that wore it have other finishes (`LOOKS` in `decal_pedals.py`), chosen
+    unlike their neighbours'; hammertone is still dealt, so no other pedal's finish changed, and `pedal_specs()` stops if one
+    would wear it. The Auto Wah is brushed metal (was the halftone fade: "it just doesn't work with the wah"), untinted:
+    tinted orange it looked like wood. Swapping wasn't enough: the powder coat's fine grain under every finish catches the
+    light on the glossy ones, which read as leather too, so flake, burst, smoke and scratches are smooth now (`LACQUER` in
+    `pedal_finishes.py`). Still to be rendered in the new finishes: all but tubepreamp, reverb.spring, hardtune, pedal-20 and
+    pedal-31.
