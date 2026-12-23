@@ -27,10 +27,11 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.embedFiles = false;
     settings.recentPresets = { "/a.lunar", "/b.lunar" };
     settings.defaultPreset = "/presets/Clean/Twin.lunar";
-    settings.checkUpdates = false;
+    settings.updateCheck = false;
+    settings.updateChannel = "dev";
     settings.touchMode = true;
     settings.tone3000 = false;
-    settings.dismissedUpdate = "1.2.0";
+    settings.dismissedBuild = 120;
     settings.cabImages = { { "00112233445566778899aabbccddeeff", "4x12-3" }, { "/irs/no hash.wav", "1x10-1" } };
     settings.pedalImages = { { "ffeeddccbbaa99887766554433221100", "pedal-7" } };
     settings.ampImages = { { "ffeeddccbbaa99887766554433221100", "amp-12" } };

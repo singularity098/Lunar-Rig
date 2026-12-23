@@ -10,7 +10,7 @@ hands the plugin, and the audio engine under any sequence of host events.
 | `preset_file` | a whole `.lunar` file (damaged zips) | no crash; extracted files stay in the cache |
 | `preset_entries` | a preset's zip contents (`preset.json`, entry names and bytes; zipped by the target) | the same, reaching the path handling |
 | `settings` | `settings.json` | no crash; round trip unchanged |
-| `update_check` | the update check's cache file, GitHub's release JSON, version strings | round trips; "newer" is a strict order |
+| `update_check` | the update check's cache file, a release's build.json, version strings | round trips; "newer" is a strict order |
 | `tone3000` | TONE3000's API JSON (users, tones, models, lists, tokens, errors), the browser's redirect, a block's origin from a preset | no crash; links stay http(s), downloads https; file names stay plain, inside the models folder; round trips |
 | `wav` | WAV reading (`AudioFile`) | float WAV round trip is bit exact; 24-bit and FLAC encoders take any float |
 | `sample_audio` | the Sampler's decoders (`SampleDecoder`: WAV, AIFF, FLAC, Ogg FLAC and MP3), then its pitch finder | no crash; finite mono audio within the limits of length, rate and channels |
