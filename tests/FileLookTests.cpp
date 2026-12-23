@@ -258,15 +258,29 @@ TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered 
 {
     const std::vector<std::string> ids = ampIds();
     const size_t amps = imagesOfKind(ids, "lhead").size();
-    CHECK(amps >= 14);
+    CHECK(amps >= 10);
     CHECK(ids.size() == 3 * amps); // and nothing else
     for (const char* kind : { "lhead", "lcombo", "lstack" })
     {
         const std::vector<std::string> some = imagesOfKind(ids, kind);
         REQUIRE(some.size() == amps);
+        // the numbers have gaps, where an amp is gone, but every kind has the same ones
+        const std::vector<std::string> heads = imagesOfKind(ids, "lhead");
         for (size_t i = 0; i < amps; ++i)
-            CHECK(some[i] == std::string(kind) + "-" + std::to_string(i + 1));
+            CHECK(some[i] == kind + heads[i].substr(heads[i].find('-')));
     }
+    for (const char* gone : { "lhead-5", "lhead-7", "lhead-10", "lhead-12" }) // (owner, 2026-12-23)
+        CHECK(std::find(ids.begin(), ids.end(), gone) == ids.end());
+}
+
+TEST_CASE("an amp image's ID: a letter for what it is and the amp's number")
+{
+    CHECK(ampLabel("lhead-3") == "H3");
+    CHECK(ampLabel("lcombo-14") == "C14");
+    CHECK(ampLabel("lstack-1") == "S1");
+    CHECK(ampLabel("l4x12-3").empty());
+    CHECK(ampLabel("pedal-3").empty());
+    CHECK(ampLabel("").empty());
 }
 
 TEST_CASE("an amp's channels and settings are the same amp")

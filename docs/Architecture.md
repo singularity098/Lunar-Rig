@@ -1011,8 +1011,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       and makes a speaker behind the front look higher than it is. In the combos, the half stacks and the cabinets.
     - The layers are the pedals' (log 51): the amp unlit, "-lights" (rendered with every other light off, so it's what the UI
       adds; in the amp's own colours, not tinted), "-glow" (the channel LED in white, tinted) with `drawLedFlare()`, "-pointer",
-      the dots in the amp's colour (`AmpSprites::accent`). The Umbra's volume knob is its moon, and its pointer the meteor
-      ("-meteor", light, so added, faint while bypassed; `meteorHalf`).
+      the dots in the amp's colour (`AmpSprites::accent`).
     - The channel LED's colour: `ampChannelColour()`, a colour in the file's name, then its folder's, else the sound (clean
       green, crunch amber, lead red), else green. "Orange" alone is a maker, "Alnico Blue" a speaker.
     - The same amp for all its channels: `ampKeyOf()` gives the model the path names (`kAmpModels`, "JCM-800" and "jcm800" alike),
@@ -1021,3 +1020,19 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       for that one file.
     - Gone with the old images: the makers (`gearMaker()`, `makerInPath()`; log 33) and the styles (`kAmpImageStyles`), which
       picked among them, and the dialogs' groups by maker.
+64. **Four amps gone, IDs, and drafts of new heads** (owner, 2026-12-23).
+    - Pulsar (10), Perigee (5), Comet (7) and the second Orrery (12, small orbits on its cloth) are gone, heads, combos and
+      half stacks. Their numbers stay empty, so every other amp keeps its number, its files and what users picked; a file that
+      showed one of them, by a pick or by its name, falls back to another. As fewer amps share the files, others changed too.
+      Their entries stay in `AMPS` (`gone`) because cabinets are covered like them.
+    - The Umbra's moon was its volume knob, the meteor its pointer: "super clever and I love that, but it looks weird in
+      practice". Now it's still, posed as in the logo, and Volume is a knob like the others; the "-meteor" part and
+      `AmpSprites::meteorHalf` are gone.
+    - IDs, to talk about amps by: `ampLabel()`, "H3", "C3", "S3", one number for one amp. In the Amp Image dialog's tiles and Add
+      Block's list.
+    - Twenty drafts, 15 to 34 in `AMPS` (`draft`: rendered with `--drafts`, not installed). The first twenty had pictures on
+      them (an eclipse, Saturn, star trails, the sun, a golden record, a dish): "really odd", but for the ones that were an
+      ordinary head with one material for a front. "Not every amp has to have literally outer space stuff on it... just to look
+      like space technology." So: hardware and materials, black mostly, four white, two orange, two after British heads,
+      and light kept to a trace. Also tried and dropped: crumpled foil (looked like camouflage), staggered tiles (a keyboard),
+      single lit edges on facets (letters, a stock chart).

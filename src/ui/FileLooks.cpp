@@ -307,6 +307,13 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
 
 } // namespace
 
+std::string ampLabel(std::string_view id)
+{
+    const std::string_view kind = imageKind(id);
+    const char* const letter = kind == "lhead" ? "H" : kind == "lcombo" ? "C" : kind == "lstack" ? "S" : nullptr;
+    return letter == nullptr ? std::string() : letter + std::string(id.substr(kind.size() + 1));
+}
+
 std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids)
 {
     return ampOfKind(ampKey, ids, "lhead");

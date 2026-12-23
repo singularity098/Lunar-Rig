@@ -103,9 +103,6 @@ struct AmpSprites {
     // width; 0 for none.
     float dots = 0.0f;
     unsigned accent = 0; // an amp: the colour it lights in; 0 on a pedal
-    // The Umbra's volume knob is a moon, and its pointer a meteor striking it: "<id>-meteor", light added over it, turned,
-    // this half its square's side (a fraction of the image's width); 0 on the rest
-    float meteorHalf = 0.0f;
 };
 
 // A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them

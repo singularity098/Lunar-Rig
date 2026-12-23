@@ -5887,23 +5887,13 @@ private:
             // a pedal's knobs may differ in size: the pointer and the dots are the first one's
             const float relative = knob.radius / face->knobs[0].radius;
             // the rendered pointer, turned like the face knobs (pointing up at the middle of the range)
-            // (the Umbra's volume, a moon, has a meteor for one, which is light: faint while the block is bypassed)
-            const bool moon = sprites != nullptr && sprites->meteorHalf > 0.0f && k + 1 == face->knobs.size();
             const auto drawPointer = [&](float n) {
                 if (pointer == nullptr)
                     return;
-                const float half = moon ? sprites->meteorHalf * r.w : sprites->pointerHalf * r.w * relative;
+                const float half = sprites->pointerHalf * r.w * relative;
                 save();
                 translate(cx, cy);
                 rotate((std::clamp(n, 0.0f, 1.0f) - 0.5f) * 1.5f * static_cast<float>(M_PI));
-                if (moon)
-                {
-                    const float level = led == Led::On ? 1.0f : 0.3f;
-                    if (NanoImage* meteor = ampPart(std::string(sprites->id) + "-meteor"))
-                        addLight(*meteor, -half, -half, 2 * half, 2 * half, Color(level, level, level));
-                    restore();
-                    return;
-                }
                 beginPath();
                 rect(-half, -half, 2 * half, 2 * half);
                 fillPaint(imagePattern(-half, -half, 2 * half, 2 * half, 0.0f, *pointer, 1.0f));
@@ -5923,7 +5913,7 @@ private:
             if (sprites != nullptr)
             {
                 drawPointer(n);
-                if (sprites->dots > 0.0f && !moon && kr >= (ampLit ? 5.0f : 8.0f))
+                if (sprites->dots > 0.0f && kr >= (ampLit ? 5.0f : 8.0f))
                     drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, accent, led == Led::On);
             }
             else
@@ -5959,7 +5949,7 @@ private:
                     fontSize(11.0f);
                     Rectangle<float> bounds;
                     const float tw = textBounds(0, 0, value.c_str(), nullptr, bounds) + 12.0f;
-                    const float ty = moon ? cy + kr * 0.5f : cy + kr * 1.6f + 4.0f;
+                    const float ty = cy + kr * 1.6f + 4.0f;
                     beginPath();
                     roundedRect(cx - tw / 2, ty, tw, 18.0f, 4.0f);
                     fillColor(theme::popupFill);
@@ -11367,17 +11357,19 @@ private:
 
             // a file's sidecar image (My Amp.png next to My Amp.nam) first, as its blocks show it
             NanoImage* const sidecar = row.entry == nullptr ? nullptr : image(sidecarFor(row.entry->path));
+            const bool isAmp = row.entry != nullptr && row.type != &kIrBlockDescriptor
+                            && isAmpGear(namGear(row.entry->gearType, row.entry->path));
+            const std::string ampId = isAmp ? ampImageFor(row.entry->hash, row.entry->path,
+                                                          showsHalfStack(namGear(row.entry->gearType, row.entry->path)))
+                                            : std::string();
             NanoImage* img = sidecar != nullptr ? sidecar
                            : row.entry == nullptr ? typeImage(row.type, true)
                            : row.type == &kIrBlockDescriptor
                                ? cabImage(cabImageFor(row.entry->hash, row.entry->path), true)
                            : namGear(row.entry->gearType, row.entry->path) == NamGear::Pedal
                                ? pedalImage(pedalImageFor(row.entry->hash, row.entry->path), true)
-                           : isAmpGear(namGear(row.entry->gearType, row.entry->path))
-                               ? ampImage(ampImageFor(row.entry->hash, row.entry->path,
-                                                     showsHalfStack(namGear(row.entry->gearType, row.entry->path))),
-                                         true)
-                               : nullptr;
+                           : isAmp ? ampImage(ampId, true)
+                                   : nullptr;
             if (img)
                 drawBlockImage(*img, row.type, -1, r.x + 8.0f, r.y + 4.0f, thumbW, r.h - 8.0f, 3.0f, false, listLed(*img),
                                -1, row.entry != nullptr ? fileStem(row.entry->path)
@@ -11396,6 +11388,8 @@ private:
                     detail += (detail.empty() ? "" : "  ·  ") + row.entry->info;
                 if (const std::string kind = namTypeText(row.entry->gearType, row.entry->path, row.entry->arch); !kind.empty())
                     detail += (detail.empty() ? "" : "  ·  ") + kind;
+                if (isAmp && sidecar == nullptr) // the amp it shows, by its ID (owner, 2026-12-23)
+                    detail += (detail.empty() ? "" : "  ·  ") + ampLabel(ampId);
             }
             else
             {
@@ -12246,6 +12240,9 @@ private:
                         strokeWidth(2.0f);
                         stroke();
                     }
+                    if (amp) // which amp it is, to tell others (owner, 2026-12-23)
+                        label(r.x + 7.0f, r.y + 10.0f, ampLabel(id).c_str(), id == current ? theme::accent : theme::textDim,
+                              10.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                     if (id == fallback)
                     {
                         const Rect pill { r.x + r.w / 2 - 30.0f, r.y + r.h - 26.0f, 60.0f, 18.0f };
