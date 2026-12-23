@@ -23,7 +23,7 @@ import numpy as np  # noqa: E402
 import gear_lineup as gl  # noqa: E402
 import gear_studio as gs  # noqa: E402
 import render_amp as ra  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 hx, pi, TAU = ra.hex_rgb, math.pi, 2 * math.pi
 NAMES = ("GAIN", "BASS", "MIDDLE", "TREBLE", "VOLUME")
@@ -656,12 +656,17 @@ class Rig(gs.Bench):
         ow, oh, zc = self.plain(z0, W, H, 6.0)[:3]
         y = -13 + .6
         R, kz = 9.2, zc - .2
-        a = np.linspace(0, 360, 500)
-        c = arc(0, kz, R, 0, 360, 500)
-        dz = c[:, 1] - kz
-        away = np.clip((np.where(dz > 0, dz, -dz - 4.4) - .6) / 2.6, 0, 1)       # fading where the knobs and their names cross it
-        self.fading(c, .10 + .10 * away, away * (.55 + .45 * np.cos(np.radians(a - 40))), y, 1.9, .2)
-        for k in (1, 2): self.fading(arc(0, kz, R + .75 * k, 0, 360, 500), .06, .30 / k * away, y, 1.4, 0)
+        for k in (0, 1, 2):
+            r = R + .75 * k
+            a = np.linspace(0, 360, 1200)
+            c = arc(0, kz, r, 0, 360, 1200)
+            dz = c[:, 1] - kz
+            away = np.clip((np.where(dz > 0, dz, -dz - 5.0) - .4) / 2.6, 0, 1)       # none where the knobs and their names are
+            for part in (dz > .4, dz < -5.4):
+                q = np.flatnonzero(part)
+                q = np.roll(q, -(np.argmax(np.diff(q)) + 1)) if len(q) and np.diff(q).max() > 1 else q
+                if k: self.fading(c[q], .06, .30 / k * away[q], y, 1.4, 0)
+                else: self.fading(c[q], .10 + .10 * away[q], away[q] * (.55 + .45 * np.cos(np.radians(a[q] - 40))), y, 1.9, .2)
         for s in (-1, 1):
             x = np.linspace(s * 21.4, s * 27.6, 60)
             self.fading(np.stack([x, np.full(60, kz)], -1), .06, np.linspace(.5, .5, 60), y, 1.0, 0)
@@ -1195,7 +1200,7 @@ FRONTS = {"night": lambda g, c: g.cloth(c, .05, .38), "dusk": lambda g, c: g.clo
 LOOKS = {
     "umbra": dict(cab=("jute", "day"), r=3.4, skin="levant", cloth="jute", knob="flat", trim=True), "horizon": dict(cab=("basket", "night"), r=1.8, skin="coat", cloth="basket", knob="flat", trim=False),
     "pulsar": dict(cab=("stripe", "dusk"), r=1.2, skin="levant", cloth="stripe", knob="dome", trim=True), "lander": dict(cab=("punched", "steel"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl", trim=False, deep=9),
-    "orrery": dict(cab=("ash", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True), "regolith": dict(cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar", trim=False),
+    "orrery": dict(cab=("graphite", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True), "regolith": dict(cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar", trim=False),
     "singularity": dict(cab=("jute", "night"), r=4.6, skin="coat", cloth="basket", knob="flat", trim=True), "deepfield": dict(cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", trim=False, metal=True),
     # on a face instead of a grille: `face` is the method that makes the head
     "face-umbra": dict(cab=("jute", "night"), face="umbra", r=5.0, skin="coat", cloth="jute", trim=True), "face-horizon": dict(cab=(None, "grate"), face="horizon", r=3.4, cut=True, skin="coat", cloth="basket", trim=False),
@@ -1207,6 +1212,7 @@ COLOURS.update({"face-umbra": COLOURS["umbra"], "face-horizon": COLOURS["horizon
                 "aurora": "5fe88a", "comet": "8fc8ff"})
 
 
+SMALL = .86      # the heads without a handle, on a cabinet (owner, 2026-12-23: "those styles tend to be a little smaller")
 CHANNELS = {"green": "30e060", "amber": "ff9c1c", "red": "ff2418", "blue": "3a86ff"}
 
 
@@ -1232,8 +1238,11 @@ def render(name, stack, args, tex, out):
     else:
         getattr(rig, "tame_" + name)(z, LOOKS[name])
         W, D, H = rig.size
-    if stack:      # its front a little behind the cabinet's
-        for ob in set(rig.scene.objects) - before: ob.location.y += (D - CAB_D) / 2 + 1.2
+    if stack:      # its front a little behind the cabinet's; the heads without a handle a little smaller than the rest, so narrower than it
+        k = SMALL if not args.first and "face" in LOOKS[name] else 1.0
+        put = Matrix.Translation((0, (D * k - CAB_D) / 2 + 1.2, z - 1.4)) @ Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, 1.4 - z))
+        for ob in set(rig.scene.objects) - before:
+            if ob.parent is None: ob.matrix_basis = put @ ob.matrix_basis
     ra.WIDTH_PX = args.px
     gs.studio(rig.scene, None, 0, 0, None)
     s = rig.scene
