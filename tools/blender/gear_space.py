@@ -1,19 +1,27 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Mockups of amp heads and cabinets that belong with the pedals and the logo (owner, 2026-12-23: the amps don't "match the
-subdued but definitely there kind of outer space and futuristic theme"). Not in the plugin: pictures for the owner to pick from.
+"""The amps NAM models show and the cabinets IRs show, out of the same space as the pedals and the logo (owner, 2026-12-23;
+Architecture decisions log 62, 63): fourteen heads, a combo and a half stack of each, and cabinets in nine sizes.
 
-    python3 tools/blender/gear_space.py render OUTDIR [--only NAME ...] [--stack] [--first] [--samples N] [--px N]
-    python3 tools/blender/gear_space.py sheet OUTDIR PICTURE NAME ... [--stack] [--cols N] [--cell W H]
+    python3 tools/blender/gear_space.py render OUTDIR [--only ID ...] [--skip-done] [--shard K/N] [--samples N] [--scale S]
+    python3 tools/blender/gear_space.py sheet OUTDIR PICTURE ID ... [--cols N] [--cell W H] [--channel green|amber|red|blue]
+    python3 tools/blender/gear_space.py install OUTDIR
 
-No tolex, piping, chrome corners, leather handles or script badges. A head is a plain dark enclosure with one idea out of
-space, lit in one colour, as a pedal has its glyph; its cabinet has the same idea in dark metal, unlit (owner, 2026-12-22:
-no highlight colours on cabinets). Built from gear_studio.py's parts, light and camera; what's lit gets a bloom afterwards.
+ids: lhead-<n>, lcombo-<n>, lstack-<n> (n: the amp's place in AMPS), l<size>-<n> (CABS). An amp is a plain dark enclosure with
+one idea out of space, lit in one colour, as a pedal has its glyph; the first seven are one clean face without a handle, the
+others a grille over a panel. The cabinets are nearly ordinary: cloth of every darkness, steel mesh, punched black sheet (no bars: owner); no light, no
+name on them. Built from gear_studio.py's parts, light and camera.
+
+An amp's image is the amp unlit, its knobs without their pointers. Its parts: "-lights" (all it lights, in its own colours,
+which the UI adds while the block is on), "-glow" (the channel LED's light, in white, added in the channel's colour),
+"-pointer" (the first knob's), and the Umbra's "-meteor", its big volume knob's pointer (light too, added).
 Units: cm, the front facing -y.
 """
 import argparse
+import json
 import math
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,10 +35,26 @@ from mathutils import Matrix, Vector  # noqa: E402
 
 hx, pi, TAU = ra.hex_rgb, math.pi, 2 * math.pi
 NAMES = ("GAIN", "BASS", "MIDDLE", "TREBLE", "VOLUME")
-VALUES = (.62, .5, .42, .66, .55)
-CAB_W, CAB_H, CAB_D = 73.0, 70.0, 34.0
-SPK = 14.6                                # a 12" speaker's radius
-AT = [(sx * 17.0, sz * 16.4) for sz in (1, -1) for sx in (-1, 1)]    # the four of them, from the front's middle
+VALUES = (.62, .5, .42, .66, .55)      # where a sheet's knobs stand
+KNOBS = ("Input", "Bass", "Middle", "Treble", "Output")      # what they turn on a NAM block
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+RADIUS = {"10": 12.2, "12": 14.4, "15": 18.2}      # a speaker's, by its inches
+SEEN = .987      # how big it looks from the front, being a little behind it
+
+
+def seen_at(x, z, depth, top, size):
+    """Where a thing `depth` behind the front has to be to look as if it were at x, z on it (gear_studio.studio()'s camera, which
+    looks down a little; top, size: the gear's height and longer side). So the margins round a speaker look even"""
+    far, eye = 4.6 * size, top + .42 * size
+    k = far / (far + depth)
+    return x / k, eye + (z + .4 - eye) / k      # .4: the opening's foot is hidden a little by its frame
+
+
+def opening(ow, R=RADIUS["12"], gap=4.0):
+    """How high the front of two speakers side by side is, for the same margin over and under them as beside them (owner,
+    2026-12-23: "if a speaker has 3 inches between its edge and the side of the cab, you'll have 3 inches on the top side too")"""
+    r = R * SEEN
+    return 2 * r + (ow - 4 * r - gap), r + gap / 2
 
 
 # ---- shapes ---------------------------------------------------------------------------------------------------------
@@ -172,10 +196,15 @@ def ground(X, Z, seed, n, small, big, rough=.10, avoid=()):
 
 
 class Rig(gs.Bench):
-    def __init__(self, colour, tex, cache, channel="30e060"):
+    def __init__(self, colour, tex, cache):
         super().__init__(tex, cache)
         p = ra.principled
-        self.light, self.raking, self.channel = hx(colour), 1.0, channel
+        self.light, self.raking = hx(colour), .42
+        self.sockets, self.lamps = [], []      # what's lit: (emission strength socket, its strength), and the lights it throws
+        self.knobs, self.pointers, self.meteor = [], [], []      # (x, y, z, radius); the objects that turn
+        self.power_at = self.led_at = self.led_lit = None
+        self.low = 0.0      # a combo's: how much of the box is under what a head has
+        self.up = False      # its controls on top, facing up
         self.thin, self.med = ra.jost(cache, 330), ra.jost(cache, 500)
         self.coat = self.grain("coat", (.0062, .0064, .0072), .46, .10)          # the enclosures' powder coat
         self.char = self.grain("char", (.0125, .0128, .0142), .50, .10)           # ... a shade up: charcoal
@@ -189,7 +218,11 @@ class Rig(gs.Bench):
         self.trim = p("trim", (.16, .165, .18), metallic=1.0, roughness=.3)
         self.ink = p("ink", hx("b9b8b2"), roughness=.5)
         self.dim = p("dim", hx("6d6f75"), roughness=.5)
+        self.off = p("off", (.045, .046, .05), roughness=.5)      # a dot that isn't lit
         self.lit, self.soft, self.hot = self.glow(1.25), self.glow(.4), self.glow(2.3, white=.55)
+        c = [v + (1 - v) * .75 for v in self.light]
+        self.ptr = p("pointer", c, roughness=.5)
+        ra.bsdf(self.ptr).inputs["Emission Color"].default_value, ra.bsdf(self.ptr).inputs["Emission Strength"].default_value = (*c, 1), .75
 
     def grain(self, name, col, rough, bump):
         m = ra.principled(name, col, roughness=rough)
@@ -210,14 +243,18 @@ class Rig(gs.Bench):
         if vary:
             a = nt.nodes.new("ShaderNodeAttribute")
             a.attribute_name = "g"
-            nt.links.new(gs.math_node(nt, "MULTIPLY", a.outputs["Fac"], strength), b.inputs["Emission Strength"])
+            out = gs.math_node(nt, "MULTIPLY", a.outputs["Fac"], strength)
+            nt.links.new(out, b.inputs["Emission Strength"])
+            self.sockets.append((out.node.inputs[1], strength))
+        else: self.sockets.append((b.inputs["Emission Strength"], strength))
         return m
 
     # ---- what every head has
 
     def dial(self, i, x, z, y, r=1.75, style="flat", label=True, below=False, name=None):
-        """A knob with its lit line, the dots round it lit up to the value, and its name"""
-        v, m = VALUES[i], self.m
+        """A knob, its pointer (rendered by itself), the dots round it, which the UI lights up to the value, and its name"""
+        if self.up: return
+        m = self.m
         if style == "collar":
             gs.lathe("collar", [(r * 1.06, 0), (r * 1.06, .3), (r * 1.0, .34)], x, y, z, self.lit)
             gs.lathe("dial", [(r, .1), (r, 1.25), (r * .93, 1.42), (r * .3, 1.45)], x, y, z, m.satin)
@@ -235,32 +272,35 @@ class Rig(gs.Bench):
             gs.lathe("dial_edge", [(r, .92), (r * .95, 1.04)], x, y, z, m.steel, cap1=False)
             gs.lathe("dial_top", [(r * .95, 1.03), (r * .1, 1.05)], x, y, z, self.cap)
             top = 1.06
-        a = -135 + 270 * v
-        ribbon([arc(x, z, r * q, a, a, 1)[0] for q in (.32, .60, .88)], .17, y - top - .03, self.hot)
+        self.knobs.append((x, y - top - .03, z, r))
+        self.pointers.append([ribbon([(x, z + r * q) for q in (.32, .60, .88)], .17, y - top - .03, self.ptr)])
         for k in range(11):
             t = -135 + 27 * k
             dx, dz = arc(x, z, r * 1.36, t, t, 1)[0]
-            discs([dx], [dz], .085, y - .012, self.lit if k <= v * 10 + .01 else self.dim)
+            discs([dx], [dz], .085, y - .012, self.off)
         if label: ra.text(name or NAMES[i], self.med, .92, x, y - .01, z + (-1 if below else 1) * (r + 1.62), self.ink, spacing=1.22)
 
     def led(self, x, z, y, r=.42, label=True):
-        """The channel light, in the colour the model's file names (owner, 2026-12-23): "green", "red", "amber", "blue"..."""
+        """The channel light: the UI lights it in the colour the model's file names (owner, 2026-12-23): "green", "red"..."""
         gs.lathe("led_bezel", [(r * 1.75, 0), (r * 1.75, .14), (r * 1.55, .26), (r * 1.12, .26), (r * 1.05, .05)], x, y, z, self.m.nickel, cap1=False)
-        c = hx(self.channel)
-        m = ra.principled("led", [.02 + .3 * v for v in c], roughness=.12, coat=.6)
-        ra.bsdf(m).inputs["Emission Color"].default_value, ra.bsdf(m).inputs["Emission Strength"].default_value = (*c, 1), 1.0
+        m = ra.principled("led", (.05, .052, .056), roughness=.12, coat=.6)
+        self.led_at, self.led_lit = (x, y - .4, z, r), ra.bsdf(m).inputs["Emission Strength"]
+        ra.bsdf(m).inputs["Emission Color"].default_value, self.led_lit.default_value = (1, 1, 1, 1), 0
         gs.lathe("led", [(r * 1.05 * math.cos(a), .12 + .42 * math.sin(a)) for a in np.linspace(0, 1.5, 10)], x, y, z, m)
         if label: ra.text("CHANNEL", self.med, .72, x, y - .01, z + 2.4, self.ink, spacing=1.2)
 
     def power(self, x, z, y, r=.95, label=True, led=(-4.9, 0)):
         """A push button in a lit ring: the lamp and the switch in one; the channel light beside it"""
+        if self.up: return
         if led: self.led(x + led[0], z + led[1], y, label=label)
+        self.power_at = (x, y - .5, z, r * 1.42)
         gs.lathe("bezel", [(r * 1.42, 0), (r * 1.42, .16), (r * 1.32, .26), (r * 1.22, .26)], x, y, z, self.m.nickel, cap1=False)
         gs.lathe("ring", [(r * 1.24, .16), (r * 1.02, .2)], x, y, z, self.lit)
         gs.lathe("button", [(r, .1), (r, .5), (r * .9, .6), (r * .1, .56)], x, y, z, self.cap)
         if label: ra.text("POWER", self.med, .72, x, y - .01, z + r * 1.42 + 1.05, self.ink, spacing=1.2)
 
     def input(self, x, z, y, label=True):
+        if self.up: return
         gs.jack(x, y, z, self.m, self.m.nickel)
         if label: ra.text("INPUT", self.med, .72, x, y - .01, z + 2.05, self.ink, spacing=1.2)
 
@@ -283,12 +323,7 @@ class Rig(gs.Bench):
                 gs.bridge("foot", [[(sx * (W / 2 - 8) + q * math.cos(TAU * i / n), y + q * math.sin(TAU * i / n), z) for i in range(n)]
                                    for q, z in ((r, z0), (r, z0 - .5), (r * .85, z0 - .55), (r * .85, z0 - 1.4))], self.m.gunmetal, auto=40)
 
-    def drivers(self, zc, y, r=SPK):
-        """The speakers behind a front: dark, their edges and dust caps just seen"""
-        for m, v in ((self.m.cone, .012), (self.m.gasket, .022)): ra.bsdf(m).inputs["Base Color"].default_value = (v, v, v * 1.05, 1)
-        for x, z in AT: gs.speaker(x, y, zc + z, r, self.m)
-
-    def moon(self, mx, zc, y, s=1.0):
+    def moon(self, mx, zc, y, s=1.0, turns=False):
         """The logo's: a dark moon, its sliver, the meteor and its flash"""
         R, n = 8.7, 520      # drawn at this size, then scaled by s
         xs = np.linspace(-R, R, n)
@@ -310,70 +345,51 @@ class Rig(gs.Bench):
         i, j = np.meshgrid(np.arange(360), np.arange(259))
         c = (j * 361 + i).ravel()
         raw(v, np.stack([c, c + 1, c + 362, c + 361], -1), self.grain("moon", (.017, .0172, .020), .62, .12), smooth=True)
-        # the meteor at the value: 45 degrees, as the logo has it, its tail past the rim
-        d = np.array([math.sin(pi / 4), math.cos(pi / 4)])
-        tail, tip = 13.2 * s, 5.3 * s
+        # the meteor: where the logo has it, its tail past the rim; or pointing up, to turn with the volume
+        at = 0 if turns else 45
+        before = set(self.scene.objects)
+        d = np.array([math.sin(math.radians(at)), math.cos(math.radians(at))])
+        tail, tip = (11.4 if turns else 13.2) * s, 5.3 * s
         p = np.array([mx, zc]) + d * (tail + (tip - tail) * t)[:, None]
         ym = y - 2.75 * s
         ribbon(p, s * (.03 + .52 * t ** 1.5), ym, self.glow(3.2, .75, True), .12 + .88 * t ** 1.3)
         hit = np.array([mx, zc]) + d * tip
         discs([hit[0]], [hit[1]], .34 * s, ym - .01, self.glow(4, .85), n=30)
         for g, l in ((-62, 1.7), (-38, 2.5), (-20, 1.9), (21, 2.0), (40, 2.6), (64, 1.6)):
-            e = arc(hit[0], hit[1], 1, 45 + g, 45 + g, 1)[0] - hit
+            e = arc(hit[0], hit[1], 1, at + g, at + g, 1)[0] - hit
             ribbon([hit + e * q for q in np.linspace(.65 * s, l * s, 12)], s * np.linspace(.13, .02, 12), ym - .005, self.glow(2.0, .35, True), np.linspace(1, .15, 12))
         ld = bpy.data.lights.new("strike", "POINT")
         ld.energy, ld.color, ld.shadow_soft_size = 1500 * s * s, self.light, .3 * s
         ob = bpy.data.objects.new("strike", ld)
         ob.location = (hit[0], ym - 1.3 * s, hit[1])
         bpy.context.collection.objects.link(ob)
-        self.keep_on = [ob]
-
-    def blackhole(self, cz, y, R, discs_):
-        """Its light bent over it, its disc edge on"""
-        fine = self.glow(1.5, .03, True)
-        t = np.linspace(0, TAU, 500)
-        for k in range(7):      # the light bent over it and under it
-            r = R * (1.12 + .072 * k)
-            top = np.clip(np.cos(t), 0, 1) ** .6
-            ribbon(np.stack([r * np.sin(t), cz + r * np.cos(t) * (1 + .012 * k)], -1), .023 * R, y - .012, fine, (.95 * top + .10 * (1 - top)) * (.95 - .105 * k))
-        ribbon(arc(0, cz, R * 1.035, 0, 360, 400), .037 * R, y - .014, self.glow(2.6, .5), 1)
-        ball = [(R * math.cos(a), 1.9 * R / 4.3 * math.sin(a)) for a in np.linspace(0, 1.5, 16)]
-        gs.lathe("hole", ball, 0, y, cz, ra.principled("void", (.0008, .0008, .001), roughness=.16), n=128)
-        for k in range(discs_):     # the disc, before it
-            a = R * (1.55 + .56 * k)
-            x = np.linspace(-a, a, 420)
-            u = np.sqrt(np.clip(1 - (x / a) ** 2, 0, 1))
-            near = y - 1.95 * R / 4.3 * np.sqrt(np.clip(1 - (x / (R * 1.02)) ** 2, 0, 1)) - .03 - .004 * k
-            g = (.25 + .75 * np.exp(-((x + .7 * R) / (3 * R)) ** 2)) * (1 - .79 / discs_ * k) * np.clip(u * 2.4, 0, 1)
-            for s in (-1, 1):
-                z = cz - .058 * R + s * (.03 + .029 * R * k) * u ** .8 * (1 + .25 * (s < 0))
-                w = .02 * R
-                v = np.concatenate([np.stack([x, near, z + w / 2], -1), np.stack([x, near, z - w / 2], -1)])
-                i = np.arange(419)
-                raw(v, np.stack([i, i + 1, i + 421, i + 420], -1), fine, np.tile(g, 2))
+        self.lamps.append(ob)
+        if turns:
+            self.meteor = list(set(self.scene.objects) - before)
+            self.knobs.append((mx, y - .2, zc, R))
 
     # ---- the heads: what fills a head's front. (z0: its underside)
 
     def umbra(self, z0):
         """The logo: the moon is the volume, the meteor its pointer"""
         W, D, H = 72, 26, 25
-        ow, oh, zc = enclosure(W, D, H, z0, 5.0, self.coat, frame=.9, recess=2)
+        ow, oh, zc = self.box(W, D, H, z0, 5.0, self.coat, frame=.9, recess=2)
         y = -D / 2 + .55
         slab(ow - .1, oh - .1, 4.05, y + 1, y, 0, zc, self.face)
         R, mx = 8.7, W / 2 - 13.4
-        self.moon(mx, zc, y)
         x0 = -W / 2 + 5.2
         self.name("UMBRA", x0 - .1, zc + oh / 2 - 3.2, y)
         self.input(x0 + .7, zc - 3.6, y)
         for i in range(4): self.dial(i, x0 + 9.2 + i * 7.6, zc - 3.6, y, 1.85)
+        self.moon(mx, zc, y, turns=True)
         self.power(mx - R - 4.2, zc + 5.6, y, .85, label=False, led=(-3.6, 0))
         ra.text("VOLUME", self.med, .92, mx - R - 2.1, y - .01, zc - R + .6, self.ink, align="CENTER", spacing=1.22)
         return W, D, H
 
     def horizon(self, z0):
         """A planet's edge from orbit: air lit along it, stars over it, the knobs in line with it"""
-        W, D, H = 72, 26, 24
-        ow, oh, zc = enclosure(W, D, H, z0, 3.4, self.coat, frame=1.0, recess=4, cut=True)
+        W, D, H = 72, 26, 15 if self.low else 24
+        ow, oh, zc = self.box(W, D, H, z0, 3.4, self.coat, frame=1.0, recess=4, cut=True)
         F = -D / 2
         sky, y = F + 2.6, F + .75
         slab(ow, oh, 2.8, sky + .4, sky, 0, zc, self.deep, cut=True)
@@ -408,41 +424,6 @@ class Rig(gs.Bench):
         self.input(-29.0, limb(-29.0) - 5.0, y, False); self.power(29.0, limb(29.0) - 5.0, y, .95, False)
         return W, D, H
 
-    def ridges(self, w, z0, z1, n, y, step, height, mat, line, width, glow=None, floor=None):
-        """Lines one before another, each hiding what's behind it"""
-        x = np.linspace(-w / 2, w / 2, 520)
-        for i in range(n):
-            t = i / (n - 1)
-            z = z1 + (z0 - z1) * t
-            zz = z + height(x, z, i)
-            yy = y - step * i
-            raw(np.concatenate([np.stack([x, np.full(520, yy), zz], -1), np.stack([x, np.full(520, yy), np.full(520, z0 - .8 if floor is None else floor)], -1)]),
-                np.stack([np.arange(519), np.arange(1, 520), np.arange(521, 1040), np.arange(520, 1039)], -1), mat)
-            ribbon(np.stack([x, zz], -1), width, yy - .015, line, 1.0 if glow is None else glow(x, zz - z, i))
-
-    def pulsar(self, z0):
-        """The first pulsar's pulses, one over another"""
-        W, D, H = 70, 26, 27
-        ow, oh, zc = enclosure(W, D, H, z0, 1.6, self.coat, frame=1.0, recess=4.6)
-        F, top, bot = -D / 2, zc + oh / 2, zc - oh / 2
-        slab(ow, oh, .6, F + 4.6, F + 4.4, 0, zc, self.deep)
-        ph = 9.4
-        y = F + .8
-        rng = np.random.default_rng(1919)
-        def pulse(x, z, i):
-            env = np.exp(-(np.abs(x) / 11.5) ** 3.2)
-            h = sum(rng.uniform(.25, 1) ** 1.6 * np.exp(-((x - rng.uniform(-9.5, 9.5)) / rng.uniform(.5, 1.5)) ** 2) for _ in range(9))
-            return 2.0 * env * h * (.72 + .28 * rng.random()) + .035 * np.convolve(rng.standard_normal(560), np.ones(9) / 3, "same")[20:540]
-        self.ridges(ow - .3, bot + ph + .9, top - 3.6, 15, F + 3.9, .17, pulse, self.deep, self.glow(1.5, .1, True), .105,
-                    lambda x, h, i: (.10 + .9 * np.clip(h / 1.3, 0, 1) ** .7) * np.clip((ow / 2 - np.abs(x)) / 9, .12, 1), floor=bot + ph - .4)
-        slab(ow - .1, ph, .4, F + 3, y, 0, bot + ph / 2 + .05, self.coat)
-        kz = bot + 3.9
-        self.name("PULSAR", -ow / 2 + 2.4, bot + 1.9, y)
-        self.input(-26.5, kz + .3, y)
-        for i in range(5): self.dial(i, -16.4 + i * 8.2, kz, y, 1.85, "dome")
-        self.power(26.5, kz + .3, y, .9)
-        return W, D, H
-
     def bolts(self, pts, y, r=.36):
         for k, (x, z) in enumerate(pts):
             gs.lathe("bolt", [(r, 0), (r, r * .5), (r * .85, r * .65)], x, y, z, self.fin, n=24, auto=30)
@@ -460,61 +441,36 @@ class Rig(gs.Bench):
         for q, i in ((face.outputs["Fresnel"], 0), (clear.outputs[0], 1), (shine.outputs[0], 2)): nt.links.new(q, mix.inputs[i])
         nt.links.new(mix.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
         ring = lambda q, zz: [(x + q * math.cos(TAU * i / n), y + q * math.sin(TAU * i / n), zz) for i in range(n)]
-        gs.bridge("glass", [ring(r * .8, z + .6), ring(r, z + 1.6), ring(r, z + h - 1.9)] + [ring(r * math.cos(a), z + h - 1.9 + 1.7 * math.sin(a)) for a in np.linspace(.2, 1.5, 8)], glass)
-        gs.bridge("base", [ring(r * 1.05, z - .6), ring(r * 1.05, z + 1.0), ring(r * .9, z + 1.15)], self.m.black, auto=40)
-        for s in (-1, 1): gs.plate("anode", .98, h - 4.6, .22, y + .3, y - .7, x + s * .60, z + 1.6 + (h - 4.0) / 2, self.anode, .12)
-        gs.plate("getter", 1.7, .16, .05, y + .4, y - .4, x, z + h - 2.2, self.edge, .03)
-        rod([(x, y - .45, z + 1.2), (x, y - .45, z + h - 2.6)], .13, self.glow(2.4, .05))
+        # (owner, 2026-12-23: "the tubes look upside down": the base plain to see at the foot, the round top inside the window)
+        foot, dome = z + .20 * h, z + h - r * .95
+        wall = [(r * .74, foot), (r * .80, foot + .07 * h), (r, foot + .17 * h), (r, dome)] + [(r * math.cos(a), dome + .95 * r * math.sin(a)) for a in np.linspace(.15, 1.56, 12)]
+        gs.bridge("glass", [ring(*q) for q in wall], glass)
+        gs.bridge("base", [ring(r * .98, z - 1.5), ring(r * .98, foot - .25), ring(r * .90, foot), ring(r * .70, foot + .05)], ra.principled("bakelite", (.05, .038, .032), roughness=.35, coat=.3), auto=40)
+        gs.bridge("collar", [ring(r * 1.01, foot - .75), ring(r * 1.01, foot - .45)], self.m.steel, auto=40)
+        top = dome + .1 * r
+        for s in (-1, 1): gs.plate("anode", .30 * r, top - foot - .16 * h, .2, y + .3, y - .5, x + s * .40 * r, (top + foot + .16 * h) / 2, self.anode, .1)
+        gs.plate("mica", 1.25 * r, .12, .05, y + .4, y - .4, x, top + .1, self.anode, .03)
+        rod([(x, y - .85, foot + .12 * h), (x, y - .85, top - .06 * h)], .10, self.glow(7, .12))
+        line = np.array([(x - q, zz) for q, zz in wall] + [(x + q, zz) for q, zz in wall[::-1]])      # the glass's edge, catching it
+        fade = np.clip((line[:, 1] - foot) / (.3 * h), .15, 1)
+        ribbon(line, .07, y - r, self.glow(.55, .1, True), fade)
+        a, q = np.meshgrid(np.linspace(0, TAU, 49), np.linspace(0, 1, 20))      # and the glow round it, brightest low in the glass
+        i, j = np.meshgrid(np.arange(48), np.arange(19))
+        c = (j * 49 + i).ravel()
+        v = np.stack([x + 1.75 * r * q * np.cos(a), np.full(a.shape, y - r - .1), z + .47 * h + .56 * h * q * np.sin(a)], -1).reshape(-1, 3)
+        self.air(v, np.stack([c, c + 1, c + 50, c + 49], -1), ((.55 * np.exp(-(q / .30) ** 2) + .36 * np.exp(-(q / .60) ** 2)) * (1 - q)).ravel())
         ld = bpy.data.lights.new("heater", "POINT")
-        ld.energy, ld.color, ld.shadow_soft_size = 420, self.light, .3
-        ob = bpy.data.objects.new("heater", ld)
-        ob.location = (x, y - .9, z + 1.5)
-        bpy.context.collection.objects.link(ob)
-        self.keep_on = getattr(self, "keep_on", []) + [ob]
-
-    def lander(self, z0):
-        """A spacecraft's hull: bolted plates, a port with the power valves alight behind it, grab rails"""
-        W, D, H = 72, 28, 28
-        ow, oh, zc = enclosure(W, D, H, z0, 4.2, self.char, frame=.8, recess=9, cut=True)
-        F, top, bot = -D / 2, zc + oh / 2, zc - oh / 2
-        y = F + .5
-        seam = .16
-        ph = 9.6
-        ww, wh = 34.0, oh - ph - 3.2
-        wz = top - wh / 2 - 1.5
-        slab(ow, oh, 3.7, F + 8.8, F + 8.6, 0, zc, self.deep, cut=True)
-        # plates: the control plate, one each side of the port, thin ones over and under it, a gap between them all
-        slab(ow - .1, ph, 3.6, F + 3, y, 0, bot + ph / 2 + .05, self.coat, cut=True)
-        sw = (ow - ww) / 2 - 1.5
-        uh = oh - ph - seam
-        for s in (-1, 1):
-            cx = s * (ow / 2 - sw / 2 - .05)
-            slab(sw, uh, 3.4, F + 3, y, cx, top - uh / 2 - .05, self.coat, cut=True)
-            for k in range(7): slab(sw - 7.0, .5, .25, y + .1, y - .03, cx - s * .2, top - 3.7 - k * 1.25, self.m.hole, edge=.02)
-            self.bolts([(cx + a * (sw / 2 - 1.15), top - uh / 2 + b * (uh / 2 - (3.6 if a * s > 0 else 1.15))) for a in (-1, 1) for b in (-1, 1)], y)
-        # the port: a thick frame with bolts all round
-        fw, fh = ww + 2.8, wh + 2.9
-        gs.bridge("port", [[(x, q, wz + z) for x, z in outline(a, b, c, False)] for a, b, c, q in (
-            (fw / 2, fh / 2, 3.2, F + 3), (fw / 2, fh / 2, 3.2, y - .1), (fw / 2 - .15, fh / 2 - .15, 3.05, y - .25), (ww / 2, wh / 2, 2.1, y - .25), (ww / 2 - .2, wh / 2 - .2, 1.9, y - .05), (ww / 2 - .2, wh / 2 - .2, 1.9, F + 4))],
-            self.fin, False, False, auto=30)
-        self.bolts([(sx * a, wz + sz * (fh / 2 - .74)) for a in (4.5, 11.5) for sx in (-1, 1) for sz in (-1, 1)] + [(sx * (fw / 2 - .72), wz) for sx in (-1, 1)], y - .24, .3)
-        for i in range(6): self.valve(-13.25 + i * 5.3, F + 5.6, wz - wh / 2 + .2, wh + .4)
-        kz = bot + 4.1
-        self.input(-ow / 2 + 13.6, kz, y); self.power(ow / 2 - 13.6, kz, y, .9)
-        self.name("LANDER", -ow / 2 + 4.2, bot + 2.1, y)
-        for k in range(3): slab(1.9, .36, .1, y + .02, y - .012, ow / 2 - 5.2, kz + .7 - .7 * k, self.lit if k < 2 else self.dim, edge=.01)
-        for i in range(5): self.dial(i, -15.2 + i * 7.6, kz, y, 1.8, "knurl")
-        for s in (-1, 1):    # the rails
-            x = s * (W / 2 + 1.7)
-            a = np.linspace(0, pi / 2, 10)
-            up = [(s * (W / 2 - .6), zc + 8)] + [(x - s * 1.2 * (1 - math.sin(q)), zc + 8 - 1.2 * (1 - math.cos(q))) for q in a]
-            rod([(q, F + 5, z) for q, z in up + [(q, 2 * zc - z) for q, z in up[::-1]]], .55, self.fin)
-        return W, D, H
+        ld.energy, ld.color, ld.shadow_soft_size = 2600, self.light, .4
+        for zz in (z + h * .34, z + h * .50, z + h * .64):      # all up the plates
+            ob = bpy.data.objects.new("heater", ld)
+            ob.location = (x, y - .72 * r, zz)
+            bpy.context.collection.objects.link(ob)
+            self.lamps.append(ob)
 
     def orrery(self, z0):
         """Orbits round the power button; each knob is a planet on its own"""
         W, D, H = 72, 26, 24
-        ow, oh, zc = enclosure(W, D, H, z0, 2.2, self.coat, frame=1.1, recess=2)
+        ow, oh, zc = self.box(W, D, H, z0, 2.2, self.coat, frame=1.1, recess=2)
         y = -D / 2 + .7
         slab(ow - .1, oh - .1, 1.0, y + 1, y, 0, zc, self.face)
         sx, sz = -ow / 2 + 9.5, zc - 1.0
@@ -546,59 +502,6 @@ class Rig(gs.Bench):
         self.name("ORRERY", ow / 2 - 1.8, zc - oh / 2 + 1.9, y, align="RIGHT")
         return W, D, H
 
-    def regolith(self, z0):
-        """The moon's own ground, cast in black, one crater still hot"""
-        W, D, H = 72, 26, 27
-        ow, oh, zc = enclosure(W, D, H, z0, 2.6, self.coat, frame=.8, recess=4)
-        F, bot, top = -D / 2, zc - oh / 2, zc + oh / 2
-        xs, zs = np.linspace(-ow / 2, ow / 2, 1300), np.linspace(bot, top, 480)
-        X, Z = np.meshgrid(xs, zs)
-        hot = (15.5, zc + 4.4, 5.2)
-        h = ground(X, Z, 21, 420, .22, 5.0, .10, avoid=(hot,)) + crater(X, Z, *hot, 1.7, .62)
-        d = np.hypot(X - hot[0], Z - hot[1]) / hot[2]
-        rng = np.random.default_rng(8)       # cracks: where two of these points are as near, closer together near the middle
-        rad, ang = 15 * rng.random(170) ** .62, rng.uniform(0, TAU, 170)
-        P = np.stack([hot[0] + rad * np.cos(ang), hot[1] + rad * np.sin(ang)], -1)
-        from scipy.ndimage import gaussian_filter
-        from scipy.spatial import cKDTree
-        wob = [gaussian_filter(rng.standard_normal(X.shape), 9) * 5 for _ in range(2)]
-        near, _ = cKDTree(P).query(np.stack([X + wob[0], Z + wob[1]], -1).reshape(-1, 2), k=2)
-        gap = (near[:, 1] - near[:, 0]).reshape(X.shape)
-        wide = .17 * np.clip(1.2 - d / 2.4, 0, 1)
-        crack = np.clip(1 - gap / np.maximum(wide, 1e-6), 0, 1) * (wide > 0)
-        g = crack ** .7 * np.clip(1.15 - d / 2.1, 0, 1) ** 1.6 + .055 * np.clip(1 - d, 0, 1)
-        h -= .30 * crack
-        grid(xs, zs, F + 2.0 - h, self.grain("rock", (.021, .0213, .024), .66, .16), smooth=True)
-        m = bpy.context.scene.objects[-1].data
-        m.attributes.new("g", "FLOAT", "POINT").data.foreach_set("value", g.astype(np.float32).ravel())
-        b, nt = ra.bsdf(m.materials[0]), m.materials[0].node_tree
-        a = nt.nodes.new("ShaderNodeAttribute"); a.attribute_name = "g"
-        b.inputs["Emission Color"].default_value = (*self.light, 1)
-        nt.links.new(gs.math_node(nt, "MULTIPLY", a.outputs["Fac"], 2.6), b.inputs["Emission Strength"])
-        self.rake(-W * .5, F - 9, zc + 26, 17, zc + 3)
-        ph, y = 8.6, F + .15
-        pz = bot + ph / 2 + 1.0
-        slab(ow - 2.0, ph, 1.4, F + 3, y, 0, pz, self.face)
-        kz = pz - .75
-        self.name("REGOLITH", -ow / 2 + 2.9, bot + 2.6, y)
-        self.input(-26.5, kz + .3, y)
-        for i in range(5): self.dial(i, -16.4 + i * 8.2, kz, y, 1.85, "collar")
-        self.power(26.5, kz + .3, y, .9)
-        return W, D, H
-
-    def singularity(self, z0):
-        """A black hole: its disc edge on, and bent up over it"""
-        W, D, H = 74, 26, 28
-        ow, oh, zc = enclosure(W, D, H, z0, 7.5, self.coat, frame=.9, recess=2.4)
-        y = -D / 2 + .9
-        slab(ow - .1, oh - .1, 6.6, y + 1, y, 0, zc, self.face)
-        self.blackhole(zc + 4.3, y, 4.3, 12)
-        kz = zc - 7.4
-        self.input(-27.6, kz, y); self.power(27.6, kz, y, .9)
-        for i in range(5): self.dial(i, -17.2 + i * 8.6, kz, y, 1.85, "flat")
-        self.name("SINGULARITY", 0, zc - oh / 2 + 1.7, y, 1.0, "CENTER")
-        return W, D, H
-
     def galaxy(self, X, Z, cx, cz, k, stars=.015, seed=77):
         """How bright each hole at X, Z is: a tilted spiral, k times the first one's size"""
         X, Z = (X - cx) / k, (Z - cz) / k
@@ -612,39 +515,10 @@ class Rig(gs.Bench):
         far = rng.random(len(r))
         return np.clip(np.maximum(b, np.where(far > 1 - stars, rng.uniform(.15, .8, len(r)), 0)), .006, 1.25)
 
-    def deepfield(self, z0):
-        """A punched front with a galaxy shining through its holes"""
-        W, D, H = 72, 26, 26
-        ow, oh, zc = enclosure(W, D, H, z0, 1.4, self.char, frame=1.0, recess=3)
-        F, bot, top = -D / 2, zc - oh / 2, zc + oh / 2
-        y = F + .6
-        slab(ow - .1, oh - .1, .4, F + 2.5, y, 0, zc, self.plate)
-        ph = 8.4
-        p = .50
-        rows = int((oh - ph - 1.6) / (p * .866))
-        X, Z = [], []
-        for j in range(rows):
-            x = np.arange(-ow / 2 + 1.3, ow / 2 - 1.2, p) + (j % 2) * p / 2
-            X.append(x); Z.append(np.full(len(x), top - 1.2 - j * p * .866))
-        X, Z = np.concatenate(X), np.concatenate(Z)
-        gz = (top + bot + ph) / 2 + .1
-        b = self.galaxy(X, Z, 4, gz, 1.0)
-        discs(X, Z, .115 + .085 * np.clip(b, 0, 1) ** .6, y - .006, self.glow(1.7, .12, True), b, 12)
-        kz = bot + 3.7
-        ribbon([(x, bot + ph - .3) for x in np.linspace(-ow / 2 + 1.2, ow / 2 - 1.2, 80)], .05, y - .006, self.m.hole)
-        self.name("DEEP FIELD", -ow / 2 + 2.5, bot + 1.9, y)
-        self.input(-26.5, kz + .3, y)
-        for i in range(5): self.dial(i, -16.4 + i * 8.2, kz, y, 1.85, "knurl")
-        self.power(26.5, kz + .3, y, .9)
-        return W, D, H
-
-# ---- more like the first round's Umbra, Horizon and Orrery, which the owner liked the shape of (2026-12-23: "more stuff
-    # kind of like that, just nothing too outrageous"): one clean face, one thin lit figure
-
     def plain(self, z0, W, H, r, cut=False, frame=.9):
-        ow, oh, zc = enclosure(W, 26, H, z0, r, self.coat, frame=frame, recess=2, cut=cut)
+        ow, oh, zc = self.box(W, 26, H, z0, r, self.coat, frame=frame, recess=2, cut=cut)
         y = -13 + .6
-        slab(ow - .1, oh - .1, max(r - frame * (2 - math.sqrt(2) if cut else 1), .15), y + 1, y, 0, zc, self.face, cut)
+        slab(ow - .1, oh - .1, min(max(r - frame * (2 - math.sqrt(2) if cut else 1), .15), oh / 2 - .2), y + 1, y, 0, zc, self.face, cut)
         return ow, oh, zc, y
 
     def fading(self, pts, w, g, y, strength=1.7, white=.15):
@@ -677,9 +551,9 @@ class Rig(gs.Bench):
 
     def perigee(self, z0):
         """One long orbit round the controls, the power button what it goes round; brightest and fastest nearest to it"""
-        W, H = 74, 23.5
-        ow, oh, zc, y = self.plain(z0, W, H, 9.0)
-        a, b = ow / 2 - 3.4, oh / 2 - 3.6
+        W, H = 74, 17.0 if self.low else 23.5
+        ow, oh, zc, y = self.plain(z0, W, H, 7.0 if self.low else 9.0)
+        a, b = ow / 2 - (2.4 if self.low else 3.4), oh / 2 - (1.3 if self.low else 3.6)
         t = np.linspace(0, TAU, 700)
         x, z = a * np.cos(t), zc + b * np.sin(t)
         near = np.clip(.5 + .5 * x / a, 0, 1)
@@ -687,18 +561,18 @@ class Rig(gs.Bench):
         q = 1.02                                                    # the moonlet on it
         px, pz = a * math.cos(q), zc + b * math.sin(q)
         gs.lathe("moonlet", [(.95 * math.cos(v), .75 * math.sin(v)) for v in np.linspace(0, 1.5, 10)], px, y, pz, self.edge)
-        kz = zc - .5
+        kz = zc + (.5 if self.low else -.5)
         for i in range(5): self.dial(i, -18.6 + i * 8.3, kz, y, 1.9, "flat")
         self.power(26.2, kz, y, 1.25, False)
         self.input(-26.6, kz, y, False)
-        self.name("PERIGEE", -4, zc - b + 2.1, y, 1.25, "CENTER")
+        self.name("PERIGEE", -4, zc - b + (1.75 if self.low else 2.1), y, 1.25, "CENTER")
         return W, 26, H
 
     def aurora(self, z0):
         """Curtains of light, in fine upright lines"""
-        W, H = 72, 25
+        W, H = 72, 14.5 if self.low else 25
         ow, oh, zc, y = self.plain(z0, W, H, 2.4)
-        base, n = zc + .6, 150
+        base, n = zc + (3.2 - oh / 2 if self.low else .6), 150
         rng = np.random.default_rng(3)
         for k, x in enumerate(np.linspace(-ow / 2 + 3.2, ow / 2 - 3.2, n)):
             u = x / ow
@@ -718,25 +592,50 @@ class Rig(gs.Bench):
 
     def comet(self, z0):
         """One comet over the controls, its two tails behind it"""
-        W, H = 72, 24
+        W, H = 72, 19 if self.low else 24
         ow, oh, zc, y = self.plain(z0, W, H, 3.2, True)
         t = np.linspace(0, 1, 260)
-        head = np.array([-18.0, zc + 2.7])
+        head = np.array([-18.0, zc + (-5.6 if self.low else 2.7)])      # a combo's knobs are at the top, over it
         for bend, w, g in ((4.6, .40, 1.0), (6.2, .14, .6), (3.2, .14, .6), (7.6, .09, .4), (2.0, .09, .4)):
-            p = np.stack([head[0] + 48.5 * t, head[1] + bend * t ** 1.55], -1)
+            p = np.stack([head[0] + 48.5 * t, head[1] + bend * (.5 if self.low else 1) * t ** 1.55], -1)
             ok = p[:, 1] < zc + oh / 2 - .5 - np.clip(p[:, 0] - (ow / 2 - 2.8), 0, None)
             ok &= p[:, 0] < ow / 2 - .4
             self.fading(p[ok], (w * (1 - .8 * t) + .02)[ok], (g * (1 - t) ** 1.5)[ok], y, 2.4, .35)
         discs([head[0]], [head[1]], .62, y - .03, self.glow(3.0, .7), n=40)
-        kz = zc - 4.9
+        kz = zc + (oh / 2 - 5.2 if self.low else -4.9)
         self.input(-28.6, kz, y, False); self.power(28.6, kz, y, .95, False)
         for i in range(5): self.dial(i, -17.2 + i * 8.6, kz, y, 1.85, "flat")
-        self.name("COMET", -ow / 2 + 4.6, zc + oh / 2 - 3.0, y)
+        self.name("COMET", -ow / 2 + 4.6, zc + (1.9 - oh / 2 if self.low else oh / 2 - 3.0), y)
         return W, 26, H
 
     # ---- the second round (owner, 2026-12-23: the first was "a little bit too out there, especially the cabinets"; heads
     # "about 50% closer to normal", cabinets "80-90%"): ordinary heads, a grille over a panel with its knobs in a row, the
     # idea one small lit thing on the grille; ordinary 4x12s, cloth or steel, that share only their head's shape and trim
+
+    def box(self, W, D, H, z0, r, mat, frame=1.2, recess=2.0, cut=False, edge=.5, lip=.12):
+        """A head's enclosure, or in a combo one with its speakers under the head's front: the head's opening, either way"""
+        if not self.low: return enclosure(W, D, H, z0, r, mat, frame, recess, cut, edge, lip)
+        L, look, F = self.low, self.look, -D / 2
+        enclosure(W, D, H + L, z0 - L, r, mat, frame, 12, cut, edge, lip)
+        ow, oh, zc = W - 2 * frame, H - 2 * frame, z0 + H / 2
+        slab(ow, frame + .3, .1, F + 11, F + .15, 0, z0 + frame / 2 - .1, mat, edge=.2)      # between them
+        slab(ow, oh / 2, .1, F + max(recess, 2.8) + .6, F + max(recess, 2.8) + .4 if recess > 2 else F + 1.1, 0, zc - oh / 4, mat)      # behind the face's lower corners
+        top, bot = z0 - .25, z0 - L + frame
+        y, cz, h = F + 1.7, (top + bot) / 2, top - bot
+        _, sx = opening(ow)
+        at = [seen_at(k * sx, cz, 4.2, z0 + H, max(W, H + L)) for k in (-1, 1)]
+        c, light = look["cab"]
+        R = RADIUS["12"]
+        q = max(r - frame * (2 - math.sqrt(2) if cut else 1), .5)      # the box's own corners
+        self.grille(ow - .4, h - .3, q, cut, y, cz, FRONTS[light](self, c), [(a, b - cz) for a, b in at], TONES[light], R)
+        if look.get("trim"): self.rim(ow - .7, h - .6, q, cut, y - .2, cz, .15, self.trim)
+        if c and look.get("ring"):
+            for a, b in at: self.ring(a, b + .4, y, R)
+        return ow, oh, zc
+
+    def ring(self, x, z, y, R):
+        u = arc(x, z, R + .1, 0, 360, 200)
+        rod(np.stack([u[:, 0], np.full(200, y - .02), u[:, 1]], -1), .12, self.trim)
 
     def cover(self, name):
         if name == "coat": return self.coat
@@ -755,6 +654,26 @@ class Rig(gs.Bench):
             nt.links.new(hsv.outputs[0], base)
         return m
 
+    def sheet(self, pitch=1.15, hole=.40):
+        """Black sheet metal punched with round holes in staggered rows (owner, 2026-12-23: "black sheet of metal, perforated grill
+        with holes", in place of bars)"""
+        m = ra.principled("sheet", (.0135, .0137, .0145), roughness=.38, metallic=.35)
+        nt = m.node_tree
+        at, xyz = nt.nodes.new("ShaderNodeNewGeometry"), nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(at.outputs["Position"], xyz.inputs[0])
+        def to_hole(dx, dz):      # how far from the middle of the nearest hole of every other row
+            a = [gs.math_node(nt, "PINGPONG", gs.math_node(nt, "ADD", xyz.outputs[k], 500 * step + off), step / 2) for k, step, off in (("X", pitch, dx), ("Z", pitch * math.sqrt(3), dz))]
+            return gs.math_node(nt, "SQRT", gs.math_node(nt, "ADD", gs.math_node(nt, "MULTIPLY", a[0], a[0]), gs.math_node(nt, "MULTIPLY", a[1], a[1])))
+        d = gs.math_node(nt, "MINIMUM", to_hole(0, 0), to_hole(pitch / 2, pitch * math.sqrt(3) / 2))
+        # the holes' edges are rounded a little
+        ra.bump_from(m, gs.ramp(nt, d, hole, hole + .09, 0, 1), .8, .06)
+        clear, mix, path = (nt.nodes.new("ShaderNode" + k) for k in ("BsdfTransparent", "MixShader", "LightPath"))
+        see = gs.math_node(nt, "LESS_THAN", d, hole)
+        nt.links.new(gs.math_node(nt, "MAXIMUM", see, gs.math_node(nt, "MULTIPLY", path.outputs["Is Shadow Ray"], .88)), mix.inputs[0])
+        nt.links.new(ra.bsdf(m).outputs[0], mix.inputs[1]); nt.links.new(clear.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
+        return m
+
     def rim(self, w, h, r, cut, y, cz, rad, mat):
         """A thin round trim along the grille's edge"""
         sl = 2 - math.sqrt(2) if cut else 1
@@ -765,7 +684,7 @@ class Rig(gs.Bench):
             loops.append([(x, y - rad * math.sin(a), cz + z) for x, z in outline(w / 2 + k, h / 2 + k, max(r + k * sl, .05), cut)])
         gs.bridge("rim", loops, mat, False, False)
 
-    def grille(self, w, h, r, cut, y, cz, mat, speakers=(), tone=.02):
+    def grille(self, w, h, r, cut, y, cz, mat, speakers=(), tone=.02, R=14.4):
         """Cloth stretched over a board, or a steel sheet, the front at y"""
         sl = 2 - math.sqrt(2) if cut else 1
         loops = [[(x, y + .9, cz + z) for x, z in outline(w / 2, h / 2, r, cut)]]
@@ -773,55 +692,161 @@ class Rig(gs.Bench):
             a = i / 6 * pi / 2
             k = .5 * (1 - math.cos(a))
             loops.append([(x, y + .5 * (1 - math.sin(a)), cz + z) for x, z in outline(w / 2 - k, h / 2 - k, max(r - k * sl, .05), cut)])
-        if mat: gs.bridge("cloth", loops, mat, False)
-        else:        # a grate: round black bars across, two uprights behind them
-            n = int((h - 1.2) / 1.75)
-            bars = []
-            for i in range(n + 1):
-                z = (i - n / 2) * 1.75
-                into = max(0, abs(z) - (h / 2 - r))       # how far into the corners
-                x = w / 2 - .1 - (into if cut else r - math.sqrt(max(r * r - into * into, 0)))
-                bars.append([(-x, y + .25, cz + z), (x, y + .25, cz + z)])
-            rods(bars, .33, self.m.satin)
-            rods([[(x, y + .8, cz - h / 2 + .3), (x, y + .8, cz + h / 2 - .3)] for x in (-w / 6, w / 6)], .3, self.m.satin)
+        gs.bridge("cloth", loops, mat, False)
         slab(w - .2, h - .2, r, y + 6.2, y + 6.0, 0, cz, self.deep, cut)
         if speakers:
             for m, v in ((self.m.cone, tone), (self.m.gasket, tone * 1.7)): ra.bsdf(m).inputs["Base Color"].default_value = (v, v, v, 1)
-        for x, z in speakers: gs.speaker(x, y + 3.0, cz + z, SPK - .2, self.m)
+        for x, z in speakers: gs.speaker(x, y + 3.0, cz + z, R, self.m)
 
     def amp(self, z0, look):
         """A head as heads are: covering, handle, a grille over the control panel. Returns the grille's box and front"""
+        if self.low: return self.combo_amp(z0, look)
         W, D, H = 70, 26, 26.5
         r, cut, fr = look["r"], look.get("cut", False), 1.7
-        ow, oh, zc = enclosure(W, D, H, z0, r, self.cover(look["skin"]), frame=fr, recess=look.get("deep", 4), cut=cut, edge=.8, lip=.25)
+        ow, oh, zc = self.box(W, D, H, z0, r, self.cover(look["skin"]), frame=fr, recess=look.get("deep", 4), cut=cut, edge=.8, lip=.25)
         F, bot, top = -D / 2, zc - oh / 2, zc + oh / 2
         r_in = max(r - fr * (2 - math.sqrt(2) if cut else 1), .15)
         ph, y = 8.9, F + 1.0
         back = F + look.get("deep", 4)
         slab(ow, oh, r_in, back, back - .2, 0, zc, self.deep, cut)
-        # the panel: the box's corners at its foot, square where it meets the grille
-        sl = 2 - math.sqrt(2) if cut else 1
-        def edge(k):
-            foot = outline((ow - .1) / 2 - k, ph / 2 - k, max(min(r_in, 3) - k * sl, .02), cut, side=1)
-            head = outline((ow - .1) / 2 - k, ph / 2 - k, max(.12 - k, .02), False, side=1)
-            return [h if i < len(foot) // 2 else f for i, (f, h) in enumerate(zip(foot, head))]
-        loops = [[(x, F + 3.5, bot + ph / 2 + .05 + z) for x, z in edge(0)]]
-        for i in range(5):
-            k = .08 * (1 - math.cos(i / 4 * pi / 2))
-            loops.append([(x, y + .08 * (1 - math.sin(i / 4 * pi / 2)), bot + ph / 2 + .05 + z) for x, z in edge(k)])
-        gs.bridge("panel", loops, self.plate if look.get("metal") else self.face, auto=40)
-        kz = bot + 3.95
-        self.input(-26.6, kz + .1, y)
-        for i in range(5): self.dial(i, -16.4 + i * 8.2, kz, y, 1.85, look["knob"])
-        self.power(26.8, kz + .1, y, .85, led=(-5.0, 0))
+        self.panel(ow, bot + ph / 2 + .05, ph, F, y, r_in, cut, look)
+        self.row(bot + 3.95, y, look)
         gs.strap_handle(z0 + H, 18, self.m, gs.vinyl(self.tex, "060606", 7.0, .3), self.m.gunmetal, depth=2.6, rise=1.7)
         for sx in (-1, 1): gs.foot(sx * (W / 2 - 7), -D / 2 + 4.5, z0, self.m)
         self.size = (W, D, H)
         gb = bot + ph + .35
         return ow, gb, top, F + 1.6, r_in, cut
 
+    def panel(self, ow, cz, ph, F, y, r_in, cut, look, top=False):
+        """The control panel: the box's corners at its foot (or its top), square where it meets the grille"""
+        sl = 2 - math.sqrt(2) if cut else 1
+        def edge(k):
+            box = outline((ow - .1) / 2 - k, ph / 2 - k, max(min(r_in, ph / 2 - .2) - k * sl, .02), cut, side=1)
+            grille = outline((ow - .1) / 2 - k, ph / 2 - k, max(.12 - k, .02), False, side=1)
+            return [g if (i < len(box) // 2) != top else b for i, (b, g) in enumerate(zip(box, grille))]
+        loops = [[(x, F + 3.5, cz + z) for x, z in edge(0)]]
+        for i in range(5):
+            k = .08 * (1 - math.cos(i / 4 * pi / 2))
+            loops.append([(x, y + .08 * (1 - math.sin(i / 4 * pi / 2)), cz + z) for x, z in edge(k)])
+        gs.bridge("panel", loops, self.plate if look.get("metal") else self.face, auto=40)
+
+    def row(self, kz, y, look):
+        """The controls: the jack, the knobs, the channel light and the power button"""
+        self.input(-26.6, kz + .1, y)
+        for i in range(5): self.dial(i, -16.4 + i * 8.2, kz, y, 1.85, look.get("knob", "flat"))
+        self.power(26.8, kz + .1, y, .85, led=(-5.0, 0))
+
+    # ---- the combos (owner, 2026-12-23): "typically combo amps have their controls all the way at the top if they're on the
+    # front, or they're on the top facing upwards, which would not be viewable from the front very well which is perfectly fine"
+
+    def combo(self, z0, look):
+        """The amp and two 12s in one box: its controls along the top of the front, or on top (`up`); under them its figure, on
+        the speakers' own cloth or on a band over them"""
+        self.up = look.get("up", False)
+        if "face" in look and look.get("band"):      # its face, lower, over the speakers
+            W, frame = {"horizon": (72, 1.0), "perigee": (74, .9), "aurora": (72, .9), "comet": (72, .9)}[look["face"]]
+            self.low = LOW = opening(W - 2 * frame)[0] + frame + .25
+            W, D, H = getattr(self, look["face"])(z0 + LOW)
+            H += LOW
+            if self.up: self.led(*{"horizon": (W / 2 - 5.0, z0 + LOW + 2.6, -D / 2 + .75), "aurora": (-W / 2 + 3.6, z0 + H - 3.3, -D / 2 + .6)}[look["face"]], label=False)
+            self.feet(W, D, z0)
+        elif "face" in look:
+            self.low = 1
+            getattr(self, "combo_" + look["face"])(z0, look)
+            W, D, H = self.size
+            self.feet(W, D, z0)
+        else:
+            self.low = 1
+            getattr(self, "front_" + look["front"])(z0, look)
+            W, D, H = self.size
+            for sx in (-1, 1): gs.foot(sx * (W / 2 - 7), -D / 2 + 4.5, z0, self.m)
+        if self.up: self.controls_on_top(z0 + H, D, look)
+        self.up = False
+        self.size = (W, D, H)
+
+    def combo_amp(self, z0, look):
+        """A combo's box, panel and speakers, the speakers' front no higher than they need. Returns the place for its figure as
+        amp() does its box: that front, or the plate over it"""
+        W, D = 70, 27
+        face = "face" in look
+        r, cut, fr = look["r"], look.get("cut", False), 1.0 if face else 1.7
+        tall = look.get("tall", 0)      # the panel's part under its knobs, where its figure is
+        ph, plate = 0 if self.up else 8.9 + tall, 9.6 if look.get("plate") else 0
+        h, sx = opening(W - 2 * fr)
+        H = 2 * fr + ph + (.35 if ph else 0) + plate + h
+        ow, oh, zc = enclosure(W, D, H, z0, r, self.cover(look["skin"]), frame=fr, recess=12, cut=cut, edge=.8, lip=.25)
+        F, bot, top = -D / 2, zc - oh / 2, zc + oh / 2
+        r_in = max(r - fr * (2 - math.sqrt(2) if cut else 1), .15)
+        y, R = F + 1.6, RADIUS["12"]
+        curve = 2.1 if look.get("brow") else 0      # the panel's lower edge a curve: it's this much shorter at the sides
+        if ph:
+            self.panel(ow, top - (ph - curve) / 2 - .05, ph - curve, F, F + 1.0, r_in, cut, look, top=True)
+            self.row(top - 8.9 + 3.95, F + 1.0, look)
+            self.below = top - ph, F + 1.0
+        g, cz = bot + h, bot + h / 2      # the speakers' front: its top, its middle
+        self.spots = [seen_at(k * sx, cz, 4.1, z0 + H, W) for k in (-1, 1)]
+        q, c, light = max(min(r_in, 6), .4), *look["cab"]
+        self.grille(ow - .4, h + curve - .1, q, cut, y, cz + curve / 2, FRONTS[light](self, c), [(a, b - cz - curve / 2) for a, b in self.spots], TONES[light], R)
+        slab(ow, oh, r_in, F + 10, F + 9.8, 0, zc, self.deep, cut)
+        if look.get("trim"): self.rim(ow - .65, h - .35, q, cut, y - .15, cz, .14, self.trim)
+        if not face and not self.up: gs.strap_handle(z0 + H, 18, self.m, gs.vinyl(self.tex, "060606", 7.0, .3), self.m.gunmetal, depth=2.6, rise=1.7)
+        self.size = (W, D, H)
+        if self.up: self.led(-ow / 2 + 3.4, (g if plate else bot) + 2.15, y - .02, label=False)
+        return ow, g if plate else bot, g + plate, y, r_in, cut
+
+    def controls_on_top(self, zt, D, look):
+        """The panel let into the box's top, its knobs standing up: from the front, a row of them along the edge"""
+        before, self.up = set(self.scene.objects), False
+        led = self.led_at, self.led_lit
+        slab(62, 9.6, .8, 0, -.12, 0, 0, self.face)      # built upright, then laid down
+        self.input(-26.6, 0, -.12)
+        for i in range(5): self.dial(i, -16.4 + i * 8.2, -.5, -.12, 1.85, look.get("knob", "flat"))
+        self.power(26.8, 0, -.12, .95, led=None)
+        self.led_at, self.led_lit = led
+        lay = Matrix.Translation((0, -D / 2 + 7.0, zt)) @ Matrix.Rotation(-pi / 2, 4, "X")
+        for q in self.pointers:      # which way they point can't be seen from the front
+            for o in q: bpy.data.objects.remove(o, do_unlink=True)
+        for o in set(self.scene.objects) - before:
+            if o.parent is None: o.matrix_basis = lay @ o.matrix_basis
+        self.pointers = []
+        self.knobs = [(*(lay @ Vector((x, -.8, z))), 1.05) for x, y, z, r in self.knobs]
+        x, y, z, r = self.power_at
+        self.power_at = (*(lay @ Vector((x, -.4, z))), 1.05)
+
+    def combo_umbra(self, z0, look):
+        """The moon small, in the corner (owner, 2026-12-23: over a speaker "it would block the sound")"""
+        box = self.combo_amp(z0, look)
+        self.moon(-box[0] / 2 + 5.0, box[2] - 4.9, box[3] - .05, .34)
+        self.name("UMBRA", -box[0] / 2 + 6.0, box[1] + 2.15, box[3] - .05, 1.2)
+
+    def combo_orrery(self, z0, look):
+        """An orbit round each speaker, at its edge (owner, 2026-12-23: no others, "cutting through the speaker")"""
+        ow, gb, top, y, *_ = self.combo_amp(z0, look)
+        dim, bright = self.glow(.5, 0, True), self.glow(1.5, .15, True)
+        r, t = 15.5, np.linspace(0, 1, 300)
+        for (sx, sz), clock in zip(self.spots, (38, 218)):      # half a turn apart, about to fly by each other between them (owner)
+            ribbon(arc(sx, sz, r, 0, 360, 700), .07, y - .05, dim, .45)
+            ribbon(arc(sx, sz, r, clock - 1170 / r, clock, 300), .06 + .13 * t ** 2, y - .06, bright, t ** 2.2)
+            px, pz = arc(sx, sz, r, clock, clock, 1)[0]
+            discs([px], [pz], .42, y - .08, self.hot, n=30)
+        self.name("ORRERY", ow / 2 - 2.4, top - 2.6, y - .05, 1.2, "RIGHT")
+
+    def combo_transit(self, z0, look):
+        """The sun coming up over the panel's lower edge, under the knobs"""
+        ow, gb, top, *_ = self.combo_amp(z0, look)
+        foot, y = self.below
+        for k in range(3):
+            c = arc(0, foot - 4.2, 9.4 + .75 * k, -90, 90, 900)
+            c = c[c[:, 1] > foot + .12]
+            t = np.linspace(-1, 1, len(c))
+            g = np.clip((1 - np.abs(t)) / .25, 0, 1)
+            if k: self.fading(c, .06, .30 / k * g, y, 1.4, 0)
+            else: self.fading(c, .10 + .12 * (1 - np.abs(t)), g * (.35 + .65 * np.exp(-((t - .25) / .5) ** 2)), y, 1.9, .2)
+        self.name("TRANSIT", -ow / 2 + 4.6, foot + 2.2, y, 1.2)
+
     def front(self, box, look, inset=.35):
         """The usual front of a head: its cloth or steel, a trim round it, the name very small in its corner"""
+        if self.low: return (box[1] + box[2]) / 2      # the speakers' cloth is all of it
         ow, gb, top, y, r_in, cut = box
         h, cz = top - gb - inset, (top + gb) / 2
         steel = gl.CLOTHS[look["cloth"]][4]
@@ -834,34 +859,35 @@ class Rig(gs.Bench):
         ow, gb, top, y, r_in, cut = box
         ra.text(body, self.med, 1.12, ow / 2 - 2.0 if x is None else x, y - .05, gb + 1.75, self.ink, align="RIGHT", spacing=1.4, extrude=.03)
 
-    def tame_umbra(self, z0, look):
+    def front_umbra(self, z0, look):
         box = self.amp(z0, look)
         cz = self.front(box, look)
-        self.moon(-box[0] / 2 + 9.0, cz - .15, box[3] - .05, .40)
+        if not self.low: self.moon(-box[0] / 2 + 9.0, cz - .15, box[3] - .05, .40)       # none on the combo (owner, 2026-12-23)
         self.tag("UMBRA", box)
 
-    def tame_horizon(self, z0, look):
+    def front_horizon(self, z0, look):
         """The panel's top edge a shallow curve, lit"""
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
         self.front(box, look)
         R, up = 330.0, 2.1
         x = np.linspace(-ow / 2 + .02, ow / 2 - .02, 300)
-        z = gb + up - R + np.sqrt(R * R - x * x)
+        s, foot = (-1, top + up) if self.low else (1, gb)       # a combo's panel is over the cloth: its lower edge
+        z = foot + s * (up - R + np.sqrt(R * R - x * x))
         yy = y - .5
-        lo = np.full(300, gb - .5)
-        v = np.concatenate([np.stack([x, np.full(300, q), h], -1) for q, h in ((y + 1, z), (yy + .1, z), (yy, z - .1), (yy, lo))])
+        lo = np.full(300, foot - s * .5)
+        v = np.concatenate([np.stack([x, np.full(300, q), h], -1) for q, h in ((y + 1, z), (yy + .1, z), (yy, z - s * .1), (yy, lo))])
         a = np.concatenate([np.arange(299) + k * 300 for k in range(3)])
         raw(v, np.stack([a, a + 1, a + 301, a + 300], -1), self.face)
         f = np.exp(-(np.abs(x) / 17) ** 2.0)
         ribbon(np.stack([x, z], -1), .05 + .15 * f, yy - .02, self.glow(2.8, .45, True), .03 + .97 * f)
         ups = np.linspace(0, 2.2, 24)       # and the air over it, faint, on the cloth
         X, U = np.meshgrid(x, ups)
-        grid_ = np.stack([X, np.full(X.shape, y - .06), z + U], -1).reshape(-1, 3)
+        grid_ = np.stack([X, np.full(X.shape, y - .06), z + s * U], -1).reshape(-1, 3)
         i, j = np.meshgrid(np.arange(299), np.arange(23))
         c = (j * 300 + i).ravel()
         self.air(grid_, np.stack([c, c + 1, c + 301, c + 300], -1), (.34 * np.exp(-U / .5) * (1 - U / 2.2) * f).ravel())
-        self.tag("HORIZON", (ow, top - 3.4, top, y, 0, False))
+        self.tag("HORIZON", (ow, gb if self.low else top - 3.4, top, y, 0, False))
 
     def air(self, v, f, g):
         """Light and nothing else: adds to what's behind it"""
@@ -871,29 +897,45 @@ class Rig(gs.Bench):
         a, e, t, s = (nt.nodes.new("ShaderNode" + k) for k in ("Attribute", "Emission", "BsdfTransparent", "AddShader"))
         a.attribute_name = "g"
         e.inputs["Color"].default_value = (*self.light, 1)
-        nt.links.new(a.outputs["Fac"], e.inputs["Strength"])
+        out = gs.math_node(nt, "MULTIPLY", a.outputs["Fac"], 1.0)
+        nt.links.new(out, e.inputs["Strength"])
+        self.sockets.append((out.node.inputs[1], 1.0))
         nt.links.new(e.outputs[0], s.inputs[0]); nt.links.new(t.outputs[0], s.inputs[1])
         nt.links.new(s.outputs[0], nt.nodes["Material Output"].inputs["Surface"])
         raw(v, f, m, g, True)
 
-    def tame_pulsar(self, z0, look):
-        """A few pulses across the middle of the cloth"""
+    def front_pulsar(self, z0, look):
+        """A few pulses across the middle of a head's cloth, on a combo's face"""
         box = self.amp(z0, look)
-        cz = self.front(box, look)
+        cz, y, k, behind = self.front(box, look), box[3], 1.0, self.deep
+        if self.low: cz, y, k, behind = self.below[0] + 4.1, self.below[1] + .03, .78, self.face
         rng = np.random.default_rng(1919)
         x = np.linspace(-11.5, 11.5, 420)
-        y = box[3]
         for i in range(6):
             env = np.exp(-(np.abs(x) / 5.2) ** 3)
             h = sum(rng.uniform(.3, 1) ** 1.5 * np.exp(-((x - rng.uniform(-4.6, 4.6)) / rng.uniform(.3, .8)) ** 2) for _ in range(6))
-            z = cz + 1.9 - i * .98 + 1.15 * env * h
+            z = cz + k * (1.9 - i * .98 + 1.15 * env * h)
             yy = y - .08 - .05 * i
-            raw(np.concatenate([np.stack([x, np.full(420, yy), z], -1), np.stack([x, np.full(420, yy), np.maximum(z - 1.6 * env * np.clip(h, 0, 1), cz - 4.2)], -1)]),
-                np.stack([np.arange(419), np.arange(1, 420), np.arange(421, 840), np.arange(420, 839)], -1), self.deep)
+            raw(np.concatenate([np.stack([x, np.full(420, yy), z], -1), np.stack([x, np.full(420, yy), np.maximum(z - k * 1.6 * env * np.clip(h, 0, 1), cz - 4.2 * k)], -1)]),
+                np.stack([np.arange(419), np.arange(1, 420), np.arange(421, 840), np.arange(420, 839)], -1), behind)
             ribbon(np.stack([x, z], -1), .105, yy - .012, self.glow(1.5, .1, True), np.clip((11.5 - np.abs(x)) / 6, 0, 1) * (.45 + .55 * np.clip(env * h, 0, 1)))
         self.tag("PULSAR", box)
 
-    def tame_lander(self, z0, look):
+    def pane(self, w, h, y, cz):
+        """Smoked glass: what's behind it is hard to make out until it's lit (owner, 2026-12-23)"""
+        m = bpy.data.materials.new("smoked")
+        m.use_nodes = True
+        nt = m.node_tree
+        clear, body, shine, a, b = (nt.nodes.new("ShaderNode" + k) for k in ("BsdfTransparent", "BsdfDiffuse", "BsdfGlossy", "MixShader", "MixShader"))
+        clear.inputs["Color"].default_value = (.42, .36, .32, 1)
+        body.inputs["Color"].default_value = (.012, .011, .011, 1)
+        shine.inputs["Roughness"].default_value = .22
+        a.inputs[0].default_value, b.inputs[0].default_value = .36, .035
+        for q, i in ((clear.outputs[0], a.inputs[1]), (body.outputs[0], a.inputs[2]), (a.outputs[0], b.inputs[1]), (shine.outputs[0], b.inputs[2]),
+                     (b.outputs[0], nt.nodes["Material Output"].inputs["Surface"])): nt.links.new(q, i)
+        raw([(-w / 2, y, cz - h / 2), (w / 2, y, cz - h / 2), (w / 2, y, cz + h / 2), (-w / 2, y, cz + h / 2)], [[0, 1, 2, 3]], m)
+
+    def front_lander(self, z0, look):
         """A steel front with a small port, the power valves behind it"""
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
@@ -910,13 +952,15 @@ class Rig(gs.Bench):
         gs.bridge("port", [[(x, q, cz + z) for x, z in outline(a, b, c, False)] for a, b, c, q in (
             (fw / 2, fh / 2, .6, y + 1), (fw / 2, fh / 2, .6, y - .1), (fw / 2 - .12, fh / 2 - .12, .5, y - .22), (ww / 2, wh / 2, 1.3, y - .22), (ww / 2 - .15, wh / 2 - .15, 1.2, y), (ww / 2 - .15, wh / 2 - .15, 1.2, y + 2))],
             self.m.satin, False, False, auto=30)
-        for i in range(4): self.valve(-8.4 + i * 5.6, y + 4.4, cz - wh / 2 + .2, wh + .4)
-        for k in range(1, 4): rod([(-ww / 2, y + .5, cz - wh / 2 + wh * k / 4), (ww / 2, y + .5, cz - wh / 2 + wh * k / 4)], .10, self.m.gunmetal)
+        for i in range(4): self.valve(-8.4 + i * 5.6, y + 3.4, cz - wh / 2 - .35, wh - .35, min(1.9, wh * .27))
+        self.pane(ww + .4, wh + .4, y + .9, cz)
         ra.text("LANDER", self.med, 1.12, -ow / 2 + 2.6, y - .012, gb + 1.25, self.ink, align="LEFT", spacing=1.35)
 
-    def tame_orrery(self, z0, look):
-        """Three orbits and their planets, a badge's size"""
+    def front_orrery(self, z0, look):
+        """Three orbits and their planets, a badge's size; none on a combo's cloth (owner, 2026-12-23)"""
         box = self.amp(z0, look)
+        self.tag("ORRERY", box)
+        if self.low: return
         cz = self.front(box, look)
         y = box[3] - .05
         dim, bright = self.glow(.55, 0, True), self.glow(1.6, .15, True)
@@ -927,9 +971,8 @@ class Rig(gs.Bench):
             p = arc(0, cz, r, clock, clock, 1)[0]
             discs([p[0]], [p[1]], .34, y - .02, self.hot, n=30)
         discs([0], [cz], .62, y - .02, self.lit, n=40)
-        self.tag("ORRERY", box)
 
-    def tame_regolith(self, z0, look):
+    def front_regolith(self, z0, look):
         """Where others have tread plate, a plate cast from the moon's ground; one thin lit line under it"""
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
@@ -940,18 +983,11 @@ class Rig(gs.Bench):
         grid(xs, zs, y + .2 - .42 * ground(X, Z, 21, 420, .22, 3.6, .05) * e, self.grain("rock", (.011, .0112, .0126), .55, .10))
         x = np.linspace(-w / 2, w / 2, 200)
         ribbon(np.stack([x, np.full(200, gb + .18)], -1), .17, y - .45, self.glow(1.7, .1, True), np.exp(-(x / 24) ** 4))
-        self.raking = .30
-        self.rake(-35, y - 9, cz + 24, 12, cz)
+        self.rake(-35, y - 9, cz + 24, 12, cz, .72)
         slab(10.6, 2.1, .2, y + .5, y - .62, ow / 2 - 6.9, gb + 2.0, self.face, edge=.05)
         ra.text("REGOLITH", self.med, 1.12, ow / 2 - 6.9, y - .64, gb + 2.0, self.ink, spacing=1.4)
 
-    def tame_singularity(self, z0, look):
-        box = self.amp(z0, look)
-        cz = self.front(box, look)
-        self.blackhole(cz, box[3] - .06, 2.05, 9)
-        self.tag("SINGULARITY", box)
-
-    def tame_deepfield(self, z0, look):
+    def front_deepfield(self, z0, look):
         """A punched steel front, a small galaxy behind some of its holes"""
         box = self.amp(z0, look)
         ow, gb, top, y, *_ = box
@@ -969,348 +1005,364 @@ class Rig(gs.Bench):
         slab(12.2, 2.1, .2, y + .1, y - .05, x, gb + 2.0, self.face, edge=.03)
         ra.text("DEEP FIELD", self.med, 1.12, x, y - .07, gb + 2.0, self.ink, spacing=1.35)
 
-    def tame_cab(self, z0, look, name):
-        """A 4x12 as they are, in its head's covering, corners and trim, no name on it"""
-        W, D, H, fr = CAB_W - 1.5, CAB_D, CAB_H, 2.5
-        r, cut = look["r"], look.get("cut", False)
+    # ---- the cabinets
+
+    def cabinet(self, z0, look, size, head=0):
+        """As cabinets are, in its amp's covering, corners and trim, no name on it. The margin round the speakers even. head: how
+        high what's on it is"""
+        n, inch = size.split("x")
+        n, R = int(n), RADIUS[inch]
+        rows = {1: 1, 2: 2 if inch == "15" else 1, 4: 2, 8: 4}[n]
+        cols, fr = n // rows, 2.5
+        gap, edge = 3.4, 4.9 if n > 1 else 5.4
+        p = 2 * R * SEEN + gap
+        W, H = (q * p - gap + 2 * edge for q in (cols, rows))
+        D = 34 if n > 1 else 29
+        r, cut = min(look["r"], .09 * min(W, H)), look.get("cut", False)
         ow, oh, zc = enclosure(W, D, H, z0, r, self.cover(look["skin"]), frame=fr, recess=12, cut=cut, edge=.9, lip=.3)
         y = -D / 2 + 1.7
         r_in = max(r - fr * (2 - math.sqrt(2) if cut else 1), .15)
         c, light = look["cab"]
-        at = [(x * .97, z * .97 - .8) for x, z in AT]     # (a little low: the camera looks down over the frame)
-        self.grille(ow - .5, oh - .5, max(r_in, .4), cut, y, zc, FRONTS[light](self, c), at, TONES[light])
+        at = [seen_at((i - (cols - 1) / 2) * p, zc + (j - (rows - 1) / 2) * p, 4.2, z0 + H + head, max(W, H + head)) for j in range(rows) for i in range(cols)]
+        at = [(x, z - zc) for x, z in at]
+        self.grille(ow - .5, oh - .5, max(r_in, .4), cut, y, zc, FRONTS[light](self, c), at, TONES[light], R)
         if look.get("trim"): self.rim(ow - .7, oh - .7, max(r_in, .4), cut, y - .2, zc, .17, self.trim)
-        if name == "horizon" and c:      # the head's curve, a thin bar across the top
-            x = np.linspace(-ow / 2 + .5, ow / 2 - .5, 120)
-            rod(np.stack([x, np.full(120, y - .12), zc + oh / 2 - 5.2 - 330 + np.sqrt(330 ** 2 - x * x)], -1), .16, self.trim)
-        if name == "lander":       # bolts, and a bar down the middle
-            slab(1.5, oh - .5, .2, y + .5, y - .35, 0, zc, self.coat)
-            self.bolts([(0, zc + k * (oh / 2 - 2.2)) for k in (-1, 1)] + [(0, zc)], y - .35, .34)
-        if name == "orrery":       # a ring round every speaker
-            for x, z in at:
-                u = arc(x, zc + z + .9, SPK + .1, 0, 360, 200)
-                rod(np.stack([u[:, 0], np.full(200, y - .02), u[:, 1]], -1), .12, self.trim)
+        if look.get("ring"):
+            for x, z in at: self.ring(x, zc + z + .4, y, R)
         for sx in (-1, 1): gs.foot(sx * (W / 2 - 7), -D / 2 + 5, z0, self.m, 2.0, 1.5)
-
-    # ---- the cabinets
-
-    def cab(self, z0, r, cut=False, mat=None, frame=1.4, recess=10):
-        return enclosure(CAB_W, CAB_D, CAB_H, z0, r, mat or self.coat, frame=frame, recess=recess, cut=cut)
-
-    def holed(self, w, h, r, y0, y1, cz, mat, holes, cut=False, bevel=.5):
-        """A front plate with round holes, their edges rounded"""
-        ob = slab(w, h, r, y0, y1, 0, cz, mat, cut)
-        for x, z, q in holes:
-            bpy.ops.mesh.primitive_cylinder_add(radius=q, depth=30, vertices=160, location=(x, y1, z), rotation=(pi / 2, 0, 0))
-            c = bpy.context.object
-            md = ob.modifiers.new("x", "BOOLEAN")
-            md.object, md.operation, md.solver = c, "DIFFERENCE", "EXACT"
-            ra.apply_mods(ob)
-            bpy.data.objects.remove(c)
-            gs.lathe("hole_edge", [(q + bevel, .0)] + [(q + bevel * (1 - math.sin(a)), bevel * .55 * math.sin(a * 2)) for a in np.linspace(.1, pi / 2, 7)] + [(q, -2)], x, y1, z, mat, n=160, cap1=False)
-        return ob
-
-    def dome(self, x, z, y, r, mat, high=1.3, pitch=.72, hole=.24):
-        """A speaker's punched steel cover, bulging a little"""
-        gs.lathe("dome", [(r, 0)] + [(r * math.cos(a), high * math.sin(a)) for a in np.linspace(.1, 1.52, 14)], x, y, z, mat, n=120)
-        X, Z = np.meshgrid(np.arange(-r, r, pitch), np.arange(-r, r, pitch * .866))
-        X = X + (np.arange(X.shape[0]) % 2)[:, None] * pitch / 2
-        d = np.hypot(X, Z)
-        ok = d < r - .5
-        X, Z = X[ok], Z[ok]
-        a = np.arange(10) / 10 * TAU
-        px, pz = X[:, None] + hole * np.cos(a), Z[:, None] + hole * np.sin(a)
-        py = y - high * np.sqrt(np.clip(1 - (px ** 2 + pz ** 2) / r ** 2, 0, 1)) - .015
-        raw(np.stack([x + px, py, z + pz], -1).reshape(-1, 3), np.arange(px.size).reshape(-1, 10), self.m.hole)
-
-    def cab_umbra(self, z0):
-        """Four moons, each at another phase"""
-        ow, oh, zc = self.cab(z0, 5.0, frame=.9, recess=3)
-        y = -CAB_D / 2 + .55
-        slab(ow - .1, oh - .1, 4.05, y + 1, y, 0, zc, self.face)
-        silver = ra.principled("silver", (.52, .53, .58), metallic=1.0, roughness=.3)
-        for (x, z), (dx, dz) in zip(AT, ((-.35, -.35), (-.62, -.62), (-.95, -.95), (.0, .0))):
-            if dx: gs.lathe("sliver", [(SPK, 0), (SPK, .2), (SPK - .1, .26)], x + dx * .75, y, zc + z + dz * .75, silver, n=160)
-            else: gs.lathe("sliver", [(SPK + .16, 0), (SPK + .16, .2), (SPK, .24)], x, y, zc + z, silver, n=160)
-            self.dome(x, zc + z, y - .3, SPK - .02, self.m.gunmetal, 2.0)
-
-    def cab_horizon(self, z0):
-        """Curved blades, each a horizon"""
-        ow, oh, zc = self.cab(z0, 3.4, True, frame=1.0)
-        y = -CAB_D / 2 + 1.0
-        self.drivers(zc, y + 4.5)
-        slab(ow, oh, 2.8, y + 9, y + 8.8, 0, zc, self.deep, cut=True)
-        R = 82.0
-        x = np.linspace(-ow / 2 + .02, ow / 2 - .02, 160)
-        lim = oh / 2 - np.clip(np.abs(x) - (ow / 2 - 2.8), 0, None)
-        def f(z): return np.clip(z - R + np.sqrt(R * R - x * x), -lim, lim)
-        c = -oh / 2 + .9
-        k = 0
-        while c < oh / 2 + 8:
-            th = 1.18
-            a, b = f(c + th), f(c)
-            if (a - b).max() > .05:
-                v = np.concatenate([np.stack([x, np.full(160, q), zc + z], -1) for q, z in ((y + 2.4, a), (y + .1, a), (y, a - np.minimum(.1, a - b)), (y + .5, b), (y + 2.4, b))])
-                i = np.concatenate([np.arange(159) + j * 160 for j in range(4)])
-                raw(v, np.stack([i, i + 1, i + 161, i + 160], -1), self.char if k != 24 else self.edge)
-            c += 1.92; k += 1
-
-    def cab_pulsar(self, z0):
-        """The same lines, lifted where the speakers are"""
-        ow, oh, zc = self.cab(z0, 1.6, frame=1.0)
-        F, bot, top = -CAB_D / 2, zc - oh / 2, zc + oh / 2
-        slab(ow, oh, .6, F + 9, F + 8.8, 0, zc, self.deep)
-        rng = np.random.default_rng(5)
-        def lift(x, z, i):
-            h = np.zeros(len(x))
-            for sx, sz in AT:
-                d = np.hypot(x - sx, z + 1.5 - zc - sz) / SPK
-                h = np.maximum(h, np.clip(1 - d ** 2, 0, 1) ** .5)
-            n = np.convolve(rng.standard_normal(600), np.hanning(17) / 3, "same")[40:560]
-            return h * (3.4 + .42 * n) + .02 * n
-        self.ridges(ow - .1, bot + .7, top - 1.6, 36, F + 5.6, .13, lift, self.deep, ra.principled("line", (.17, .175, .19), metallic=1.0, roughness=.36), .15, floor=bot)
-
-    def cab_lander(self, z0):
-        """Four hatches in a bolted hull"""
-        ow, oh, zc = self.cab(z0, 4.6, True, self.char, frame=.8)
-        y = -CAB_D / 2 + .5
-        slab(ow, oh, 4.1, y + 6, y + 5.8, 0, zc, self.deep, cut=True)
-        g = .2
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                w, h = ow / 2 - g / 2, oh / 2 - g / 2
-                cx, cz = sx * (w / 2 + g / 2), zc + sz * (h / 2 + g / 2)
-                slab(w - .1, h - .1, 4.0, y + 3, y, cx, cz, self.coat, cut=True)
-                x, z = cx, cz
-                R = SPK - .5
-                gs.lathe("hatch", [(R + 1.9, -.2), (R + 1.9, .45), (R + 1.7, .62), (R + .35, .62), (R + .1, .4), (R, -.6)], x, y, z, self.fin, n=160, cap1=False)
-                self.bolts([tuple(arc(x, z, R + 1.03, a, a, 1)[0]) for a in np.arange(15, 375, 30)], y - .6, .34)
-                gs.lathe("back", [(R + .1, -.55), (R, -.5)], x, y, z, self.deep, n=120)
-                p, comb = 2.15, []       # a honeycomb
-                for j in range(-9, 10):
-                    for i in range(-9, 10):
-                        hx_, hz = (i + (j % 2) / 2) * p, j * p * .866
-                        if math.hypot(hx_, hz) > R + .7: continue
-                        q = [arc(hx_, hz, p / math.sqrt(3), a, a, 1)[0] for a in range(0, 181, 60)]
-                        for a, b in zip(q, q[1:]):
-                            if max(np.hypot(*a), np.hypot(*b)) < R + .05: comb.append([(x + a[0], y + .15, z + a[1]), (x + b[0], y + .15, z + b[1])])
-                rods(comb, .17, self.m.gunmetal)
-                self.bolts([(cx + a * (w / 2 - (3.0 if a == b else 1.6)), cz + b * (h / 2 - (3.0 if a == b else 1.6))) for a in (-1, 1) for b in (-1, 1)], y, .38)
-
-    def cab_orrery(self, z0):
-        """Orbits over every speaker, a planet on one"""
-        ow, oh, zc = self.cab(z0, 2.2, frame=1.1)
-        y = -CAB_D / 2 + .7
-        holes = [(x, zc + z, SPK + .3) for x, z in AT]
-        self.holed(ow - .1, oh - .1, 1.0, y + 2, y, zc, self.coat, holes)
-        self.drivers(zc, y + 4.2)
-        slab(ow, oh, .8, y + 8.6, y + 8.4, 0, zc, self.deep)
-        for s, (x, z, R) in enumerate(holes):
-            for k in range(9): gs.lathe("orbit", [(q + dq, h) for q in (1.7 + 1.55 * k,) for dq, h in ((.17, -.5), (.17, .0), (.08, .09), (-.08, .09), (-.17, 0), (-.17, -.5))], x, y + .4, z, self.fin, n=140, cap1=False)
-            gs.lathe("sun", [(.9, -.5), (.9, .1), (.75, .25), (.2, .3)], x, y + .4, z, self.fin)
-            for a in (45, 135, 225, 315):
-                p, q = arc(x, z, .8, a, a, 1)[0], arc(x, z, R + .2, a, a, 1)[0]
-                rod([(p[0], y + .95, p[1]), (q[0], y + .95, q[1])], .2, self.fin)
-            for k, a, r in ((2 + s, 40 + 95 * s, .62), (7 - s % 2, 205 + 60 * s, .85)):
-                p = arc(x, z, 1.7 + 1.55 * k, a, a, 1)[0]
-                bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=48, ring_count=24, location=(p[0], y + .2, p[1]))
-                ra.named("planet", self.edge); bpy.ops.object.shade_smooth()
-
-    def cab_regolith(self, z0):
-        """The speakers are the craters"""
-        ow, oh, zc = self.cab(z0, 2.6, frame=.8, recess=8)
-        F = -CAB_D / 2
-        xs, zs = np.linspace(-ow / 2, ow / 2, 1100), np.linspace(-oh / 2, oh / 2, 1060)
-        X, Z = np.meshgrid(xs, zs)
-        R = SPK - 1.6
-        big = [(x, z, R + .7) for x, z in AT]
-        h = ground(X, Z, 33, 620, .3, 5.5, .12, avoid=[(x, z, r - .3) for x, z, r in big])
-        d = np.min([np.hypot(X - x, Z - z) for x, z, _ in big], 0) / (R + .7)
-        h = h * np.clip((d - .96) / .12, 0, 1) + np.where(d < 1, -3.4 * (1 - d ** 5), 0) + 1.15 * np.exp(-((d - 1.02) / np.where(d < 1.02, .05, .16)) ** 2)
-        grid(xs, zs + zc, F + 2.0 - h, self.grain("rock", (.021, .0213, .024), .66, .16))
-        self.rake(-46, F - 13, zc + 52, 8, zc, 3.2)
-        for x, z, _ in big: self.dome(x, zc + z, F + 3.9, R - .1, self.m.gunmetal, 1.6)
-
-    def cab_singularity(self, z0):
-        """Space as a net, pulled in round the middle"""
-        ow, oh, zc = self.cab(z0, 7.5, frame=.9)
-        y = -CAB_D / 2 + 1.0
-        self.drivers(zc, y + 6.5)
-        slab(ow, oh, 6.6, y + 10.6, y + 10.4, 0, zc, self.deep)
-        R = 5.4
-        def pull(x, z):      # further in and further back, the nearer the middle
-            r = np.hypot(x, z) + 1e-6
-            k = r / (1 + (13.0 / (r + 5)) ** 2.4)
-            k = np.where(k < R, R + (k - R) * .02, k)
-            inside = 6.6
-            qx, qz = np.abs(x) - (ow / 2 - inside), np.abs(z) - (oh / 2 - inside)
-            return x / r * k, 5.2 * np.exp(-((k - R) / 8.5)), z / r * k, (qx < 0) | (qz < 0) | (np.hypot(np.clip(qx, 0, None), np.clip(qz, 0, None)) < inside - .1)
-        ext, self.wire = 1.0, ra.principled("wire", (.12, .124, .135), metallic=1.0, roughness=.32)
-        for horiz in (0, 1):
-            half, other = (oh / 2, ow / 2) if horiz else (ow / 2, oh / 2)
-            n = int(half / 1.75)
-            for i in range(-n, n + 1):
-                c = i * 1.75 + (.875 if False else 0)
-                t = np.linspace(-other * ext, other * ext, 260)
-                x, z = (t, np.full(260, c)) if horiz else (np.full(260, c), t)
-                a, b, q, ok = pull(x, z)
-                p = np.stack([a, y + b + .12 * horiz, zc + q], -1)[ok & (np.hypot(a, q) > R * 1.002)]
-                if len(p) < 3: continue
-                gap = np.flatnonzero(np.hypot(*np.diff(p[:, [0, 2]], axis=0).T) > 3)
-                for run in np.split(p, gap + 1):
-                    if len(run) > 2: rod(run, .17, self.wire)
-        gs.lathe("ring", [(R + .55, -5.2), (R + .55, -4.6), (R + .3, -4.4), (R, -4.6), (R, -5.4)], 0, y, zc, self.edge, n=140, cap1=False)
-        gs.lathe("hole", [(R * math.cos(a), -5.2 + 3.4 * math.sin(a)) for a in np.linspace(0, 1.5, 18)], 0, y, zc, ra.principled("void", (.0008, .0008, .001), roughness=.16), n=140)
-
-    def cab_deepfield(self, z0):
-        """A moon in the size of the holes"""
-        ow, oh, zc = self.cab(z0, 1.4, mat=self.char, frame=1.0, recess=3)
-        y = -CAB_D / 2 + .6
-        slab(ow - .1, oh - .1, .4, y + 2, y, 0, zc, gs.brushed(self.tex, "6e7077", .42, vary=.05))
-        n, R = 900, 28.5
-        xs = np.linspace(-34, 34, n)
-        X, Z = np.meshgrid(xs, xs)
-        rr = np.hypot(X, Z)
-        h = np.sqrt(np.clip(R * R - rr ** 2, 0, None)) + 1.5 * ground(X, Z, 5, 150, 1.0, 7.5, .02)
-        gz, gx = np.gradient(h, xs, xs)
-        N = np.stack([-gx, -gz, np.ones_like(gx)], -1); N /= np.linalg.norm(N, axis=-1, keepdims=True)
-        lamb = np.clip(N @ (np.array([-.78, .30, .55]) / np.linalg.norm([-.78, .30, .55])), 0, 1) * (rr < R)
-        p = .92
-        gxs, gzs = [], []
-        for j in range(int((oh - 2.4) / (p * .866)) + 1):
-            x = np.arange(-ow / 2 + 1.4, ow / 2 - 1.3, p) + (j % 2) * p / 2
-            gxs.append(x[x < ow / 2 - 1.2]); gzs.append(np.full(len(gxs[-1]), -oh / 2 + 1.25 + j * p * .866))
-        x, z = np.concatenate(gxs), np.concatenate(gzs)
-        from scipy.ndimage import map_coordinates, gaussian_filter
-        b = map_coordinates(gaussian_filter(lamb, 2.5), [(z + 34) / 68 * (n - 1), (x + 34) / 68 * (n - 1)], order=1, mode="nearest")
-        discs(x, zc + z, .475 - .40 * np.clip(b * 1.15, 0, 1) ** .8, y - .006, self.m.hole, n=16)
-
-
-COLOURS = {"umbra": "7f7cff", "horizon": "3fa9ff", "pulsar": "dfe6ff", "lander": "ff9a3c", "orrery": "4fe0b4", "regolith": "c566ff",
-           "singularity": "ff5518", "deepfield": "4fd2ec"}
+        return W, D, H, r
 
 
 # a cabinet's front (owner, 2026-12-23: "some we should barely be able to see the speakers behind the cloth ... others may have
-# black metal grate"): "night", cloth so dark the speakers are barely there; "dusk"; "day", where they show; "steel"; "grate", bars
-TONES = {"night": .022, "dusk": .05, "day": .13, "steel": .020, "grate": .028}
+# black metal grate"): "night", cloth so dark the speakers are barely there; "dusk"; "day", where they show; "steel", a mesh; "sheet", punched
+TONES = {"night": .022, "dusk": .05, "day": .13, "steel": .020, "sheet": .05}
 FRONTS = {"night": lambda g, c: g.cloth(c, .05, .38), "dusk": lambda g, c: g.cloth(c, .08, .75), "day": lambda g, c: g.cloth(c, .14, 1.3),
-          "steel": lambda g, c: g.cloth(c), "grate": lambda g, c: None}
+          "steel": lambda g, c: g.cloth(c), "sheet": lambda g, c: g.sheet()}
 
-# the second round: corner radius (or cut off), covering, grille, knobs, trim
-LOOKS = {
-    "umbra": dict(cab=("jute", "day"), r=3.4, skin="levant", cloth="jute", knob="flat", trim=True), "horizon": dict(cab=("basket", "night"), r=1.8, skin="coat", cloth="basket", knob="flat", trim=False),
-    "pulsar": dict(cab=("stripe", "dusk"), r=1.2, skin="levant", cloth="stripe", knob="dome", trim=True), "lander": dict(cab=("punched", "steel"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl", trim=False, deep=9),
-    "orrery": dict(cab=("graphite", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True), "regolith": dict(cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar", trim=False),
-    "singularity": dict(cab=("jute", "night"), r=4.6, skin="coat", cloth="basket", knob="flat", trim=True), "deepfield": dict(cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", trim=False, metal=True),
-    # on a face instead of a grille: `face` is the method that makes the head
-    "face-umbra": dict(cab=("jute", "night"), face="umbra", r=5.0, skin="coat", cloth="jute", trim=True), "face-horizon": dict(cab=(None, "grate"), face="horizon", r=3.4, cut=True, skin="coat", cloth="basket", trim=False),
-    "face-orrery": dict(cab=("jute", "dusk"), face="orrery", r=2.2, skin="coat", cloth="jute", trim=True), "transit": dict(cab=("basket", "day"), face="transit", r=6.0, skin="coat", cloth="basket", trim=True),
-    "perigee": dict(cab=("wire", "steel"), face="perigee", r=6.5, skin="coat", cloth="punched", trim=False), "aurora": dict(cab=("stripe", "night"), face="aurora", r=2.4, skin="coat", cloth="stripe", trim=False),
-    "comet": dict(cab=(None, "grate"), face="comet", r=3.2, cut=True, skin="coat", cloth="punched", trim=False),
-}
-COLOURS.update({"face-umbra": COLOURS["umbra"], "face-horizon": COLOURS["horizon"], "face-orrery": COLOURS["orrery"], "transit": "ffb648", "perigee": "ff5f7a",
-                "aurora": "5fe88a", "comet": "8fc8ff"})
-
-
+# The amps: the colour each lights in, its cabinet's front, its corners (radius, or cut off), covering, grille, knobs, trim. The
+# first seven are a face (`face` the method that makes it), no grille and no handle. In a combo: `up`, its controls on top; `band`, its
+# face, lower, over the speakers; `plate`, its figure on a plate of its own; `tall`, on the panel, so much
+# taller: nothing goes on the speakers' cloth but a small thing in a corner (owner, 2026-12-23: "things in the middle of speaker grill cloth
+# look wrong"). An amp's number is its place: never reorder.
+AMPS = (
+    dict(name="Umbra", colour="7f7cff", face="umbra", up=True, cab=("jute", "night"), r=5.0, skin="coat", trim=True),
+    dict(name="Horizon", colour="3fa9ff", face="horizon", up=True, band=True, cab=(None, "sheet"), r=3.4, cut=True, skin="coat"),
+    dict(name="Orrery", colour="4fe0b4", face="orrery", cab=("jute", "dusk"), r=2.2, skin="coat", trim=True, ring=True),
+    dict(name="Transit", colour="ffb648", face="transit", tall=6.6, cab=("basket", "day"), r=6.0, skin="coat", trim=True),
+    dict(name="Perigee", colour="ff5f7a", face="perigee", band=True, cab=("wire", "steel"), r=6.5, skin="coat"),
+    dict(name="Aurora", colour="5fe88a", face="aurora", up=True, band=True, cab=("stripe", "night"), r=2.4, skin="coat"),
+    dict(name="Comet", colour="8fc8ff", face="comet", band=True, cab=(None, "sheet"), r=3.2, cut=True, skin="coat"),
+    dict(name="Umbra", colour="7f7cff", front="umbra", cab=("jute", "day"), r=3.4, skin="levant", cloth="jute", knob="flat", trim=True),
+    dict(name="Horizon", colour="3fa9ff", front="horizon", cab=("basket", "night"), r=1.8, skin="coat", cloth="basket", knob="flat", brow=True),
+    dict(name="Pulsar", colour="dfe6ff", front="pulsar", tall=6.6, cab=("stripe", "dusk"), r=1.2, skin="levant", cloth="stripe", knob="dome", trim=True),
+    dict(name="Lander", colour="ff9a3c", front="lander", plate=True, cab=("punched", "steel"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl", deep=9),
+    dict(name="Orrery", colour="4fe0b4", front="orrery", up=True, cab=("graphite", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True, ring=True),
+    dict(name="Regolith", colour="c566ff", front="regolith", plate=True, cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar"),
+    dict(name="Deep Field", colour="4fd2ec", front="deepfield", up=True, plate=True, cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", metal=True),
+)
+# The cabinets of each size: whose (an amp's number) each is like. Never reorder; new ones at the end
+CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),
+        "1x10": (10, 14, 1), "8x10": (6, 11, 12), "1x15": (4, 2, 9), "2x15": (13, 8, 1)}
 SMALL = .86      # the heads without a handle, on a cabinet (owner, 2026-12-23: "those styles tend to be a little smaller")
 CHANNELS = {"green": "30e060", "amber": "ff9c1c", "red": "ff2418", "blue": "3a86ff"}
+PX = {"lhead": 1500, "lcombo": 1300, "lstack": 1050}      # how wide each is rendered; a cabinet's long side 900
+SAMPLES, SCALE, THREADS = 24, 1.0, 1
 
 
-# ---- pictures -------------------------------------------------------------------------------------------------------
+def ids():
+    return [f"{k}-{n + 1}" for k in PX for n in range(len(AMPS))] + [f"l{s}-{n + 1}" for s, of in CABS.items() for n in range(len(of))]
 
 
-def render(name, stack, args, tex, out):
-    from PIL import Image
-    from scipy.ndimage import gaussian_filter
-    rig = Rig(COLOURS[name], tex, os.path.join(out, "cache"), CHANNELS[args.channel])
-    z = 1.4
-    if stack:
-        rig.raking = .42
-        if args.first:
-            getattr(rig, "cab_" + name)(z)
-            rig.feet(CAB_W, CAB_D, z)
-        else: rig.tame_cab(z, LOOKS[name], name.replace("face-", ""))
-        z += CAB_H + 1.4
-    before = set(rig.scene.objects)
-    if args.first or "face" in LOOKS[name]:
-        W, D, H = getattr(rig, name if args.first else LOOKS[name]["face"])(z)
-        rig.feet(W, D, z)
-    else:
-        getattr(rig, "tame_" + name)(z, LOOKS[name])
-        W, D, H = rig.size
-    if stack:      # its front a little behind the cabinet's; the heads without a handle a little smaller than the rest, so narrower than it
-        k = SMALL if not args.first and "face" in LOOKS[name] else 1.0
-        put = Matrix.Translation((0, (D * k - CAB_D) / 2 + 1.2, z - 1.4)) @ Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, 1.4 - z))
-        for ob in set(rig.scene.objects) - before:
-            if ob.parent is None: ob.matrix_basis = put @ ob.matrix_basis
-    ra.WIDTH_PX = args.px
-    gs.studio(rig.scene, None, 0, 0, None)
-    s = rig.scene
-    s.render.engine, s.cycles.device, s.cycles.samples, s.cycles.use_denoising = "CYCLES", "CPU", args.samples, True
+# ---- rendering ------------------------------------------------------------------------------------------------------
+
+
+def shoot(scene, path, samples=None, only=None):
+    """only: just these pixels (x0, y0, x1, y1), the rest left empty"""
+    s = scene
+    s.render.use_border, s.render.use_crop_to_border = only is not None, False
+    if only:
+        w, h = s.render.resolution_x, s.render.resolution_y
+        s.render.border_min_x, s.render.border_max_x = max(0, only[0] / w), min(1, only[2] / w)
+        s.render.border_min_y, s.render.border_max_y = max(0, 1 - only[3] / h), min(1, 1 - only[1] / h)
+    s.render.engine, s.cycles.device, s.cycles.samples, s.cycles.use_denoising = "CYCLES", "CPU", samples or SAMPLES, True
     s.cycles.max_bounces, s.cycles.transmission_bounces, s.cycles.transparent_max_bounces = 8, 8, 8
-    s.render.film_transparent = True
-    if args.threads: s.render.threads_mode, s.render.threads = "FIXED", args.threads
+    s.render.film_transparent, s.render.resolution_percentage = True, 100
+    s.render.threads_mode, s.render.threads = "FIXED", THREADS
     s.view_settings.view_transform, s.view_settings.look = "AgX", "AgX - Punchy"
     s.render.image_settings.file_format, s.render.image_settings.color_mode, s.render.image_settings.color_depth = "PNG", "RGBA", "16"
-    base = os.path.join(out, name + ("-stack" if stack else "") + ("" if args.channel == "green" else "-" + args.channel))
-    ra.render(s, base + ".png")
-    # what's lit alone, for its bloom
-    s.world.node_tree.nodes["Background"].inputs[1].default_value = 0
-    for ob in s.objects:
-        if ob.type == "LIGHT" and ob not in getattr(rig, "keep_on", []): ob.hide_render = True
-    s.render.resolution_percentage, s.cycles.samples = 50, 12
-    ra.render(s, base + "-light.png")
-    im = Image.open(base + "-light.png").convert("RGBA")
-    a = np.asarray(im).astype(np.float32) / 255
-    a = a[..., :3] * a[..., 3:]
-    a = np.clip(a - .06, 0, 1)
-    k = args.px / 1500 * .5 * (1 if not stack else 1)
-    g = sum(w * np.stack([gaussian_filter(a[..., c], q * k) for c in range(3)], -1) for q, w in ((4, .22), (14, .22), (42, .20)))
-    Image.fromarray((np.clip(g, 0, 1) * 255 + .5).astype(np.uint8)).save(base + "-bloom.png")
-    print("rendered", base, flush=True)
+    ra.render(s, path)
 
 
-def shown(base, width=None, bg=(9, 10, 13)):
-    """The render over the app's dark, with its bloom"""
+def load(path, size=None):
+    """RGBA, 0..1"""
     from PIL import Image
-    a = Image.open(base + ".png")
-    a = np.asarray(a).astype(np.float32)
-    a /= 65535 if a.max() > 255 else 255
-    pad = a.shape[1] // 40
-    a = np.pad(a, ((pad, pad), (pad, pad), (0, 0)))
-    b = Image.open(base + "-bloom.png").resize((a.shape[1] - 2 * pad, a.shape[0] - 2 * pad), Image.BICUBIC)
-    b = np.pad(np.asarray(b).astype(np.float32) / 255, ((pad, pad), (pad, pad), (0, 0)))
-    c = a[..., :3] * a[..., 3:] + np.array(bg) / 255 * (1 - a[..., 3:])
-    im = Image.fromarray((np.clip(1 - (1 - c) * (1 - b), 0, 1) * 255 + .5).astype(np.uint8))
-    return im if width is None else im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+    im = Image.open(path).convert("RGBA")
+    return np.asarray(im if size is None or im.size == tuple(size) else im.resize(size, Image.LANCZOS)).astype(np.float32) / 255
+
+
+def blurred(a, sizes):
+    """The light a lit part throws in the lens: itself, blurred at three sizes (pixels) with their shares"""
+    from scipy.ndimage import gaussian_filter
+    b = np.clip(a - .06, 0, 1)
+    return sum(w * np.stack([gaussian_filter(b[..., c], q) for c in range(3)], -1) for q, w in sizes)
+
+
+def save(a, path, mode="RGB", **kw):
+    from PIL import Image
+    Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8), mode).save(path, "WEBP", method=6, exact=True, **kw)
+
+
+def crop_of(a):
+    ys, xs = np.nonzero(a[..., 3] > .002)
+    return tuple(int(v) for v in (max(0, xs.min() - 4), max(0, ys.min() - 4), min(a.shape[1], xs.max() + 5), min(a.shape[0], ys.max() + 5)))
+
+
+def render_cab(mid, tex, out):
+    size, n = mid[1:].split("-")
+    look = AMPS[CABS[size][int(n) - 1] - 1]
+    rig = Rig(look["colour"], tex, os.path.join(out, "cache"))
+    W, D, H, r = rig.cabinet(1.4, look, size)
+    if H < 50 and "front" in look:
+        gs.strap_handle(1.4 + H, 18, rig.m, gs.vinyl(tex, "060606", 7.0, .3), rig.m.gunmetal, depth=2.6, rise=1.7)
+    ra.WIDTH_PX = int(900 * SCALE * min(1, W / (H + 4)))
+    gs.studio(rig.scene, None, 0, 0, None)
+    png = os.path.join(out, f"{mid}-raw.png")
+    shoot(rig.scene, png)
+    a = load(png)
+    x0, y0, x1, y1 = crop_of(a)
+    save(a[y0:y1, x0:x1], os.path.join(out, f"{mid}.webp"), "RGBA", quality=94)
+    os.remove(png)
+
+
+def render_amp(mid, tex, out):
+    kind, n = mid.rsplit("-", 1)
+    look = AMPS[int(n) - 1]
+    rig = Rig(look["colour"], tex, os.path.join(out, "cache"))
+    s, rig.look, z = rig.scene, look, 1.4
+    if kind == "lstack":
+        CW, CD, CH, _ = rig.cabinet(z, look, "4x12", 27)
+        z += CH + 1.4
+    before = set(s.objects)
+    if kind == "lcombo":
+        rig.combo(z, look)
+        W, D, H = rig.size
+    elif "face" in look:
+        W, D, H = getattr(rig, look["face"])(z)
+        rig.feet(W, D, z)
+    else:
+        getattr(rig, "front_" + look["front"])(z, look)
+        W, D, H = rig.size
+    k, put = 1.0, Matrix()
+    if kind == "lstack":      # its front a little behind the cabinet's; a head without a handle narrower than it
+        k = SMALL if "face" in look else 1.0
+        put = Matrix.Translation((0, (D * k - CD) / 2 + 1.2, z - 1.4)) @ Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, 1.4 - z))
+        for ob in set(s.objects) - before:
+            if ob.parent is None: ob.matrix_basis = put @ ob.matrix_basis
+    ra.WIDTH_PX = int(PX[kind] * SCALE)
+    cam = gs.studio(s, None, 0, 0, None)
+    bpy.context.view_layer.update()
+    size = (s.render.resolution_x, s.render.resolution_y)
+    cm = s.render.resolution_x / cam.data.ortho_scale      # pixels a cm, at the front
+    at = lambda p: ra.to_px(s, cam, put @ Vector(p[:3]))
+    raw_ = {q: os.path.join(out, f"{mid}-{q}-raw.png") for q in ("off", "lights", "led", "pointer", "meteor")}
+    solid = [o for o in s.objects if o.type in ("MESH", "CURVE", "FONT")]
+    lamps = [o for o in s.objects if o.type == "LIGHT" and o not in rig.lamps]
+    world = s.world.node_tree.nodes["Background"].inputs[1]
+    was_world = world.default_value
+    turning = [o for q in rig.pointers for o in q]
+    def hide(obs, v=True):
+        for o in obs: o.hide_render = v
+    def light(on, led=0.0):
+        for sock, v in rig.sockets: sock.default_value = v if on else 0
+        rig.led_lit.default_value = led
+        hide(rig.lamps, not on)
+    def room(on):
+        hide(lamps, not on)
+        world.default_value = was_world if on else 0
+    # the amp unlit, no pointers
+    hide(turning + rig.meteor)
+    light(False)
+    shoot(s, raw_["off"])
+    off = load(raw_["off"], size)
+    x0, y0, x1, y1 = crop_of(off)
+    w, h = x1 - x0, y1 - y0
+    fx, fy = (lambda x: (x - x0) / w), (lambda y: (y - y0) / h)
+    save(off[y0:y1, x0:x1], os.path.join(out, f"{mid}.webp"), "RGBA", quality=95)
+    # the first knob's pointer: a square round its centre, an odd number of pixels
+    half, kr = 0.0, rig.knobs[0][3]
+    if rig.pointers:
+        for o in solid: o.is_holdout = o not in rig.pointers[0]
+        hide(rig.pointers[0], False)
+        (cx, cy), q = (int(round(v)) for v in at(rig.knobs[0])), int(math.ceil(kr * k * cm * 1.15))
+        shoot(s, raw_["pointer"], only=(cx - q - 2, cy - q - 2, cx + q + 3, cy + q + 3))
+        ptr = load(raw_["pointer"], size)
+        save(ptr[cy - q:cy + q + 1, cx - q:cx + q + 1], os.path.join(out, f"{mid}-pointer.webp"), "RGBA", lossless=True)
+        half = (q + .5) / w
+        for o in solid: o.is_holdout = False
+        hide(rig.pointers[0])
+    # what it lights, by itself: that's what the UI adds
+    room(False)
+    light(True)
+    hide([o for o in rig.lamps if o in rig.meteor])
+    shoot(s, raw_["lights"], 32)
+    a = load(raw_["lights"], size)
+    lit = a[..., :3] * a[..., 3:]
+    u = cm * k / 20.0      # the lens's glow goes with the head's size
+    lens = ((4 * u, .22), (14 * u, .22), (42 * u, .20))
+    lit = np.clip(1 - (1 - lit) * (1 - blurred(lit, lens)), 0, 1) * off[..., 3:]
+    save(lit[y0:y1, x0:x1], os.path.join(out, f"{mid}-lights.webp"), quality=92)
+    # the channel LED's light, white
+    light(False, 1.3)
+    lx, ly, lr = *at(rig.led_at), rig.led_at[3] * k * cm
+    b = int(round(lr * 9))
+    gx0, gy0, gx1, gy1 = max(x0, int(lx) - b), max(y0, int(ly) - b), min(x1, int(lx) + b), min(y1, int(ly) + b)
+    shoot(s, raw_["led"], 32, (gx0, gy0, gx1, gy1))
+    a = load(raw_["led"], size)
+    glow = (a[..., :3] * a[..., 3:]).max(-1, keepdims=True).repeat(3, -1)
+    glow = np.clip(1 - (1 - glow) * (1 - blurred(glow, ((lr * .8, .35), (lr * 2.4, .30)))), 0, 1) * off[..., 3:]
+    yy, xx = np.mgrid[0:size[1], 0:size[0]]
+    glow *= np.clip((b - np.hypot(xx - lx, yy - ly)) / (b * .4), 0, 1)[..., None]
+    save(glow[gy0:gy1, gx0:gx1], os.path.join(out, f"{mid}-glow.webp"), lossless=True)
+    # the moon's meteor, straight up
+    big = 0.0
+    if rig.meteor:
+        light(True)
+        # what else is lit is left out: only the meteor's own materials and its flash
+        hide([o for o in solid if o not in rig.meteor and any(m and m.name.startswith("lit") for m in o.data.materials)])
+        hide(rig.meteor, False)
+        hide([o for o in rig.lamps if o not in rig.meteor])
+        mx, my = (int(round(v)) for v in at(rig.knobs[4]))
+        q = int(round(12.4 * k * cm))
+        shoot(s, raw_["meteor"], 48, (mx - q, my - q, mx + q + 1, my + q + 1))
+        a = load(raw_["meteor"], size)
+        met = a[..., :3] * a[..., 3:]
+        met = np.clip(1 - (1 - met) * (1 - blurred(met, lens)), 0, 1)
+        met = np.pad(met, ((q, q), (q, q), (0, 0)))[my:my + 2 * q + 1, mx:mx + 2 * q + 1]
+        yy, xx = np.mgrid[-q:q + 1, -q:q + 1]
+        save(met * np.clip((q - np.hypot(xx, yy)) / (q * .08), 0, 1)[..., None], os.path.join(out, f"{mid}-meteor.webp"), quality=94)
+        big = (q + .5) / w
+    # where everything is, for PedalFaces.cpp
+    f = lambda *v: ", ".join(f"{q:.4f}f" for q in v)
+    knobs = [(name, fx(round(at(p)[0]) + .5), fy(round(at(p)[1]) + .5), p[3] * k * cm / w) for name, p in zip(KNOBS, rig.knobs)]
+    sx, sy = at(rig.power_at)
+    on = (fx(gx0), fy(gy0), (gx1 - gx0) / w, (gy1 - gy0) / h)
+    face = f'{{ "{mid}",\n  {{ ' + ", ".join(f'{{ "{n}", {f(*v)} }}' for n, *v in knobs) + f' }},\n  {{}}, {{ {f(fx(sx), fy(sy), rig.power_at[3] * k * cm / w)} }}, {{}} }},'
+    dots = kr * 1.36 * k * cm / w if rig.pointers else 0.0
+    sprites = f'{{ "{mid}", {half:.5f}f, {f(*on)}, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 0x{CHANNELS["green"]}u, {dots:.4f}f, 0x{look["colour"]}u, {big:.4f}f }},'
+    with open(os.path.join(out, f"{mid}.json"), "w") as o:
+        json.dump(dict(kind="amp", id=mid, size=[w, h], knobs=knobs, half=half, on=on, big=big, dots=dots, colour=look["colour"], cpp_face=face, cpp_sprites=sprites), o, indent=1)
+    for v in raw_.values():
+        if os.path.exists(v): os.remove(v)
+
+
+# ---- pictures, installing -------------------------------------------------------------------------------------------
+
+
+def shown(mid, out, channel="green"):
+    """What the plugin draws while the block is on, over its dark"""
+    from PIL import Image
+    im = Image.open(os.path.join(out, f"{mid}.webp")).convert("RGBA")
+    W, H = im.size
+    a = np.asarray(im).astype(np.float32) / 255
+    a = np.dstack([a[..., :3] * a[..., 3:] + np.array((9, 10, 13)) / 255 * (1 - a[..., 3:])])
+    if not os.path.exists(os.path.join(out, f"{mid}.json")): return Image.fromarray((a * 255 + .5).astype(np.uint8))
+    with open(os.path.join(out, f"{mid}.json")) as f: info = json.load(f)
+    part = lambda p, mode="RGB": Image.open(os.path.join(out, f"{mid}-{p}.webp")).convert(mode)
+    def add(b, x, y, tint=(1, 1, 1)):
+        b = np.asarray(b).astype(np.float32) / 255 * np.array(tint)
+        q0, r0, q1, r1 = max(0, x), max(0, y), min(W, x + b.shape[1]), min(H, y + b.shape[0])
+        a[r0:r1, q0:q1] += b[r0 - y:r1 - y, q0 - x:q1 - x]
+    rgb = lambda c: [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    add(part("lights"), 0, 0)
+    add(part("glow"), round(info["on"][0] * W), round(info["on"][1] * H), rgb(CHANNELS[channel]))
+    yy, xx = np.mgrid[0:H, 0:W]
+    ptr = part("pointer", "RGBA") if info["half"] else None
+    for i, ((_, x, y, r), v) in enumerate(zip(info["knobs"], VALUES) if ptr else ()):
+        x, y, turn = x * W, y * H, 135 - 270 * v
+        if info["big"] and i == 4:
+            m = part("meteor").rotate(turn, Image.BICUBIC)
+            add(m, round(x - m.width / 2), round(y - m.height / 2))
+            continue
+        p = np.asarray(ptr.rotate(turn, Image.BICUBIC)).astype(np.float32) / 255
+        q0, r0 = round(x - p.shape[1] / 2), round(y - p.shape[0] / 2)
+        c = a[r0:r0 + p.shape[0], q0:q0 + p.shape[1]]
+        c[:] = c * (1 - p[..., 3:]) + p[..., :3] * p[..., 3:]
+        for j in range(11):
+            t = math.radians(-135 + 27 * j)
+            if j <= v * 10 + .01:
+                d = np.hypot(xx - x - info["dots"] * W * math.sin(t), yy - y + info["dots"] * W * math.cos(t))
+                a += np.clip(info["dots"] * W * .045 - d + .5, 0, 1)[..., None] * np.array(rgb(info["colour"]))
+    return Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
+
+
+def install(out):
+    """All of it into resources/, in place of what's there, and the faces into PedalFaces.cpp"""
+    from PIL import Image
+    amps, cabs = (os.path.join(ROOT, "resources", d) for d in ("amps", "cabs"))
+    parts = os.path.join(amps, "parts")
+    every, missing = ids(), [m for m in ids() if not os.path.exists(os.path.join(out, f"{m}.webp"))]
+    if missing: sys.exit(f"not rendered: {missing}")
+    for d in (amps, os.path.join(amps, "thumbs"), cabs, os.path.join(cabs, "thumbs"), parts, os.path.join(parts, "thumbs")):
+        for f in os.listdir(d):
+            if f.endswith(".webp") and not f.startswith(("pedal-", "apedal-")): os.remove(os.path.join(d, f))      # the pedals' parts are there too
+    def thumb(src, dst, long):
+        im = Image.open(src)
+        k = long / (im.width if long == 384 else max(im.size))
+        im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS).save(dst, "WEBP", quality=92, method=6, exact=True)
+    infos = []
+    for m in every:
+        src, cab = os.path.join(out, f"{m}.webp"), m.split("-")[0] not in PX
+        home = cabs if cab else amps
+        shutil.copyfile(src, os.path.join(home, f"{m}.webp"))
+        thumb(src, os.path.join(home, "thumbs", f"{m}.webp"), 320 if cab else 384)
+        if cab: continue
+        with open(os.path.join(out, f"{m}.json")) as f: infos.append(json.load(f))
+        for p in ("lights", "glow", "pointer", "meteor"):
+            f = os.path.join(out, f"{m}-{p}.webp")
+            if os.path.exists(f) and (p != "pointer" or infos[-1]["half"]): shutil.copyfile(f, os.path.join(parts, f"{m}-{p}.webp"))
+        thumb(os.path.join(out, f"{m}-lights.webp"), os.path.join(parts, "thumbs", f"{m}-lights.webp"), 384)
+    path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")
+    with open(path) as f: src = f.read()
+    for tag, key in (("FACES", "cpp_face"), ("SPRITES", "cpp_sprites")):
+        i, j = src.index(f"// RENDERED-{tag}-BEGIN\n") + len(f"// RENDERED-{tag}-BEGIN\n"), src.index(f"// RENDERED-{tag}-END")
+        src = src[:i] + "".join("        " + l + "\n" for v in infos for l in v[key].splitlines()) + src[j:]
+    with open(path, "w") as f: f.write(src)
 
 
 def main():
+    global SAMPLES, SCALE, THREADS
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["render", "sheet"])
+    ap.add_argument("action", choices=["render", "sheet", "install"])
     ap.add_argument("out")
     ap.add_argument("names", nargs="*")
     ap.add_argument("--only", nargs="*")
-    ap.add_argument("--stack", action="store_true", help="on its cabinet")
-    ap.add_argument("--channel", choices=list(CHANNELS), default="green", help="the channel light's colour")
-    ap.add_argument("--first", action="store_true", help="the first round, before it was toned down")
-    ap.add_argument("--samples", type=int, default=48)
-    ap.add_argument("--px", type=int, default=1500)
-    ap.add_argument("--threads", type=int, default=0, help="to run several at once")
+    ap.add_argument("--channel", choices=list(CHANNELS), default="green", help="a sheet's channel lights")
+    ap.add_argument("--samples", type=int, default=SAMPLES)
+    ap.add_argument("--scale", type=float, default=SCALE, help="smaller, for a quick look")
+    ap.add_argument("--threads", type=int, default=THREADS)
+    ap.add_argument("--shard", default="0/1", help="K/N: every Nth from the Kth, to run N at once")
+    ap.add_argument("--skip-done", action="store_true")
     ap.add_argument("--cols", type=int, default=2)
     ap.add_argument("--cell", type=int, nargs=2, default=(1100, 480))
     args = ap.parse_args()
+    SAMPLES, SCALE, THREADS = args.samples, args.scale, args.threads
     out = os.path.abspath(args.out)
     os.makedirs(os.path.join(out, "cache"), exist_ok=True)
+    if args.action == "install": return install(out)
     if args.action == "render":
+        k, n = map(int, args.shard.split("/"))
         tex = gs.make_textures(os.path.join(out, "cache"))
-        for n in args.only or COLOURS: render(n, args.stack, args, tex, out)
+        for m in [m for m in ids() if not args.only or m in args.only][k::n]:
+            amp = m.split("-")[0] in PX
+            if args.skip_done and os.path.exists(os.path.join(out, f"{m}.json" if amp else f"{m}.webp")): continue
+            (render_amp if amp else render_cab)(m, tex, out)
+            print("rendered", m, flush=True)
         return
     from PIL import Image
-    path, names, (cw, ch) = args.names[0], args.names[1:] or list(COLOURS), args.cell
+    path, names, (cw, ch) = args.names[0], args.names[1:] or ids(), args.cell
     s = Image.new("RGB", (args.cols * cw, -(-len(names) // args.cols) * ch), (9, 10, 13))
-    for i, n in enumerate(names):
-        im = shown(os.path.join(out, n + ("-stack" if args.stack else "")))
+    for i, m in enumerate(names):
+        im = shown(m, out, args.channel)
         im.thumbnail((cw - 10, ch - 10), Image.LANCZOS)
         s.paste(im, (i % args.cols * cw + (cw - im.width) // 2, i // args.cols * ch + (ch - im.height) // 2))
     s.save(path)

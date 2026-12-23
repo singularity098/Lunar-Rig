@@ -74,17 +74,17 @@ CabLook cabLook(std::string_view key)
     return look;
 }
 
-std::string_view cabImageSize(std::string_view id)
+std::string_view imageKind(std::string_view id)
 {
     const size_t dash = id.rfind('-');
     return dash == std::string_view::npos ? std::string_view() : id.substr(0, dash);
 }
 
-std::vector<std::string> cabImagesOfSize(const std::vector<std::string>& ids, std::string_view size)
+std::vector<std::string> imagesOfKind(const std::vector<std::string>& ids, std::string_view kind)
 {
     std::vector<std::string> result;
     for (const std::string& id : ids)
-        if (cabImageSize(id) == size)
+        if (imageKind(id) == kind)
             result.push_back(id);
     const auto number = [](const std::string& id) { return std::atoi(id.c_str() + id.rfind('-') + 1); };
     std::stable_sort(result.begin(), result.end(),
@@ -100,68 +100,29 @@ std::string_view cabSizeInName(std::string_view name)
         // "<count>x<inches>", not part of a longer number
         if ((i > 0 && digit(i - 1)) || digit(i + 4) || (name[i + 1] != 'x' && name[i + 1] != 'X'))
             continue;
-        for (const char* size : kRenderedCabSizes)
+        for (const char* size : kCabSizes)
             if (name[i] == size[0] && name[i + 2] == size[2] && name[i + 3] == size[3])
                 return size;
     }
     return {};
 }
 
-namespace {
-
-// The ids of the given prefixes, each prefix's in their numbers' order, one prefix after another
-std::vector<std::string> imagesOf(const std::vector<std::string>& ids, std::initializer_list<std::string_view> prefixes)
+std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids)
 {
-    std::vector<std::string> result;
-    for (const std::string_view prefix : prefixes)
-    {
-        std::vector<std::string> some = cabImagesOfSize(ids, prefix);
-        result.insert(result.end(), some.begin(), some.end());
-    }
-    return result;
-}
-
-// The ids of `maker` from `ids`, in their order; none without a maker or a way to tell
-std::vector<std::string> ofMaker(const std::vector<std::string>& ids, std::string_view maker, MakerOf makerOf)
-{
-    std::vector<std::string> result;
-    if (maker.empty() || makerOf == nullptr)
-        return result;
-    for (const std::string& id : ids)
-        if (const char* m = makerOf(id.c_str()); m != nullptr && maker == m)
-            result.push_back(id);
-    return result;
-}
-
-} // namespace
-
-std::string defaultCabImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            std::string_view maker, MakerOf makerOf)
-{
-    std::vector<std::string> cabs;
-    for (const char* size : kRenderedCabSizes)
-    {
-        std::vector<std::string> some = cabImagesOfSize(ids, std::string("r") + size);
-        cabs.insert(cabs.end(), some.begin(), some.end());
-    }
-    if (cabs.empty())
-        return {};
-    if (key.empty())
-    {
-        const std::vector<std::string> fours = cabImagesOfSize(cabs, "r4x12");
-        return fours.empty() ? cabs.front() : fours.front();
-    }
-    // the maker the path names, if it has cabs (owner, 2026-12-10), of any size, though the size the name gives first
-    if (std::vector<std::string> own = ofMaker(cabs, maker, makerOf); !own.empty())
-        cabs = std::move(own);
+    const std::vector<std::string> fours = imagesOfKind(ids, "l4x12");
+    if (key.empty() && !fours.empty())
+        return fours.front();
     // most IRs are of a 4x12, so the rest only when the name says so (owner, 2026-10-29; was any size)
     std::vector<std::string> pool;
     if (const std::string_view size = cabSizeInName(fileName); !size.empty())
-        pool = cabImagesOfSize(cabs, "r" + std::string(size));
+        pool = imagesOfKind(ids, "l" + std::string(size));
     if (pool.empty())
-        pool = cabImagesOfSize(cabs, "r4x12");
+        pool = fours;
+    for (const char* size : kCabSizes)
+        if (pool.empty())
+            pool = imagesOfKind(ids, "l" + std::string(size));
     if (pool.empty())
-        pool = cabs;
+        return {};
     Dice dice(key);
     return pool[static_cast<size_t>(dice.below(static_cast<int>(pool.size())))];
 }
@@ -170,7 +131,7 @@ std::string defaultPedalImage(std::string_view key, const std::vector<std::strin
 {
     // the generic pedals, in their numbers' order, so a new image (a higher number) only changes some files'
     // picks, never the order
-    const std::vector<std::string> sorted = cabImagesOfSize(ids, "pedal");
+    const std::vector<std::string> sorted = imagesOfKind(ids, "pedal");
     if (sorted.empty())
         return {};
     if (key.empty())
@@ -180,54 +141,6 @@ std::string defaultPedalImage(std::string_view key, const std::vector<std::strin
 }
 
 namespace {
-
-// Picked by eye from each photo (owner, 2026-10-31: the heavy, very distorted tones get the strangest-looking heads)
-struct AmpImageStyle {
-    const char* id;
-    unsigned style;
-};
-constexpr AmpImageStyle kAmpImageStyles[] = {
-    // the rendered Darksun heads (tools/blender/render_amp.py, its MODELS' style_tags)
-    { "darksun-1", kAmpClean | kAmpCrunch },
-    { "darksun-2", kAmpClean | kAmpCrunch | kAmpJazz },
-    { "darksun-3", kAmpCrunch | kAmpHighGain },
-    { "darksun-4", kAmpHighGain },
-    { "darksun-5", kAmpHighGain | kAmpExtreme },
-    { "darksun-6", kAmpClean | kAmpCrunch | kAmpJazz },
-    // the lineup's heads (tools/blender/gear_amps.py, its HEADS' style tags)
-    { "head-1", kAmpCrunch | kAmpHighGain },
-    { "head-2", kAmpCrunch | kAmpHighGain },
-    { "head-3", kAmpHighGain | kAmpExtreme },
-    { "head-4", kAmpCrunch | kAmpHighGain },
-    { "head-5", kAmpCrunch | kAmpHighGain },
-    { "head-6", kAmpHighGain | kAmpExtreme },
-    { "head-7", kAmpHighGain | kAmpExtreme },
-    { "head-8", kAmpHighGain | kAmpExtreme },
-    { "head-9", kAmpHighGain | kAmpExtreme },
-    { "head-10", kAmpClean | kAmpCrunch | kAmpHighGain },
-    { "head-11", kAmpHighGain | kAmpExtreme },
-    { "head-12", kAmpHighGain | kAmpExtreme },
-    { "head-13", kAmpHighGain },
-    { "head-14", kAmpHighGain | kAmpExtreme },
-    { "head-15", kAmpCrunch | kAmpHighGain },
-    { "head-16", kAmpHighGain | kAmpExtreme },
-    { "head-17", kAmpClean | kAmpCrunch },
-    { "head-18", kAmpClean | kAmpJazz | kAmpCrunch },
-    { "head-19", kAmpClean | kAmpJazz },
-    { "head-20", kAmpClean | kAmpCrunch },
-    { "head-21", kAmpHighGain | kAmpExtreme },
-    { "head-22", kAmpClean | kAmpCrunch },
-    { "head-23", kAmpClean },
-    // the metal heads (2026-12-10)
-    { "head-24", kAmpHighGain | kAmpExtreme },
-    { "head-25", kAmpHighGain | kAmpExtreme },
-    { "head-26", kAmpHighGain | kAmpExtreme },
-    { "head-27", kAmpHighGain | kAmpExtreme },
-    { "head-28", kAmpHighGain | kAmpExtreme },
-    { "head-29", kAmpHighGain | kAmpExtreme },
-    { "head-30", kAmpHighGain | kAmpExtreme },
-    { "head-31", kAmpHighGain | kAmpExtreme },
-};
 
 std::string lowerAscii(std::string_view text)
 {
@@ -254,107 +167,149 @@ bool hasWord(const std::string& text, std::string_view word, bool prefix = false
     return false;
 }
 
-// A gain setting in the name: "gain 7", "gain7", "g7", "gain-10", "g 8.5"; -1 if none
-double gainInName(const std::string& text)
+// The parts of a path that say what a file is, lowercase, '_' and '.' as spaces: its name without the extension, then
+// up to `folders` folders, the nearest first; not the home folder ("~") or what's above it
+std::vector<std::string> nameParts(std::string_view path, int folders)
 {
-    for (const std::string_view word : { std::string_view("gain"), std::string_view("g") })
+    std::vector<std::string> parts;
+    for (int part = 0; part <= folders && !path.empty(); ++part)
     {
-        for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1))
-        {
-            if (at > 0 && isAlpha(text[at - 1]))
-                continue;
-            size_t i = at + word.size();
-            while (i < text.size() && (text[i] == ' ' || text[i] == '_' || text[i] == '-' || text[i] == '@'))
-                ++i;
-            if (i >= text.size() || !isDigit(text[i]))
-                continue;
-            double value = 0.0;
-            while (i < text.size() && isDigit(text[i]))
-                value = value * 10.0 + (text[i++] - '0');
-            if (i + 1 < text.size() && (text[i] == '.' || text[i] == ',') && isDigit(text[i + 1]))
-                value += (text[i + 1] - '0') / 10.0;
-            if (value <= 10.0)
-                return value;
-        }
+        const size_t at = path.find_last_of("/\\!"); // (a '!': inside a zip)
+        std::string_view name = at == std::string_view::npos ? path : path.substr(at + 1);
+        path = at == std::string_view::npos ? std::string_view() : path.substr(0, at);
+        if (part == 0)
+            if (const size_t dot = name.find_last_of('.'); dot != std::string_view::npos && dot > 0)
+                name = name.substr(0, dot);
+        if (name == "~")
+            break;
+        std::string text = lowerAscii(name);
+        std::replace_if(text.begin(), text.end(), [](char c) { return c == '_' || c == '.'; }, ' ');
+        parts.push_back(std::move(text));
     }
-    return -1.0;
+    return parts;
+}
+
+// The amp models a path may name, the longer names of one before the shorter ("5150 iii" before "5150"), models before
+// makers' lines. A * stands for more letters and digits ("jcm*" in "jcm800"); a space also for a hyphen or nothing
+// ("ac 30": "AC30", "ac-30"), and before the end of a name with a *, too ("JCM 800").
+constexpr const char* kAmpModels[] = {
+    "5150 iii", "5153", "5150 ii", "5150", "6505*", "6534", "invective", "jsx",
+    "dual rec*", "triple rec*", "rectifier", "recto", "mark iv", "mark v", "mark iic*", "mark 2c*", "mark iii", "triple crown",
+    "badlander", "road king", "powerball", "savage", "invader", "fireball", "vh 4", "herbert", "hagen", "d moll",
+    "slo 100", "slo", "uberschall", "ecstasy", "shiva", "be 100", "dirty shirley", "hbe", "satan", "rm100",
+    "dr 103", "dr 504", "overdrive special", "ods*", "steel string singer", "twin reverb", "deluxe reverb", "super reverb", "bassman",
+    "princeton", "vibrolux", "blues junior", "hot rod deville", "hot rod deluxe", "champ", "5e3", "bandmaster",
+    "ironheart", "lionheart", "vh100", "gh100", "svt*", "b 15", "portaflex", "v4b", "800rb", "400rb",
+    "ac 30*", "ac 15*", "ac 10*", "jc 120", "jc 40", "jazz chorus", "jcm *", "jvm *", "jmp *", "jtm *", "dsl *", "plexi",
+    "silver jubilee", "2555*", "1959*", "1987x", "super lead", "rockerverb", "thunderverb", "tiny terror", "dual terror",
+    "or 50", "or 120", "or 15", "th 30", "ad 30", "ht 5*", "artisan",
+};
+
+// `model` (above) in `text`, as it's written there but for spaces and hyphens ("JCM-800" -> "jcm800"); "" if it isn't
+std::string modelIn(const std::string& text, std::string_view model)
+{
+    const auto alnum = [&](size_t i) { return i < text.size() && (isAlpha(text[i]) || isDigit(text[i])); };
+    for (size_t start = 0; start < text.size(); ++start)
+    {
+        if (!alnum(start) || (start > 0 && alnum(start - 1)))
+            continue;
+        std::string found;
+        size_t at = start;
+        bool all = true;
+        for (const char c : model)
+        {
+            if (c == '*')
+                while (alnum(at))
+                    found += text[at++];
+            else if (c == ' ')
+                at += at < text.size() && (text[at] == ' ' || text[at] == '-') ? 1 : 0;
+            else if (at < text.size() && text[at] == c)
+                found += text[at++];
+            else
+            {
+                all = false;
+                break;
+            }
+        }
+        if (all && !alnum(at))
+            return found;
+    }
+    return {};
+}
+
+// What a word of a file's name says about the sound: which channel or setting it is, not which amp
+bool isChannelWord(std::string_view word)
+{
+    constexpr std::string_view words[] = {
+        "green", "red", "amber", "orange", "yellow", "blue", "purple", "violet", "pink", "white",
+        "clean", "cln", "crunch", "crnch", "rhythm", "lead", "drive", "driven", "overdrive", "od", "dist", "distortion", "dirty", "dirt",
+        "edge", "breakup", "pushed", "boost", "boosted", "solo", "hot", "heavy", "metal", "djent", "chug", "tight", "modern", "vintage",
+        "raw", "high", "hi", "low", "lo", "mid", "gain", "higain", "highgain", "hg", "warm", "bright", "dark", "jazz", "blues", "rock",
+        "channel", "chan", "ch", "input", "vol", "volume", "bass", "treble", "presence", "master", "on", "off", "max", "min", "full",
+        "nam", "amp", "amps", "models", "captures", "profiles", "downloads", "desktop", "documents", "di", "standard", "lite", "feather", "nano", "esr", "v", "ver", "version", "final", "new", "take", "a", "b", "c", "the",
+    };
+    if (std::find(std::begin(words), std::end(words), word) != std::end(words))
+        return true;
+    // numbers and settings: "2", "g7", "ch1", "gain10", "v2", "b5"
+    size_t letters = 0;
+    while (letters < word.size() && isAlpha(word[letters]))
+        ++letters;
+    return letters < word.size() && word.size() - letters <= 2
+        && std::all_of(word.begin() + static_cast<std::ptrdiff_t>(letters), word.end(), isDigit)
+        && (letters <= 1 || std::find(std::begin(words), std::end(words), word.substr(0, letters)) != std::end(words));
 }
 
 } // namespace
 
-unsigned ampImageStyle(std::string_view id)
+std::string ampKeyOf(std::string_view path, std::string_view hash)
 {
-    for (const AmpImageStyle& entry : kAmpImageStyles)
-        if (id == entry.id)
-            return entry.style;
-    return 0;
+    const std::vector<std::string> parts = nameParts(path, 3);
+    for (const std::string& part : parts)
+        for (const char* model : kAmpModels)
+            if (std::string found = modelIn(part, model); !found.empty())
+                return found;
+    for (size_t i = 0; i < parts.size() && i < 2; ++i)
+    {
+        std::string key;
+        for (size_t at = 0; at < parts[i].size();)
+        {
+            const auto in = [&](size_t k) {
+                const char c = parts[i][k];
+                return isAlpha(c) || isDigit(c) || static_cast<unsigned char>(c) >= 0x80;
+            };
+            size_t end = at;
+            while (end < parts[i].size() && in(end))
+                ++end;
+            const std::string_view word = std::string_view(parts[i]).substr(at, end - at);
+            if (!word.empty() && !isChannelWord(word))
+                key += (key.empty() ? "" : " ") + std::string(word);
+            at = end + 1;
+        }
+        if (!key.empty())
+            return key;
+    }
+    return std::string(hash);
 }
 
-unsigned ampStyleInName(std::string_view name)
-{
-    const std::string text = lowerAscii(name);
-    const auto any = [&text](std::initializer_list<std::string_view> words, bool prefix = false) {
-        for (const std::string_view word : words)
-            if (hasWord(text, word, prefix))
-                return true;
-        return false;
-    };
-    // what the name says about the sound wins over the amp it names: a "Clean" channel of a metal amp is clean, a
-    // "Crunch" setting of a Plexi is crunch
-    if (any({ "jazz", "warm", "mellow", "smooth" }))
-        return kAmpJazz;
-    if (any({ "clean", "cln", "glass", "glassy", "sparkle", "chime", "pristine", "acoustic" }))
-        return kAmpClean;
-    if (any({ "djent", "brutal", "doom", "sludge", "grind", "death", "thall", "extreme", "insane", "evil", "chug",
-              "fuzz" }))
-        return kAmpExtreme;
-    if (any({ "heavy", "lead", "high gain", "highgain", "hi gain", "higain", "hg", "shred", "thrash", "dist",
-              "distortion", "hot" })
-        || any({ "metal" }, true))
-        return kAmpHighGain;
-    if (any({ "crunch", "crnch", "edge", "breakup", "break up", "blues", "bluesy", "drive", "overdrive", "od", "rock",
-              "classic" }))
-        return kAmpCrunch;
-    // then the amp it names
-    if (any({ "mesa", "rectifier", "recto", "5150", "6505", "uberschall", "fortin", "boogie" }))
-        return kAmpExtreme;
-    if (any({ "jcm", "plexi", "evh", "slo", "soldano", "friedman", "jvm" }, true))
-        return kAmpHighGain;
-    if (any({ "vox", "ac30", "ac15", "marshall", "dumble", "orange" }))
-        return kAmpCrunch;
-    if (any({ "jc", "jc120" }))
-        return kAmpJazz;
-    if (any({ "twin", "deluxe", "fender", "princeton", "bassman" }))
-        return kAmpClean;
-    // a gain number: a fuzzy guess at the rest
-    if (const double gain = gainInName(text); gain >= 0.0)
-        return gain < 3.0 ? kAmpClean : gain < 6.0 ? kAmpCrunch : gain < 9.0 ? kAmpHighGain : kAmpExtreme;
-    return 0;
-}
+namespace {
 
-std::string defaultAmpImage(std::string_view key, std::string_view fileName, const std::vector<std::string>& ids,
-                            std::string_view maker, MakerOf makerOf)
+// The amp of a key among one kind of image: the same number for every kind, as long as they have as many
+std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids, std::string_view kind)
 {
-    // the heads only (the half stacks are in the same folder), in their numbers' order, so the pick doesn't depend
-    // on the order the ids come in; the rendered heads (owner, 2026-12-08: real gear)
-    std::vector<std::string> sorted = imagesOf(ids, { "darksun", "head" });
+    const std::vector<std::string> sorted = imagesOfKind(ids, kind);
     if (sorted.empty())
         return {};
     if (key.empty())
         return sorted.front();
-    // the maker the path names first, if it has heads (owner, 2026-12-10): a Marshall's clean channel shows a
-    // Monarch, a clean-looking one if it has one
-    if (std::vector<std::string> own = ofMaker(sorted, maker, makerOf); !own.empty())
-        sorted = std::move(own);
-    std::vector<std::string> pool;
-    if (const unsigned style = ampStyleInName(fileName); style != 0)
-        for (const std::string& id : sorted)
-            if (ampImageStyle(id) & style)
-                pool.push_back(id);
-    if (pool.empty())
-        pool = sorted;
     Dice dice(key);
-    return pool[static_cast<size_t>(dice.below(static_cast<int>(pool.size())))];
+    return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
+}
+
+} // namespace
+
+std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids)
+{
+    return ampOfKind(ampKey, ids, "lhead");
 }
 
 bool comboInName(std::string_view name)
@@ -368,153 +323,52 @@ bool comboInName(std::string_view name)
     return false;
 }
 
-std::string defaultStackImage(std::string_view key, const std::vector<std::string>& ids, std::string_view fileName,
-                              std::string_view maker, MakerOf makerOf)
+std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName)
 {
-    // the rendered ones (owner, 2026-12-09): a combo for a name saying it's one, else a half stack
-    const std::vector<std::string> combos = imagesOf(ids, { "dscombo", "combo" });
-    const std::vector<std::string> stacks = imagesOf(ids, { "dsstack", "hstack" });
-    const bool combo = comboInName(fileName);
-    // the maker the path names, if it has any (owner, 2026-12-10): its combo or half stack as the name says, else the
-    // other (a Vox is a combo, a Fender mostly one)
-    const std::vector<std::string> ownCombos = ofMaker(combos, maker, makerOf);
-    const std::vector<std::string> ownStacks = ofMaker(stacks, maker, makerOf);
-    std::vector<std::string> sorted = combo ? (ownCombos.empty() ? ownStacks : ownCombos)
-                                            : (ownStacks.empty() ? ownCombos : ownStacks);
-    if (sorted.empty())
-        sorted = combo && !combos.empty() ? combos : stacks;
-    if (sorted.empty())
-        return {};
-    if (key.empty())
-        return sorted.front();
-    Dice dice(key);
-    return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
+    std::string id = comboInName(fileName) ? ampOfKind(ampKey, ids, "lcombo") : std::string();
+    return id.empty() ? ampOfKind(ampKey, ids, "lstack") : id;
 }
 
-namespace {
-
-// The real brands and models a NAM model's or IR's path may name, and our maker after each (tools/blender/gear_amps.py
-// and gear_pedals.py, MAKERS: their comments say which real maker each is after). In order: what's tried first wins
-// within one part of the path, so the models come before the makers (a "Boss HM-2" is a Hellion, the chainsaw pedal's,
-// "EVH 5150 III" a Rift before "5150" makes it a Talon) and the words that mean other things too come last. A word
-// with a * may go on ("jcm" in "jcm800", "mesa" in "mesaboogie"); the others are whole words, letters and digits
-// alike ("rat" isn't "ratio", "b15" isn't "b150").
-// Matched case-blind on the name with '_' and '.' read as spaces.
-struct MakerWord {
-    const char* word;
-    const char* maker;
-};
-constexpr MakerWord kMakerWords[] = {
-    // pedals named for the model
-    { "microtubes", "Abyssal" }, { "b7k", "Abyssal" }, { "b3k", "Abyssal" }, { "alpha omega", "Abyssal" },
-    { "vintage ultra", "Abyssal" },
-    { "guvnor", "Monarch" }, { "guv'nor", "Monarch" }, { "shredmaster", "Monarch" }, { "bluesbreaker", "Monarch" },
-    { "grid slammer", "Ironclad" }, { "throttle box", "Ironclad" },
-    // amps named for the model
-    { "5150iii", "Rift" }, { "5150 iii", "Rift" }, { "5153", "Rift" }, { "stealth", "Rift" },
-    { "5150*", "Talon" }, { "6505*", "Talon" }, { "6534", "Talon" }, { "invective", "Talon" }, { "jsx", "Talon" },
-    { "xxx", "Talon" },
-    { "rectifier", "Ironclad" }, { "recto*", "Ironclad" }, { "dual rec", "Ironclad" }, { "triple rec", "Ironclad" },
-    { "mark iv", "Ironclad" }, { "mark v", "Ironclad" }, { "mark iic*", "Ironclad" }, { "mark 2c*", "Ironclad" },
-    { "mark iii", "Ironclad" }, { "triple crown", "Ironclad" }, { "badlander", "Ironclad" }, { "road king", "Ironclad" },
-    { "powerball", "Stahl" }, { "savage", "Stahl" }, { "invader", "Stahl" }, { "fireball", "Stahl" },
-    { "vh4", "Falke" }, { "vh-4", "Falke" }, { "herbert", "Falke" }, { "hagen", "Falke" }, { "d-moll", "Falke" },
-    { "slo", "Aurum" }, { "slo100", "Aurum" }, { "slo-100", "Aurum" }, { "slo 100", "Aurum" }, { "astroverb", "Aurum" },
-    { "uberschall", "Wolfram" }, { "ecstasy", "Wolfram" }, { "shiva", "Wolfram" },
-    { "be100", "Harlan" }, { "be-100", "Harlan" }, { "be 100", "Harlan" }, { "dirty shirley", "Harlan" },
-    { "hbe", "Harlan" }, { "be-od", "Harlan" },
-    { "satan", "Rampart" }, { "warhead", "Rampart" }, { "rm100", "Rampart" },
-    { "dr103", "Hawkmoor" }, { "dr-103", "Hawkmoor" }, { "dr504", "Hawkmoor" }, { "dr-504", "Hawkmoor" },
-    { "overdrive special", "Oberon" }, { "ods", "Oberon" }, { "ods100", "Oberon" }, { "ods-100", "Oberon" }, { "steel string singer", "Oberon" },
-    { "zendrive", "Oberon" },
-    { "twin reverb", "Ventura" }, { "deluxe reverb", "Ventura" }, { "super reverb", "Ventura" }, { "bassman", "Ventura" },
-    { "princeton", "Ventura" }, { "vibrolux", "Ventura" }, { "blues junior", "Ventura" }, { "hot rod deville", "Ventura" },
-    { "hot rod deluxe", "Ventura" }, { "champ", "Ventura" }, { "tweed", "Ventura" }, { "5e3", "Ventura" },
-    { "blackface", "Ventura" }, { "silverface", "Ventura" }, { "bandmaster", "Ventura" },
-    { "ironheart", "Halvern" }, { "lionheart", "Halvern" }, { "vh100", "Halvern" }, { "gh100", "Halvern" },
-    { "aor", "Halvern" },
-    { "svt*", "Bastion" }, { "b-15", "Bastion" }, { "b15", "Bastion" }, { "portaflex", "Bastion" }, { "v4b", "Bastion" },
-    { "800rb", "Galleon" }, { "400rb", "Galleon" },
-    { "ac30*", "Lyra" }, { "ac 30", "Lyra" }, { "ac-30", "Lyra" }, { "ac15*", "Lyra" }, { "ac 15", "Lyra" },
-    { "ac-15", "Lyra" }, { "ac10", "Lyra" }, { "top boost", "Lyra" }, { "night train", "Lyra" },
-    { "jc120", "Sora" }, { "jc-120", "Sora" }, { "jc 120", "Sora" }, { "jc40", "Sora" }, { "jazz chorus", "Sora" },
-    { "jcm*", "Monarch" }, { "jvm*", "Monarch" }, { "jmp*", "Monarch" }, { "jtm*", "Monarch" }, { "plexi", "Monarch" },
-    { "dsl*", "Monarch" }, { "silver jubilee", "Monarch" }, { "2555*", "Monarch" }, { "1959slp", "Monarch" }, { "1959 slp", "Monarch" }, { "1959hw", "Monarch" },
-    { "1987x", "Monarch" }, { "super lead", "Monarch" }, { "superlead", "Monarch" },
-    { "rockerverb", "Saffron" }, { "thunderverb", "Saffron" }, { "tiny terror", "Saffron" },
-    { "dual terror", "Saffron" }, { "or50", "Saffron" }, { "or120", "Saffron" }, { "or15", "Saffron" },
-    { "th30", "Saffron" }, { "ad30", "Saffron" },
-    { "ht-5*", "Darksun" }, { "ht5*", "Darksun" }, { "series one", "Darksun" }, { "artisan", "Darksun" },
-    // the makers
-    { "marshall", "Monarch" }, { "orange", "Saffron" }, { "peavey", "Talon" }, { "evh", "Rift" },
-    { "mesa*", "Ironclad" }, { "boogie", "Ironclad" }, { "engl", "Stahl" }, { "diezel", "Falke" },
-    { "soldano", "Aurum" }, { "bogner", "Wolfram" }, { "friedman", "Harlan" }, { "randall", "Rampart" },
-    { "hiwatt", "Hawkmoor" }, { "dumble", "Oberon" }, { "two-rock", "Granite" }, { "two rock", "Granite" },
-    { "tworock", "Granite" }, { "fender", "Ventura" }, { "laney", "Halvern" }, { "ampeg", "Bastion" },
-    { "gallien", "Galleon" }, { "gallien-krueger", "Galleon" }, { "vox", "Lyra" }, { "roland", "Sora" },
-    { "darkglass", "Abyssal" }, { "blackstar", "Darksun" },
-    // last: short or everyday words
-    { "twin", "Ventura" }, { "deluxe", "Ventura" }, { "gk", "Galleon" },
-};
-
-bool isAlnum(char c) { return isAlpha(c) || isDigit(c); }
-
-// Whether `word` is in `text` (lowercase) with no letter or digit right before it, nor after it unless `prefix`
-bool hasTerm(const std::string& text, std::string_view word, bool prefix)
+unsigned ampChannelColour(std::string_view path)
 {
-    for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1))
+    constexpr unsigned green = 0x30e060, amber = 0xff9c1c, red = 0xff2418;
+    const std::vector<std::string> parts = nameParts(path, 1);
+    // the colour it names, in the file's name first
+    for (const std::string& part : parts)
     {
-        const size_t end = at + word.size();
-        if ((at == 0 || !isAlnum(text[at - 1])) && (prefix || end >= text.size() || !isAlnum(text[end])))
-            return true;
+        const auto has = [&part](std::string_view word) { return hasWord(part, word); };
+        if (has("green"))
+            return green;
+        if (has("red"))
+            return red;
+        if (has("amber") || has("orange channel") || has("orange ch")) // "Orange" alone is a maker
+            return amber;
+        if (has("blue") && !has("alnico") && !has("celestion")) // the speaker
+            return 0x3a86ff;
+        if (has("yellow"))
+            return 0xffd21e;
+        if (has("purple") || has("violet"))
+            return 0x9a4dff;
+        if (has("pink"))
+            return 0xff5ab0;
+        if (has("white"))
+            return 0xf2f5ff;
     }
-    return false;
-}
-
-// The part of a path after its last '/' or '\\' (or '!', inside a zip), and where that separator is (0 if none)
-std::string_view lastPart(std::string_view path, size_t& start)
-{
-    size_t at = path.find_last_of("/\\!");
-    start = at == std::string_view::npos ? 0 : at;
-    return at == std::string_view::npos ? path : path.substr(at + 1);
-}
-
-} // namespace
-
-std::string_view makerInPath(std::string_view path)
-{
-    // the file name (without its extension), then up to three folders, nearest first; not the home folder's own
-    // name or above it (a user called "rat"), which the UI leaves out (shortenHomePath())
-    std::string_view rest = path;
-    for (int part = 0; part < 4 && !rest.empty(); ++part)
+    // else what it says of the sound: a heavy amp's clean channel is a clean one
+    for (const std::string& part : parts)
     {
-        size_t start = 0;
-        std::string_view name = lastPart(rest, start);
-        rest = rest.substr(0, start);
-        if (part == 0)
-            if (const size_t dot = name.find_last_of('.'); dot != std::string_view::npos && dot > 0)
-                name = name.substr(0, dot);
-        if (name == "~" || name.empty())
-        {
-            if (name == "~")
-                break;
-            continue;
-        }
-        std::string text = lowerAscii(name);
-        for (char& c : text)
-            if (c == '_' || c == '.')
-                c = ' ';
-        for (const MakerWord& entry : kMakerWords)
-        {
-            std::string_view word = entry.word;
-            const bool prefix = !word.empty() && word.back() == '*';
-            if (prefix)
-                word.remove_suffix(1);
-            if (hasTerm(text, word, prefix))
-                return entry.maker;
-        }
+        const auto any = [&part](std::initializer_list<std::string_view> words) {
+            return std::any_of(words.begin(), words.end(), [&part](std::string_view word) { return hasWord(part, word); });
+        };
+        if (any({ "clean", "cln", "jazz", "glassy", "chime", "sparkle", "pristine" }))
+            return green;
+        if (any({ "lead", "high gain", "highgain", "hi gain", "higain", "hg", "heavy", "djent", "metal", "shred", "thrash",
+                  "death", "doom", "sludge", "brutal", "chug", "solo", "distortion", "dist" }))
+            return red;
+        if (any({ "crunch", "crnch", "rhythm", "edge", "breakup", "break up", "drive", "overdrive", "od", "dirty" }))
+            return amber;
     }
-    return {};
+    return green;
 }
 
 } // namespace lunarrig

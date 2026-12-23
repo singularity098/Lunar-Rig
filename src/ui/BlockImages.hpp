@@ -17,28 +17,29 @@ struct BuiltinImage
 // The built-in images (WebP bytes, decodeWebp()), each { nullptr, 0 } for an unknown id, with their small copies for
 // the tiles and lists; generated at build time by cmake/EmbedBlockImages.cmake.
 
-// The built-in speaker cabinet images, which IR blocks show (FileLooks.hpp, defaultCabImage()), by image id: "<size>-<n>",
-// e.g. "4x12-3". CabImages.cpp is generated from resources/cabs/ (tools/blender/gear_lineup.py).
+// The built-in speaker cabinet images, which IR blocks show (FileLooks.hpp, defaultCabImage()), by image id: "l<size>-<n>",
+// e.g. "l4x12-3". CabImages.cpp is generated from resources/cabs/ (tools/blender/gear_space.py).
 BuiltinImage builtinCabImage(const char* id);
 BuiltinImage builtinCabThumb(const char* id);
 const std::vector<std::string>& builtinCabIds();
 
 // The built-in generic pedal images, which NAM pedal captures and pedals without their own photo show (FileLooks.hpp,
 // defaultPedalImage()), by image id: "pedal-<n>". PedalImages.cpp is generated the same way, from resources/pedals/
-// (tools/prepare_pedal_images.py).
+// (tools/blender/decal_pedals.py).
 BuiltinImage builtinPedalImage(const char* id);
 BuiltinImage builtinPedalThumb(const char* id);
 const std::vector<std::string>& builtinPedalIds();
 
-// The built-in amp head images, which NAM amp models show (FileLooks.hpp, defaultAmpImage()), by image id: "amp-<n>".
-// AmpImages.cpp is generated the same way, from resources/amps/ (tools/prepare_amp_images.py).
+// The built-in amp images, which NAM amp models show (FileLooks.hpp, defaultAmpImage(), defaultStackImage()), by image id:
+// "lhead-<n>", "lcombo-<n>", "lstack-<n>". AmpImages.cpp is generated the same way, from resources/amps/
+// (tools/blender/gear_space.py).
 BuiltinImage builtinAmpImage(const char* id);
 BuiltinImage builtinAmpThumb(const char* id);
 const std::vector<std::string>& builtinAmpIds();
 
-// The rendered heads' moving parts (PedalFaces.hpp, AmpSprites), by name: "<id>-pointer", "<id>-on". AmpPartImages.cpp
-// is generated the same way, from resources/amps/parts/ (tools/blender/gear_lineup.py install); only the
-// pedals' "<id>-lights" have thumbnails.
+// What moves and lights on the rendered amps and pedals (PedalFaces.hpp, AmpSprites), by name: "<id>-pointer",
+// "<id>-glow", "<id>-lights"... AmpPartImages.cpp is generated the same way, from resources/amps/parts/
+// (tools/blender/gear_space.py, decal_pedals.py); only the "<id>-lights" have thumbnails.
 BuiltinImage builtinAmpPartImage(const char* name);
 BuiltinImage builtinAmpPartThumb(const char* name);
 const std::vector<std::string>& builtinAmpPartIds();

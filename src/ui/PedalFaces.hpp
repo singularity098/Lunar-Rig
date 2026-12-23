@@ -74,36 +74,38 @@ const std::vector<FaceParams>& allFaceParams();
 const PedalFace* genericPedalFace(const char* id);
 const std::vector<PedalFace>& renderedPedalFaces();
 
-// The rendered amps' faces (resources/amps/), by image id: five knobs turning the NAM block's Input, Bass, Middle,
-// Treble and Output, and the power switch, which turns the block on or off. No LEDs: their knobs and lamp are part of
-// the render (AmpSprites). The Darksun heads, combos and half stacks ("darksun-<n>", "dscombo-<n>", "dsstack-<n>";
-// tools/blender/gear_lineup.py; owner, 2026-12-08, 2026-12-22), and the other makers' ("head-<n>", "combo-<n>",
-// "hstack-<n>").
-// nullptr for an unknown id.
+// The amps' faces (resources/amps/, tools/blender/gear_space.py; owner, 2026-12-23), by image id ("lhead-<n>",
+// "lcombo-<n>", "lstack-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
+// switch, which turns the block on or off. No LEDs: what lights is the render's (AmpSprites). nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
 const std::vector<PedalFace>& renderedAmpFaces();
 
-// What moves on a rendered head, rendered with it (resources/amps/parts/): its knobs' pointer, "<id>-pointer", drawn
-// turned over each knob (the head image has the knobs without their pointers), a square `pointerHalf` (a fraction of
-// the image's width) each side of the knob's centre (the first knob's; others by their
-// radius to its); and "<id>-on", the lamp lit and the switches on, laid over
-// (onX, onY, onW, onH) of the image (fractions of its width and height) while the block is on. The rendered combos and
-// half stacks ("dscombo-<n>", "dsstack-<n>") have the same. A rendered pedal ("apedal-<n>", "pedal-<n>") also has where the UI
-// prints the block's name (nameX, nameY, nameW, nameH, fractions of the image; nameH is the text's height) and the
-// colour it, and its knobs' names, are printed in (0xRRGGBB); nameH is 0 on the rest, which have their names printed.
+// What moves and lights on a rendered amp or pedal, rendered with it (resources/amps/parts/):
+// - "<id>-pointer", its knobs' pointer, drawn turned over each knob (the image has the knobs without them): a square
+//   `pointerHalf` (a fraction of the image's width) each side of the first knob's centre (others by their radius to its); 0 on
+//   the combos with their controls on top, facing up, where which way they point can't be seen;
+// - "<id>-glow", the light its LED gives, in white, added over (onX, onY, onW, onH) (fractions of the image) while the
+//   block is on, tinted: a pedal's in `led`, an amp's in the colour of the channel its file names (ampChannelColour());
+// - "<id>-lights", what else lights with it, added over the whole image: a pedal's (its glyph and its pointers' glow; a
+//   treadle without knobs has none) in white, tinted with `led`, an amp's in its own colours.
+// A pedal also has where the UI prints the block's name (nameX, nameY, nameW, nameH, fractions of the image; nameH is
+// the text's height) and the colour it, and its knobs' names, are printed in (0xRRGGBB); an amp's names are on it, and
+// its nameH is 0.
 struct AmpSprites {
     const char* id;
     float pointerHalf;
     float onX, onY, onW, onH;
     float nameX = 0.0f, nameY = 0.0f, nameW = 0.0f, nameH = 0.0f;
     unsigned ink = 0;
-    // A rendered pedal: its power LED's colour (0xRRGGBB; 0 on the rest). Its "<id>-glow" part, the light its LED
-    // gives when lit, in white, is added over (onX, onY, onW, onH) tinted with this colour, and its "<id>-lights" part
-    // (its glyph and its pointers' glow; a treadle without knobs has none) over the whole image.
-    unsigned led = 0;
-    // Dots round each knob, lit up to its value in the LED's colour (owner, 2026-12-22: every knob's): the radius
-    // they sit at round the first knob (others by their radius to its), a fraction of the image's width; 0 for none.
+    unsigned led = 0; // the LED's colour (0xRRGGBB); an amp's, for a file that names no channel
+    // Dots round each knob, lit up to its value (owner, 2026-12-22: every knob's) in the LED's colour, an amp's in
+    // `accent`: the radius they sit at round the first knob (others by their radius to its), a fraction of the image's
+    // width; 0 for none.
     float dots = 0.0f;
+    unsigned accent = 0; // an amp: the colour it lights in; 0 on a pedal
+    // The Umbra's volume knob is a moon, and its pointer a meteor striking it: "<id>-meteor", light added over it, turned,
+    // this half its square's side (a fraction of the image's width); 0 on the rest
+    float meteorHalf = 0.0f;
 };
 
 // A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them
@@ -116,9 +118,5 @@ bool isTypePedalImage(const char* id);
 // The pedal (resources/pedals/, "apedal-<n>"; tools/blender/decal_pedals.py; owner, 2026-12-22) a block type
 // shows, or nullptr for a type without one
 const char* alienTypePedal(const char* typeId);
-
-// The maker of a rendered head, combo, cabinet or half stack ("Monarch", "Darksun"), or nullptr for an image without
-// one (the photos, the pedals); the Amp and Cab Image dialogs group by it
-const char* gearMaker(const char* id);
 
 } // namespace lunarrig
