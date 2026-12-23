@@ -328,7 +328,12 @@ The file browser opens in the host's working directory. Final checks happen in R
   have literally outer space stuff on it... just to look like space technology"): an ordinary head whose whole front is one
   material or piece of hardware (etched meteorite, solar cells, honeycomb, connectors, vents), its light a trace, never a
   picture. White, orange and British-looking (gold panel, piping, a script name) ones are welcome: `skin`, `panel`, `piping`
-  in `AMPS`, `dress()`. `gear_space.py render OUTDIR --drafts` renders the drafts' heads.
+  in `AMPS`, `dress()`. `gear_space.py render OUTDIR --drafts` renders the drafts, every kind.
+- Combos and stacks of an amp match it (owner, 2026-12-23: "if the amp is white, the cabinet should be white too and have the
+  overall color of the grill match"): the head's covering, piping and corners, its cloth's tone (`FRONTS`; "silver", pale, is for an
+  all white amp). A combo has two 12s, or one (`solo`: a 1x12; owner: "we should have those too"), its front fitted to the space
+  by `fit()`: a new `front_*` must work in a combo's lower and narrower `plate` too. `FULL` lists the few amps with a full stack
+  (`lfull-<n>`, two 4x12s, F in its ID).
 - An amp image's ID (owner, 2026-12-23, "so that I can communicate which I'm referring to"): H, C or S for head, combo or half
   stack and the amp's number (`ampLabel()`: "H3"), in the corner of its tile in the Amp Image dialog and at the end of the
   details in Add Block's list. The owner names amps by it.

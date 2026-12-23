@@ -1036,3 +1036,8 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       like space technology." So: hardware and materials, black mostly, four white, two orange, two after British heads,
       and light kept to a trace. Also tried and dropped: crumpled foil (looked like camouflage), staggered tiles (a keyboard),
       single lit edges on facets (letters, a stock chart).
+    - The owner's picks (2026-12-23): all but the Umbilical (26), with Carbon (23) black instead of white, Lagrange (24) lit purple
+      instead of gold, Ignition's (27) panel black instead of cream, and Avionics' (16) last box a guidance computer's
+      figures and keys instead of three round sockets ("awkward"). Each then got a half stack in its own covering, piping and cloth,
+      and a combo: nine of the nineteen a 1x12 (`solo`), as there were none. Four have a full stack (`lfull-<n>`: 15, 17, 19, 27).
+      One combo an amp, 1x12 or 2x12, keeps an amp's number one amp in every kind. A front fits any box through `fit()`.
