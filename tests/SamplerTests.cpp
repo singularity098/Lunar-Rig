@@ -166,6 +166,23 @@ TEST_CASE("sampler plays the sample at the note, its length unchanged")
     CHECK(down.end - down.start == doctest::Approx(1.0).epsilon(0.05));
 }
 
+TEST_CASE("sampler's notes are in tune however far they are from the sample's pitch")
+{
+    // F4 and a bit: no note is at a tidy ratio of it, as an octave or a fifth is, where any grains join in phase
+    const TempWav wav(tone(352.6, 1.0, 44100.0), 44100);
+    for (const double midi : { 45.0, 48.0, 52.0, 55.0, 57.0, 60.0, 62.0, 64.0, 67.0, 70.0, 74.0 })
+    {
+        auto block = sampler(wav.file.string());
+        auto x = picked(midi, 0.3, 1.5);
+        testing::runBlock(*block, x, 128);
+        const size_t from = static_cast<size_t>((soundingSpan(x[0], 1e-3f).first + 0.2) * kRate);
+        const double hz = analyzeSample(x[0].data() + from, static_cast<size_t>(0.6 * kRate), kRate);
+        CAPTURE(midi);
+        CAPTURE(hz);
+        CHECK(std::abs(cents(hz, 440.0 * std::exp2((midi - 69.0) / 12.0))) < 6.0);
+    }
+}
+
 TEST_CASE("sampler: Tune corrects the found pitch, and without a sample it's silent")
 {
     const TempWav wav(tone(220.0, 1.0, 48000.0), 48000);

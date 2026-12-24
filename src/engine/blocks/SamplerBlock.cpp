@@ -176,6 +176,8 @@ private:
         bool grains = false;   // at another pitch than the sample's: two grains around pos, read at step
         double grainLength = 1.0; // in output samples
         std::array<double, 2> grainPhase {};
+        std::array<double, 2> grainShift {}; // where each reads, from pos, so that it joins the other one in phase
+        double period = 0.0;   // the sample's own, in its frames; 0 when it has no pitch
         double end = 0.0, fadeFrom = 0.0; // where it stops (Length), and where the fade to it starts
         float velocity = 0.0f;
         float time = 0.0f;     // seconds since it started
@@ -238,6 +240,9 @@ private:
             voice->grainLength = std::max(8.0, periods * fSampleRate / hz);
             // the second grain is at its middle (full weight, reading pos) at the start, so the attack is whole
             voice->grainPhase = { 0.0, 0.5 * voice->grainLength };
+            voice->period = sample->hz > 0.0 ? sample->sampleRate / sample->hz : 0.0;
+            voice->grainShift = {};
+            voice->grainShift[0] = joiningShift(sample->pcm, *voice, 0);
         }
         voice->end = static_cast<double>(sample->pcm.size() - 1) * fLength;
         // fade out over its last 30 ms (as heard) when Length cuts it short, and over 5 ms at its own end
@@ -247,6 +252,50 @@ private:
         voice->time = 0.0f;
         voice->fade = 1.0f;
         voice->fadeStep = 0.0f;
+    }
+
+    // Where a grain that's about to start should read, from where it would: within half a period of it, at the place
+    // that looks most like what the other grain is about to play. Reading a fixed distance apart, the two met at any
+    // phase, and a note came out up to half a semitone sharp or flat. A search a grain (about 60 a second)
+    static double joiningShift(const std::vector<float>& pcm, const Voice& v, size_t grain)
+    {
+        if (v.period < 4.0)
+            return 0.0;
+        constexpr int kPlaces = 64, kPoints = 48;
+        const double half = 0.5 * v.grainLength, drift = v.step - v.advance;
+        const size_t other = 1 - grain;
+        const double here = v.pos + (v.grainPhase[grain] - half) * drift;
+        const double there = v.pos + v.grainShift[other] + (v.grainPhase[other] - half) * drift;
+        const double spacing = 1.5 * v.period / kPoints;
+        std::array<float, kPoints> wanted {};
+        for (int k = 0; k < kPoints; ++k)
+            wanted[static_cast<size_t>(k)] = readAt(pcm, there + k * spacing);
+        std::array<float, kPlaces + 1> match {};
+        int best = 0;
+        for (int i = 0; i <= kPlaces; ++i)
+        {
+            const double from = here + (static_cast<double>(i) / kPlaces - 0.5) * v.period;
+            float dot = 0.0f, energy = 1e-9f;
+            for (int k = 0; k < kPoints; ++k)
+            {
+                const float x = readAt(pcm, from + k * spacing);
+                dot += x * wanted[static_cast<size_t>(k)];
+                energy += x * x;
+            }
+            match[static_cast<size_t>(i)] = dot / std::sqrt(energy);
+            if (match[static_cast<size_t>(i)] > match[static_cast<size_t>(best)])
+                best = i;
+        }
+        if (!(match[static_cast<size_t>(best)] > 0.0f))
+            return 0.0;
+        double place = best;
+        if (best > 0 && best < kPlaces)
+        {
+            const float a = match[static_cast<size_t>(best - 1)], b = match[static_cast<size_t>(best)], c = match[static_cast<size_t>(best + 1)];
+            if (const float curve = a - 2.0f * b + c; curve < 0.0f)
+                place += std::clamp(0.5f * (a - c) / curve, -0.5f, 0.5f);
+        }
+        return (place / kPlaces - 0.5) * v.period;
     }
 
     float renderVoice(Voice& v, const Note& note)
@@ -275,18 +324,16 @@ private:
             float sum = 0.0f, weight = 0.0f;
             const double half = 0.5 * v.grainLength;
             const auto frames = static_cast<double>(pcm.size());
-            for (double& phase : v.grainPhase)
+            for (size_t g = 0; g < v.grainPhase.size(); ++g)
             {
-                const double at = v.pos + (phase - half) * (v.step - v.advance);
+                const double phase = v.grainPhase[g];
+                const double at = v.pos + v.grainShift[g] + (phase - half) * (v.step - v.advance);
                 const auto s = static_cast<float>(std::sin(3.14159265358979 * phase / v.grainLength));
                 if (at >= 0.0 && at < frames)
                 {
                     sum += s * s * readAt(pcm, at);
                     weight += s * s;
                 }
-                phase += 1.0;
-                if (phase >= v.grainLength)
-                    phase -= v.grainLength;
             }
             y = weight > 1e-3f ? sum / std::max(weight, 0.5f) : 0.0f;
         }
@@ -297,6 +344,17 @@ private:
         if (v.fadeStep > 0.0f)
             v.fade -= v.fadeStep;
         v.pos += v.advance;
+        if (v.grains)
+        {
+            for (double& phase : v.grainPhase)
+                phase += 1.0;
+            for (size_t g = 0; g < v.grainPhase.size(); ++g)
+                if (v.grainPhase[g] >= v.grainLength)
+                {
+                    v.grainPhase[g] -= v.grainLength;
+                    v.grainShift[g] = joiningShift(pcm, v, g);
+                }
+        }
         return y * kLevel * v.velocity * env;
     }
 
