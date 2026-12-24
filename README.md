@@ -54,7 +54,7 @@ No GitHub account needed:
 | DI (bass) | Studio DI, Valve DI, Opto DI, Hi-Fi Preamp, Tube Preamp, British Preamp, Driver DI, Dual Drive, Modern Drive, Crossover Drive |
 | Distortion | Boost, Overdrive, Distortion, Fuzz, Gated Fuzz, Envelope Drive, Bitcrusher, Jawari |
 | Dynamics | Compressor, Diode Bridge, Console Comp, Opto Leveler, Opto Stomp, FET Limiter, Squash Comp, Noise Gate, Hum Eliminator, Volume, Auto Swell, Kill Switch |
-| EQ | Graphic EQ, Parametric EQ, Acoustic Sim |
+| EQ | Graphic EQ, 10-Band EQ, 15-Band EQ, Parametric EQ, Single Coil, Acoustic Sim |
 | Modulation | Chorus (and vibrato), Flanger, Phaser, Barber Pole, Modulation Sweeper, Tremolo, Rotary, Doubler, Ring Mod, Warble, Slicer, Swarm, Chaos Mod |
 | Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
 | Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |

@@ -7,7 +7,8 @@
 
 namespace lunarrig {
 
-// 7-band graphic EQ (100 Hz to 6.4 kHz in octaves, like a GE-7) with an output level. No config.
+// 7-band graphic EQ (100 Hz to 6.4 kHz in octaves, like a GE-7) with an output level. The three graphic EQs' curves go
+// through their sliders: what a slider says is what its frequency gets, whatever the ones beside it do. No config.
 extern const BlockDescriptor kGraphicEqBlockDescriptor;
 
 constexpr int kGraphicEqBands = 7;

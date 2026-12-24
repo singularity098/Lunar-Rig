@@ -2139,14 +2139,19 @@ constexpr BlockHelp kBlockHelp[] = {
       "The kind of acoustic guitar: Dreadnought (big and deep), Jumbo (boomier still), Parlor (small, focused "
       "mids) or Classical (warm nylon strings)." },
     { "acoustic", "Pickup",
-      "The pickup you're playing through, so its colour can be undone: Single Coil, Humbucker, or Neutral (for "
-      "piezo or an already-flat signal)." },
-    { "acoustic", "Resonance", "How strongly the body resonates. Raise it for a bigger, boxier acoustic; lower it for a subtler effect." },
-    { "acoustic", "Top", "The strings' sparkle: the bright top end of an acoustic. Lower it if it sounds harsh." },
+      "The pickup you're playing through, so the treble it holds back can be given back: Single Coil, Humbucker, or "
+      "Neutral (for an already-flat signal)." },
+    { "acoustic", "Resonance",
+      "How much of the guitar's body you hear. 100% is a real one's; lower it towards bare, bright strings, or raise "
+      "it to make the low resonances boom." },
+    { "acoustic", "Top",
+      "The strings' sparkle, added or taken away. 0 dB is a real acoustic's; lower it if it sounds harsh or hissy." },
     { "acoustic", "Bass",
       "Adds or takes away low end, for a fuller, boomier acoustic or a tighter one that sits better in a band "
       "mix." },
-    { "acoustic", "Width", "Adds a little room around the guitar, spread across the stereo field. Only works in Stereo mode." },
+    { "acoustic", "Width",
+      "How wide the guitar sounds, as if a microphone stood on either side of it. In mono it adds up to the plain "
+      "sound. Only works in Stereo mode." },
     { "acoustic", "Mix", MIX_HELP("acoustic sound") },
     { "acoustic", "Level",
       "The output level. Use it to match the volume with the pedal switched on and off, or to drive the next "
@@ -2565,16 +2570,16 @@ constexpr TypeHelp kTypeHelp[] = {
       "ambient wash." },
     { "eq.graphic",
       "A 7-band graphic EQ, like the classic pedal: each slider boosts or cuts one range from 100 Hz (low end) to "
-      "6.4 kHz (presence and fizz). Use it before an amp model to shape what drives it, or after the cab to shape "
-      "your final tone. Level makes up for the change in volume." },
+      "6.4 kHz (presence and fizz), by exactly what it says, whatever the sliders beside it do. "
+      "Use it before an amp model to shape what drives it, or after the cab to shape your final tone. Level makes up for the change in volume." },
     { "eq.graphic10",
       "A 10-band graphic EQ covering the whole spectrum, from 31 Hz (sub lows) to 16 kHz (air), one octave per "
-      "slider. Shape your tone before an amp model, or after the cab for your final sound; on bass, the low bands "
-      "reach the deepest notes. Level makes up for the change in volume." },
+      "slider, each by exactly what it says. Shape your tone before an amp model, or after the cab for your final "
+      "sound; on bass, the low bands reach the deepest notes. Level makes up for the change in volume." },
     { "eq.graphic15",
       "A 15-band rack graphic EQ: 25 Hz to 16 kHz in narrower 2/3-octave bands, for precise shaping or for "
-      "notching out a boomy or harsh spot without touching its neighbours. Most at home at the end of the chain, "
-      "after the cab, to shape the final sound. Level makes up for the change in volume." },
+      "notching out a boomy or harsh spot without touching its neighbours; the curve goes through the sliders. "
+      "Most at home at the end of the chain, after the cab, to shape the final sound. Level makes up for the change in volume." },
     { "eq.parametric",
       "A precise studio EQ: low and high shelves, a sweepable mid band with adjustable width (Q), and low and high "
       "cuts. Use it after the cab to fix problems, like cutting a boomy low end, taming harsh highs or boosting "
@@ -2850,8 +2855,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "Modulation from chaos: a Lorenz attractor sweeps a filter, the volume and the pitch in smooth motion that "
       "never repeats, somewhere between an LFO and random. Put it after drive." },
     { "acoustic",
-      "Makes an electric guitar sound acoustic: it undoes the pickup's colour, adds the resonances of an acoustic "
-      "body and the strings' sparkle. Use it on a clean signal, with no amp after it (or a clean one)." },
+      "Makes an electric guitar sound like an acoustic in front of a microphone: it gives back the treble the pickup "
+      "holds back and puts the strings through a wooden body, with the resonances of a real one. Use it on a clean "
+      "signal, with no amp or cab after it." },
     { "strum",
       "Turns each note you pick into a strummed chord: the chord's notes come in one after another, like a hand "
       "sweeping across the strings, and fit the key with Diatonic. Play single notes; put it early in the chain, "
