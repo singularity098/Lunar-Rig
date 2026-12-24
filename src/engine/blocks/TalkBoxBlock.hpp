@@ -7,8 +7,10 @@
 
 namespace lunarrig {
 
-// Talk box: three formant filters shape the guitar into vowels; Position moves through the chosen vowel path. It
-// follows the Position knob (an expression pedal through MIDI learn), your picking (Envelope) or an LFO. No config.
+// Talk box: the guitar through a horn driver and a tube into a player's mouth (reworked 2026-12-24; owner: "sound more like a
+// real talk box, like a person is operating it"). Position moves through the chosen vowel path: it follows the Position knob
+// (an expression pedal through MIDI learn), your picking (Envelope), or the LFO, the default (owner), which speaks a syllable a
+// turn: Human is how much like a person.
 extern const BlockDescriptor kTalkBoxBlockDescriptor;
 
 enum TalkBoxParam {
@@ -20,8 +22,13 @@ enum TalkBoxParam {
     kTalkParamResonance,   // %
     kTalkParamMix,         // %
     kTalkParamLevel,       // dB
+    kTalkParamHuman,       // %, LFO (since 2026-12-24, like Drive: kTalkHumanKey)
+    kTalkParamDrive,       // %
     kTalkParamCount
 };
+
+// In the config of blocks that have Human and Drive (ChainMigration)
+inline constexpr const char* kTalkHumanKey = "human";
 
 struct Formants {
     float f1, f2, f3; // Hz

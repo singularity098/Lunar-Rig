@@ -196,6 +196,8 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/PianoBlock.cpp
   src/engine/blocks/StruckSynth.cpp
   src/engine/blocks/XylophoneBlock.cpp
+  src/engine/blocks/BanjoBlock.cpp
+  src/engine/blocks/OrganBlock.cpp
   src/engine/blocks/SamplerBlock.cpp
   src/engine/blocks/IrBlock.cpp
   src/engine/blocks/LooperBlock.cpp
@@ -292,7 +294,7 @@ function(lunar_rig_rebuild_on_removal list)
 endfunction()
 
 # Sounds embedded as byte arrays at build time: the Fart pedal's samples (tools/prepare_fart_samples.py), the Piano's
-# (tools/prepare_piano_samples.py), the Xylophone's (tools/prepare_xylophone_samples.py), and what the winds and strings
+# (tools/prepare_piano_samples.py), the Xylophone's and the Banjo's (tools/prepare_xylophone_samples.py, tools/prepare_struck_samples.py), and what the winds and strings
 # play from (tools/prepare_instruments.py)
 function(lunar_rig_embed_samples name folder ext function header)
   file(GLOB ${name}Files CONFIGURE_DEPENDS resources/${folder}/*.${ext})
@@ -311,19 +313,25 @@ lunar_rig_embed_samples(FartSamples farts wav builtinFartSample engine/blocks/Fa
 lunar_rig_embed_samples(InstrumentFiles instruments bin builtinInstrument engine/dsp/InstrumentFiles.hpp)
 lunar_rig_embed_samples(PianoSamples piano mp3 builtinPianoSample engine/dsp/InstrumentFiles.hpp)
 lunar_rig_embed_samples(XylophoneSamples xylophone mp3 builtinXylophoneSample engine/dsp/InstrumentFiles.hpp)
+lunar_rig_embed_samples(BanjoSamples banjo mp3 builtinBanjoSample engine/dsp/InstrumentFiles.hpp)
 
-# The built-in NAM models: resources/nam/ (made by tools/prepare_builtin_nams.py), embedded as byte arrays at build time
-file(GLOB LUNAR_RIG_NAMS CONFIGURE_DEPENDS resources/nam/*.nam)
-lunar_rig_rebuild_on_removal(LUNAR_RIG_NAMS)
-set(LUNAR_RIG_NAMS_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/BuiltinNams.cpp)
-add_custom_command(
-  OUTPUT ${LUNAR_RIG_NAMS_CPP}
-  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/nam -DOUT=${LUNAR_RIG_NAMS_CPP}
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedNams.cmake
-  DEPENDS ${LUNAR_RIG_NAMS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedNams.cmake
-  COMMENT "Embedding the built-in NAM models"
-  VERBATIM)
-target_sources(lunar-rig-engine PRIVATE ${LUNAR_RIG_NAMS_CPP})
+# The built-in library files (state/BuiltinNams.hpp), embedded as byte arrays at build time: the NAM models in resources/nam/
+# (made by tools/prepare_builtin_nams.py) and the Sampler's sounds in resources/sounds/ (tools/prepare_sampler_sounds.py)
+function(lunar_rig_embed_library name folder ext function)
+  file(GLOB ${name}Files CONFIGURE_DEPENDS resources/${folder}/*.${ext})
+  lunar_rig_rebuild_on_removal(${name}Files)
+  set(out ${CMAKE_CURRENT_BINARY_DIR}/generated/${name}.cpp)
+  add_custom_command(
+    OUTPUT ${out}
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/${folder} -DEXT=${ext} -DFUNCTION=${function}
+            -DOUT=${out} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedNams.cmake
+    DEPENDS ${${name}Files} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedNams.cmake
+    COMMENT "Embedding resources/${folder}"
+    VERBATIM)
+  target_sources(lunar-rig-engine PRIVATE ${out})
+endfunction()
+lunar_rig_embed_library(BuiltinNams nam nam builtinNams)
+lunar_rig_embed_library(BuiltinSounds sounds flac builtinSounds)
 
 set(LUNAR_RIG_WARNINGS $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall -Wextra -Wpedantic>)
 target_compile_options(lunar-rig-engine PRIVATE ${LUNAR_RIG_WARNINGS})

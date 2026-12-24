@@ -6,8 +6,6 @@
 #include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/StruckSynth.hpp"
 
-#include <cstdio>
-#include <mutex>
 
 namespace lunarrig {
 
@@ -28,27 +26,7 @@ constexpr StruckNote kPianoNotes[] = {
 };
 constexpr int kNotes = static_cast<int>(sizeof(kPianoNotes) / sizeof(kPianoNotes[0]));
 
-EmbeddedFile pianoFile(int note, int layer)
-{
-    char id[40];
-    std::snprintf(id, sizeof(id), "%03d-%d", kPianoNotes[note].midi, layer);
-    return builtinPianoSample(id);
-}
-
-// About 45 MB decoded, shared by every Piano there is, and let go with the last one. Non-RT.
-std::shared_ptr<const StruckSamples> pianoSamples()
-{
-    static std::mutex mutex;
-    static std::weak_ptr<const StruckSamples> shared;
-    const std::lock_guard<std::mutex> lock(mutex);
-    std::shared_ptr<const StruckSamples> samples = shared.lock();
-    if (!samples)
-    {
-        samples = std::make_shared<const StruckSamples>(kNotes, &pianoFile);
-        shared = samples;
-    }
-    return samples;
-}
+constexpr StruckSet kPianoSets[] = { { "", kPianoNotes, kNotes } };
 
 class PianoBlock : public StruckSynth {
 public:
@@ -83,7 +61,8 @@ public:
 protected:
     void prepareVoice() override
     {
-        fSamples = pianoSamples();
+        static std::weak_ptr<const StruckSamples> kept; // about 45 MB decoded
+        fSamples = StruckSamples::shared(kept, kPianoSets, 1, &builtinPianoSample);
         StruckSynth::prepareVoice();
     }
 };

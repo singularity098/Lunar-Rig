@@ -15,6 +15,7 @@ namespace lunarrig {
 //   a folder:                 "/home/me/Samples"
 //   the top of an archive:    "/home/me/Packs/Drums.xpn!/"
 //   a folder in an archive:   "/home/me/Packs/Drums.xpn!/Samples/Kicks"
+//   the sounds that come with the plugin: "builtin:/Sounds" (kBuiltinSounds, Library.hpp; owner, 2026-12-24)
 // A sample inside an archive is a library path ("Drums.xpn!/Samples/Kick.wav", Library.hpp), which the Sampler loads
 // as it is. Archives inside archives aren't opened.
 struct SampleBrowserItem {

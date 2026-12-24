@@ -131,22 +131,6 @@ enum DetuneParam {
     kDetuneParamCount
 };
 
-// Organ: the guitar turned into stacked organ pipes, with drawbar-like levels for the sub octave, the fundamental,
-// the octave, the twelfth and two octaves up; Attack swells each new note in like an organ key instead of a pick.
-extern const BlockDescriptor kOrganBlockDescriptor;
-
-enum OrganParam {
-    kOrganParamSub,     // %, an octave down
-    kOrganParamFund,    // %
-    kOrganParamOctave,  // %
-    kOrganParamTwelfth, // %, an octave and a fifth up
-    kOrganParamTwoOct,  // %
-    kOrganParamAttack,  // ms
-    kOrganParamTone,    // Hz, low-pass on the organ; off at the top of the range
-    kOrganParamDry,     // %
-    kOrganParamCount
-};
-
 // Arpeggiator: steps the held note or chord through a chord's intervals in a pattern, in time (tempo sync locks the
 // steps to the beat). Gate shortens each step for a staccato pattern; Glide slides between steps.
 extern const BlockDescriptor kArpeggiatorBlockDescriptor;

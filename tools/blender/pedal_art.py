@@ -645,6 +645,22 @@ def _(a):   # sound holes and strings
         a.dot(s * 5.5, 3.9, .6, B); a.dot(s * 2.9, -3.9, .6, B); hbar(a, 0, s * 3.4, s * 5.0, .35)
     for x in (-1.35, -.45, .45, 1.35): a.line([(x, -6.8), (x, 6.8)], .28, S)
 
+@art("banjo")
+def _(a):   # the head with its hooks, the strings over the bridge and up the neck
+    ringg(a, 0, -2.6, 4.4, .6, B); ringg(a, 0, -2.6, 3.4, .26, S)
+    for d in span(0, 330, 12): a.line([at(0, -2.6, 5.3, d + 15), at(0, -2.6, 5.7, d + 15)], .6, B)
+    for x in (-.96, -.32, .32, .96): a.line([(x, -4.6), (x * .8, 7.6)], .27, B)
+    a.solid(rect(-1.9, -4.7, 1.9, -4.0, .3), B, .3)
+    for y in (4.0, 5.3, 6.5): hbar(a, y, -1.6, 1.6, .3, S)
+
+@art("harmonica")
+def _(a):   # the holes, a row of them, and the breath through one
+    g = rect(-7.4, -2.5, 7.4, 2.5, 1.2); a.fill(g.difference(g.buffer(-.55)), B)
+    X = span(-5.4, 5.4, 7)
+    for i, x in enumerate(X): h = rect(x - .55, -1.05, x + .55, 1.05, .2); a.fill(h if i in (2, 3, 4) else h.difference(h.buffer(-.3)), B if i in (2, 3, 4) else S)
+    for x, top, c in ((X[3], 7.0, B), (X[2], 5.9, S), (X[4], 5.9, S)):
+        for s in (1, -1): a.line([(x + .5 * sin(y * 1.5) * (1 if s > 0 else -1), s * y) for y in span(3.5, top, 40)], .5, c)
+
 @art("piano")
 def _(a):   # keys
     X = span(-6, 6, 7)

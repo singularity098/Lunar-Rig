@@ -1734,10 +1734,10 @@ TEST_CASE("pitch blocks shift with the capo's shifter")
 
 TEST_CASE("the capo-shifter pitch blocks report no latency and hide the Window")
 {
-    // every block on the capo's shifter (the last five since 2026-12-20, decisions log 44)
+    // every block on the capo's shifter (the last ones since 2026-12-20, decisions log 44)
     for (const BlockDescriptor* type :
          { &kPitchShifterBlockDescriptor, &kWhammyBlockDescriptor, &kPolyOctaveBlockDescriptor,
-           &kDetuneBlockDescriptor, &kLaserWhammyBlockDescriptor, &kHarmonizerBlockDescriptor, &kOrganBlockDescriptor,
+           &kDetuneBlockDescriptor, &kLaserWhammyBlockDescriptor, &kHarmonizerBlockDescriptor,
            &kArpeggiatorBlockDescriptor, &kSustainerBlockDescriptor })
     {
         CAPTURE(type->typeId);

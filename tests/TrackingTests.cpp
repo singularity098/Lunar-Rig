@@ -7,6 +7,7 @@
 #include "GuitarSignals.hpp"
 #include "TestSupport.hpp"
 
+#include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/SynthBlock.hpp"
 #include "engine/dsp/NoteTracker.hpp"
 #include "engine/dsp/PickFilter.hpp"
@@ -544,6 +545,9 @@ TEST_CASE("pitch-following blocks: lookahead delays the dry signal by the latenc
             for (int p = 0; p < type->numParams; ++p)
                 block->setParam(p, type->params[static_cast<size_t>(p)].def);
             dryOnly(*type, *block);
+            if (std::string(type->typeId) == "organ") // no Mix: its drawbars, and Dry
+                for (int p = kOrganParamSub; p <= kOrganParamTwoOct; ++p)
+                    block->setParam(p, 0.0f);
 
             const guitar::Performance p = guitar::perform(guitar::singleNotes(), 1.0);
             std::vector<std::vector<float>> x = { p.signal, p.signal };
@@ -560,7 +564,7 @@ TEST_CASE("pitch-following blocks: lookahead delays the dry signal by the latenc
             CHECK(block->latency() == 0);
         }
     }
-    CHECK(count == 27); // (with the Sampler, 2026-12-09; the Poly Chip was removed on 2026-11-10)
+    CHECK(count == 30); // (with the Banjo, Harmonica and Organ, 2026-12-24)
 }
 
 TEST_CASE("with lookahead, a synth's notes start with the pick")

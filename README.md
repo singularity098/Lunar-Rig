@@ -59,7 +59,7 @@ No GitHub account needed:
 | Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
 | Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
 | Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Sustainer |
-| Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Trumpet, Saxophone (and flutes and clarinets), Violin (viola, cello), Piano, Xylophone, Fart, Sampler, MIDI Out |
+| Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Trumpet (and flugelhorn, French horn, trombones, tuba), Saxophone (and flutes and clarinets), Harmonica (chromatic, accordion), Violin (viola, cello), Banjo (mandolin, ukulele, harp, zither), Piano, Xylophone (marimba, vibraphone, glockenspiel, tubular bells, balafon), Fart, Sampler, MIDI Out |
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |
 
@@ -168,7 +168,8 @@ Lunar Rig is built on:
 - [NeuralAmpModelerCore](https://github.com/sdatkinson/NeuralAmpModelerCore) by Steven Atkinson (MIT), with [Eigen](https://eigen.tuxfamily.org/) and [nlohmann/json](https://github.com/nlohmann/json)
 - [DPF](https://github.com/DISTRHO/DPF), the DISTRHO Plugin Framework (ISC), with NanoVG
 - [FFTConvolver](https://github.com/HiFi-LoFi/FFTConvolver) (MIT), [miniz](https://github.com/richgel999/miniz) (MIT), [xxHash](https://github.com/Cyan4973/xxHash) (BSD-2), [libwebp](https://github.com/webmproject/libwebp) (BSD-3, decoding the built-in images) and [stb_image](https://github.com/nothings/stb) (public domain/MIT, decoding your own images), [dr_libs](https://github.com/mackron/dr_libs) (public domain/MIT-0: dr_wav, dr_flac, dr_mp3, reading the Sampler's samples) and [doctest](https://github.com/doctest/doctest) (MIT)
-- The Trumpet, the Violin and the Saxophone's flutes and clarinets are made from recordings in Versilian Studios' [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), and the saxophones, Piano and Xylophone from their [Versilian Community Sample Library](https://github.com/sgossner/VCSL) (both CC0; recorded by Sam Gossner and Simon Dalzell)
+- The Trumpet and the other brass, the Violin and the Saxophone's flutes and clarinets are made from recordings in Versilian Studios' [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE), and the saxophones, harmonicas, Piano, mallet instruments, harp and zither from their [Versilian Community Sample Library](https://github.com/sgossner/VCSL) (both CC0; recorded by Sam Gossner and Simon Dalzell); the banjo from [ganjo](https://github.com/sfzinstruments/ganjo), the ukulele and accordion from [FreePats](https://freepats.zenvoid.org) and the mandolin from a [freesound](https://freesound.org/s/255837/) scale by Taku19810729 (all CC0)
+- The Sampler's built-in sounds are CC0 recordings from freesound.org, listed in [resources/sounds](resources/sounds/README.md)
 - The [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License)
 - Tones from [TONE3000](https://www.tone3000.com), through its API; the TONE3000 logos in `resources/tone3000/` are TONE3000's trademarks, not covered by Lunar Rig's license
 

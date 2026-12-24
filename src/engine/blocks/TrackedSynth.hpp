@@ -35,6 +35,7 @@ public:
         fMaxFrames = maxFrames;
         fInput.prepare(sampleRate);
         fMix.prepare(sampleRate);
+        fDry.prepare(sampleRate);
         fReferenceRise = 1.0f - EnvelopeFollower::coef(sampleRate, 40.0);
         fReferenceFall = static_cast<float>(std::pow(10.0, -0.5 / 20.0 / sampleRate));
         updateAmp();
@@ -52,6 +53,7 @@ public:
         {
             fSnap = false;
             fMix.snap(fMix.target());
+            fDry.snap(fDry.target());
         }
         if (fInput.poly())
         {
@@ -165,6 +167,10 @@ protected:
 
     void setOctave(float choice) { fOctaveRatio = std::exp2(std::clamp(static_cast<int>(choice), 0, 4) - 2); }
     void setMix(float percent) { fMix.setTarget(percent / 100.0f); }
+    // The guitar besides the synth, whatever the mix (the Organ's Dry)
+    void setDry(float percent) { fDry.setTarget(percent / 100.0f); }
+    // The level of your hard picks lately (Note::reference), for finish()
+    float reference() const { return fReference; }
 
     void setAttack(float ms)
     {
@@ -251,15 +257,15 @@ private:
 
     void output(float* const* io, uint32_t numChannels, uint32_t i, float left, float right)
     {
-        const float mix = fMix.next();
+        const float mix = fMix.next(), dry = 1.0f - mix + fDry.next();
         if (numChannels == 1)
         {
-            io[0][i] = io[0][i] * (1.0f - mix) + 0.5f * (left + right) * mix;
+            io[0][i] = io[0][i] * dry + 0.5f * (left + right) * mix;
         }
         else
         {
-            io[0][i] = io[0][i] * (1.0f - mix) + left * mix;
-            io[1][i] = io[1][i] * (1.0f - mix) + right * mix;
+            io[0][i] = io[0][i] * dry + left * mix;
+            io[1][i] = io[1][i] * dry + right * mix;
         }
     }
 
@@ -446,7 +452,7 @@ private:
     TrackedInput fInput;
     double fTrackedHz = 0.0;
     double fSinceStart = 1e9; // Poly, Single: seconds since the last start
-    Smoother fMix;
+    Smoother fMix, fDry;
     double fOctaveRatio = 1.0;
     float fAttackMs = 5.0f, fReleaseMs = 30.0f, fGlideMs = 10.0f;
     double fTargetHz = 110.0, fHz = 110.0;

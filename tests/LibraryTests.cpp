@@ -346,7 +346,7 @@ TEST_CASE("the built-in NAM models are library files, under our own names")
     for (const std::string& name : shipped)
         CHECK(std::count_if(entries.begin(), entries.end(), [&](const LibraryEntry& e) { return e.name == name; }) == 1);
 
-    const std::vector<std::string> combos = { "lcombo-1", "lcombo-13", "lcombo-29", "lcombo-30" };
+    const std::vector<std::string> combos = { "lcombo-1", "lcombo-13", "lcombo-29", "lcombo-30", "ltwin-29" };
     for (const LibraryEntry& entry : entries)
     {
         CAPTURE(entry.name);
@@ -358,7 +358,7 @@ TEST_CASE("the built-in NAM models are library files, under our own names")
         CHECK(entry.hasLoudness);
         CHECK(namGear(entry.gearType, entry.path) == NamGear::AmpCab);
         // their amp, its lamp and its face in the channel's colour
-        CHECK(defaultStackImage(ampKeyOf(entry.path, entry.hash), combos, entry.name) == "lcombo-29");
+        CHECK(defaultStackImage(ampKeyOf(entry.path, entry.hash), combos, entry.name) == "ltwin-29"); // its 2x12 (owner, 2026-12-24)
         CHECK(ampChannelColour(entry.path) == (entry.name.find("Red") != std::string::npos ? 0xff2418u : 0x30e060u));
         CHECK(ampFaceColour({}, entry.path, 0x3fd0ff) == ampChannelColour(entry.path));
 

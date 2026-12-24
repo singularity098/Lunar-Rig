@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// The Trumpet, the Violin, the Saxophone, the Flute and the Clarinet (InstrumentBlocks.hpp): your notes played with what real players' notes are made of
-// (dsp/PerformedTone.hpp).
+// The Trumpet, the Violin, the Saxophone and the Harmonica, each with its family (InstrumentBlocks.hpp): your notes played with
+// what real players' notes are made of (dsp/PerformedTone.hpp).
 
 #include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/TrackedSynth.hpp"
@@ -232,39 +232,84 @@ private:
 // Trumpet
 
 constexpr const char* kMuteNames[] = { "Open", "Harmon", "Straight" };
-constexpr const char* kMuteIds[] = { "trumpet", "harmon", "straight" };
+
+// A knob's value for a type: its natural one where the knob is at its default, 0 and 100 the same for all
+float natural(float value, float def, float itsOwn)
+{
+    return value <= def ? itsOwn * value / def : itsOwn + (100.0f - itsOwn) * (value - def) / (100.0f - def);
+}
+
+struct Horn {
+    const char* name;
+    const char* tone;
+    const char* motion;
+    const char* muted[2];   // with a Harmon and a straight mute (a horn's player has a hand or a mute in the bell)
+    float out;              // the level
+    float speak;            // how many times longer than a trumpet's its notes take to speak
+    float lips, rate;       // its players' vibrato at the knob's default: cents, Hz
+    // what the knobs' defaults stand for (natural()), so a type sounds right as soon as it's picked, %
+    float bright, room;
+    int octave = 0;         // up from the note played, so that it's in its range on a guitar
+};
+
+// (the Trumpet first: blocks from before there was a Type have a 0 there)
+constexpr Horn kHorns[] = {
+    { "Trumpet", "trumpet", "trumpet", { "harmon", "straight" }, 0.065f, 1.0f, 12.8f, 5.2f, 60.0f, 25.0f },
+    { "Piccolo Trumpet", "piccolotrumpet", "trumpet", { "harmon", "straight" }, 0.055f, 0.8f, 10.0f, 5.6f, 60.0f, 30.0f, 1 },
+    { "Flugelhorn", "flugelhorn", "horn", { "harmon", "straight" }, 0.075f, 1.3f, 12.0f, 4.9f, 55.0f, 30.0f },
+    { "French Horn", "horn", "horn", { "hornmute", "hornmute" }, 0.075f, 1.7f, 4.0f, 4.6f, 58.0f, 45.0f },
+    { "Trombone", "trombone", "trombone", { "harmonlow", "straightlow" }, 0.07f, 1.3f, 14.0f, 5.0f, 60.0f, 25.0f, -1 },
+    { "Bass Trombone", "basstrombone", "trombone", { "harmonlow", "straightlow" }, 0.075f, 1.5f, 11.0f, 4.8f, 60.0f, 25.0f, -1 },
+    { "Tuba", "tuba", "tuba", { "straighttuba", "straighttuba" }, 0.07f, 1.8f, 5.0f, 4.6f, 60.0f, 25.0f, -1 },
+};
+constexpr int kHornCount = static_cast<int>(std::size(kHorns));
+constexpr const char* kHornNames[] = { "Trumpet", "Piccolo Trumpet", "Flugelhorn", "French Horn", "Trombone", "Bass Trombone", "Tuba" };
+static_assert(std::size(kHornNames) == std::size(kHorns));
+constexpr float kHornBright = 60.0f, kHornVibrato = 40.0f;
 
 class TrumpetBlock : public PerformedSynth {
 public:
     TrumpetBlock()
     {
         fRange = 13.0f;
-        fOut = 0.065f;
+        updateType();
     }
 
     void setParam(int index, float value) override
     {
         switch (index)
         {
-        case kTrumpetParamBright:  fBright = value / 100.0f; break;
+        case kTrumpetParamType:
+            fType = std::clamp(static_cast<int>(value), 0, kHornCount - 1);
+            updateType();
+            break;
+        case kTrumpetParamSection:
+            fSection = value >= 0.5f;
+            setPlayers(fSection ? kMaxPlayers : 1);
+            updateType();
+            break;
+        case kTrumpetParamBright:
+        case kTrumpetParamVibrato:
+        case kTrumpetParamRoom:
+        case kTrumpetParamOctave:
+        case kTrumpetParamAttack:
+            fKnobs[static_cast<size_t>(index)] = value;
+            updateKnobs();
+            break;
         case kTrumpetParamGrowl:   fGrowl = value / 100.0f; break;
         case kTrumpetParamScoop:   fScoop = value; break;
-        case kTrumpetParamVibrato: fVibrato = value / 100.0f; break;
         case kTrumpetParamMute:
             fMute = std::clamp(static_cast<int>(value), 0, 2);
-            updateMute();
+            updateType();
             break;
-        case kTrumpetParamAttack: fAttackMs = value; break;
         case kTrumpetParamRelease:
             fReleaseMs = value;
             setRelease(value);
             break;
-        case kTrumpetParamOctave: setOctave(value); break;
         case kTrumpetParamGlide:  fGlideMs = value; break;
         case kTrumpetParamMix:    setMix(value); break;
         case kTrumpetParamPickFilter: setPickFilter(value); break;
         case kTrumpetParamTrack:  setTrack(value); break;
-        case kTrumpetParamRoom:   setRoom(value); break;
         }
     }
 
@@ -272,44 +317,70 @@ protected:
     void prepareVoice() override
     {
         PerformedSynth::prepareVoice();
-        fPlayers[0].prepare(fSampleRate, 0.25f, true, 0x7a3u);
-        updateMute();
+        for (size_t p = 0; p < kMaxPlayers; ++p)
+            fPlayers[p].prepare(fSampleRate, 0.25f, true, 0x7a3u + 91u * static_cast<uint32_t>(p));
+        updateType();
     }
 
     void shape(const Moment& now, PerformedTone::Controls& controls) override
     {
-        const auto dt = static_cast<float>(kBlock / fSampleRate);
-        // the lips' vibrato, from a quarter second into the note: more in the loudness and the tone than a string's
-        fVibratoPhase += 5.2f * dt * (1.0f + 0.06f * std::sin(kTwoPi * fWander));
+        const Horn& horn = kHorns[fType];
+        // (once a control update, though a section's players each ask)
+        const float dt = static_cast<float>(kBlock / fSampleRate) / static_cast<float>(players());
+        // the lips' vibrato (a trombone's is the slide's), from a quarter second into the note: more in the loudness and the
+        // tone than a string's
+        fVibratoPhase += horn.rate * dt * (1.0f + 0.06f * std::sin(kTwoPi * fWander));
         fVibratoPhase -= std::floor(fVibratoPhase);
         fWander += 0.31f * dt;
         fWander -= std::floor(fWander);
-        const float depth = fVibrato * std::clamp((now.since - 0.25f) / 0.35f, 0.0f, 1.0f);
+        const float depth = std::clamp((now.since - 0.25f) / 0.35f, 0.0f, 1.0f) / kHornVibrato * 100.0f * fVibrato;
         const float wave = depth * std::sin(kTwoPi * fVibratoPhase);
+        const float swell = 0.4f * wave * std::min(1.0f, horn.lips / 12.0f);
         // the growl: the throat's flutter over the lips', hardest at the start of a hard note
         fGrowlPhase += (25.0f + 3.0f * std::sin(kTwoPi * fWander)) * dt;
         fGrowlPhase -= std::floor(fGrowlPhase);
         const float growl = fGrowl * (0.15f + 0.85f * std::exp(-now.since / 0.18f)) * now.loudness;
         const float flutter = growl * (0.5f + 0.5f * std::sin(kTwoPi * fGrowlPhase));
 
-        const float cents = -fScoop * std::exp(-now.since / 0.04f) + 32.0f * wave - 12.0f * flutter;
+        const float cents = -fScoop * std::exp(-now.since / 0.04f) + horn.lips * wave - 12.0f * flutter;
         controls.hz *= std::exp2(cents / 1200.0f);
         // brass opens up as it speaks, and with how hard it's blown
         const float opening = now.envelope * now.envelope;
-        controls.dynamic = std::clamp(now.loudness * (0.35f + 0.65f * opening) + 0.9f * (fBright - 0.6f) + 0.10f * wave - 0.35f * flutter,
+        controls.dynamic = std::clamp(now.loudness * (0.35f + 0.65f * opening) + 0.9f * (fBright - 0.6f) + 0.10f * swell - 0.35f * flutter,
                                       0.0f, 1.15f);
-        controls.gain *= std::exp2(0.25f * wave - 1.1f * flutter);
+        controls.gain *= std::exp2(0.25f * swell - 1.1f * flutter);
         controls.noise = 1.0f + 5.0f * std::exp(-now.since / 0.012f) + 2.0f * growl; // the tongue
     }
 
 private:
-    void updateMute()
+    void updateType()
     {
-        fPlayers[0].setInstrument(&PerformanceData::builtin(kMuteIds[fMute]), &PerformanceData::builtin("trumpet"));
+        const Horn& horn = kHorns[fType];
+        // (the low brass's straight mute is a small one's, made bigger, and peaky; so is a section of them)
+        const bool low = horn.octave < 0;
+        fOut = horn.out * (low && fMute == 2 ? 0.7f : 1.0f) * (low && fSection ? 0.82f : 1.0f);
+        const char* tone = fMute == 0 ? horn.tone : horn.muted[fMute - 1];
+        for (PerformedTone& player : fPlayers)
+            player.setInstrument(&PerformanceData::builtin(tone), &PerformanceData::builtin(horn.motion));
+        updateKnobs();
     }
 
+    void updateKnobs()
+    {
+        const Horn& horn = kHorns[fType];
+        const auto knob = [this](int index) { return fKnobs[static_cast<size_t>(index)]; };
+        fBright = natural(knob(kTrumpetParamBright), kHornBright, horn.bright) / 100.0f;
+        fVibrato = knob(kTrumpetParamVibrato) / 100.0f;
+        fAttackMs = knob(kTrumpetParamAttack) * horn.speak;
+        setRoom(natural(knob(kTrumpetParamRoom), kDefaultRoom, horn.room));
+        setOctave(knob(kTrumpetParamOctave) + static_cast<float>(horn.octave));
+    }
+
+    int fType = 0, fMute = 0;
+    bool fSection = false;
+    std::array<float, kTrumpetParamCount> fKnobs { kHornBright, 0.0f, 0.0f, kHornVibrato, 0.0f, 25.0f, 0.0f, 2.0f,
+                                                   0.0f, 0.0f, 0.0f, 0.0f, kDefaultRoom }; // as set (TrumpetParam)
     float fBright = 0.6f, fGrowl = 0.0f, fScoop = 20.0f, fVibrato = 0.4f;
-    int fMute = 0;
     float fVibratoPhase = 0.0f, fGrowlPhase = 0.0f, fWander = 0.0f;
 };
 
@@ -436,12 +507,6 @@ static_assert(std::size(kWindNames) == std::size(kWindTypes));
 // the knobs' defaults, %: the tenor's
 constexpr float kWindBright = 65.0f, kWindBreath = 25.0f, kWindScoop = 15.0f, kWindVibrato = 45.0f;
 constexpr float kScoopCents = 200.0f; // at 100 %
-
-// A knob's value for a type: its natural one where the knob is at its default, 0 and 100 the same for all
-float natural(float value, float def, float itsOwn)
-{
-    return value <= def ? itsOwn * value / def : itsOwn + (100.0f - itsOwn) * (value - def) / (100.0f - def);
-}
 
 class WindBlock : public PerformedSynth {
 public:
@@ -580,6 +645,190 @@ private:
     float fRasp = 0.0f, fVoice = 0.0f, fVoiceStep = 0.0f, fWander = 0.0f, fPulse = 0.0f;
 };
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The free reeds, all in the Harmonica pedal: a blues harp, a chromatic harmonica and an accordion
+
+struct Reeds {
+    const char* name;
+    const char* tone;
+    const char* motion;
+    float out, range;
+    float vibrato;       // the recorded vibrato's depth at 100 %
+    // what the knobs' defaults stand for (natural()), so a type sounds right as soon as it's picked, %
+    float bright, hands, bend, room;
+    int octave;          // up from the note played, so that it's in its range on a guitar
+};
+constexpr Reeds kReeds[] = {
+    { "Harmonica", "harmonica", "harmonicavib", 0.065f, 13.0f, 2.0f, 70.0f, 40.0f, 25.0f, 25.0f, 1 },
+    { "Chromatic", "chromatic", "chromaticvib", 0.065f, 13.0f, 2.0f, 70.0f, 15.0f, 5.0f, 35.0f, 1 },
+    // (its bellows hold every reed alike: nothing bends, and there are no hands round it)
+    { "Accordion", "accordion", "accordion", 0.065f, 9.0f, 2.5f, 50.0f, 0.0f, 0.0f, 30.0f, 0 },
+};
+constexpr int kReedCount = static_cast<int>(std::size(kReeds));
+constexpr const char* kReedNames[] = { "Harmonica", "Chromatic", "Accordion" };
+static_assert(std::size(kReedNames) == std::size(kReeds));
+constexpr float kReedHands = 40.0f, kReedBend = 25.0f, kReedVibrato = 40.0f;
+
+class HarmonicaBlock : public PerformedSynth {
+public:
+    HarmonicaBlock()
+    {
+        fAlwaysRoom = true;
+        updateType();
+    }
+
+    void setParam(int index, float value) override
+    {
+        switch (index)
+        {
+        case kHarpParamType:
+            fType = std::clamp(static_cast<int>(value), 0, kReedCount - 1);
+            updateType();
+            break;
+        case kHarpParamBright:
+        case kHarpParamHands:
+        case kHarpParamBend:
+        case kHarpParamVibrato:
+        case kHarpParamRoom:
+        case kHarpParamOctave:
+            fKnobs[static_cast<size_t>(index)] = value;
+            updateKnobs();
+            break;
+        case kHarpParamBreath:  fBreath = value / 25.0f; break;
+        case kHarpParamGrit:    fGrit = value / 100.0f; break;
+        case kHarpParamMusette: setPlayers(value >= 0.5f ? 3 : 1); break;
+        case kHarpParamAttack:  fAttackMs = value; break;
+        case kHarpParamRelease:
+            fReleaseMs = value;
+            setRelease(value);
+            break;
+        case kHarpParamGlide:   fGlideMs = value; break;
+        case kHarpParamMix:     setMix(value); break;
+        case kHarpParamPickFilter: setPickFilter(value); break;
+        case kHarpParamTrack:   setTrack(value); break;
+        }
+    }
+
+protected:
+    void prepareVoice() override
+    {
+        PerformedSynth::prepareVoice();
+        for (size_t p = 0; p < kMaxPlayers; ++p)
+            fPlayers[p].prepare(fSampleRate, 0.2f, true, 0x4a2u + 91u * static_cast<uint32_t>(p));
+        const auto pole = [this](double hz) { return 1.0f - std::exp(-kTwoPi * static_cast<float>(hz / fSampleRate)); };
+        fShelfCoef = pole(1700.0);
+        fCupCoef = pole(1000.0);
+        fMicLow = pole(220.0);
+        fMicHigh = pole(4200.0);
+        updateType();
+    }
+
+    void resetVoice() override
+    {
+        PerformedSynth::resetVoice();
+        fFilters = {};
+        fClosed = fClosedStep = 0.0f;
+    }
+
+    void render(const Note& note, float& left, float& right) override
+    {
+        PerformedSynth::render(note, left, right);
+        fLoud = loudness(note);
+        fClosed += fClosedStep;
+        const auto shape = [this](float x, Filters& f) {
+            // Bright, and the hands: closed round the harp they're a small box, dull and hollow, with a hum of its own
+            f.shelf += (x - f.shelf) * fShelfCoef;
+            const float y = f.shelf + (x - f.shelf) * fTilt;
+            f.cup += (y - f.cup) * fCupCoef;
+            f.cup2 += (f.cup - f.cup2) * fCupCoef;
+            const float closed = 1.7f * f.cup - 0.5f * f.cup2;
+            return y + (closed - y) * fClosed;
+        };
+        left = shape(left, fFilters[0]);
+        right = shape(right, fFilters[1]);
+    }
+
+    void finish(float& left, float& right) override
+    {
+        // Grit: a cheap microphone in the player's hands, into a small amp turned up. What's under and over its voice goes,
+        // and it's driven the same however hot your guitar is
+        if (fGrit > 0.0f)
+        {
+            const float rest = std::tanh(0.25f);
+            const float drive = 4.0f + 36.0f * fGrit * fGrit, scale = std::max(0.02f, fLoud);
+            const auto amp = [&](float x, Filters& f) {
+                f.low += (x - f.low) * fMicLow;
+                const float in = (x - f.low) / scale * drive;
+                const float hot = std::tanh(in + 0.25f) - rest; // (a tube's: one side goes first)
+                f.high += (hot - f.high) * fMicHigh;
+                f.high2 += (f.high - f.high2) * fMicHigh;
+                const float wet = f.high2 * scale * 0.9f / std::pow(drive, 0.62f);
+                return x + (wet - x) * std::min(1.0f, 2.5f * fGrit);
+            };
+            left = amp(left, fFilters[0]);
+            right = amp(right, fFilters[1]);
+        }
+        PerformedSynth::finish(left, right);
+    }
+
+    void shape(const Moment& now, PerformedTone::Controls& controls) override
+    {
+        // (once a control update, though Musette's reeds each ask)
+        const float dt = static_cast<float>(kBlock / fSampleRate) / static_cast<float>(players());
+        fWander += 0.37f * dt;
+        fWander -= std::floor(fWander);
+        fFlutter += (5.3f + 0.7f * std::sin(kTwoPi * fWander)) * dt;
+        fFlutter -= std::floor(fFlutter);
+        // the hands open as the note starts (wah), and flutter once it's held
+        const float held = std::clamp((now.since - 0.35f) / 0.5f, 0.0f, 1.0f);
+        const float closed = std::max(std::exp(-now.since / 0.10f), held * (0.35f - 0.35f * std::cos(kTwoPi * fFlutter)));
+        fClosedStep = (std::min(1.0f, 1.3f * fHands) * closed - fClosed) / (6.0f * kBlock); // (eased: hands take a moment)
+
+        const float depth = fVibrato * (0.15f + 0.85f * std::clamp((now.since - 0.2f) / 0.4f, 0.0f, 1.0f));
+        controls.hz *= std::exp2(-fBend * std::exp(-now.since / 0.055f) / 1200.0f);
+        controls.vibrato = kReeds[fType].vibrato * depth;
+        const float opening = 0.6f + 0.4f * now.envelope * now.envelope;
+        controls.dynamic = std::clamp(now.loudness * opening + 0.4f * (fBright - 0.5f), 0.0f, 1.1f);
+        controls.noise = fBreath * (1.0f + 3.0f * std::exp(-now.since / 0.015f));
+    }
+
+private:
+    struct Filters {
+        float shelf = 0.0f, cup = 0.0f, cup2 = 0.0f, low = 0.0f, high = 0.0f, high2 = 0.0f;
+    };
+
+    void updateType()
+    {
+        const Reeds& reeds = kReeds[fType];
+        fRange = reeds.range;
+        fOut = reeds.out;
+        for (PerformedTone& player : fPlayers)
+            player.setInstrument(&PerformanceData::builtin(reeds.tone), &PerformanceData::builtin(reeds.motion));
+        updateKnobs();
+    }
+
+    void updateKnobs()
+    {
+        const Reeds& reeds = kReeds[fType];
+        const auto knob = [this](int index) { return fKnobs[static_cast<size_t>(index)]; };
+        fBright = natural(knob(kHarpParamBright), 50.0f, reeds.bright) / 100.0f;
+        fTilt = std::exp2(2.4f * (fBright - 0.5f));
+        fHands = natural(knob(kHarpParamHands), kReedHands, reeds.hands) / 100.0f;
+        fBend = 2.0f * natural(knob(kHarpParamBend), kReedBend, reeds.bend); // cents: 200 at 100 %
+        fVibrato = knob(kHarpParamVibrato) / 100.0f;
+        setRoom(natural(knob(kHarpParamRoom), kDefaultRoom, reeds.room));
+        setOctave(knob(kHarpParamOctave) + static_cast<float>(reeds.octave));
+    }
+
+    int fType = 0;
+    std::array<float, kHarpParamCount> fKnobs { 0.0f, 50.0f, 0.0f, kReedHands, kReedBend, kReedVibrato, 0.0f, 0.0f,
+                                                0.0f, 0.0f, 2.0f, 0.0f, kDefaultRoom }; // as set (HarmonicaParam)
+    float fBright = 0.5f, fBreath = 1.0f, fHands = 0.4f, fBend = 50.0f, fVibrato = 0.4f, fGrit = 0.0f;
+    float fTilt = 1.0f, fShelfCoef = 0.2f, fCupCoef = 0.1f, fMicLow = 0.03f, fMicHigh = 0.4f;
+    float fClosed = 0.0f, fClosedStep = 0.0f, fFlutter = 0.0f, fWander = 0.0f, fLoud = 1.0f;
+    std::array<Filters, 2> fFilters {};
+};
+
 } // namespace
 
 const BlockDescriptor kTrumpetBlockDescriptor = {
@@ -601,6 +850,8 @@ const BlockDescriptor kTrumpetBlockDescriptor = {
         ParamSpec { "Pick Filter", "ms", 0.0f, 60.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
         ParamSpec { "Room", "%", 0.0f, 100.0f, kDefaultRoom, ParamScale::Linear },
+        ParamSpec { "Type", "", 0.0f, kHornCount - 1.0f, 0.0f, ParamScale::Choice, kHornNames },
+        ParamSpec { "Section", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
     },
     [] { return std::unique_ptr<Block>(new Voiced<TrumpetBlock>()); },
     -1,
@@ -612,7 +863,7 @@ const BlockDescriptor kTrumpetBlockDescriptor = {
     true,
     false,
     true, // poly
-    "horn brass",
+    "horn brass french horn trombone tuba flugelhorn piccolo cornet",
 };
 
 const BlockDescriptor kViolinBlockDescriptor = {
@@ -681,6 +932,42 @@ const BlockDescriptor kSaxophoneBlockDescriptor = {
     false,
     true, // poly
     "flute piccolo clarinet soprano alto tenor baritone bass sax woodwind",
+};
+
+const BlockDescriptor kHarmonicaBlockDescriptor = {
+    "harmonica",
+    "Harmonica",
+    Category::Synth,
+    kHarpParamCount,
+    {
+        ParamSpec { "Type", "", 0.0f, kReedCount - 1.0f, 0.0f, ParamScale::Choice, kReedNames },
+        ParamSpec { "Bright", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Breath", "%", 0.0f, 100.0f, 25.0f, ParamScale::Linear },
+        ParamSpec { "Hands", "%", 0.0f, 100.0f, kReedHands, ParamScale::Linear },
+        ParamSpec { "Bend", "%", 0.0f, 100.0f, kReedBend, ParamScale::Linear },
+        ParamSpec { "Vibrato", "%", 0.0f, 100.0f, kReedVibrato, ParamScale::Linear },
+        ParamSpec { "Grit", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Musette", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
+        ParamSpec { "Attack", "ms", 1.0f, 500.0f, 18.0f, ParamScale::Log },
+        ParamSpec { "Release", "ms", 10.0f, 2000.0f, 100.0f, ParamScale::Log },
+        ParamSpec { "Octave", "", 0.0f, 3.0f, 2.0f, ParamScale::Choice, kOctaveNames },
+        ParamSpec { "Glide", "ms", 0.1f, 500.0f, 15.0f, ParamScale::Log },
+        ParamSpec { "Room", "%", 0.0f, 100.0f, kDefaultRoom, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Pick Filter", "ms", 0.0f, 60.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
+    },
+    [] { return std::unique_ptr<Block>(new Voiced<HarmonicaBlock>()); },
+    -1,
+    -1,
+    false,
+    nullptr,
+    24.0f,
+    MeterStyle::Reduction,
+    true,
+    false,
+    true, // poly
+    "blues harp mouth organ chromatic accordion squeezebox reed",
 };
 
 } // namespace lunarrig
