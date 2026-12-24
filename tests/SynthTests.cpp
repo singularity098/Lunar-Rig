@@ -517,7 +517,7 @@ TEST_CASE("the synths in poly play every note of a chord, each with its own voic
     }
 }
 
-TEST_CASE("poly tracking: Mono is the default, and Poly takes the lookahead in whole hops")
+TEST_CASE("poly tracking: a block without the key is Mono, and Poly takes the lookahead in whole hops")
 {
     CHECK_FALSE(polyFromConfig(nlohmann::json::object()));
     CHECK_FALSE(polyFromConfig(nlohmann::json { { "poly", false } }));

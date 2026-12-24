@@ -23,17 +23,24 @@ namespace lunarrig {
 // Which notes sound is the note network's to say (NoteHearing.hpp, NoteNet.hpp; owner, 2026-12-23: chords and fast
 // playing were full of mistakes); the rules that told a note from a harmonic before it, peak by peak, needed 50 to 150
 // ms of a chord and lost most of a chugged one (docs/Architecture.md 4.11, "The note network"). Every 5.3 ms (a hop):
-// - A note starts when the network is surer than not that it sounds, and ends when it is fairly sure it doesn't.
+// - A note starts once how sure the network is that it sounds, added up hop after hop, comes to kSureSum: at once when it's
+//   very sure, a few hops later when it's barely surer than not (a blip never gets there). It ends when the network is fairly
+//   sure it doesn't sound.
 // - A note a semitone from one that is just fading, with no pick heard in it, is that one bent: it moves there, and
 //   isn't a new note.
-// - A playing note the network hears picked again starts afresh.
+// - A playing note the network hears picked again starts afresh, if it's sure of that, or of a note that plays with it (a
+//   strum's strings vouch for each other). A finger stopping the string sounds like a pick too, but never as surely.
 // - Its pitch is the peak nearest it in the spectrum that suits it, or the single-note tracker's while that plays it
 //   (NoteTracker.hpp, which runs alongside: it follows a bend sooner than a 171 ms window can).
 // - Its level is its harmonics' together, shared out among the notes from the lowest up; in its first 100 ms, while
 //   the windows still fill, at least its share of the input's.
 // - One note alone, its period clear to the single-note tracker, holds as long as it does there, and others need more
-//   to start beside it; so does a note nothing picked, and most of all a harmonic of one that has played a while.
+//   to start beside it; so does a harmonic of a playing note, a note nothing picked, and most of all one that's both, of a
+//   note that has played a while. A long note fading into the noise that drops out for a moment comes back as itself.
 // - Focus moves how sure the network must be of a new note at a harmonic of one that plays.
+// - The one note to follow, for the pedals that follow one (Frame::lead): of the note the single-note tracker plays (or the
+//   newest) and those picked along with it, the lowest. So it's a chord's root, a melody's note, and the lowest string
+//   left ringing under one, as in Mono.
 // - The Pick Filter: over 15 ms, a new note sounds once heard for that much longer. Voices: the least sure go.
 //
 // Each hop's result is a Frame. With lookahead the frames are played that many whole hops later, and a new note is
@@ -52,6 +59,7 @@ public:
         std::array<bool, kBands> sounding {};   // a note plays in it
         std::array<bool, kBands> start {};      // ... and starts in this frame
         std::array<float, kBands> velocity {};  // the starting note's level (when its start is set)
+        int lead = -1;                          // the band of the one note to follow, for what follows one (-1: none sounds)
     };
 
     // Non-RT
@@ -78,6 +86,7 @@ public:
         fRecentHops = hops(45.0);
         fStruckHops = hops(kStruckMs);
         fOvertoneHops = hops(kOvertoneMs);
+        fTogetherHops = hops(kTogetherMs);
         setLookahead(fLookaheadMs);
         reset();
     }
@@ -117,7 +126,7 @@ public:
         fHold = 0;
         fPicks = 0;
         fPicked = false;
-        fSincePick = kLongAgo;
+        fSincePick = fSureHops = kLongAgo;
         std::fill(fFrames.begin(), fFrames.end(), Frame {});
         fHopCount = 0;
     }
@@ -147,18 +156,27 @@ public:
 private:
     static constexpr float kOn = 0.0f;       // a new note: this sure that it sounds (a logit),
     static constexpr float kOff = -1.0f;     // a playing one ends under this
-    static constexpr float kPicked = 1.0f;   // surer than this that a playing note was picked lately: picked again,
-    static constexpr float kNotPicked = -1.0f; // once it was under this since
+    static constexpr float kPicked = 1.5f;   // surer than this that a playing note was picked lately: picked again,
+    static constexpr float kNotPicked = -1.0f; // once it was under this since,
+    static constexpr float kPickedSurely = 3.0f; // and surer than this of it, or of one that plays with it
+    static constexpr float kPickedAmong = 2.5f;  // (less with several playing)
     static constexpr float kGate = 0.0009f;  // the input's level that anything needs to start (-61 dBFS)
     static constexpr float kKeepGate = 0.0006f;
-    static constexpr float kSingleStarts = 4.0f; // the single-note tracker's note, alone: this much surer to start,
+    static constexpr float kSureSum = 2.0f;  // a new note's sureness over that, summed over hops in a row, starts it
+    static constexpr float kSureHarmonic = 3.0f; // (a playing note's harmonic: more)
+    static constexpr float kSingleStarts = 1.0f; // the single-note tracker's note, alone: this much surer to start,
     static constexpr float kSingleHolds = 20.0f; // it plays as long as that one does,
     static constexpr float kNotAlone = 1.0f;     // and any other needs this much more
+    static constexpr double kReturnAgeMs = 500.0; // a note that had sounded for this long (a fading one, in the noise)
+    static constexpr double kReturnMs = 300.0;   // and ended no longer ago than this,
+    static constexpr float kReturnLevel = 0.8f;  // its level at least this share of what it was then (so not a mute),
+    static constexpr float kSingleReturns = 6.0f; // comes back this much more easily, as the note it was
     static constexpr float kStruck = -3.0f;      // less sure than this that a note was picked
     static constexpr double kStruckMs = 60.0;    // for this long: it needs a little more to start,
-    static constexpr float kUnstruck = 1.0f;
+    static constexpr float kUnstruck = 2.0f;
     static constexpr double kOvertoneMs = 150.0; // and much more as a harmonic of a note this old, whose octave stays
     static constexpr float kOvertone = 6.0f;     // when its fundamental dies away (a bass's low E after three seconds)
+    static constexpr double kTogetherMs = 50.0;  // notes picked this close together are one strum
     static constexpr float kEarly = -3.0f;   // with lookahead, a note goes back to where it was first this sure
     static constexpr float kUsualFocus = 2.3f; // (Focus 70%)
     static constexpr float kFocusWeight = 1.0f;
@@ -175,9 +193,11 @@ private:
         float level = 0.0f;
         int age = 0;           // hops since it started
         int waited = 0;        // hops the network has been sure of it, while the Pick Filter holds it
+        float sum = 0.0f;      // how sure the network has been of it, not yet sounding, in the hops since it was likelier than not
         int early = 0;         // hops in a row it has been likely at all (kEarly)
         int since = kLongAgo;  // hops since its last start or pick
         int ended = kLongAgo;  // hops since it ended
+        float endLevel = 0.0f; // the level then
         int struck = kLongAgo; // hops since the network last thought it might have been picked
         bool settled = false;  // not heard as just picked since the last start
     };
@@ -245,12 +265,23 @@ private:
             for (int b = 0; b < kBands; ++b)
                 if (std::abs(b - single) > 1 && fHearing.active(b) > kOn)
                     single = -1;
+        // (a pick surely heard, of any note that plays)
+        fSureHops = std::min(fSureHops + 1, kLongAgo);
+        int playing = 0;
+        for (int b = 0; b < kBands; ++b)
+            playing += fTracks[static_cast<size_t>(b)].sounding ? 1 : 0;
+        for (int b = 0; b < kBands; ++b)
+            if (fTracks[static_cast<size_t>(b)].sounding && fHearing.onset(b) > (playing > 1 ? kPickedAmong : kPickedSurely))
+                fSureHops = 0;
         for (int b = 0; b < kBands; ++b)
         {
             const auto i = static_cast<size_t>(b);
             Track& track = fTracks[i];
+            // (one that had rung for a while and just ended, its level as it was: faded into the noise, not stopped)
+            const bool returning = track.age * fHopMs > kReturnAgeMs && track.ended * fHopMs < kReturnMs
+                                && fEnvelope > kReturnLevel * track.endLevel;
             const float active = fHearing.active(b)
-                               + (b != single ? (alone ? -kNotAlone : 0.0f) : track.sounding ? kSingleHolds : kSingleStarts);
+                               + (b != single ? (alone ? -kNotAlone : 0.0f) : track.sounding ? kSingleHolds : returning ? kSingleReturns : kSingleStarts);
             const float onset = fHearing.onset(b);
             track.since = std::min(track.since + 1, kLongAgo);
             track.struck = onset > kStruck ? 0 : std::min(track.struck + 1, kLongAgo);
@@ -263,9 +294,10 @@ private:
                 {
                     track.sounding = false;
                     track.ended = 0;
+                    track.endLevel = fEnvelope;
                     track.waited = 0;
                 }
-                else if (track.settled && onset > kPicked && track.since >= fRepickHops)
+                else if (track.settled && onset > kPicked && track.since >= fRepickHops && fSureHops < fRecentHops)
                 {
                     starts[i] = true; // picked again
                 }
@@ -277,10 +309,13 @@ private:
             if (active <= needed || fEnvelope < kGate)
             {
                 track.waited = 0;
+                track.sum = 0.0f;
                 continue;
             }
-            if (++track.waited <= wait)
+            track.sum += active - needed;
+            if (track.sum < (harmonicOfPlaying(b) ? kSureHarmonic : kSureSum) || ++track.waited <= wait)
                 continue;
+            track.sum = 0.0f;
             // (a semitone from a note that is fading or just ended, no pick heard: that note bent)
             for (const int d : { -1, 1 })
             {
@@ -291,9 +326,10 @@ private:
                 if ((near.sounding && fHearing.active(n) < active) || (!near.sounding && near.ended < fRecentHops))
                     from[i] = n;
             }
-            starts[i] = from[i] < 0;
+            const bool same = returning && onset < 0.0f; // (the note that faded, no new one)
+            starts[i] = from[i] < 0 && !same;
             track.sounding = true;
-            track.age = 0;
+            track.age = same ? track.age : 0;
             track.settled = false;
         }
         for (int b = 0; b < kBands; ++b)
@@ -394,10 +430,31 @@ private:
         }
     }
 
+    // The one note to follow (Frame::lead)
+    int lead() const
+    {
+        const NoteTracker::Note& mono = fMono.note();
+        int with = mono.on && mono.hz > 0.0 ? static_cast<int>(std::lround(69.0 + 12.0 * std::log2(mono.hz / 440.0))) - kFirstNote : -1;
+        if (with < 0 || with >= kBands || !fTracks[static_cast<size_t>(with)].sounding)
+        {
+            with = -1;
+            for (int b = 0; b < kBands; ++b)
+                if (const Track& track = fTracks[static_cast<size_t>(b)];
+                    track.sounding && (with < 0 || track.since < fTracks[static_cast<size_t>(with)].since))
+                    with = b;
+        }
+        for (int b = 0; b < with; ++b)
+            if (const Track& track = fTracks[static_cast<size_t>(b)];
+                track.sounding && std::abs(track.since - fTracks[static_cast<size_t>(with)].since) <= fTogetherHops)
+                return b;
+        return with;
+    }
+
     void writeFrame(const std::array<bool, kBands>& starts)
     {
         Frame& now = frame(fHopCount);
         now = Frame {};
+        std::array<int64_t, kBands> firsts {}; // the starting notes' first hops
         for (int b = 0; b < kBands; ++b)
         {
             const auto i = static_cast<size_t>(b);
@@ -426,13 +483,19 @@ private:
                 if (past.sounding[i])
                     break;
                 past.sounding[i] = true;
+                past.lead = past.lead < 0 ? b : past.lead;
                 past.level[i] = track.level;
                 past.measured[i] = now.measured[i];
                 first = fHopCount - k;
             }
             frame(first).start[i] = true;
             frame(first).velocity[i] = track.level;
+            firsts[i] = first;
         }
+        now.lead = lead();
+        if (now.lead >= 0 && starts[static_cast<size_t>(now.lead)])
+            for (int64_t k = firsts[static_cast<size_t>(now.lead)]; k < fHopCount; ++k)
+                frame(k).lead = now.lead;
     }
 
     double fSampleRate = 48000.0;
@@ -455,8 +518,9 @@ private:
     Biquad fClickFilter;
     int fPicks = 0;
     bool fPicked = false;
+    int fSureHops = kLongAgo; // hops since a pick was surely heard
     int fSincePick = kLongAgo;
-    int fYoungHops = 19, fRepickHops = 11, fRecentHops = 8, fStruckHops = 11, fOvertoneHops = 28;
+    int fYoungHops = 19, fRepickHops = 11, fRecentHops = 8, fStruckHops = 11, fOvertoneHops = 28, fTogetherHops = 9;
     float fEnvelope = 0.0f, fHeldPeak = 0.0f;
     float fEnvAttack = 1.0f, fEnvRelease = 0.99f;
     int fHold = 0, fEnvHold = 1600;

@@ -2642,7 +2642,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "Adds notes one and two octaves below, and one above, what you play, for bass-like riffs and big, organ-like "
       "sounds, like the classic analog octave pedals: the octaves are the note you play, divided down (a thick, "
       "square-ish tone with no warble). It tracks single notes; play cleanly and put it before any drive for the best "
-      "tracking. Raise Sub 1 for a bass line under your riff. With Tracking on Poly it follows a chord's lowest note, "
+      "tracking. Raise Sub 1 for a bass line under your riff. With Tracking on Poly it follows a chord's root, "
       "still one octave voice; for octaves of every note in a chord, in your guitar's own sound, use the Poly Octave." },
     { "polyoctave",
       "An octave pedal for chords: shifts everything you play, every note of it, one or two octaves below and above. Use the subs for huge, organ-like chords or a bass under your riffs, and the octaves up for 12-string "

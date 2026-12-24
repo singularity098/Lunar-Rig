@@ -200,7 +200,7 @@ constexpr const char* kA2SizeHelp =
 constexpr const char* kTrackingHelp =
     "How this pedal hears your notes. Mono (the default) follows single notes: it's the fastest and surest, and "
     "chords confuse it. Poly hears every note of a chord: the synths give each note its own voice (up to six), and "
-    "the other pedals follow the chord's lowest note (Hard Tune tunes the whole chord at once). A chord's notes can take "
+    "the other pedals follow a chord's root (Hard Tune tunes the whole chord at once). A chord's notes can take "
     "a moment longer to be found than a single note, and the low ones come last. "
     "Click to switch.";
 constexpr float kTunerInTuneCents = 2.0f;

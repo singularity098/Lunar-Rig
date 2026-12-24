@@ -239,6 +239,8 @@ private:
         bool on = false;
         bool onset = false; // a new note: the next sample's Note has its onset
         double trackedHz = 0.0, targetHz = 110.0, hz = 110.0;
+        double since = 1e9;    // seconds since its note started, or ended
+        bool together = false; // its note played along with others: a chord's, not a melody's
         float level = 0.0f; // its note's level in the chord
         float amp = 0.0f;
     };
@@ -249,6 +251,10 @@ private:
     // the voices' sum, so a chord isn't that many times louder than a single note (a single note in Poly is 85% of
     // its Mono level; a triad about 1.5 times it)
     static constexpr float kPolyLevel = 0.85f;
+
+    // Poly: a melody's next note starts while the one before still plays or up to this long after it (seconds), and at least
+    // this long after that one started (a strum's notes come closer together)
+    static constexpr double kMelodyGap = 0.15, kMelodyNote = 0.05;
 
     TrackedSynth* voiceSynth(int v)
     {
@@ -290,6 +296,7 @@ private:
             {
                 PolyVoice& voice = fPolyVoices[static_cast<size_t>(v)];
                 TrackedSynth* synth = voiceSynth(v);
+                voice.since += 1.0 / fSampleRate;
                 if (!synth || (!voice.on && voice.amp == 0.0f && !synth->ringing()))
                     continue;
                 voice.hz += (voice.targetHz - voice.hz) * fGlideCoef;
@@ -360,10 +367,17 @@ private:
             if (voice.band >= 0 && !f.sounding[static_cast<size_t>(voice.band)])
             {
                 voice.on = false;
+                voice.since = 0.0;
                 voice.lastBand = voice.band;
                 voice.band = -1;
             }
         }
+        int playing = 0;
+        for (const PolyVoice& voice : fPolyVoices)
+            playing += voice.on && voice.since > kMelodyNote ? 1 : 0;
+        if (playing > 1)
+            for (PolyVoice& voice : fPolyVoices)
+                voice.together = voice.together || voice.on;
         for (int b = 0; b < TrackedInput::kBands; ++b)
         {
             const auto k = static_cast<size_t>(b);
@@ -378,8 +392,14 @@ private:
                     continue;
             }
             PolyVoice& voice = fPolyVoices[static_cast<size_t>(v)];
+            const double from = fresh ? melodyHz() : 0.0;
             if (voice.band != b || f.start[k])
                 voice.onset = true;
+            if (voice.band != b)
+            {
+                voice.since = 0.0;
+                voice.together = false;
+            }
             voice.band = b;
             voice.on = true;
             voice.level = f.level[k];
@@ -389,7 +409,7 @@ private:
                 voice.trackedHz = hz;
                 voice.targetHz = voiceSynth(v)->targetHz(hz);
                 if (fresh)
-                    voice.hz = voice.targetHz;
+                    voice.hz = from > 0.0 ? from : voice.targetHz;
             }
         }
     }
@@ -400,6 +420,26 @@ private:
             if (fPolyVoices[static_cast<size_t>(v)].band == band)
                 return v;
         return -1;
+    }
+
+    // Where a new note's voice glides from: the one note before it in a melody, still playing or just ended, so that Glide
+    // works on single notes as it does in Mono. 0 (it starts at its own pitch) after a rest, among other notes, or as part
+    // of a strum
+    double melodyHz() const
+    {
+        const PolyVoice* before = nullptr;
+        for (const PolyVoice& voice : fPolyVoices)
+        {
+            if (voice.on ? voice.since < kMelodyNote || (before && before->on) : voice.since > kMelodyGap)
+            {
+                if (voice.on)
+                    return 0.0;
+                continue;
+            }
+            if (!before || voice.on || (!before->on && voice.since < before->since))
+                before = &voice;
+        }
+        return before && !before->together ? before->hz : 0.0;
     }
 
     // A voice for a new note: one that just ended a semitone or two away carries on (a bend or slide: it glides

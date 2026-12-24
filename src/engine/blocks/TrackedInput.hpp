@@ -88,9 +88,10 @@ private:
 //
 // Tracking (block config "poly", BlockDescriptor::poly; owner, 2026-11-10): Mono, the default, follows single notes
 // with the NoteTracker; Poly finds the notes of chords with the PolyNoteFinder instead. In Poly the note process()
-// returns stands for the chord: its lowest note's pitch, on while any note sounds, an onset when any note starts; and
-// frame() has every note, for the blocks that play them all (the synths, TrackedSynth.hpp). A new frame comes every
-// hop (about 5 ms; frameReady()), and with lookahead the frames are whole hops behind.
+// returns stands for the chord: the pitch of the lowest of the notes played last (PolyNoteFinder::Frame::lead: a chord's
+// root, a melody's note, or the lowest string left ringing under one, as in Mono), on while any note sounds, an onset when any note
+// starts; and frame() has every note, for the blocks that play them all (the synths, TrackedSynth.hpp). A new frame comes
+// every hop (about 5 ms; frameReady()), and with lookahead the frames are whole hops behind.
 class TrackedInput {
 public:
     static constexpr const char* kTrackNames[] = { "Block In", "Rig In" };
@@ -269,17 +270,14 @@ private:
         if (fFrameReady)
         {
             fFrame = fPoly->playFrame();
-            bool on = false;
+            const bool on = fFrame.lead >= 0;
+            if (on)
+                fNote.hz = bandHz(fFrame.lead);
             float velocity = 0.0f;
             for (int b = 0; b < kBands; ++b)
             {
                 const auto k = static_cast<size_t>(b);
-                if (!fFrame.sounding[k])
-                    continue;
-                if (!on)
-                    fNote.hz = bandHz(b); // the lowest note's
-                on = true;
-                if (fFrame.start[k])
+                if (fFrame.sounding[k] && fFrame.start[k])
                 {
                     fNote.onset = true;
                     velocity = std::max(velocity, fFrame.velocity[k]);
