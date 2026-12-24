@@ -635,7 +635,7 @@ TEST_CASE("third set: CPU use" * doctest::skip(std::getenv("LUNAR_RIG_CPU") == n
            &kTapeStopBlockDescriptor, &kBounceDelayBlockDescriptor, &kPatternDelayBlockDescriptor,
            &kChaosModBlockDescriptor, &kAcousticBlockDescriptor, &kStrumBlockDescriptor, &kHardTuneBlockDescriptor,
            &kFartBlockDescriptor, &kTrumpetBlockDescriptor, &kViolinBlockDescriptor,
-           &kPianoBlockDescriptor })
+           &kPianoBlockDescriptor, &kSaxophoneBlockDescriptor, &kXylophoneBlockDescriptor })
     {
         auto block = make(*type);
         auto x = picked(57.0, 0.3, 10.0, 2);
@@ -728,6 +728,8 @@ TEST_CASE("third set: demo renders" * doctest::skip(std::getenv("LUNAR_RIG_DEMO_
         { &kTrumpetBlockDescriptor, {} },
         { &kViolinBlockDescriptor, { { kViolinParamEnsemble, 1.0f } } },
         { &kPianoBlockDescriptor, {} },
+        { &kSaxophoneBlockDescriptor, {} },
+        { &kXylophoneBlockDescriptor, {} },
     };
     for (const Demo& demo : demos)
     {

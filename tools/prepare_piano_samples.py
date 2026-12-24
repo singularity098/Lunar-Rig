@@ -44,6 +44,32 @@ def tuning(x, sr, hz):
     return 1200.0 * np.log2(freq[np.argmax(f * near)] / (part * hz))
 
 
+def one_and_other(x, sr, width=WIDTH):
+    """The microphone heard in mono, and the stereo sound whose left + right is it alone"""
+    n = min(sr, len(x))
+    # the microphone with more of the note in its first second is the one heard in mono
+    first = (x[:n] ** 2).sum(0)
+    main, other = (0, 1) if first[0] >= first[1] else (1, 0)
+    a, b = x[:, main], x[:, other]
+    # the other one lined up with it (within 1 ms), less what they have in common
+    reach = int(0.001 * sr)
+    c = correlate(b[:n], a[:n], "full", "fft")[n - 1 - reach:n + reach]
+    lag = int(np.argmax(np.abs(c))) - reach
+    b = np.roll(b, -lag)
+    side = b - a * (a[:n] @ b[:n]) / (a[:n] @ a[:n])
+    side *= width * min(1.0, float(np.sqrt((a[:n] @ a[:n]) / (side[:n] @ side[:n] + 1e-12))))
+    y = np.stack([a + side, a - side], 1)
+    return a, y
+
+
+def write_mp3(y, sr, out, quality=2):
+    with tempfile.TemporaryDirectory() as folder:
+        wav = os.path.join(folder, "x.wav")
+        sf.write(wav, y, sr, subtype="PCM_24")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav, "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", str(quality),
+                        "-id3v2_version", "0", out], check=True)
+
+
 def make(job):
     path, name, layer, target = job
     x, sr = sf.read(path, always_2d=True)
@@ -51,27 +77,12 @@ def make(job):
     hz = 440.0 * 2.0 ** ((midi - 69) / 12.0)
     seconds = float(np.interp(midi, [22, 60, 84, 98], [9.0, 8.0, 5.0, 3.0]))
     x = x[:int(seconds * sr)]
-    # the microphone with more of the note in its first second is the one heard in mono
-    first = (x[:sr] ** 2).sum(0)
-    main, other = (0, 1) if first[0] >= first[1] else (1, 0)
-    a, b = x[:, main], x[:, other]
-    # the other one lined up with it (within 1 ms), less what they have in common
-    reach = int(0.001 * sr)
-    c = correlate(b[:sr], a[:sr], "full", "fft")[sr - 1 - reach:sr + reach]
-    lag = int(np.argmax(np.abs(c))) - reach
-    b = np.roll(b, -lag)
-    side = b - a * (a[:sr] @ b[:sr]) / (a[:sr] @ a[:sr])
-    side *= WIDTH * min(1.0, float(np.sqrt((a[:sr] @ a[:sr]) / (side[:sr] @ side[:sr] + 1e-12))))
-    y = np.stack([a + side, a - side], 1)
+    a, y = one_and_other(x, sr)
     fade = int(0.3 * len(y))
     y[-fade:] *= (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, fade)))[:, None]
     y *= 0.6 / np.abs(y).max() * 1.0
-    with tempfile.TemporaryDirectory() as folder:
-        wav = os.path.join(folder, "x.wav")
-        sf.write(wav, y, sr, subtype="PCM_24")
-        out = os.path.join(target, f"{midi:03d}-{layer}.mp3")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav, "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "2",
-                        "-id3v2_version", "0", out], check=True)
+    out = os.path.join(target, f"{midi:03d}-{layer}.mp3")
+    write_mp3(y, sr, out)
     mono = y.mean(1)
     loud = np.sqrt((mono[int(0.02 * sr):int(0.3 * sr)] ** 2).mean())
     return midi, layer, tuning(a, sr, hz), 20 * np.log10(loud), os.path.getsize(out)

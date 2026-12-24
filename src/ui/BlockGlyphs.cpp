@@ -901,6 +901,24 @@ const std::map<std::string, Draw>& drawings()
              for (const float x : { 42.0f, 50.0f, 58.0f })
                  b.polyline({ { x, 100 }, { x, 88 } });
          } },
+        { "saxophone", [](Builder& b) { // a saxophone: the crook, the bow and the bell turned up
+             b.polyline({ { 34, 86 }, { 42, 80 }, { 50, 84 }, { 56, 106 } });
+             b.curve(58, 120, 76, 122, 80, 106);
+             b.polyline({ { 80, 106 }, { 82, 92 } });
+             b.polyline({ { 72, 92 }, { 94, 92 } });
+             b.polyline({ { 72, 92 }, { 70, 104 } });
+             for (int k = 0; k < 3; ++k)
+                 b.dot(60.0f + 2.0f * k, 88.0f + 8.0f * k, 2.2f);
+         } },
+        { "xylophone", [](Builder& b) { // the bars, and a mallet
+             for (int k = 0; k < 6; ++k)
+             {
+                 const float x = 28.0f + 11.0f * k, half = 17.0f - 1.7f * k;
+                 b.rect(x, 104.0f - half, x + 7.0f, 104.0f + half);
+             }
+             b.dot(74, 82, 4);
+             b.polyline({ { 77, 80 }, { 98, 74 } });
+         } },
         { "violin", [](Builder& b) { // a violin's f-hole and its bow
              b.move(58, 80);
              b.curve(70, 78, 70, 92, 62, 98);

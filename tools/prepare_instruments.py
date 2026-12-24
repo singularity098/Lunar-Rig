@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Measures real violin, viola, cello and trumpet recordings and writes what the Violin and Trumpet pedals play from
+"""Measures real violin, viola, cello, trumpet, flute, clarinet and saxophone recordings and writes what those pedals play from
 (resources/instruments/<id>.bin; src/engine/dsp/PerformedTone.hpp reads them).
 
-The recordings are Versilian Studios' VSCO 2 Community Edition, CC0 1.0 (public domain):
+The recordings are Versilian Studios' VSCO 2 Community Edition and (the saxophones) Versilian Community Sample
+Library, both CC0 1.0 (public domain):
 
     git clone --depth 1 https://github.com/sgossner/vsco-2-ce
-    python3 tools/prepare_instruments.py <that folder> [id ...]      # numpy, scipy, soundfile
+    python3 tools/prepare_instruments.py <that folder> violin bass viola cello trumpet harmon straight flute flutevib \
+        piccolo altoflute bassflute clarinet clarinetplay altoclarinet bassclarinet
+    git clone --depth 1 https://github.com/sgossner/VCSL
+    python3 tools/prepare_instruments.py <that folder> tenor tenorvib alto baritone soprano sopranovib
+    # (numpy, scipy, soundfile)
 
 Nothing of the audio is kept. Each recorded note becomes: the mean level of each of its harmonics, and of the noise
 around it; and, for the notes played by one player, its "motion": how the pitch, the loudness, the noise and each
@@ -39,6 +44,9 @@ NOTES = {n: i for i, n in enumerate(["C", "C#", "D", "D#", "E", "F", "F#", "G", 
 # id: [(files, the note's place in the name, the octave names' offset, how loud each layer is (0..1), motion?)], and
 # the body: "fit" from the recordings, or another instrument's with its resonances moved by a ratio
 V, T = "Strings/Solo Violin/Arco Vib/", "Brass/Trumpet/"
+W = "Woodwinds/"
+S, X = "Aerophones/Reed Aerophones/Tenor Saxophone/", "Aerophones/Reed Aerophones/Saxello/"
+TAKES = {"var1": 0.5, "var2": 0.5, "var3": 0.5, "var4": 0.5}
 SETS = {
     "violin": ([(V + "*.wav", 2, 1, {"p": 0.25, "f": 0.85}, True)], "fit"),
     # the cello's motion (there's no solo cello, and a violin's is too quick for it)
@@ -50,7 +58,28 @@ SETS = {
                  (T + "susvib/*.wav", 3, 2, {"v2": 1.0}, False)], None),
     "harmon": ([(T + "harmonM-sus/*.wav", 3, 2, {"v1": 0.15, "v3": 0.95}, False)], None),
     "straight": ([(T + "straightM-sus/*.wav", 3, 2, {"v1": 0.15, "v3": 0.95}, False)], None),
+    # the saxophones: the tone from notes played straight, the motion from ones with vibrato
+    "tenor": ([(S + "Non-Vibrato/*.wav", 3, 2, {"vl2": 0.25, "vl3": 0.90}, False)], None),
+    "tenorvib": ([(S + "Vibrato/*.wav", 3, 2, TAKES, True)], None),
+    "soprano": ([(X + "Non-Vibrato/*.wav", 3, 2, {"vl2": 0.25, "vl3": 0.90}, False)], None),
+    "sopranovib": ([(X + "Vibrato/*.wav", 3, 2, {"vl2": 0.5}, True)], None),
+    "flute": ([(W + "Flute/susNV/*.wav", 2, 2, {"v1": 0.25, "v2": 0.80, "v3": 0.90}, False)], None),
+    "flutevib": ([(W + "Flute/susvib/*.wav", 2, 2, {"v1": 0.5}, True)], None),
+    "clarinet": ([(W + "Clarinet/susLong/*.wav", 2, 2, {"v1": 0.15, "v2": 0.50, "v3": 0.90}, False)], None),
+    "clarinetplay": ([(W + "Clarinet/susLong/*.wav", 2, 2, {"v2": 0.5}, True)], None),
+    # there's no alto or baritone: the tenor's horn made smaller or bigger, so its every note is the same some
+    # semitones up or down; the same goes for the flutes and clarinets
+    "alto": ("tenor", 5),
+    "baritone": ("tenor", -7),
+    "piccolo": ("flute", 12),
+    "altoflute": ("flute", -5),
+    "bassflute": ("flute", -12),
+    "altoclarinet": ("clarinet", -7),
+    "bassclarinet": ("clarinet", -12),
 }
+
+
+SQUEAKS = ("DCClar_susLong_F#5_",)  # takes with a fault in them, left out
 
 
 def db(a):
@@ -129,6 +158,11 @@ def measure(job):
     pitch = 1200.0 * np.log2(np.interp(frames, when, f0) / hz)
     loud = np.sqrt((a * a).sum(1))
     held = (frames > 0.4) & (loud > 0.2 * np.percentile(loud, 90))
+    # (a high flute note ends before six seconds are up)
+    last = int(np.where(held)[0][-1]) + 1
+    if last < 0.97 * len(frames):
+        last -= int(0.1 * RATE)
+        a, n, pitch, held = a[:last], n[:last], pitch[:last], held[:last]
     return dict(midi=midi, dynamic=dynamic, motion=motion, a=a, n=n, pitch=pitch - np.median(pitch[held]), held=held, hz=hz,
                 name=os.path.basename(path))
 
@@ -209,22 +243,35 @@ def write(path, clips, body):
     print(f"{path}: {len(clips)} notes, {len(data) / 1024:.0f} KB")
 
 
+def measure_all(source, groups):
+    jobs = []
+    for pattern, place, offset, layers, motion in groups:
+        for path in sorted(glob.glob(os.path.join(source, pattern))):
+            if os.path.basename(path).startswith(SQUEAKS):
+                continue
+            parts = os.path.basename(path)[:-4].split("_")
+            if parts[place + 1] in layers and not path.endswith("_2.wav"):
+                jobs.append((path, midi_of(parts[place], offset), layers[parts[place + 1]], motion))
+    if not jobs:
+        sys.exit(f"no recordings in {source}: is it the right library?")
+    with ProcessPoolExecutor(3) as pool:
+        return sorted(pool.map(measure, jobs), key=lambda c: (c["midi"], c["dynamic"]))
+
+
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
-    source, wanted = sys.argv[1], sys.argv[2:] or list(SETS)
+    source, wanted = sys.argv[1], sys.argv[2:]
     target = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "resources", "instruments")
-    bodies = {}
+    bodies, measured = {}, {}
     for name in wanted:
         groups, body = SETS[name]
-        jobs = []
-        for pattern, place, offset, layers, motion in groups:
-            for path in sorted(glob.glob(os.path.join(source, pattern))):
-                parts = os.path.basename(path)[:-4].split("_")
-                if parts[place + 1] in layers and not path.endswith("_2.wav"):
-                    jobs.append((path, midi_of(parts[place], offset), layers[parts[place + 1]], motion))
-        with ProcessPoolExecutor(3) as pool:
-            clips = sorted(pool.map(measure, jobs), key=lambda c: (c["midi"], c["dynamic"]))
+        if isinstance(groups, str):
+            if groups not in measured:
+                sys.exit(f"{name} is made from {groups}: do {groups} first, in the same run")
+            write(os.path.join(target, name + ".bin"), [dict(c, midi=c["midi"] + body, motion=False) for c in measured[groups]], None)
+            continue
+        clips = measured[name] = measure_all(source, groups)
         if body == "fit":
             body = bodies[name] = fit_body(clips)
         elif body is not None:

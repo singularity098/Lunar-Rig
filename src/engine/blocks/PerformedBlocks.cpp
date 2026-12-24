@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// The Trumpet and the Violin (InstrumentBlocks.hpp): your notes played with what real players' notes are made of
+// The Trumpet, the Violin, the Saxophone, the Flute and the Clarinet (InstrumentBlocks.hpp): your notes played with what real players' notes are made of
 // (dsp/PerformedTone.hpp).
 
 #include "engine/blocks/InstrumentBlocks.hpp"
@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 
 namespace lunarrig {
 
@@ -29,7 +30,7 @@ public:
     bool configure(const nlohmann::json& config) override
     {
         // a block saved before Room was there has 0 in its slot, until the window opens: the default instead
-        fHasRoom = config.is_object() && config.contains(kPerformedRoomKey);
+        fHasRoom = fAlwaysRoom || (config.is_object() && config.contains(kPerformedRoomKey));
         updateRoom();
         return TrackedSynth::configure(config);
     }
@@ -67,15 +68,16 @@ protected:
         fStroke = fWasOn = fSounding = false;
         fEnvelope = 0.0f;
         fDip = 0.0f;
-        fSince = 10.0f;
+        fSince = fGap = 10.0f; // since the last pick, and between it and the one before
         fLevel = fPlayed = -60.0f;
         fWaiting.fill(-1);
     }
 
     void render(const Note& note, float& left, float& right) override
     {
-        // (a pick heard only after its note was started isn't another one)
-        const bool late = fSince < 0.045f && std::fabs(std::log2(note.target / fTarget)) < 0.5 / 12.0;
+        // (a pick heard only after its note was started isn't another one; nor, after a note on its own, is one so soon
+        // after it that it could only be a tremolo's: the tracker hears some picks twice, 55 to 65 ms apart)
+        const bool late = fSince < (fGap > 0.2f ? 0.075f : 0.045f) && std::fabs(std::log2(note.target / fTarget)) < 0.5 / 12.0;
         fStroke = fStroke || (note.on && ((note.onset && !(fWasOn && late)) || !fWasOn));
         fWasOn = note.on;
         left = right = 0.0f;
@@ -119,6 +121,8 @@ protected:
         }
     }
 
+    int players() const { return fPlaying; }
+
     void setRoom(float percent)
     {
         fRoomPercent = percent;
@@ -129,6 +133,7 @@ protected:
     float fAttackMs = 40.0f, fReleaseMs = 150.0f, fGlideMs = 30.0f;
     float fRange = 14.0f; // dB between playing softly and hard
     float fOut = 0.1f;
+    bool fAlwaysRoom = false; // Room was there from the start
 
 private:
     void updateRoom() { fRoomLevel = 0.016f * (fHasRoom ? fRoomPercent : kDefaultRoom); }
@@ -150,6 +155,8 @@ private:
                 fPitch = std::log2(fTarget);
                 fEnvelope = 0.0f;
             }
+            if (fSince > 0.045f)
+                fGap = fSince;
             fDip = fresh ? 0.0f : 0.014f; // the bow turns, the tongue stops the air
             fSince = 0.0f;
             fLevel = std::max(level, fresh ? -60.0f : fLevel - 6.0f);
@@ -215,7 +222,7 @@ private:
     int fCount = 0;
     bool fStroke = false, fWasOn = false, fSounding = false;
     double fTarget = 220.0, fPitch = 7.78; // Hz; log2 of Hz
-    float fGlide = 8.0f, fEnvelope = 0.0f, fDip = 0.0f, fSince = 10.0f, fLevel = -60.0f, fPlayed = -60.0f;
+    float fGlide = 8.0f, fEnvelope = 0.0f, fDip = 0.0f, fSince = 10.0f, fGap = 10.0f, fLevel = -60.0f, fPlayed = -60.0f;
     Fdn fRoom;
     float fRoomPercent = 0.0f, fRoomLevel = 0.0f;
     bool fHasRoom = true;
@@ -380,6 +387,199 @@ private:
     float fVibrato = 1.0f, fRate = 1.0f, fBow = 1.0f;
 };
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The woodwinds, all in the Saxophone pedal: saxophones, flutes and clarinets. One player, three families: they differ
+// in what they play from and in how much of each habit is a player's own.
+
+struct Wind {
+    float out, range;    // the level, and dB between playing softly and hard
+    float vibrato;       // the recorded vibrato's depth at 100 % ...
+    float lips;          // ... and, for a player recorded without one, cents of our own
+    float breath;        // the recorded breath's level at 100 %
+    float chiff;         // how much more of it a note starts with
+    float opening;       // how much of the tone comes with the note's swell
+    // what the knobs' defaults stand for (natural()), so a type sounds right as soon as it's picked, %
+    float bright, breathy, scooped, vibrating, room;
+};
+
+constexpr Wind kSaxophone { 0.07f, 15.0f, 4.0f, 0.0f, 2.86f, 5.0f, 0.55f, 65.0f, 25.0f, 15.0f, 45.0f, 25.0f };
+constexpr Wind kFlute { 0.075f, 13.0f, 3.0f, 0.0f, 4.0f, 7.0f, 0.4f, 40.0f, 45.0f, 5.0f, 50.0f, 25.0f };
+constexpr Wind kClarinet { 0.08f, 17.0f, 0.0f, 40.0f, 3.0f, 4.0f, 0.55f, 45.0f, 25.0f, 2.5f, 10.0f, 40.0f };
+
+struct WindType {
+    const char* name;
+    const Wind* wind;
+    const char* tone;
+    const char* motion;
+    int octave = 0; // up from the note played, so that it's in its range on a guitar
+};
+
+// (a family's from the smallest to the biggest)
+constexpr WindType kWindTypes[] = {
+    { "Soprano Sax", &kSaxophone, "soprano", "sopranovib" },
+    { "Alto Sax", &kSaxophone, "alto", "tenorvib" },
+    { "Tenor Sax", &kSaxophone, "tenor", "tenorvib" },
+    { "Baritone Sax", &kSaxophone, "baritone", "tenorvib" },
+    { "Piccolo", &kFlute, "piccolo", "flutevib", 1 },
+    { "Flute", &kFlute, "flute", "flutevib", 1 },
+    { "Alto Flute", &kFlute, "altoflute", "flutevib" },
+    { "Bass Flute", &kFlute, "bassflute", "flutevib" },
+    { "Clarinet", &kClarinet, "clarinet", "clarinetplay" },
+    { "Alto Clarinet", &kClarinet, "altoclarinet", "clarinetplay" },
+    { "Bass Clarinet", &kClarinet, "bassclarinet", "clarinetplay" },
+};
+constexpr int kWindTypeCount = static_cast<int>(std::size(kWindTypes));
+constexpr int kTenor = 2;
+constexpr const char* kWindNames[] = { "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Piccolo", "Flute",
+                                       "Alto Flute", "Bass Flute", "Clarinet", "Alto Clarinet", "Bass Clarinet" };
+static_assert(std::size(kWindNames) == std::size(kWindTypes));
+// the knobs' defaults, %: the tenor's
+constexpr float kWindBright = 65.0f, kWindBreath = 25.0f, kWindScoop = 15.0f, kWindVibrato = 45.0f;
+constexpr float kScoopCents = 200.0f; // at 100 %
+
+// A knob's value for a type: its natural one where the knob is at its default, 0 and 100 the same for all
+float natural(float value, float def, float itsOwn)
+{
+    return value <= def ? itsOwn * value / def : itsOwn + (100.0f - itsOwn) * (value - def) / (100.0f - def);
+}
+
+class WindBlock : public PerformedSynth {
+public:
+    WindBlock()
+    {
+        fAlwaysRoom = true;
+        updateType();
+    }
+
+    void setParam(int index, float value) override
+    {
+        switch (index)
+        {
+        case kWindParamType:
+            fType = std::clamp(static_cast<int>(value), 0, kWindTypeCount - 1);
+            updateType();
+            break;
+        case kWindParamBright:
+        case kWindParamBreath:
+        case kWindParamScoop:
+        case kWindParamVibrato:
+        case kWindParamRoom:
+        case kWindParamOctave:
+            fKnobs[static_cast<size_t>(index)] = value;
+            updateKnobs();
+            break;
+        case kWindParamGrowl:   fGrowl = value / 100.0f; break;
+        case kWindParamSection: setPlayers(value >= 0.5f ? kMaxPlayers : 1); break;
+        case kWindParamAttack:  fAttackMs = value; break;
+        case kWindParamRelease:
+            fReleaseMs = value;
+            setRelease(value);
+            break;
+        case kWindParamGlide:   fGlideMs = value; break;
+        case kWindParamMix:     setMix(value); break;
+        case kWindParamPickFilter: setPickFilter(value); break;
+        case kWindParamTrack:   setTrack(value); break;
+        }
+    }
+
+protected:
+    void prepareVoice() override
+    {
+        PerformedSynth::prepareVoice();
+        for (size_t p = 0; p < kMaxPlayers; ++p)
+            fPlayers[p].prepare(fSampleRate, 0.25f, true, 0x5a8u + 91u * static_cast<uint32_t>(p));
+        updateType();
+    }
+
+    void resetVoice() override
+    {
+        PerformedSynth::resetVoice();
+        fRasp = 0.0f;
+    }
+
+    void render(const Note& note, float& left, float& right) override
+    {
+        PerformedSynth::render(note, left, right);
+        if (fRasp < 1e-4f)
+            return;
+        // the growl: the player sings into the instrument, and the reed (or the flute's jet of air) moves with the
+        // voice as well as with the note
+        fVoice += fVoiceStep;
+        fVoice -= std::floor(fVoice);
+        const float s = 0.5f + 0.5f * std::sin(kTwoPi * fVoice);
+        const float gain = 1.0f + fRasp * (0.6f - 1.6f * s * s);
+        left *= gain;
+        right *= gain;
+    }
+
+    void shape(const Moment& now, PerformedTone::Controls& controls) override
+    {
+        const float growl = fGrowl * (0.55f + 0.45f * std::exp(-now.since / 0.25f)) * (0.4f + 0.6f * now.loudness);
+        // the jaw's vibrato comes once the note is there
+        const float depth = fVibrato * (0.1f + 0.9f * std::clamp((now.since - 0.2f) / 0.4f, 0.0f, 1.0f));
+        advance(now, growl);
+        const float wave = fWind->lips > 0.0f ? depth * std::sin(kTwoPi * fPulse) : 0.0f;
+
+        controls.hz *= std::exp2((fWind->lips * wave - fScoop * std::exp(-now.since / 0.045f)) / 1200.0f);
+        controls.vibrato = fWind->lips > 0.0f ? 1.0f : fWind->vibrato * depth;
+        controls.gain *= std::exp2(0.15f * wave);
+        const float opening = 1.0f - fWind->opening + fWind->opening * now.envelope * now.envelope;
+        controls.dynamic = std::clamp(now.loudness * opening + 0.9f * (fBright - 0.5f) + 0.1f * wave + 0.25f * growl, 0.0f, 1.15f);
+        // the tongue lets the air go
+        controls.noise = fBreath * (1.0f + fWind->chiff * std::exp(-now.since / 0.013f)) + 1.5f * growl;
+    }
+
+private:
+    // Once a control update, though a section's players each ask: the voice and the vibrato they share
+    void advance(const Moment& now, float growl)
+    {
+        const float dt = static_cast<float>(kBlock / fSampleRate) / static_cast<float>(players());
+        fWander += 0.37f * dt;
+        fWander -= std::floor(fWander);
+        fPulse += (5.1f + 0.4f * std::sin(kTwoPi * fWander)) * dt;
+        fPulse -= std::floor(fPulse);
+        fRasp += (0.75f * growl - fRasp) * (1.0f - std::exp(-dt / 0.013f));
+        // sung low, near the note some octaves down but never quite on it
+        const double sung = now.hz * std::exp2(-std::ceil(std::log2(now.hz / 130.0))) * (1.02 + 0.03 * std::sin(kTwoPi * fWander));
+        fVoiceStep = static_cast<float>(sung / fSampleRate);
+    }
+
+    void updateType()
+    {
+        const WindType& type = kWindTypes[fType];
+        fWind = type.wind;
+        fRange = fWind->range;
+        fOut = fWind->out;
+        // a section's others play the family's next sizes up and down, for its breadth
+        static constexpr int kStep[kMaxPlayers] = { 0, -1, 0, 1, 0 };
+        for (size_t p = 0; p < kMaxPlayers; ++p)
+        {
+            const int other = fType + kStep[p];
+            const WindType& its = other >= 0 && other < kWindTypeCount && kWindTypes[other].wind == fWind ? kWindTypes[other] : type;
+            fPlayers[p].setInstrument(&PerformanceData::builtin(its.tone), &PerformanceData::builtin(its.motion));
+        }
+        updateKnobs();
+    }
+
+    void updateKnobs()
+    {
+        const auto knob = [this](int index) { return fKnobs[static_cast<size_t>(index)]; };
+        fBright = natural(knob(kWindParamBright), kWindBright, fWind->bright) / 100.0f;
+        fBreath = natural(knob(kWindParamBreath), kWindBreath, fWind->breathy) / 100.0f * fWind->breath;
+        fScoop = natural(knob(kWindParamScoop), kWindScoop, fWind->scooped) / 100.0f * kScoopCents;
+        fVibrato = natural(knob(kWindParamVibrato), kWindVibrato, fWind->vibrating) / 100.0f;
+        setRoom(natural(knob(kWindParamRoom), kDefaultRoom, fWind->room));
+        setOctave(knob(kWindParamOctave) + static_cast<float>(kWindTypes[fType].octave));
+    }
+
+    int fType = kTenor;
+    const Wind* fWind = &kSaxophone;
+    std::array<float, kWindParamCount> fKnobs { 0.0f, kWindBright, kWindBreath, 0.0f, kWindScoop, kWindVibrato, 0.0f, 0.0f,
+                                                0.0f, 2.0f, 0.0f, kDefaultRoom }; // as set (WindParam)
+    float fBright = 0.5f, fBreath = 1.0f, fGrowl = 0.0f, fScoop = 0.0f, fVibrato = 0.4f;
+    float fRasp = 0.0f, fVoice = 0.0f, fVoiceStep = 0.0f, fWander = 0.0f, fPulse = 0.0f;
+};
+
 } // namespace
 
 const BlockDescriptor kTrumpetBlockDescriptor = {
@@ -412,6 +612,7 @@ const BlockDescriptor kTrumpetBlockDescriptor = {
     true,
     false,
     true, // poly
+    "horn brass",
 };
 
 const BlockDescriptor kViolinBlockDescriptor = {
@@ -444,6 +645,42 @@ const BlockDescriptor kViolinBlockDescriptor = {
     true,
     false,
     true, // poly
+    "viola cello strings",
+};
+
+const BlockDescriptor kSaxophoneBlockDescriptor = {
+    "saxophone",
+    "Saxophone",
+    Category::Synth,
+    kWindParamCount,
+    {
+        ParamSpec { "Type", "", 0.0f, kWindTypeCount - 1.0f, kTenor, ParamScale::Choice, kWindNames },
+        ParamSpec { "Bright", "%", 0.0f, 100.0f, kWindBright, ParamScale::Linear },
+        ParamSpec { "Breath", "%", 0.0f, 100.0f, kWindBreath, ParamScale::Linear },
+        ParamSpec { "Growl", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Scoop", "%", 0.0f, 100.0f, kWindScoop, ParamScale::Linear },
+        ParamSpec { "Vibrato", "%", 0.0f, 100.0f, kWindVibrato, ParamScale::Linear },
+        ParamSpec { "Section", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
+        ParamSpec { "Attack", "ms", 1.0f, 500.0f, 18.0f, ParamScale::Log },
+        ParamSpec { "Release", "ms", 10.0f, 2000.0f, 120.0f, ParamScale::Log },
+        ParamSpec { "Octave", "", 0.0f, 3.0f, 2.0f, ParamScale::Choice, kOctaveNames },
+        ParamSpec { "Glide", "ms", 0.1f, 500.0f, 10.0f, ParamScale::Log },
+        ParamSpec { "Room", "%", 0.0f, 100.0f, kDefaultRoom, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Pick Filter", "ms", 0.0f, 60.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
+    },
+    [] { return std::unique_ptr<Block>(new Voiced<WindBlock>()); },
+    -1,
+    -1,
+    false,
+    nullptr,
+    24.0f,
+    MeterStyle::Reduction,
+    true,
+    false,
+    true, // poly
+    "flute piccolo clarinet soprano alto tenor baritone bass sax woodwind",
 };
 
 } // namespace lunarrig

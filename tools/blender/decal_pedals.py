@@ -65,7 +65,9 @@ laser stomp 3|drone stomp 3|harmonicpainter stomp 3|trumpet stomp 3|violin stomp
 piano stomp 3|drumtrigger stomp 3|fart stomp 3|midiout stomp 3|filter stomp 3
 robotfilter stomp 3|wah treadle 0|autowah sidetreadle 3|talkbox sidetreadle 3|sampler stomp 3
 eq.graphic10 eq10 3|eq.graphic15 rack 3|singlecoil stomp 3
+saxophone stomp 3|xylophone stomp 3
 """.strip().replace("\n", "|").split("|")]
+LATER = {f"apedal-{i + 1}" for i in range(108, len(TYPES))}
 GONE = {"drumtrigger"}   # removed block types (owner, 2026-12-23): they keep their places here, so the others keep their looks
 
 # the spare ones, pedal-<n>, for NAM pedal captures
@@ -97,11 +99,11 @@ octave:d8a066 polyoctave:58b6ff pitch:f070d8 whammy:ff3d38 laserwhammy:62ff5a ha
 detune:ff8f7a retune:8fe36a sustainer:ff6a2a
 arpeggiator:5ce0ff organ:d98a4a synth:ff5fae supersaw:7c8cff fmsynth:3fe0a8 foldsynth:ff9a56 acidsynth:d8f032 stringsynth:e8a0ff
 chipsynth:6fdc5a theremin:ffcf70 synclead:ff4f4f pdsynth:b26cff wavetable:38b8ff subbass:6478ff laser:ff3a6a drone:ff8a3a
-harmonicpainter:4ee8c8 trumpet:ffc83a violin:e07848 piano:efe6d0 drumtrigger:ff6b5a fart:a6c84a midiout:5ad0c0 sampler:ff8fd0
+harmonicpainter:4ee8c8 trumpet:ffc83a saxophone:5f8cff xylophone:ff5f6e violin:e07848 piano:efe6d0 drumtrigger:ff6b5a fart:a6c84a midiout:5ad0c0 sampler:ff8fd0
 filter:6ec8ff robotfilter:8fe8d8 wah:ffcc33 autowah:ffa04a talkbox:ff5a7a
 """.split())}
 LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(finish="edgewear", shade=.6, tint=0),
-         "autowah": dict(finish="brushed", shade=1.0, tint=0)}   # (owner, 2026-12-23: halftone "just doesn't work with the wah"; tinted, brushed metal looks like wood)
+         "saxophone": dict(finish="burst", shade=.9, tint=0, smooth=True), "autowah": dict(finish="brushed", shade=1.0, tint=0)}   # (owner, 2026-12-23: halftone "just doesn't work with the wah"; tinted, brushed metal looks like wood)
 # Hammertone looked like leather (owner, 2026-12-23: "you don't ever see leather on pedals"): it's still dealt, so everyone
 # else's finish stays, but no pedal wears it: these do instead, unlike their neighbours', and smooth, so that
 # nothing of the leather is left on them. Only these: the owner liked the other pedals' finishes, grit included.
@@ -151,6 +153,8 @@ def palette():
 def pedal_specs():
     out, last, bag, colours = {}, None, [], palette()
     rows = [(f"apedal-{i + 1}", *r) for i, r in enumerate(TYPES)] + [(f"pedal-{i + 1}", f"pedal-{i + 1}", *r) for i, r in enumerate(SPARE)]
+    # types added since the spares were last rendered are dealt after them, so the spares keep their looks
+    rows = [r for r in rows if r[0] not in LATER] + [r for r in rows if r[0] in LATER]
     for mid, art, shape, n in rows:
         rnd = random.Random(mid + "-glyph")
         fits = lambda f: f != last and not (f == "stage" and shape in TREADLES)
