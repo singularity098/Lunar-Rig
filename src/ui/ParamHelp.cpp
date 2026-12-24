@@ -2338,7 +2338,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "Which instrument plays: Harmonica (a ten-hole blues harp), Chromatic (the bigger, sweeter one with the button) "
       "or Accordion." },
     { "harmonica", "Bright", "How bright the reeds are. It gets brighter the harder you pick too; low settings are mellow and dark." },
-    { "harmonica", "Breath", "The air around the reeds: a hiss with each note, strongest as it starts. 0% is none." },
+    { "harmonica", "Breath",
+      "The air around the reeds: a hiss with each note, strongest as it starts. 0% (the default) is none; about 25% is a "
+      "real player's." },
     { "harmonica", "Hands",
       "The player's hands cupped round the harmonica: they open as each note blooms, and flutter on long ones, for the "
       "wah of a blues harp. 0% leaves it open." },

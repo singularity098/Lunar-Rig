@@ -718,7 +718,7 @@ public:
             fKnobs[static_cast<size_t>(index)] = value;
             updateKnobs();
             break;
-        case kHarpParamBreath:  fBreath = value / 25.0f; break;
+        case kHarpParamBreath:  fBreath = value / 25.0f; break; // (25%: as recorded; 0 by default, owner, 2026-12-24)
         case kHarpParamGrit:    fGrit = value / 100.0f; break;
         case kHarpParamMusette: setPlayers(value >= 0.5f ? 3 : 1); break;
         case kHarpParamAttack:  fAttackMs = value; break;
@@ -849,7 +849,7 @@ private:
     int fType = 0;
     std::array<float, kHarpParamCount> fKnobs { 0.0f, 50.0f, 0.0f, kReedHands, kReedBend, kReedVibrato, 0.0f, 0.0f,
                                                 0.0f, 0.0f, 2.0f, 0.0f, kDefaultRoom }; // as set (HarmonicaParam)
-    float fBright = 0.5f, fBreath = 1.0f, fHands = 0.4f, fBend = 50.0f, fVibrato = 0.4f, fGrit = 0.0f;
+    float fBright = 0.5f, fBreath = 0.0f, fHands = 0.4f, fBend = 50.0f, fVibrato = 0.4f, fGrit = 0.0f;
     float fTilt = 1.0f, fShelfCoef = 0.2f, fCupCoef = 0.1f, fMicLow = 0.03f, fMicHigh = 0.4f;
     float fClosed = 0.0f, fClosedStep = 0.0f, fFlutter = 0.0f, fWander = 0.0f, fLoud = 1.0f;
     std::array<Filters, 2> fFilters {};
@@ -968,7 +968,7 @@ const BlockDescriptor kHarmonicaBlockDescriptor = {
     {
         ParamSpec { "Type", "", 0.0f, kReedCount - 1.0f, 0.0f, ParamScale::Choice, kReedNames },
         ParamSpec { "Bright", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
-        ParamSpec { "Breath", "%", 0.0f, 100.0f, 25.0f, ParamScale::Linear },
+        ParamSpec { "Breath", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Hands", "%", 0.0f, 100.0f, kReedHands, ParamScale::Linear },
         ParamSpec { "Bend", "%", 0.0f, 100.0f, kReedBend, ParamScale::Linear },
         ParamSpec { "Vibrato", "%", 0.0f, 100.0f, kReedVibrato, ParamScale::Linear },

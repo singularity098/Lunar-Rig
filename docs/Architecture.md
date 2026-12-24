@@ -1246,4 +1246,4 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     - Only `displayName` changed: typeIds, and the code's names, are the old ones. The instruments are all in `alsoFoundBy`, so
       "trumpet" or "sax" in Add Block's search finds the pedal; a test checks it for every type.
     - The Woodwinds' Breath is 0% by default for all eleven types (was 25%). The Harmonica & Accordion's own
-      Breath stays at 25%: the owner only spoke of the saxophone's.
+      Breath is 0% by default too (was 25%; owner, asked the same day: "Set harmonica to 0%").

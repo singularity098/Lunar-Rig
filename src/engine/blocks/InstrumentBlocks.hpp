@@ -126,7 +126,8 @@ enum WindParam {
 // Harmonica & Accordion: the free reeds (owner, 2026-12-24: "a harmonica pedal?"), one pedal for the family: a blues harp, a chromatic
 // harmonica and an accordion, each played from recordings of a real one like the woodwinds above. Hands is the player's, cupped
 // round the harp: a wah as a note starts, a flutter as it's held. Bend starts notes under their pitch, Grit is a
-// microphone in those hands into a small amp, and Musette three reeds a note, a little apart in pitch.
+// microphone in those hands into a small amp, and Musette three reeds a note, a little apart in pitch. No Breath by
+// default, like the Woodwinds (owner, 2026-12-24).
 extern const BlockDescriptor kHarmonicaBlockDescriptor;
 
 enum HarmonicaParam {
