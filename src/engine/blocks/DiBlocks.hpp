@@ -10,11 +10,14 @@ namespace lunarrig {
 // The DI category (owner, 2026-10-24): bass DI boxes and bass preamps, the box between a bass and the desk. Unlike
 // guitar amps they are a few stages each (a transformer, a tube or op-amp gain stage with its clipping, a tone stack,
 // sometimes a speaker voicing, a clean blend or a crossover), so they're built from filters and oversampled clipping
-// curves, not captured. Their clipping runs at 4x (zero-latency IIR oversampling, like the drive pedals). No config.
+// curves, not captured. Their clipping runs at 4x (zero-latency IIR oversampling, like the drive pedals). Tubes shift
+// their working point when they're driven, transformers fill up with flux, compressors work like an optical cell, tone
+// knobs reach their dB at the frequency a real one's data sheet gives, and where a driven side is blended with the clean
+// bass, the two stay in phase (docs/Architecture.md 4.11, "The DI boxes against the real ones"). No config.
 // Each one's parameter order is fixed from its release (automation follows it).
 
 // Studio DI: a passive transformer DI. Iron saturates the lows the way a transformer core does when pushed (the
-// highs stay clean); Low Cut and Air trim the ends.
+// lower and louder the note, the more; the highs stay clean); Low Cut and Air trim the ends.
 extern const BlockDescriptor kStudioDiBlockDescriptor;
 enum StudioDiParam { kStudioDiIron, kStudioDiLowCut, kStudioDiAir, kStudioDiLevel, kStudioDiParamCount };
 
