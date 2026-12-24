@@ -16,8 +16,12 @@ namespace lunarrig {
 // sent from their picks, in time with the (delayed) audio. The engine ends a bypassed or removed block's notes.
 extern const BlockDescriptor kMidiOutBlockDescriptor;
 
+// Poly is the Mode's default since 2026-12-24 (owner; was Mono). Blocks saved before that hold Mono whether it was chosen
+// or not, so the first time they're opened they get Poly and this key (kMigrations); without it Mode counts as Poly.
+inline constexpr const char* kMidiOutPolyKey = "modePoly";
+
 enum MidiOutParam {
-    kMidiOutParamMode,      // choice: Mono, Poly
+    kMidiOutParamMode,      // choice: Mono, Poly (the default)
     kMidiOutParamChannel,   // choice: 1 .. 16
     kMidiOutParamOctave,    // choice: -2 .. +2
     kMidiOutParamTranspose, // choice: -12 .. +12 semitones

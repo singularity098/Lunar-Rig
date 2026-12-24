@@ -44,7 +44,12 @@ public:
 
     bool configure(const nlohmann::json& config) override
     {
-        fInput.configure(config);
+        // (its input is only ever for Mono: Poly has its own finder here, whatever the pedals' Tracking says)
+        nlohmann::json input = config.is_object() ? config : nlohmann::json::object();
+        input["poly"] = false;
+        fInput.configure(input);
+        fModeSaved = config.is_object() && config.contains(kMidiOutPolyKey);
+        updateMode();
         fPoly.setLookahead(config.is_object() ? config.value(TrackedInput::kConfigKey, 0.0) : 0.0);
         fPoly.reset();
         return true;
@@ -66,7 +71,10 @@ public:
         const int choice = static_cast<int>(value);
         switch (index)
         {
-        case kMidiOutParamMode:      change(fPolyMode, choice == 1); break;
+        case kMidiOutParamMode:
+            fPolyChosen = choice == 1;
+            updateMode();
+            break;
         case kMidiOutParamChannel:   change(fChannel, std::clamp(choice, 0, 15)); break;
         case kMidiOutParamOctave:    change(fOctave, std::clamp(choice, 0, 4) - 2); break;
         case kMidiOutParamTranspose: change(fTranspose, std::clamp(choice, 0, 24) - 12); break;
@@ -134,6 +142,8 @@ public:
     }
 
 private:
+    void updateMode() { change(fPolyMode, fPolyChosen || !fModeSaved); }
+
     template <typename T>
     void change(T& setting, T value)
     {
@@ -253,7 +263,8 @@ private:
     MidiOutput* fOut = nullptr;
     const float* fRig[2] = { nullptr, nullptr };
     bool fTrackRig = true;
-    bool fPolyMode = false;
+    bool fPolyMode = true;
+    bool fPolyChosen = true, fModeSaved = false; // the Mode control, and whether it counts (kMidiOutPolyKey)
     int fChannel = 0, fSentChannel = 0, fOctave = 0, fTranspose = 0, fBendRange = 2;
     float fDynamics = 0.7f;
     bool fMute = false;
@@ -285,7 +296,7 @@ const BlockDescriptor kMidiOutBlockDescriptor = {
     Category::Synth,
     kMidiOutParamCount,
     {
-        ParamSpec { "Mode", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kModeNames },
+        ParamSpec { "Mode", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, kModeNames },
         ParamSpec { "Channel", "", 0.0f, 15.0f, 0.0f, ParamScale::Choice, kChannelNames },
         ParamSpec { "Octave", "", 0.0f, 4.0f, 2.0f, ParamScale::Choice, kOctaveNames },
         ParamSpec { "Transpose", "", 0.0f, 24.0f, 12.0f, ParamScale::Choice, kTransposeNames },

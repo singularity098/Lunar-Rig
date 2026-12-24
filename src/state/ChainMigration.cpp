@@ -8,6 +8,7 @@
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/LooperBlock.hpp"
+#include "engine/blocks/MidiOutBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
 #include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/RetuneBlock.hpp"
@@ -29,6 +30,7 @@ constexpr Migration kMigrations[] = {
     { &kViolinBlockDescriptor, kPerformedRoomKey, kViolinParamRoom, kViolinParamRoom },
     { &kOrganBlockDescriptor, kOrganKeysKey, kOrganParamType, kOrganParamTrack }, // OrganBlock.hpp
     { &kTalkBoxBlockDescriptor, kTalkHumanKey, kTalkParamHuman, kTalkParamDrive }, // TalkBoxBlock.hpp
+    { &kMidiOutBlockDescriptor, kMidiOutPolyKey, kMidiOutParamMode, kMidiOutParamMode }, // MidiOutBlock.hpp
 };
 
 } // namespace
