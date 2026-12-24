@@ -63,7 +63,7 @@ No GitHub account needed:
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |
 
-A few that you won't find everywhere: the **Doppelganger Delay**, whose echoes alternate between a flanger and a chorus; the **Modulation Sweeper**, which morphs back and forth between two or three of chorus, flanger, phaser and vibrato; the **Hum Eliminator**, which learns a single coil's mains hum while you're not playing and subtracts it, without filtering your guitar; a **Poly** mode on every synth and every other pedal that follows your notes, so the synths play chords, each note with its own voice; **MIDI Out**, which turns your playing into MIDI notes for a synth plugin after Lunar Rig; and an optional **HQ** mode on the pitch shifting pedals for a cleaner sound.
+A few that you won't find everywhere: the **Doppelganger Delay**, whose echoes alternate between a flanger and a chorus; the **Modulation Sweeper**, which morphs back and forth between two or three of chorus, flanger, phaser and vibrato; the **Hum Eliminator**, which learns a single coil's hum while you turn the guitar about with the strings muted, like calibrating a compass, then subtracts it whichever way you point it, without filtering your guitar; a **Poly** mode on every synth and every other pedal that follows your notes, so the synths play chords, each note with its own voice; **MIDI Out**, which turns your playing into MIDI notes for a synth plugin after Lunar Rig; and an optional **HQ** mode on the pitch shifting pedals for a cleaner sound.
 
 Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs lock to the beat.
 

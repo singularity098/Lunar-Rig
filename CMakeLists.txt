@@ -230,6 +230,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/TempoSync.cpp
   src/engine/metronome/Metronome.cpp
   src/engine/tuner/PitchDetector.cpp
+  src/engine/dsp/HumField.cpp
   src/engine/dsp/NoteNetWeights.cpp
   src/engine/dsp/PartialModel.cpp
   src/engine/dsp/PerformedTone.cpp
