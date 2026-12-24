@@ -7,10 +7,10 @@
 
 namespace lunarrig {
 
-// Spring reverb: two springs, each a feedback loop with a long chain of stretched allpass filters that delays
-// low frequencies more than high ones (dispersion), which gives the spring's "drip" and chirp. Based on Välimäki,
-// Parker and Abel, "Parametric spring reverberation effect" (2010), simplified. Dwell drives the springs like an
-// amp's reverb driver. No config.
+// Spring reverb: a tank of three springs, each a loop with a long chain of stretched allpass filters that delays a
+// sound's highs more than its lows (dispersion), which gives the spring's "drip" and chirp. After Välimäki, Parker and
+// Abel, "Parametric spring reverberation effect" (2010). Dwell drives the springs like an amp's reverb driver.
+// No config.
 extern const BlockDescriptor kSpringReverbBlockDescriptor;
 
 enum SpringParam {

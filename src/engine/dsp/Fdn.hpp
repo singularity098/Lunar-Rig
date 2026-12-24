@@ -14,8 +14,8 @@ namespace lunarrig {
 
 // An 8-line feedback delay network reverb tank: input diffusers, then eight delay lines mixed through a
 // Householder matrix (lossless), each with a decay gain set from the RT60 and a one-pole damping filter. Two lines are
-// slowly modulated against metallic ringing. Frozen, the loop is lossless (no decay, no damping) and the input is
-// shut, so the sound holds indefinitely. Used by the shimmer and freeze blocks; stereo in and out.
+// slowly modulated against metallic ringing. Stereo in and out. The small spaces in the Organ and the instruments; the
+// reverb pedals have ReverbTank.hpp, which is denser and steadier (2026-12-24).
 class Fdn {
 public:
     static constexpr int kLines = 8;
@@ -58,9 +58,6 @@ public:
             filter.setLowPass(fSampleRate, hz);
     }
 
-    void setFrozen(bool frozen) { fFrozen = frozen; }
-    bool frozen() const { return fFrozen; }
-
     void reset()
     {
         for (DelayLine& line : fLines)
@@ -76,8 +73,6 @@ public:
 
     void process(float inL, float inR, float& outL, float& outR)
     {
-        if (fFrozen)
-            inL = inR = 0.0f;
         inL = diffuse(0, inL);
         inR = diffuse(1, inR);
 
@@ -94,9 +89,7 @@ public:
                 delay += mod0;
             else if (i == 5)
                 delay += mod1;
-            float v = fLines[i].readFractional(std::max(2.0f, delay));
-            // frozen: a hair under lossless, so rounding can never make it grow
-            v = fFrozen ? v * kFrozenGain : fDamping[i].lowPass(v) * fGain[i];
+            const float v = fDamping[i].lowPass(fLines[i].readFractional(std::max(2.0f, delay))) * fGain[i];
             d[i] = v;
             sum += v;
         }
@@ -121,7 +114,6 @@ private:
     static constexpr double kDiffuserMs[kDiffusers] = { 4.77, 3.59, 12.73, 9.31 };
     static constexpr double kModMs = 0.6;
     static constexpr float kDiffusion = 0.6f;
-    static constexpr float kFrozenGain = 0.99998f;
 
     float diffuse(int ch, float x)
     {
@@ -147,7 +139,6 @@ private:
     double fMaxSize = 1.0;
     double fSize = 1.0;
     double fDecay = 3.0;
-    bool fFrozen = false;
     DelayLine fLines[kLines];
     DelayLine fDiffusers[2][kDiffusers];
     OnePole fDamping[kLines];

@@ -30,8 +30,15 @@ constexpr int kTunings[5][kStrings] = {
     { -12, -7, -2, 3, 7, 12, 0, 5, 10, 15, 19, 24 },   // Open: a guitar's open strings (the key is the low string), twice
 };
 constexpr float kDetune[kStrings] = { 0.0f, 0.0f, -2.0f, 2.5f, 0.0f, -1.5f, 2.0f, 0.0f, -2.0f, 1.5f, 0.0f, 1.0f };
-constexpr float kMinHz = 55.0f;
+constexpr double kMinHz = 55.0;
 
+// Twelve strings that nothing plucks: what you play shakes them, and each answers to its own note and harmonics.
+//
+// A string is a loop one period long: a delay in whole samples, an allpass for the rest of the period (it takes nothing
+// from the string's highs, as reading between samples does) and a low-pass for what the wire loses, the highs first.
+// The low-pass's own delay is taken off the loop's and its loss at the string's note off the loop's gain, so a string is
+// in tune and rings for Decay whatever the Damping (2026-12-24: it was up to 6 cents sharp, and rang for a third of a
+// second of the three set).
 class SympatheticBlock : public Block {
 public:
     SympatheticBlock() { fLevel.snap(0.5f); }
@@ -40,10 +47,14 @@ public:
     {
         fSampleRate = sampleRate;
         fLevel.prepare(sampleRate);
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(sampleRate / kMinHz) + 8);
+        fWidth.prepare(sampleRate);
+        fExcite.prepare(sampleRate);
+        fGlide = static_cast<float>(1.0 - std::exp(-kChunk / (0.04 * sampleRate)));
+        fRingOut = static_cast<float>(1.0 / (0.3 * sampleRate));
+        for (Bank& bank : fBanks)
+            for (String& string : bank.strings)
+                string.line.prepare(static_cast<size_t>(sampleRate / kMinHz) + 8);
         fHighPass.setHighPass(sampleRate, 60.0);
-        fUpdate = true;
         reset();
     }
 
@@ -53,44 +64,40 @@ public:
         {
         case kSympParamKey:     fKey = std::clamp(static_cast<int>(value), 0, 11); break;
         case kSympParamTuning:  fTuning = std::clamp(static_cast<int>(value), 0, 4); break;
-        case kSympParamDecay:   fDecay = value; break;
-        case kSympParamDamping: fDamping = value / 100.0f; break;
-        case kSympParamExcite:  fExcite = value / 100.0f; break;
-        case kSympParamWidth:   fWidth = value / 100.0f; break;
-        case kSympParamLevel:   fLevel.setTarget(value / 100.0f); return;
+        case kSympParamDecay:   fDecayTo = std::log(std::max(0.05f, value)); break;
+        case kSympParamDamping: fDampingTo = value / 100.0f; break;
+        case kSympParamExcite:  fExcite.setTarget(0.4f * std::exp2(6.0f * value / 100.0f - 3.0f)); break;
+        case kSympParamWidth:   fWidth.setTarget(value / 100.0f); break;
+        case kSympParamLevel:   fLevel.setTarget(value / 100.0f); break;
         }
-        fUpdate = true;
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
-        if (fUpdate)
-            updateStrings();
-        if (fSnap)
-        {
-            fSnap = false;
-            fLevel.snap(fLevel.target());
-        }
         for (uint32_t i = 0; i < frames; ++i)
         {
+            if (fChunk == 0)
+                control();
+            fChunk = (fChunk + 1) % kChunk;
+
             const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
-            const float drive = fHighPass.process(mono) * fInputGain;
-            float left = 0.0f, right = 0.0f;
-            for (int s = 0; s < kStrings; ++s)
+            const float drive = fHighPass.process(mono) * fExcite.next();
+            float mid, side;
+            ring(fBanks[fPlaying], drive, mid, side);
+            if (fLeaving > 0.0f)
             {
-                String& string = fStrings[s];
-                // one period ago, through the damping: the string's next sample, with the guitar pushing it
-                const float back = fLines[s].readFractional(string.delay);
-                string.lp += (back - string.lp) * string.lpCoef;
-                const float y = drive * string.excite + string.feedback * string.lp;
-                fLines[s].write(y);
-                left += y * string.left;
-                right += y * string.right;
+                // the strings from before the key or tuning changed ring out
+                float oldMid, oldSide;
+                ring(fBanks[1 - fPlaying], 0.0f, oldMid, oldSide);
+                mid += oldMid * fLeaving * fLeaving;
+                side += oldSide * fLeaving * fLeaving;
+                fLeaving = std::max(0.0f, fLeaving - fRingOut);
             }
             const float level = fLevel.next();
+            side *= fWidth.next();
             // the strings never clip, however hard they ring
-            left = std::tanh(left) * level;
-            right = std::tanh(right) * level;
+            const float left = std::tanh(mid + side) * level;
+            const float right = std::tanh(mid - side) * level;
             if (numChannels == 1)
             {
                 io[0][i] += 0.5f * (left + right);
@@ -105,63 +112,142 @@ public:
 
     void reset() override
     {
-        for (DelayLine& line : fLines)
-            line.reset();
-        for (String& string : fStrings)
-            string.lp = 0.0f;
+        for (Bank& bank : fBanks)
+            clear(bank);
         fHighPass.reset();
+        fLeaving = 0.0f;
+        fChunk = 0;
         fSnap = true;
     }
 
 private:
+    static constexpr int kChunk = 32; // samples between updates of the strings while a knob moves
+    static constexpr float kLoudness = 1.6f;
+
     struct String {
-        float delay = 100.0f;
-        float feedback = 0.0f;
-        float lpCoef = 1.0f; // the damping: 1 passes everything
-        float lp = 0.0f;
+        DelayLine line;
+        int delay = 100;       // the loop's whole samples,
+        float allpass = 0.0f;  // ... the rest,
+        float loss = 0.0f;     // ... its low-pass (a pole; 0 passes everything)
+        float feedback = 0.0f; // ... and its gain
+        float turned = 0.0f, low = 0.0f; // the two filters' states
         float excite = 0.0f;
-        float left = 0.5f, right = 0.5f;
+    };
+    struct Bank {
+        std::array<String, kStrings> strings;
+        int key = -1, tuning = -1;
     };
 
-    void updateStrings()
+    static void clear(Bank& bank)
     {
-        fUpdate = false;
-        fInputGain = 0.4f * std::exp2(6.0f * fExcite - 3.0f);
-        for (int s = 0; s < kStrings; ++s)
+        for (String& string : bank.strings)
         {
-            String& string = fStrings[s];
-            const double midi = 48 + fKey + kTunings[fTuning][s] + kDetune[s] / 100.0;
-            const double hz = std::max<double>(kMinHz, 440.0 * std::exp2((midi - 69.0) / 12.0));
-            // the damping: a one-pole low-pass in the loop, from wide open down to about the 3rd harmonic
-            const double cutoff = std::min(0.45 * fSampleRate, hz * std::exp2(7.0 * (1.0 - fDamping) + 1.5));
-            const double c = 1.0 - std::exp(-2.0 * M_PI * cutoff / fSampleRate);
-            string.lpCoef = static_cast<float>(c);
-            // its delay (about (1 - c) / c samples at the note) comes off the loop's length
-            const double lpDelay = (1.0 - c) / c;
-            string.delay = static_cast<float>(std::max(2.0, fSampleRate / hz - lpDelay));
-            string.feedback = static_cast<float>(std::pow(0.001, 1.0 / (std::max(0.05f, fDecay) * hz)));
-            // a string with a long ring takes in less of each sample (its resonance builds higher)
-            string.excite = 1.0f - string.feedback;
-            const float pan = (s % 2 == 0 ? -1.0f : 1.0f) * fWidth;
-            string.left = 0.5f * (1.0f - pan);
-            string.right = 0.5f * (1.0f + pan);
+            string.line.reset();
+            string.turned = string.low = 0.0f;
+        }
+    }
+
+    static void ring(Bank& bank, float drive, float& mid, float& side)
+    {
+        float even = 0.0f, odd = 0.0f; // (every other string on either side)
+        for (size_t s = 0; s < kStrings; s += 2)
+        {
+            even += turn(bank.strings[s], drive);
+            odd += turn(bank.strings[s + 1], drive);
+        }
+        mid = 0.5f * (even + odd);
+        side = 0.5f * (even - odd);
+    }
+
+    static float turn(String& string, float drive)
+    {
+        const float back = string.allpass * (string.line.read(string.delay) - string.turned) + string.line.read(string.delay + 1);
+        string.turned = back;
+        string.low = back + (string.low - back) * string.loss;
+        const float y = string.feedback * string.low;
+        string.line.write(y + drive * string.excite);
+        return y;
+    }
+
+    void control()
+    {
+        if (fSnap)
+        {
+            fSnap = false;
+            fLevel.snap(fLevel.target());
+            fWidth.snap(fWidth.target());
+            fExcite.snap(fExcite.target());
+            fDecay = fDecayTo;
+            fDamping = fDampingTo;
+            fBanks[fPlaying].key = fKey;
+            fBanks[fPlaying].tuning = fTuning;
+            tune(fBanks[fPlaying]);
+            return;
+        }
+        if ((fKey != fBanks[fPlaying].key || fTuning != fBanks[fPlaying].tuning) && fLeaving <= 0.0f)
+        {
+            fPlaying = 1 - fPlaying;
+            fLeaving = 1.0f;
+            clear(fBanks[fPlaying]);
+            fBanks[fPlaying].key = fKey;
+            fBanks[fPlaying].tuning = fTuning;
+            tune(fBanks[fPlaying]);
+        }
+        if (std::fabs(fDecayTo - fDecay) > 1e-3f || std::fabs(fDampingTo - fDamping) > 1e-3f)
+        {
+            fDecay += (fDecayTo - fDecay) * fGlide;
+            fDamping += (fDampingTo - fDamping) * fGlide;
+            tune(fBanks[fPlaying]);
+        }
+    }
+
+    void tune(Bank& bank)
+    {
+        const double decay = std::exp(fDecay);
+        for (size_t s = 0; s < kStrings; ++s)
+        {
+            String& string = bank.strings[s];
+            const double midi = 48 + bank.key + kTunings[bank.tuning][s] + kDetune[s] / 100.0;
+            const double hz = std::max(kMinHz, 440.0 * std::exp2((midi - 69.0) / 12.0));
+            const double w = 2.0 * M_PI * hz / fSampleRate, cosW = std::cos(w);
+            // what's left of the note after each turn, for it to be 60 dB down after Decay
+            const double left = std::pow(0.001, 1.0 / (decay * hz));
+
+            // the low-pass, from wide open down to about the 3rd harmonic; but no more than takes four fifths of what the
+            // note itself may lose, or it couldn't ring that long
+            const double wanted = std::exp(-2.0 * M_PI * hz * std::exp2(7.0 * (1.0 - fDamping) + 1.5) / fSampleRate);
+            const double g = std::pow(left, 1.6), b = 1.0 - g * cosW; // (g: that much, squared)
+            const double most = (b - std::sqrt(std::max(0.0, b * b - (1.0 - g) * (1.0 - g)))) / (1.0 - g);
+            const double p = std::min(wanted, most);
+            string.loss = static_cast<float>(p);
+            const double passed = (1.0 - p) / std::sqrt(1.0 - 2.0 * p * cosW + p * p);
+            string.feedback = static_cast<float>(left / passed);
+
+            // the loop is a period long at the string's note: the low-pass's delay, whole samples, and the allpass's
+            const double delay = fSampleRate / hz - std::atan2(p * std::sin(w), 1.0 - p * cosW) / w;
+            string.delay = std::max(1, static_cast<int>(delay - 0.5));
+            const double rest = delay - string.delay;
+            string.allpass = static_cast<float>(std::sin(0.5 * (1.0 - rest) * w) / std::sin(0.5 * (1.0 + rest) * w));
+
+            // A long ring takes in less of each sample: half way between as loud for a held note whatever the Decay (it
+            // builds up for longer) and as loud for a pick
+            const double atThree = std::pow(0.001, 1.0 / (3.0 * hz));
+            string.excite = kLoudness * static_cast<float>(std::sqrt((1.0 - left) * (1.0 - atThree)) * std::pow(hz / 165.0, 0.25));
         }
     }
 
     double fSampleRate = 48000.0;
-    int fKey = 4;
-    int fTuning = 0;
-    float fDecay = 3.0f;
-    float fDamping = 0.4f;
-    float fExcite = 0.5f;
-    float fWidth = 0.6f;
-    float fInputGain = 0.4f;
-    bool fUpdate = true;
+    int fKey = 4, fTuning = 0;
+    float fDecayTo = 1.0986f, fDecay = 1.0986f; // log s
+    float fDampingTo = 0.4f, fDamping = 0.4f;
+    float fGlide = 1.0f, fRingOut = 0.0f;
+    float fLeaving = 0.0f; // the other bank's fade
+    size_t fPlaying = 0;
+    int fChunk = 0;
     bool fSnap = true;
-    Smoother fLevel;
+    Smoother fLevel, fWidth, fExcite;
     Biquad fHighPass;
-    std::array<DelayLine, kStrings> fLines;
-    std::array<String, kStrings> fStrings;
+    std::array<Bank, 2> fBanks;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------

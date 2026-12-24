@@ -7,13 +7,14 @@
 
 namespace lunarrig {
 
-// Algorithmic reverb: a Dattorro-style figure-eight tank, voiced as a room, a hall or a plate.
-// In stereo the tail is fully stereo; in mono the two tank outputs are summed. No config.
+// Studio reverb: a room, a hall or a plate. The room and the hall are the walls' first reflections, then a dense tail
+// (dsp/ReverbTank.hpp); the plate is dense from its first moment, with the lows ringing longest, as an EMT 140 does.
+// In stereo the tail is fully stereo; in mono the two sides are summed. No config.
 extern const BlockDescriptor kReverbBlockDescriptor;
 
 enum ReverbParam {
     kReverbParamType,     // choice: ReverbType
-    kReverbParamDecay,    // seconds (RT60, roughly)
+    kReverbParamDecay,    // seconds (RT60 at 1 kHz; the lows and highs have theirs, by Type and Damping)
     kReverbParamPreDelay, // ms
     kReverbParamDamping,  // % high-frequency damping inside the tank
     kReverbParamLowCut,   // Hz, on the wet signal; off at the bottom of the range

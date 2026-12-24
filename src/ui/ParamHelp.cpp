@@ -882,7 +882,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "splashier reverb." },
     { "reverb.spring", "Mix", MIX_HELP("spring reverb") " For surf, go 40% and up." },
     { "reverb.spring", "Width",
-      "How wide the two springs spread across the stereo field. 0% is centred; higher settings sound wider. "
+      "How wide the springs spread across the stereo field. 0% is centred; higher settings sound wider. "
       "Stereo mode only." },
 
     // Shimmer
@@ -908,10 +908,12 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Freeze
     { "freeze", "Freeze",
-      "Captures the sound you just played and holds it forever as a pad, so you can play over it. Turn it off and "
-      "the pad fades away. Map a footswitch to it with MIDI learn." },
+      "Captures the note or chord that's ringing and holds it forever as a pad, so you can play over it. Press it while the "
+      "sound rings, or just after you've muted the strings. Turn it off and the pad fades away. Map a footswitch to it with "
+      "MIDI learn." },
     { "freeze", "Layer",
-      "While on (and frozen), whatever you play is added into the held pad, so you can build up chords and layers." },
+      "While on (and frozen), every note or chord you play joins the held pad, so you can build up layers. The same note "
+      "again doesn't pile up." },
     { "freeze", "Fade In",
       "How quickly the held pad fades in when you freeze. Short times capture the sound almost instantly; long "
       "times bring the pad in slowly and smoothly, like a swell." },
@@ -1449,8 +1451,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How long the reverb tail lasts, in seconds. Long decays with a slow Bloom give big, swelling ambient "
       "washes." },
     { "bloomreverb", "Bloom",
-      "How slowly the reverb swells up after each new note. Short times sound like a normal reverb; long times "
-      "keep the pick attack dry and let the reverb rise up behind the note." },
+      "How long the reverb takes to swell up to its loudest after each note. Short times sound like a normal reverb; long "
+      "times keep the pick attack dry and let the reverb rise up behind the note." },
     { "bloomreverb", "Size",
       "How big the space sounds. Small sizes are more intimate; larger sizes give a slower, more spread-out "
       "tail." },
@@ -1465,13 +1467,13 @@ constexpr BlockHelp kBlockHelp[] = {
     { "gatedreverb", "Size",
       "How big the space sounds. Smaller sizes give a tight, punchy burst; larger ones a bigger, fuller one." },
     { "gatedreverb", "Decay",
-      "How long the reverb would ring without the gate. Longer decays keep the burst dense and loud right up to "
-      "the cut." },
+      "How much the burst fades before the cut. Longer decays keep it loud right up to the cut; short ones let it die "
+      "down first." },
     { "gatedreverb", "Threshold",
-      "How loud your playing must be to keep the gate open. Lower settings keep the reverb open on quiet playing "
-      "too; higher settings only let loud hits through." },
+      "How loud your playing must be to get any reverb. Lower settings give quiet playing its burst too; higher "
+      "settings save it for loud hits." },
     { "gatedreverb", "Hold",
-      "How long the reverb stays open after your playing drops under the Threshold, before it's cut. Short holds "
+      "How long the burst after each note or chord lasts before it's cut, even if you let the note ring. Short holds "
       "give a tight, clipped burst; long ones a bigger splash." },
     { "gatedreverb", "Release",
       "How quickly the gate closes at the end of the hold. Short releases give the classic abrupt 80s cut; "
@@ -2719,7 +2721,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "and the reverb blooms in behind it. Long Bloom and Decay give big, ambient washes. Put it at the end of the "
       "chain, after delay." },
     { "gatedreverb",
-      "The classic 80s gated reverb: a big, dense reverb that is cut off abruptly shortly after you stop playing, "
+      "The classic 80s gated reverb: every note or chord sets off a big, dense burst of reverb that is cut off abruptly, "
       "so it sounds huge without washing over the next note. Great for punchy chords and stabs. Put it at the end "
       "of the chain." },
     { "reversedelay",
