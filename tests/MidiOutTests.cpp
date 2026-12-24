@@ -9,9 +9,11 @@
 #include "engine/CpuHints.hpp"
 #include "engine/Engine.hpp"
 #include "engine/blocks/MidiOutBlock.hpp"
+#include "state/ChainMigration.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -80,12 +82,13 @@ guitar::Note pick(double midi, double start, double length, int string = 2)
     return note;
 }
 
-std::unique_ptr<Block> midiOut(double lookaheadMs = 0.0)
+std::unique_ptr<Block> midiOut(double lookaheadMs = 0.0, bool poly = false)
 {
     auto block = testing::createWithDefaults(kMidiOutBlockDescriptor, kRate);
-    REQUIRE(block->configure({ { "lookahead", lookaheadMs } }));
+    REQUIRE(block->configure({ { "lookahead", lookaheadMs }, { kMidiOutPolyKey, true } }));
     for (int p = 0; p < kMidiOutBlockDescriptor.numParams; ++p)
         block->setParam(p, kMidiOutBlockDescriptor.params[static_cast<size_t>(p)].def);
+    block->setParam(kMidiOutParamMode, poly ? 1.0f : 0.0f);
     return block;
 }
 
@@ -320,8 +323,7 @@ TEST_CASE("midi out sends from the pick with lookahead")
 
 TEST_CASE("midi out (poly) sends the notes of a chord, and ends them")
 {
-    auto block = midiOut();
-    block->setParam(kMidiOutParamMode, 1.0f);
+    auto block = midiOut(0.0, true);
     // A major, strummed: A2 E3 A3 C#4 E4 (the octave doublings may count as overtones)
     std::vector<guitar::Note> chord;
     const int notes[] = { 45, 52, 57, 61, 64 };
@@ -354,14 +356,51 @@ TEST_CASE("midi out (poly) sends the notes of a chord, and ends them")
 }
 
 
+TEST_CASE("midi out: Poly is the default, for blocks saved before it was too, and Mono has the single-note tracker")
+{
+    CHECK(kMidiOutBlockDescriptor.params[kMidiOutParamMode].def == 1.0f);
+    // two notes at once: two notes on in Poly, never in Mono
+    const auto p = play({ pick(45, 0.1, 0.8, 1), pick(61, 0.1, 0.8, 4) }, 1.2);
+    const auto together = [&](Block& block) {
+        std::vector<std::vector<float>> x = { p.signal };
+        int on = 0, most = 0;
+        for (const Sent& s : runMidi(block, x))
+        {
+            on += (s.status & 0xf0) == 0x90 ? 1 : (s.status & 0xf0) == 0x80 ? -1 : 0;
+            most = std::max(most, on);
+        }
+        return most;
+    };
+    CHECK(together(*midiOut(0.0, true)) >= 2);
+    CHECK(together(*midiOut(0.0, false)) == 1);
+    // a project from before, its window not opened yet: the host has Mono
+    auto old = testing::createWithDefaults(kMidiOutBlockDescriptor, kRate);
+    old->setParam(kMidiOutParamMode, 0.0f);
+    CHECK(together(*old) >= 2);
+
+    // opened, it's on Poly, once: set to Mono, it stays there
+    ChainState chain = chainOf({ { "midiout", nlohmann::json::object() } });
+    const auto mode = [&] { return chain.blocks[0].params[kMidiOutParamMode]; };
+    chain.blocks[0].params[kMidiOutParamMode] = 0.0f;
+    chain.blocks[0].params[kMidiOutParamChannel] = 0.4f;
+    migrateBlocks(chain);
+    CHECK(mode() == 1.0f);
+    CHECK(chain.blocks[0].params[kMidiOutParamChannel] == 0.4f);
+    chain.blocks[0].params[kMidiOutParamMode] = 0.0f;
+    CHECK(migrateBlocks(chain).empty());
+    CHECK(mode() == 0.0f);
+
+    // Mono doesn't take the pedals' Tracking (a missing "poly" is Poly there): its lookahead isn't in whole hops
+    CHECK(midiOut(10.0)->latency() == 480);
+}
+
 TEST_CASE("midi out: CPU use" * doctest::skip(std::getenv("LUNAR_RIG_CPU") == nullptr))
 {
     // as hosts do on their audio threads: denormals flushed to zero
     const FloatState csr = flushDenormals();
     for (const float mode : { 0.0f, 1.0f })
     {
-        auto block = midiOut();
-        block->setParam(kMidiOutParamMode, mode);
+        auto block = midiOut(0.0, mode > 0.5f);
         const auto p = play(guitar::fastRun(), 10.0);
         std::vector<std::vector<float>> x = { p.signal, p.signal };
         const auto start = std::chrono::steady_clock::now();

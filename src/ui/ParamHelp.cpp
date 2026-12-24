@@ -2405,8 +2405,8 @@ constexpr BlockHelp kBlockHelp[] = {
     { "piano", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "piano", "Track", TRACK_HELP },
     { "midiout", "Mode",
-      "Mono follows single notes and sends pitch bend for your bends and vibrato. Poly finds the notes of chords "
-      "and sends them all, without bend; it makes more mistakes than Mono, so use Mono for lines and solos." },
+      "Poly (the default) sends single notes and every note of a chord, without pitch bend. Mono sends one note at a "
+      "time, with pitch bend for your bends and vibrato: use it for expressive lines and solos." },
     { "midiout", "Channel",
       "The MIDI channel the notes go out on. Set your synth to listen on the same channel (or on all of them)." },
     { "midiout", "Octave",
@@ -2881,7 +2881,8 @@ constexpr TypeHelp kTypeHelp[] = {
     { "midiout",
       "Turns your playing into MIDI notes, to play a synth or sampler plugin from your guitar. In Reaper, put the "
       "synth after Lunar Rig in the same FX chain (it receives the notes), or send the track's MIDI to another track. "
-      "Mono follows single notes with pitch bend; Poly sends chords. Lookahead makes the notes start on time." },
+      "It sends chords as you play them; set Mode to Mono for single notes with pitch bend. Lookahead makes the notes "
+      "start on time." },
     { "fart",
       "Plays a real fart recording at the pitch of every note you pick: 25 of them, from deep rumbles to tiny "
       "squeaks, each pitched to your note like a sampler, picked at random from the ones nearest your note or chosen "

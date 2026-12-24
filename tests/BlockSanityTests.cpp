@@ -5,6 +5,7 @@
 
 #include "TestSupport.hpp"
 #include "engine/BlockRegistry.hpp"
+#include "state/ChainMigration.hpp"
 
 #include <cmath>
 #include <random>
@@ -32,6 +33,18 @@ struct Result {
     float peak = 0.0f;
     int allocations = 0;
 };
+
+// A new block's config, so that every control counts (the later ones need their keys), and its Tracking
+nlohmann::json configOf(const BlockDescriptor& type, bool poly)
+{
+    BlockState block;
+    block.typeId = type.typeId;
+    block.config = nlohmann::json::object();
+    markMigrated(block);
+    if (type.poly)
+        block.config["poly"] = poly;
+    return block.config;
+}
 
 Result run(const BlockDescriptor& type, const std::vector<float>& normalized, double rate, int channels,
            uint32_t seed, const nlohmann::json& config = nlohmann::json::object())
@@ -110,7 +123,7 @@ TEST_CASE("every built-in block stays finite and bounded, and doesn't allocate, 
                     CAPTURE(channels);
                     // (what follows notes, in Mono; in Poly, its default, below)
                     const Result r = run(*type, sets[s], rate, channels, static_cast<uint32_t>(s + 1),
-                                         type->poly ? nlohmann::json { { "poly", false } } : nlohmann::json::object());
+                                         configOf(*type, false));
                     CHECK(r.finite);
                     CHECK(r.allocations == 0);
                     // input peaks at 0.5; nothing should come out wildly louder (some drives and boosts add
@@ -125,7 +138,7 @@ TEST_CASE("every built-in block stays finite and bounded, and doesn't allocate, 
                 CAPTURE(typeId);
                 CAPTURE(s);
                 const Result r = run(*type, sets[s], 48000.0, 1 + static_cast<int>(s % 2), static_cast<uint32_t>(s + 1),
-                                     nlohmann::json { { "poly", true } });
+                                     configOf(*type, true));
                 CHECK(r.finite);
                 CHECK(r.allocations == 0);
                 CHECK(r.peak < 40.0f);
