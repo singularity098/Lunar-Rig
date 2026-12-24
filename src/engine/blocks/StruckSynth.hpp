@@ -17,7 +17,7 @@
 
 namespace lunarrig {
 
-// One note of a sampled instrument that's struck (the Piano, the Xylophone). cents: how far it is from where it should
+// One note of a sampled instrument that's struck or plucked (the Piano, the Xylophone, the Banjo). cents: how far it is from where it should
 // be; db: how loud each layer is, struck softly and hard (both as the tools/prepare_*_samples.py that made it measured)
 struct StruckNote {
     static constexpr int kLayers = 2;
@@ -32,23 +32,39 @@ struct StruckSample {
     double rate = 44100.0;
 };
 
-// An instrument's samples (MP3s embedded in the plugin), decoded. Non-RT.
+// The notes one instrument (or kind of mallet) is sampled at, its files "<id>-<midi>-<layer>" ("<midi>-<layer>" for "")
+struct StruckSet {
+    const char* id;
+    const StruckNote* notes;
+    int count;
+};
+
+// A pedal's samples (MP3s embedded in the plugin), decoded. Non-RT.
 class StruckSamples {
 public:
-    // The file of a note's layer
-    using Find = EmbeddedFile (*)(int note, int layer);
-    StruckSamples(int notes, Find find);
+    using Find = EmbeddedFile (*)(const char* id);
+    StruckSamples(const StruckSet* sets, int count, Find find);
 
+    // The set's first note
+    int first(int set) const { return fFirst[static_cast<size_t>(set)]; }
+    // A note's layer; of a note sampled at one level, that one
     const StruckSample& sample(int note, int layer) const
     {
-        return fSamples[static_cast<size_t>(note * StruckNote::kLayers + layer)];
+        const StruckSample& own = fSamples[static_cast<size_t>(note * StruckNote::kLayers + layer)];
+        return own.frames > 0 ? own : fSamples[static_cast<size_t>(note * StruckNote::kLayers)];
     }
+    bool layered(int note) const { return fSamples[static_cast<size_t>(note * StruckNote::kLayers + 1)].frames > 0; }
+
+    // `kept`'s samples if a block still has them, else decoded now and kept there: every block of a type shares them, and they go
+    // with the last one
+    static std::shared_ptr<const StruckSamples> shared(std::weak_ptr<const StruckSamples>& kept, const StruckSet* sets, int count, Find find);
 
 private:
     std::vector<StruckSample> fSamples;
+    std::vector<int> fFirst;
 };
 
-// What the Piano and the Xylophone share: your notes strike samples. A note is struck by a pick, or by a new pitch
+// What the Piano, the Xylophone and the Banjo share: your notes strike samples. A note is struck by a pick, or by a new pitch
 // without one (a hammer-on, a slide: a step each semitone); how hard, against how hard you've been picking, is how loud
 // and bright it is.
 class StruckSynth : public TrackedSynth {
@@ -61,6 +77,7 @@ protected:
         fHammerFade = EnvelopeFollower::coef(fSampleRate, fHammerMs);
         fGainSlew = 1.0f - EnvelopeFollower::coef(fSampleRate, 2.0);
         fStolen = EnvelopeFollower::coef(fSampleRate, 4.0);
+        fBendSlew = 1.0f - EnvelopeFollower::coef(fSampleRate, 12.0);
     }
 
     void resetVoice() override
@@ -84,8 +101,11 @@ protected:
         // the held note
         const double pitch = note.target > 0.0 ? 69.0 + 12.0 * std::log2(note.target / 440.0) : -1.0;
         int midi = static_cast<int>(std::lround(pitch));
-        if (fHeldMidi >= 0 && std::fabs(pitch - fHeldMidi) < 0.65)
-            midi = fHeldMidi; // vibrato, and a string a little out of tune
+        // vibrato, and a string a little out of tune; and with fBends a bend or a slow slide, however far: only a jump is a
+        // new note
+        const bool bent = fBends && fHeldMidi >= 0 && !note.onset && std::fabs(pitch - fPitch) < 0.55;
+        if (fHeldMidi >= 0 && (bent || std::fabs(pitch - fHeldMidi) < 0.65))
+            midi = fHeldMidi;
         // (not a pick heard only after its note was struck, nor, yet, the last note back without one: NoteTracker::Note)
         const bool on = note.on && (fWasOn || !note.back);
         // (and the tracker hears some picks twice, 55 to 65 ms apart: after a note on its own, one so soon could only
@@ -103,6 +123,12 @@ protected:
         if (!on && fWasOn)
             release();
         fWasOn = on;
+        if (fBends && on && pitch != fPitch)
+        {
+            fPitch = pitch;
+            if (fHeld >= 0)
+                fVoices[static_cast<size_t>(fHeld)].bendTo = static_cast<float>(std::exp2((pitch - fHeldMidi) / 12.0));
+        }
         // how hard: the pick's level over its first few ms
         if (fHeld >= 0)
         {
@@ -157,10 +183,12 @@ protected:
     void strikeAgain(const Note& note, float gain)
     {
         const int midi = fHeldMidi;
+        const float bend = fHeld >= 0 ? fVoices[static_cast<size_t>(fHeld)].bend : 1.0f;
         strike(note, midi, false);
         if (fHeld >= 0)
         {
             Voice& voice = fVoices[static_cast<size_t>(fHeld)];
+            voice.bend = voice.bendTo = bend;
             voice.level *= gain;
             voice.gain *= gain;
             voice.target *= gain;
@@ -173,6 +201,8 @@ protected:
     float fBright = 50.0f, fDecay = 20.0f, fDetune = 0.0f, fHammer = 0.0f, fToneHz = 16000.0f;
     float fLongest = 20.0f;  // s: a decay that leaves the notes alone
     bool fSustain = false;   // a note rings on when it's let go
+    float fDampMs = 0.0f;    // how long it takes to stop otherwise; 0: a piano's dampers
+    bool fBends = false;     // the note follows your bends and vibrato
     float fOut = 0.28f;
     // a layer's level is evened out over the notes to this, but above fTop, by fSlope dB a semitone
     float fEven = -16.0f, fSlope = 0.25f;
@@ -186,6 +216,7 @@ private:
     struct Voice {
         const StruckSample* sample = nullptr;
         double pos = 0.0, pos2 = 0.0, step = 1.0, step2 = 1.0;
+        float bend = 1.0f, bendTo = 1.0f; // fBends: how far from the note struck
         float level = 0.0f;  // the sample's own, evened out
         float gain = 0.0f, target = 0.0f;
         float fade = 1.0f, damping = 1.0f;
@@ -236,7 +267,8 @@ private:
                 nearest = k;
         const StruckNote& from = fNotes[nearest];
         const Strength blow = strength(note);
-        const int layer = blow.hardness + (fBright - 50.0f) / 250.0f > kHardLayer ? 1 : 0;
+        // (a note sampled at one level, a hard one, is darkened for every softer blow)
+        const int layer = blow.hardness + (fBright - 50.0f) / 250.0f > kHardLayer || !fSamples->layered(fFirst + nearest) ? 1 : 0;
         const StruckSample& sample = fSamples->sample(fFirst + nearest, layer);
         fHeld = static_cast<int>(pick);
         fHeldMidi = midi;
@@ -270,6 +302,8 @@ private:
     // Long bass strings take the dampers longer
     float damper(int midi) const
     {
+        if (fDampMs > 0.0f)
+            return EnvelopeFollower::coef(fSampleRate, fDampMs);
         return EnvelopeFollower::coef(fSampleRate, std::clamp(150.0 - 1.4 * (midi - 30), 50.0, 160.0));
     }
 
@@ -291,8 +325,9 @@ private:
             y[0] = 0.6f * (y[0] + second[0]);
             y[1] = 0.6f * (y[1] + second[1]);
         }
-        voice.pos += voice.step;
-        voice.pos2 += voice.step2;
+        voice.bend += (voice.bendTo - voice.bend) * fBendSlew;
+        voice.pos += voice.step * voice.bend;
+        voice.pos2 += voice.step2 * voice.bend;
         voice.gain += (voice.target - voice.gain) * fGainSlew;
         voice.fade *= voice.damping * fRing;
         voice.knock *= fHammerFade;
@@ -332,6 +367,8 @@ private:
     std::array<Voice, kVoices> fVoices;
     int fHeld = -1, fHeldMidi = -1;
     bool fWasOn = false;
+    double fPitch = -1.0; // fBends: the last pitch heard, in semitones
+    float fBendSlew = 0.001f;
     float fSince = 10.0f, fGap = 10.0f; // s since the last note was struck, and between it and the one before
     float fRing = 1.0f, fSplit = 0.1f, fHammerFade = 0.99f, fGainSlew = 0.01f, fStolen = 0.99f;
     Svf fTone[2];

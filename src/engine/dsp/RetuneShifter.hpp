@@ -29,7 +29,7 @@ namespace lunarrig {
 //   waveform carries on best from what was just heard.
 //
 // Tuned on scenes with a known answer (strings made partial by partial, then again at the new pitch) and the owner's
-// recordings against themselves at another tape speed; docs/Architecture.md, decisions log 66 and 72.
+// recordings against themselves at another tape speed; docs/Architecture.md, decisions log 66 and 75.
 class RetuneShifter : public CapoShifter {
 public:
     static constexpr float kGood = 0.92f;      // a splice's match, and over 35 ms

@@ -12,11 +12,13 @@
 #include "engine/blocks/DelayFxBlocks.hpp"
 #include "engine/blocks/DriveBlocks.hpp"
 #include "engine/blocks/FilterBlock.hpp"
+#include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
 #include "engine/blocks/RhythmBlocks.hpp"
 #include "engine/blocks/TalkBoxBlock.hpp"
 #include "engine/blocks/WarbleBlock.hpp"
 #include "engine/dsp/Biquad.hpp"
+#include "state/ChainMigration.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -556,24 +558,87 @@ TEST_CASE("detune voices sit a few cents off, spread left and right")
     CHECK(toneAt(x[1], down, 48000, 96000) > 4.0 * toneAt(x[1], up, 48000, 96000));
 }
 
-TEST_CASE("organ stacks its stops, and swells each note in")
+TEST_CASE("organ stacks its drawbars, whichever organ it is, holds a dying string steady, and swells in with Attack")
 {
-    auto block = make(kOrganBlockDescriptor);
-    block->setParam(kOrganParamTwelfth, 60.0f);
-    block->setParam(kOrganParamTone, 20000.0f);
-    auto x = sine(220.0, 0.3f, 48000);
-    testing::runBlock(*block, x);
-    for (const double hz : { 110.0, 220.0, 440.0, 659.3, 880.0 })
+    for (int type = 0; type < 3; ++type)
     {
-        CAPTURE(hz);
-        CHECK(bandAt(x[0], hz, 24000, 48000) > 0.03);
+        CAPTURE(type);
+        auto block = make(kOrganBlockDescriptor);
+        block->setParam(kOrganParamType, static_cast<float>(type));
+        block->setParam(kOrganParamTwelfth, 60.0f);
+        block->setParam(kOrganParamTone, 20000.0f);
+        block->setParam(kOrganParamRotor, 0.0f);
+        auto x = sine(220.0, 0.3f, 48000);
+        testing::runBlock(*block, x);
+        for (const double hz : { 110.0, 220.0, 440.0, 880.0 })
+        {
+            CAPTURE(hz);
+            CHECK(bandAt(x[0], hz, 24000, 48000) > 0.005);
+        }
+        CHECK(std::max(bandAt(x[0], 659.3, 24000, 48000), bandAt(x[0], 660.0, 24000, 48000)) > 0.003);
     }
+    // a string dying away by 20 dB: the organ holds
+    auto held = make(kOrganBlockDescriptor);
+    held->setParam(kOrganParamRotor, 0.0f);
+    auto dying = sine(220.0, 0.3f, 96000);
+    for (size_t i = 0; i < dying[0].size(); ++i)
+        dying[0][i] *= static_cast<float>(std::pow(10.0, -static_cast<double>(i) / 96000.0));
+    testing::runBlock(*held, dying);
+    CHECK(testing::rms(dying[0], ms(1500), ms(1900)) > 0.6 * testing::rms(dying[0], ms(300), ms(700)));
 
     auto slow = make(kOrganBlockDescriptor);
     slow->setParam(kOrganParamAttack, 300.0f);
+    slow->setParam(kOrganParamClick, 0.0f);
     auto y = sine(220.0, 0.3f, 48000);
     testing::runBlock(*slow, y);
-    CHECK(testing::rms(y[0], 0, ms(30)) < 0.1 * testing::rms(y[0], ms(400), ms(500)));
+    CHECK(testing::rms(y[0], 0, ms(40)) < 0.15 * testing::rms(y[0], ms(700), ms(900)));
+}
+
+TEST_CASE("organ: Percussion pings and dies away, and the rotor turns the sound")
+{
+    const auto run = [](int perc, int rotor) {
+        auto block = make(kOrganBlockDescriptor);
+        block->setParam(kOrganParamPerc, static_cast<float>(perc));
+        block->setParam(kOrganParamRotor, static_cast<float>(rotor));
+        block->setParam(kOrganParamOctave, 0.0f);
+        block->setParam(kOrganParamDrive, 0.0f);
+        auto x = sine(220.0, 0.3f, 96000, 2);
+        testing::runBlock(*block, x);
+        return x;
+    };
+    const auto plain = run(0, 0), ping = run(1, 0);
+    CHECK(bandAt(ping[0], 440.0, ms(60), ms(160)) > 1.5 * bandAt(plain[0], 440.0, ms(60), ms(160)));
+    CHECK(bandAt(ping[0], 440.0, ms(1500), ms(1900)) < 1.2 * bandAt(plain[0], 440.0, ms(1500), ms(1900)));
+    const auto fast = run(0, 3);
+    double wide = 0.0, same = 0.0;
+    for (size_t i = ms(1000); i < fast[0].size(); ++i)
+    {
+        wide = std::max(wide, static_cast<double>(std::fabs(fast[0][i] - fast[1][i])));
+        same = std::max(same, static_cast<double>(std::fabs(plain[0][i] - plain[1][i])));
+    }
+    CHECK(wide > 0.01);
+    CHECK(same < 1e-6);
+}
+
+TEST_CASE("an Organ from before it had keys plays chords as it did, and gets the new controls' defaults")
+{
+    ChainState chain;
+    BlockState organ;
+    organ.typeId = "organ";
+    organ.slot = 0;
+    chain.blocks.push_back(organ);
+    migrateBlocks(chain);
+    const BlockState& now = chain.blocks[0];
+    CHECK(now.config.value("poly", false));
+    for (const int p : { static_cast<int>(kOrganParamClick), static_cast<int>(kOrganParamRotor), static_cast<int>(kOrganParamTrack) })
+    {
+        const ParamSpec& spec = kOrganBlockDescriptor.params[p];
+        CHECK(now.params[static_cast<size_t>(p)] == doctest::Approx(spec.toNormalized(spec.def)));
+    }
+    // a new one set to Mono by hand stays Mono
+    chain.blocks[0].config["poly"] = false;
+    migrateBlocks(chain);
+    CHECK_FALSE(chain.blocks[0].config.value("poly", true));
 }
 
 TEST_CASE("arpeggiator notes and patterns")
@@ -692,6 +757,7 @@ TEST_CASE("talk box vowels")
     // on a sawtooth, "ah" has much more around its first formant than "oo"
     auto at730 = [](float position) {
         auto block = make(kTalkBoxBlockDescriptor);
+        block->setParam(kTalkParamSource, 0.0f); // Pedal
         block->setParam(kTalkParamPosition, position);
         auto x = saw(110.0, 0.2f, 48000);
         testing::runBlock(*block, x);
@@ -711,4 +777,73 @@ TEST_CASE("talk box envelope source opens the vowel with louder playing")
         return toneAt(x[0], 770.0, 24000, 48000) / toneAt(x[0], 330.0, 24000, 48000);
     };
     CHECK(openness(0.3f) > 4.0 * openness(0.003f));
+}
+
+TEST_CASE("talk box speaks by itself: a syllable a turn, the lips closing between them, and one for every pick")
+{
+    // how far open the mouth is, every 10 ms, over a steady note (or one picked again each `every` seconds)
+    const auto mouth = [](float human, double every, std::vector<float>& level) {
+        auto block = make(kTalkBoxBlockDescriptor); // LFO by default (owner, 2026-12-24)
+        block->setParam(kTalkParamHuman, human);
+        block->setParam(kTalkParamRate, 2.0f);
+        std::vector<float> open;
+        double phase = 0.0;
+        for (int k = 0; k < 400; ++k)
+        {
+            std::vector<std::vector<float>> x(1, std::vector<float>(480));
+            for (int i = 0; i < 480; ++i)
+            {
+                const double t = (k * 480 + i) / 48000.0;
+                phase = std::fmod(phase + 110.0 / 48000.0, 1.0);
+                const double since = every > 0.0 ? std::fmod(t, every) : 1.0;
+                x[0][static_cast<size_t>(i)] = static_cast<float>((every > 0.0 ? 0.4 * std::exp(-since * 9.0) + 0.01 : 0.2) * (2.0 * phase - 1.0));
+            }
+            testing::runBlock(*block, x);
+            open.push_back(block->meter());
+            level.push_back(static_cast<float>(testing::rms(x[0], 0, 480)));
+        }
+        return open;
+    };
+    const auto turns = [](const std::vector<float>& open) {
+        int count = 0;
+        bool up = false;
+        for (const float v : open)
+        {
+            if (!up && v > 0.55f)
+                ++count, up = true;
+            else if (up && v < 0.3f)
+                up = false;
+        }
+        return count;
+    };
+    std::vector<float> spoken, even, picked;
+    CHECK(turns(mouth(100.0f, 0.0, spoken)) == doctest::Approx(8).epsilon(0.2)); // 4 s at 2 a second
+    CHECK(turns(mouth(0.0f, 0.0, even)) == 8);
+    CHECK(turns(mouth(100.0f, 0.3, picked)) >= 11); // a pick every 0.3 s
+    // the lips close between syllables, unless it's the machine's sweep
+    const auto depth = [](const std::vector<float>& level) {
+        return *std::min_element(level.begin() + 50, level.end()) / *std::max_element(level.begin() + 50, level.end());
+    };
+    CHECK(depth(spoken) < 0.35f);
+    CHECK(depth(even) > depth(spoken) * 1.4f);
+}
+
+TEST_CASE("talk box: loud and soft playing are both understood, and it's about as loud as the guitar")
+{
+    const auto level = [](float amplitude, float position) {
+        auto block = make(kTalkBoxBlockDescriptor);
+        block->setParam(kTalkParamSource, 0.0f);
+        block->setParam(kTalkParamPosition, position);
+        auto x = saw(110.0, amplitude, 48000);
+        const double in = testing::rms(x[0], 24000, 48000);
+        testing::runBlock(*block, x);
+        return testing::rms(x[0], 24000, 48000) / in;
+    };
+    for (const float position : { 0.0f, 50.0f, 100.0f })
+    {
+        CAPTURE(position);
+        CHECK(level(0.2f, position) > 0.2); // ("oo" is quieter than "ah", as spoken)
+        CHECK(level(0.2f, position) < 2.0);
+        CHECK(level(0.02f, position) > level(0.2f, position)); // evened out
+    }
 }

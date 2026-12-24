@@ -33,7 +33,7 @@ namespace lunarrig {
 //   repeats something; and a tap that's close enough already is left where it is.
 //
 // Judged on scenes with a known answer (strings made partial by partial, then again at the new pitch) and on the
-// owner's recordings against themselves at another tape speed; docs/Architecture.md, decisions log 41, 66, 72.
+// owner's recordings against themselves at another tape speed; docs/Architecture.md, decisions log 41, 66, 75.
 class CapoShifter {
 public:
     static constexpr double kMinRatio = 0.125;     // three octaves down (the Whammy's Dive, the Laser Whammy's Dive Bomb)

@@ -66,6 +66,8 @@ enum TrumpetParam {
     kTrumpetParamPickFilter, // ms
     kTrumpetParamTrack,   // choice: Block In, Rig In
     kTrumpetParamRoom,    // %, (after Track: 2026-12-23)
+    kTrumpetParamType,    // choice: the brass, the Trumpet first, 0, what blocks saved before it have (2026-12-24)
+    kTrumpetParamSection, // toggle: one player or five
     kTrumpetParamCount
 };
 
@@ -117,6 +119,32 @@ enum WindParam {
     kWindParamCount
 };
 
+// Harmonica: the free reeds (owner, 2026-12-24: "a harmonica pedal?"), one pedal for the family: a blues harp, a chromatic
+// harmonica and an accordion, each played from recordings of a real one like the woodwinds above. Hands is the player's, cupped
+// round the harp: a wah as a note starts, a flutter as it's held. Bend starts notes under their pitch, Grit is a
+// microphone in those hands into a small amp, and Musette three reeds a note, a little apart in pitch.
+extern const BlockDescriptor kHarmonicaBlockDescriptor;
+
+enum HarmonicaParam {
+    kHarpParamType,    // choice: Harmonica, Chromatic, Accordion
+    kHarpParamBright,  // %
+    kHarpParamBreath,  // %, 25 as recorded
+    kHarpParamHands,   // %
+    kHarpParamBend,    // %, 100: notes start a whole tone under
+    kHarpParamVibrato, // %
+    kHarpParamGrit,    // %
+    kHarpParamMusette, // toggle
+    kHarpParamAttack,  // ms
+    kHarpParamRelease, // ms
+    kHarpParamOctave,  // choice: -2, -1, 0, +1 (the harmonicas an octave above that)
+    kHarpParamGlide,   // ms
+    kHarpParamRoom,    // %
+    kHarpParamMix,     // %
+    kHarpParamPickFilter, // ms
+    kHarpParamTrack,   // choice: Block In, Rig In
+    kHarpParamCount
+};
+
 // Xylophone (XylophoneBlock.cpp; owner, 2026-12-24): samples of a real one, its bars struck with soft, medium or hard
 // mallets. It rings on when your string stops, as bars do; Roll strikes the bar over and over while your note lasts, the
 // way a player holds a note on one.
@@ -133,7 +161,28 @@ enum XylophoneParam {
     kXyloParamMix,     // %
     kXyloParamPickFilter, // ms
     kXyloParamTrack,   // choice: Block In, Rig In
+    kXyloParamType,     // choice: the mallet instruments, the Xylophone first, 0, what blocks saved before it have (2026-12-24)
+    kXyloParamMotor,    // %, the vibraphone's: how deep its tremolo is
     kXyloParamCount
+};
+
+// Banjo: the plucked strings (owner, 2026-12-24: "can we add other stringed instruments? Like a mandolin, ukulele, banjo?"),
+// one pedal for the family: Type. Real ones' samples plucked by your picks (blocks/StruckSynth.hpp), following your bends.
+extern const BlockDescriptor kBanjoBlockDescriptor;
+
+enum BanjoParam {
+    kBanjoParamType,    // choice: Banjo, Mandolin, Ukulele, Harp, Zither
+    kBanjoParamBright,  // %, 50 as recorded
+    kBanjoParamPick,    // %, how much of the pick there is
+    kBanjoParamDecay,   // s, the longest: as recorded
+    kBanjoParamRing,    // toggle: the strings ring on
+    kBanjoParamTremolo, // toggle: tremolo picking
+    kBanjoParamSpeed,   // Hz, its strokes
+    kBanjoParamOctave,  // choice: -1, 0, +1
+    kBanjoParamMix,     // %
+    kBanjoParamPickFilter, // ms
+    kBanjoParamTrack,   // choice: Block In, Rig In
+    kBanjoParamCount
 };
 
 // Piano (PianoBlock.cpp): samples of a Steinway B (resources/piano/), 20 notes struck softly and hard. Each note you pick

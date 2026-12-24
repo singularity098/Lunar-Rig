@@ -16,6 +16,7 @@ struct EmbeddedFile {
 // {nullptr, 0} for an id that isn't there.
 EmbeddedFile builtinInstrument(const char* id);  // resources/instruments/ (tools/prepare_instruments.py)
 EmbeddedFile builtinPianoSample(const char* id); // resources/piano/ (tools/prepare_piano_samples.py)
-EmbeddedFile builtinXylophoneSample(const char* id); // resources/xylophone/ (tools/prepare_xylophone_samples.py)
+EmbeddedFile builtinXylophoneSample(const char* id); // resources/xylophone/ (tools/prepare_xylophone_samples.py, prepare_struck_samples.py)
+EmbeddedFile builtinBanjoSample(const char* id);     // resources/banjo/ (tools/prepare_struck_samples.py)
 
 } // namespace lunarrig
