@@ -119,6 +119,29 @@ SHADES = [.5, .7, .9, 1.1, 1.5, 1.9, 2.3]   # black to charcoal
 LIGHTEST = dict(smoke=.7, burst=1.0, brushed=1.5)   # whose light parts are light already
 SLIDERS = {"eq.graphic": 8, "eq.parametric": 8, "eq.graphic10": 11, "eq.graphic15": 16}  # instead of knobs
 
+DI_FACES = {   # the DI boxes' faces: columns and rows, and where everything is in them (column, row; from the top left)
+    # the knobs down one side
+    "studiodi": dict(grid=(3, 3), r=.80, knobs=[(0, 0), (0, 1), (0, 2)], glyph=(1, 0, 2, 1), switch=(2, 2), led=(2, 1.42), name=(.8, 1.2, 2)),
+    # one big knob, the glyph as tall as it can be
+    "valvedi": dict(grid=(4, 4), r=.80, knobs=[(2.5, .30, 1.4), (2, 3)], glyph=(0, 0, 1, 2), switch=(3, 3), led=(3, 2), name=(0, 1, 3), toggles=[(2, 2)]),
+    # the glyph over the knobs
+    "optodi": dict(grid=(3, 4), r=.88, knobs=[(0, 2), (1, 2), (2, 2)], glyph=(0, 0, 1, 1), switch=(2, 3), led=(1.5, 3), name=(0, 1, 3), toggles=[(2, 0), (2, 1)]),
+    # along the top and down the right
+    "hifipreamp": dict(grid=(5, 4), r=.66, knobs=[(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (4, 1), (4, 2)], glyph=(0, 1, 2, 2), switch=(4, 3), led=(3, 3), name=(0, 2, 3), toggles=[(3, 1), (3, 2)]),
+    # round the switch: di_arc()
+    "tubepreamp": dict(r=.72),
+    # two columns, the switch in one
+    "britishpreamp": dict(grid=(5, 4), r=.64, knobs=[(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2), (0, 3)], glyph=(2, 0, 4, 2), switch=(1, 3), led=(1.6, 3), name=(2.7, 4, 3), toggles=[(2, 3)]),
+    # three at the top right, three at the bottom left
+    "driverdi": dict(grid=(5, 4), r=.66, knobs=[(2, 0), (3, 0), (4, 0), (0, 3), (1, 3), (2, 3)], glyph=(0, 1, 2, 2), switch=(4, 3), led=(3, 3), name=(0, 1, 0), toggles=[(4, 1), (4, 2)]),
+    # along the top and down the left
+    "dualdrive": dict(grid=(4, 4), r=.68, knobs=[(0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (0, 2), (0, 3)], glyph=(1, 1, 3, 2), switch=(3, 3), led=(2.31, 3), name=(1, 1.69, 3)),
+    # three by three
+    "moderndrive": dict(grid=(5, 4), r=.64, knobs=[(c, k) for k in range(3) for c in (2, 3, 4)], glyph=(0, 0, 1, 1), switch=(0, 3), led=(1, 3), name=(0, 1, 2), toggles=[(2, 3), (3, 3), (4, 3)]),
+    # a step
+    "crossoverdrive": dict(grid=(5, 4), r=.66, knobs=[(0, 0), (1, 0), (2, 0), (2, 1), (3, 1), (4, 1)], glyph=(0, 2, 2, 3), switch=(4, 3), led=(4, 2), name=(3, 4, 0), toggles=[(0, 1), (1, 1)]),
+}
+
 SHAPES = {  # width, length, depth, the front edge's radius, corner radius, pixels a cm; a stompbox has one of pedal_hardware.BOXES
     "eq": (6.8, 12.2, 3.6, .40, .66, 100),
     "di": (12.0, 12.0, 4.6, .40, .60, 90), "diwide": (13.4, 11.6, 4.6, .40, .60, 88), "ditall": (11.4, 12.8, 4.6, .40, .60, 88),
@@ -411,32 +434,60 @@ class Pedal(pedal_hardware.Hardware):
         self.decal((-half, bottom + .06, half, under - .06))
 
     def di(self):
-        """Everything about the middle line (owner, 2026-12-24: "odd spacings and centering"; until then the glyph was beside the
-        switch, off to one side): the knobs spread over the top, the glyph in the middle under them, its name under it, the
-        switch and its LED in one lower corner, the toggles mirrored in the other"""
-        n, W, L, sd, D = self.spec["n"], self.W, self.L, self.spec["fs_side"], self.DOTS
+        """On a grid of its own (DI_FACES), so everything is evenly spaced however lopsided it is (owner, 2026-12-24: "more evenly
+        spaced ... I actually liked the nontypical placements"): the same room from the knobs' dots to all four edges as
+        between the columns, the rows evenly apart, and the glyph's sides in line with the knobs'"""
+        f, W, L, D = DI_FACES[self.spec["art"]], self.W, self.L, self.DOTS
         self.case()
         self.jacks()
-        rim = max(self.edge, .3) + .75     # clear all round, from the edge of the case's front
-        rows = [n] if n <= 6 else [(n + 1) // 2, n // 2]
-        self.kr = {1: .92 if n < 4 else .78, 2: .62}[len(rows)] * min(1.04, self.spec["ksize"])
-        while 2 * self.kr * D + .22 > (W - 2 * rim - 2 * self.kr * D) / max(1, max(rows) - 1): self.kr -= .01
-        pitch = min((W - 2 * rim - 2 * self.kr * D) / max(1, max(rows) - 1), 3.5)
-        z = L - rim - self.kr * D
-        for q in rows:
-            self.row(q, z, pitch)
-            z -= self.kr * 3.4
-        under = z + self.kr * (3.4 - 1.625) - .15     # the knobs' names end here
-        r = self.SWITCH_R[self.spec["switch"]]
-        x, zs = W / 2 - rim - 1.12, rim + 1.12
-        self.footswitch(sd * x, zs)
-        self.led(sd * x, zs + self.switch[3] + .52)
-        # the toggles about the middle of the switch and its LED together
-        k, mid = min(self.spec["toggles"], 2), (zs - r + self.led_at[2] + .2) / 2
-        for i in range(k): self.toggle(-sd * x, mid + ((k - 1) / 2 - i) * 1.5, i % 2 == 0)
-        half = x - 1.12 - .45     # between the corners
-        self.name(0, rim + .30, 2 * half, .62)
-        self.decal((-half - .2, rim + 1.05, half + .2, under - .45), scale=.5)
+        self.kr = r = f["r"]
+        if "grid" not in f: return self.di_arc()
+        assert len(f["knobs"]) == self.spec["n"]
+        cols, rows = f["grid"]
+        R, d = self.SWITCH_R[self.spec["switch"]], D * r
+        w, l = W - 2 * self.edge, L - 2 * self.edge
+        p = (w + 2 * d) / (cols + 1)
+        g = p - 2 * d
+        reach = max([1.8 * k[2] if len(k) > 2 else 1.8 * r for k in f["knobs"] if k[1] == rows - 1] + [R if f["switch"][1] == rows - 1 else 0])
+        q = (l - 2 * g - d - reach) / (rows - 1)
+        X = lambda c: -w / 2 + g + d + c * p
+        Z = lambda k: L - self.edge - g - d - k * q
+        for c, k, *own in f["knobs"]: self.knob(X(c), Z(k), own[0] if own else r)
+        self.kr = self.radii[0]
+        self.footswitch(X(f["switch"][0]), Z(f["switch"][1]))
+        self.led(X(f["led"][0]), Z(f["led"][1]))
+        for i, (c, k) in enumerate(f.get("toggles", ())): self.toggle(X(c), Z(k), i % 2 == 0)
+        c0, c1, k = f["name"]
+        self.name((X(c0) + X(c1)) / 2, Z(k), X(c1) - X(c0) + 2 * d, .62)
+        c0, k0, c1, k1 = f["glyph"]
+        low, high = Z(k1) - d, Z(k0) + d
+        if 0 < k0 and k1 < rows - 1:   # between two rows: as far from the one as from the other
+            over = min([z - 1.8 * q for (x, _, z), q in zip(self.knobs, self.radii) if z > high and x < X(c1) + d])
+            under = max([z + D * q for (x, _, z), q in zip(self.knobs, self.radii) if z < low and X(c0) - d < x < X(c1) + d]
+                        + [self.name_box[3]] * (self.name_box[3] < low))
+            low, high = under + .7, over - .7
+        self.decal((X(c0) - d, low, X(c1) + d, high), scale=.6)
+
+    def di_arc(self):
+        """The knobs on a quarter circle round the switch in the lower corner, evenly apart, the toggles on a wider one outside
+        it; the glyph between; the LED and the name in line with the switch"""
+        r, d, R = self.kr, self.DOTS * self.kr, self.SWITCH_R[self.spec["switch"]]
+        w, l = self.W - 2 * self.edge, self.L - 2 * self.edge
+        g = 1.0
+        x, z = -w / 2 + g + R, self.edge + g + 1.8 * r
+        a, b = w / 2 - g - d - x, self.L - self.edge - g - d - z      # how far the knobs reach across, and up
+        n = self.spec["n"]
+        for i in range(n):
+            t = pi / 2 * (1 - i / (n - 1))
+            self.knob(x + a * math.cos(t), z + b * math.sin(t))
+        self.footswitch(x, z)
+        self.led(x + R + .62, z)
+        for i in range(3):
+            t = pi / 4 + (1 - i) * math.radians(9)
+            self.toggle(x + (a + 2.3) * math.cos(t), z + (b + 2.3) * math.sin(t), i % 2 == 0)
+        n0, n1 = x + R + 1.25, x + a - d - .4
+        self.name((n0 + n1) / 2, z, n1 - n0, .62)
+        self.decal((x + .55, z + .9, x + 4.85, z + 4.7), scale=.6)
 
     def toggle(self, x, z, up):
         F, s = self.face, 1 if up else -1

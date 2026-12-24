@@ -65,6 +65,15 @@ public:
         set((1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);
     }
 
+    // Flat, but turns the phase: with q 0.7071 it does what two such low-passes (or high-passes) in a row do to it
+    void setAllPass(double sampleRate, double freq, double q = M_SQRT1_2)
+    {
+        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double cw = std::cos(w);
+        const double alpha = std::sin(w) / (2.0 * q);
+        set(1 - alpha, -2 * cw, 1 + alpha, 1 + alpha, -2 * cw, 1 - alpha);
+    }
+
     float process(float x)
     {
         const double y = fB0 * x + fZ1;

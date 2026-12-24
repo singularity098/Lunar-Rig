@@ -106,7 +106,7 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // DI: Studio DI
     { "studiodi", "Iron",
-      "How hard the transformer is pushed. A transformer's core saturates on the lows first, so turning this up "
+      "How hard the transformer is pushed. A transformer's core fills up on low, loud notes first, so turning this up "
       "thickens and rounds off the low end while the highs stay clean. Around 30% is a big studio DI's weight; 0% is "
       "a plain, transparent DI." },
     { "studiodi", "Low Cut",
@@ -134,8 +134,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How hard the preamp tubes are driven. Low settings are big and clean; past about 50% the classic tube "
       "growl comes in when you dig in, and near the top it's an overdriven rock bass sound." },
     { "tubepreamp", "Bass",
-      "Boosts or cuts the low end (a shelf around 60 Hz). Boost for a bigger bottom, cut if the bass booms in the "
-      "room or the mix." },
+      "Boosts or cuts the low end (around 40 Hz, like the real amp's). Boost for a bigger bottom, cut if the bass "
+      "booms in the room or the mix." },
     { "tubepreamp", "Mid",
       "Boosts or cuts the midrange at the Mid Freq you choose. Boost to be heard in a band, cut for a scooped, "
       "deep sound." },
@@ -146,10 +146,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "Boosts or cuts the highs (a shelf around 4 kHz): more string and pick when up, a rounder, older sound when "
       "down." },
     { "tubepreamp", "Ultra Lo",
-      "The classic deep switch: more extreme lows and a big cut in the mids around 500 Hz. Great on its own or for "
-      "a scooped rock sound; it can disappear in a busy band." },
+      "The classic deep switch: a little more of the lowest lows and a big cut in the mids around 500 Hz. Great on its "
+      "own or for a scooped rock sound; it can disappear in a busy band." },
     { "tubepreamp", "Ultra Hi",
-      "Adds a bright, glassy top (a 9 dB shelf from about 8 kHz) for slap and pick attack." },
+      "Adds a bright, glassy top (9 dB at 8 kHz) that brings out slap, the pick's attack and the sound of new strings." },
     { "tubepreamp", "Level",
       "The output volume. Set it so the bass is as loud as with the block bypassed, or louder to push what comes next." },
 
@@ -200,13 +200,15 @@ constexpr BlockHelp kBlockHelp[] = {
       "distort more of the bass for a bigger dirty sound; high settings (300-500 Hz) keep the whole body clean and "
       "only distort the growl and attack." },
     { "crossoverdrive", "Lows",
-      "The level of the clean lows below the crossover. Turn it up for a bigger, solid bottom under the dirt." },
+      "The level of the clean lows below the crossover. Turn it up for a bigger, solid bottom under the dirt; all the "
+      "way down they're off." },
     { "crossoverdrive", "Drive",
       "How much the highs above the crossover are distorted, from a light edge to a heavy, saturated growl." },
     { "crossoverdrive", "Tone",
       "Brightness of the distorted highs: darker and smoother when turned down, more fizz and bite when turned up." },
     { "crossoverdrive", "Highs",
-      "The level of the distorted highs. Balance it against Lows: more for an aggressive sound, less for a subtle edge." },
+      "The level of the distorted highs. Balance it against Lows: more for an aggressive sound, less for a subtle edge, "
+      "all the way down for none." },
     { "crossoverdrive", "Level",
       "The output volume. Set it so the bass is as loud as with the block bypassed, or louder to push what comes next." },
 
@@ -216,7 +218,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "dualdrive", "Drive", "How much the distortion channel distorts: from crunch to a hard, buzzy fuzz-like edge." },
     { "dualdrive", "Dist",
       "The level of the distortion channel, mixed with the clean one. Bring it up under the clean channel for "
-      "grit that keeps the bass solid." },
+      "grit that keeps the bass solid. All the way down it's off." },
     { "dualdrive", "Color",
       "Scoops the distortion channel: cuts its mids and lifts its lows and highs, for a more aggressive, "
       "modern edge." },
