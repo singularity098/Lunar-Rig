@@ -3,15 +3,16 @@
 
 #include "engine/blocks/HumEliminatorBlock.hpp"
 
-#include "engine/dsp/BurstSuppressor.hpp"
-#include "engine/dsp/HumCanceller.hpp"
-#include "engine/dsp/ToneCanceller.hpp"
+#include "engine/dsp/HissReducer.hpp"
+#include "engine/dsp/HumField.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace lunarrig {
 
@@ -23,27 +24,25 @@ constexpr const char* kLearningNames[] = { "Auto", "Hold" };
 // What a channel has learnt, independent of the sample rate: what a saved project keeps
 struct ChannelProfile {
     bool valid = false;
-    double hz = 0.0; // the mains frequency found
-    float table[HumCanceller::kProfilePoints] = {};
-    float bursts[BurstSuppressor::kBins] = {};
-    int toneCount = 0;
-    double toneHz[ToneCanceller::kMaxTones] = {};
-    float toneLevel[ToneCanceller::kMaxTones] = {};
+    HumField::Shapes hum;
+    HissReducer::Noise hiss;
 };
 
 struct Profile {
     ChannelProfile channels[2];
     bool any() const { return channels[0].valid || channels[1].valid; }
+    // a second channel that wasn't kept starts from the first's
+    const ChannelProfile& channel(int ch) const { return channels[ch].valid ? channels[ch] : channels[0]; }
 };
 
-// A stacked profile (owner, 2026-12-21: "stack trainings into a single profile that works for both" pickup positions):
-// one layer per pickup's hum, each a whole Profile. One template can't cancel two different hums (an average of them
-// cancels neither), so the block takes one layer at a time, the one that matches the hum it hears (matchStep()).
+// A stacked profile (owner, 2026-12-21: "stack trainings into a single profile"): one layer per hum of its own (another
+// room's, another guitar's), each a whole Profile. The block takes one layer at a time, the one that matches the hum
+// it hears (HumField does that).
 struct Stack {
     Profile layers[kHumMaxLayers];
     int count = 0;
     bool any() const { return count > 0 && layers[0].any(); }
-    // only the layers in use, so publishing a single pickup's hum copies one
+    // only the layers in use, so publishing a single hum copies one
     void copyFrom(const Stack& other)
     {
         count = other.count;
@@ -105,52 +104,81 @@ bool fromBase64(const std::string& text, uint8_t* out, size_t size)
     return n == size;
 }
 
+// Numbers as 16-bit parts of the largest, little-endian
+std::string packed(const std::vector<float>& values, float& peak)
+{
+    peak = 0.0f;
+    for (const float v : values)
+        peak = std::max(peak, std::abs(v));
+    std::vector<uint8_t> bytes;
+    bytes.reserve(values.size() * 2);
+    for (const float v : values)
+    {
+        const int n = peak > 0.0f ? static_cast<int>(std::lround(v / peak * 32767.0f)) : 0;
+        const uint16_t u = static_cast<uint16_t>(static_cast<int16_t>(std::clamp(n, -32767, 32767)));
+        bytes.push_back(static_cast<uint8_t>(u & 255));
+        bytes.push_back(static_cast<uint8_t>(u >> 8));
+    }
+    return toBase64(bytes.data(), bytes.size());
+}
+
+bool unpacked(const std::string& text, double peak, std::vector<float>& values)
+{
+    std::vector<uint8_t> bytes(values.size() * 2);
+    if (!fromBase64(text, bytes.data(), bytes.size()))
+        return false;
+    for (size_t k = 0; k < values.size(); ++k)
+    {
+        const auto v = static_cast<int16_t>(static_cast<uint16_t>(bytes[2 * k] | bytes[2 * k + 1] << 8));
+        values[k] = static_cast<float>(peak * v / 32767.0);
+    }
+    return true;
+}
+
+// Version 2 (2026-12-24), a channel: "hz" (the mains'), "harmonics" (how many are kept), "whines" (their Hz), "shapes",
+// each { "spread", "peak", "data": the harmonics' real parts, their imaginary ones, the whines' the same way, packed()
+// }, and "hiss", the HissReducer's sums for each band. HumField::Shapes says what they are.
 nlohmann::json channelsToJson(const Profile& profile)
 {
+    constexpr int kH = HumField::kMaxHarmonics, kT = HumField::kMaxTones;
     nlohmann::json channels = nlohmann::json::array();
     for (const ChannelProfile& c : profile.channels)
     {
         if (!c.valid)
             break; // a second channel only after the first
-        // the template as 16-bit samples of its peak, little-endian
-        float peak = 0.0f;
-        for (float v : c.table)
-            peak = std::max(peak, std::abs(v));
-        uint8_t table[HumCanceller::kProfilePoints * 2];
-        for (int k = 0; k < HumCanceller::kProfilePoints; ++k)
+        const HumField::Shapes& s = c.hum;
+        int harmonics = 1;
+        for (int k = 0; k < s.count; ++k)
+            for (int h = 0; h < kH; ++h)
+                if (s.shape[k][h] != 0.0f || s.shape[k][kH + h] != 0.0f)
+                    harmonics = std::max(harmonics, h + 1);
+        nlohmann::json whines = nlohmann::json::array(), shapes = nlohmann::json::array(), hiss = nlohmann::json::array();
+        for (int t = 0; t < s.tones; ++t)
+            whines.push_back(s.toneHz[t]);
+        for (int k = 0; k < s.count; ++k)
         {
-            const int v = peak > 0.0f ? static_cast<int>(std::lround(c.table[k] / peak * 32767.0f)) : 0;
-            const uint16_t u = static_cast<uint16_t>(static_cast<int16_t>(std::clamp(v, -32767, 32767)));
-            table[2 * k] = static_cast<uint8_t>(u & 255);
-            table[2 * k + 1] = static_cast<uint8_t>(u >> 8);
+            std::vector<float> values;
+            for (const int part : { 0, kH })
+                values.insert(values.end(), s.shape[k] + part, s.shape[k] + part + harmonics);
+            for (const int part : { 2 * kH, 2 * kH + kT })
+                values.insert(values.end(), s.shape[k] + part, s.shape[k] + part + s.tones);
+            float peak = 0.0f;
+            std::string data = packed(values, peak);
+            shapes.push_back({ { "spread", s.spread[k] }, { "peak", peak }, { "data", std::move(data) } });
         }
-        uint8_t bursts[BurstSuppressor::kBins * 4];
-        for (int b = 0; b < BurstSuppressor::kBins; ++b)
-        {
-            uint32_t u;
-            std::memcpy(&u, &c.bursts[b], 4);
-            for (int j = 0; j < 4; ++j)
-                bursts[4 * b + j] = static_cast<uint8_t>(u >> (8 * j) & 255);
-        }
-        nlohmann::json tones = nlohmann::json::array();
-        for (int k = 0; k < c.toneCount; ++k)
-            tones.push_back({ c.toneHz[k], c.toneLevel[k] });
-        channels.push_back({
-            { "hz", c.hz },
-            { "peak", peak },
-            { "template", toBase64(table, sizeof(table)) },
-            { "bursts", toBase64(bursts, sizeof(bursts)) },
-            { "tones", std::move(tones) },
-        });
+        for (int b = 0; b < HissReducer::kBands; ++b)
+            hiss.push_back(std::vector<double>(std::begin(c.hiss.sums[b]), std::end(c.hiss.sums[b])));
+        channels.push_back({ { "hz", s.hz }, { "harmonics", harmonics }, { "whines", std::move(whines) },
+                             { "shapes", std::move(shapes) }, { "hiss", std::move(hiss) } });
     }
     return channels;
 }
 
-// A stacked profile's first layer is where a single one's hum is ("channels"), so older builds take that one; the
-// others follow under "stack", each { "channels": [...] }
+// A stacked profile's first layer is where a single one's hum is ("channels"); the others follow under "stack", each
+// { "channels": [...] }
 nlohmann::json stackToJson(const Stack& stack, double mains)
 {
-    nlohmann::json json = { { "version", 1 }, { "mains", mains }, { "channels", channelsToJson(stack.layers[0]) } };
+    nlohmann::json json = { { "version", 2 }, { "mains", mains }, { "channels", channelsToJson(stack.layers[0]) } };
     if (stack.count > 1)
     {
         nlohmann::json more = nlohmann::json::array();
@@ -169,62 +197,139 @@ bool jsonNumber(const nlohmann::json& j, const char* key, double& out)
     return std::isfinite(out);
 }
 
+// Version 1 (until 2026-12-24) kept one waveform of the hum, a mains cycle of kOldPoints samples: the only shape it
+// has. (Its "bursts", the noise at each point of the cycle, are learnt anew as the hiss.)
+constexpr int kOldPoints = 1024, kOldTones = 16;
+
+bool oldChannelFromJson(const nlohmann::json& j, HumField::Shapes& s)
+{
+    constexpr int kH = HumField::kMaxHarmonics, kT = HumField::kMaxTones;
+    double peak = 0.0;
+    if (!jsonNumber(j, "peak", peak) || peak < 0.0 || peak > 10.0 || !j.contains("template") || !j["template"].is_string())
+        return false;
+    std::vector<float> table(kOldPoints);
+    if (!unpacked(j["template"].get<std::string>(), peak, table))
+        return false;
+    double sum = 0.0;
+    for (int h = 1; h <= kH; ++h)
+    {
+        double re = 0.0, im = 0.0;
+        for (int k = 0; k < kOldPoints; ++k)
+        {
+            const double angle = 2.0 * M_PI * ((h * k) % kOldPoints) / kOldPoints;
+            re += table[static_cast<size_t>(k)] * std::cos(angle) / kOldPoints;
+            im -= table[static_cast<size_t>(k)] * std::sin(angle) / kOldPoints;
+        }
+        s.shape[0][h - 1] = static_cast<float>(re);
+        s.shape[0][kH + h - 1] = static_cast<float>(im);
+        sum += re * re + im * im;
+    }
+    s.spread[0] = static_cast<float>(sum);
+    s.count = sum > 0.0 ? 1 : 0;
+    const float size = static_cast<float>(std::sqrt(sum));
+    for (int h = 0; h < 2 * kH && size > 0.0f; ++h)
+        s.shape[0][h] /= size;
+    if (j.contains("tones"))
+    {
+        if (!j["tones"].is_array() || j["tones"].size() > kOldTones)
+            return false;
+        for (const nlohmann::json& t : j["tones"])
+        {
+            if (!t.is_array() || t.size() != 2 || !t[0].is_number() || !t[1].is_number())
+                return false;
+            const double hz = t[0].get<double>(), level = t[1].get<double>();
+            if (!std::isfinite(hz) || !std::isfinite(level) || hz < 50.0 || hz > 24000.0 || s.tones >= kT)
+                return false;
+            s.toneHz[s.tones] = hz;
+            s.shape[0][2 * kH + s.tones++] = size > 0.0f ? static_cast<float>(0.5 * level / size) : 0.0f;
+        }
+    }
+    return true;
+}
+
+bool channelFromJson(const nlohmann::json& j, ChannelProfile& c)
+{
+    constexpr int kH = HumField::kMaxHarmonics, kT = HumField::kMaxTones;
+    HumField::Shapes& s = c.hum;
+    double harmonics = 0.0;
+    if (!jsonNumber(j, "harmonics", harmonics) || harmonics < 1.0 || harmonics > kH)
+        return false;
+    const int used = static_cast<int>(harmonics);
+    if (!j.contains("whines") || !j["whines"].is_array() || j["whines"].size() > static_cast<size_t>(kT)
+        || !j.contains("shapes") || !j["shapes"].is_array() || j["shapes"].size() > static_cast<size_t>(HumField::kMaxShapes))
+        return false;
+    for (const nlohmann::json& t : j["whines"])
+    {
+        const double hz = t.is_number() ? t.get<double>() : 0.0;
+        if (!(hz >= 50.0 && hz <= 24000.0))
+            return false;
+        s.toneHz[s.tones++] = hz;
+    }
+    for (const nlohmann::json& shape : j["shapes"])
+    {
+        double spread = 0.0, peak = 0.0;
+        if (!shape.is_object() || !jsonNumber(shape, "spread", spread) || spread < 0.0 || spread > 1.0
+            || !jsonNumber(shape, "peak", peak) || peak < 0.0 || peak > 1000.0 || !shape.contains("data")
+            || !shape["data"].is_string())
+            return false;
+        std::vector<float> values(static_cast<size_t>(2 * (used + s.tones)));
+        if (!unpacked(shape["data"].get<std::string>(), peak, values))
+            return false;
+        const float* v = values.data();
+        for (const int part : { 0, kH })
+        {
+            std::copy(v, v + used, s.shape[s.count] + part);
+            v += used;
+        }
+        for (const int part : { 2 * kH, 2 * kH + kT })
+        {
+            std::copy(v, v + s.tones, s.shape[s.count] + part);
+            v += s.tones;
+        }
+        s.spread[s.count++] = static_cast<float>(spread);
+    }
+    if (j.contains("hiss"))
+    {
+        const nlohmann::json& hiss = j["hiss"];
+        if (!hiss.is_array() || hiss.size() != HissReducer::kBands)
+            return false;
+        for (int b = 0; b < HissReducer::kBands; ++b)
+        {
+            const nlohmann::json& band = hiss[static_cast<size_t>(b)];
+            if (!band.is_array() || band.size() != HissReducer::kSums)
+                return false;
+            for (size_t i = 0; i < HissReducer::kSums; ++i)
+            {
+                const double v = band[i].is_number() ? band[i].get<double>() : -1.0;
+                if (!(v >= 0.0 && v <= 1e12))
+                    return false;
+                c.hiss.sums[b][i] = v;
+            }
+        }
+    }
+    return true;
+}
+
 // One layer's channels (hostile until checked)
-bool channelsFromJson(const nlohmann::json& json, double mains, Profile& profile)
+bool channelsFromJson(const nlohmann::json& json, double mains, bool old, Profile& profile)
 {
     profile = Profile {};
     if (!json.is_object() || !json.contains("channels") || !json["channels"].is_array() || json["channels"].size() > 2)
         return false;
-    const auto& number = jsonNumber;
     int ch = 0;
     for (const nlohmann::json& j : json["channels"])
     {
         if (!j.is_object())
             return false;
         ChannelProfile& c = profile.channels[ch++];
-        double peak = 0.0;
-        if (!number(j, "hz", c.hz) || std::abs(c.hz - mains) > 1.0 || !number(j, "peak", peak) || peak < 0.0
-            || peak > 10.0)
+        if (!jsonNumber(j, "hz", c.hum.hz) || std::abs(c.hum.hz - mains) > 1.0)
             return false;
-        if (!j.contains("template") || !j["template"].is_string() || !j.contains("bursts") || !j["bursts"].is_string())
+        if (!(old ? oldChannelFromJson(j, c.hum) : channelFromJson(j, c)))
             return false;
-        uint8_t table[HumCanceller::kProfilePoints * 2];
-        uint8_t bursts[BurstSuppressor::kBins * 4];
-        if (!fromBase64(j["template"].get<std::string>(), table, sizeof(table))
-            || !fromBase64(j["bursts"].get<std::string>(), bursts, sizeof(bursts)))
-            return false;
-        for (int k = 0; k < HumCanceller::kProfilePoints; ++k)
-        {
-            const auto v = static_cast<int16_t>(static_cast<uint16_t>(table[2 * k] | table[2 * k + 1] << 8));
-            c.table[k] = static_cast<float>(peak * v / 32767.0);
-        }
-        for (int b = 0; b < BurstSuppressor::kBins; ++b)
-        {
-            const uint32_t u = uint32_t(bursts[4 * b]) | uint32_t(bursts[4 * b + 1]) << 8
-                | uint32_t(bursts[4 * b + 2]) << 16 | uint32_t(bursts[4 * b + 3]) << 24;
-            float v;
-            std::memcpy(&v, &u, 4);
-            c.bursts[b] = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
-        }
-        if (j.contains("tones"))
-        {
-            if (!j["tones"].is_array() || j["tones"].size() > ToneCanceller::kMaxTones)
-                return false;
-            for (const nlohmann::json& t : j["tones"])
-            {
-                if (!t.is_array() || t.size() != 2 || !t[0].is_number() || !t[1].is_number())
-                    return false;
-                const double hz = t[0].get<double>(), level = t[1].get<double>();
-                if (!std::isfinite(hz) || !std::isfinite(level))
-                    return false;
-                c.toneHz[c.toneCount] = hz;
-                c.toneLevel[c.toneCount] = static_cast<float>(level);
-                ++c.toneCount;
-            }
-        }
-        c.valid = true;
+        c.hum.tidy();
+        c.valid = c.hum.any();
     }
-    return profile.any();
+    return profile.channels[0].valid;
 }
 
 // From a saved project or profile, so hostile until checked: anything out of place and nothing is taken
@@ -233,9 +338,12 @@ bool stackFromJson(const nlohmann::json& json, Stack& stack, double& mains)
     stack.count = 0;
     if (!json.is_object())
         return false;
-    if (!jsonNumber(json, "mains", mains) || (mains != 50.0 && mains != 60.0))
+    double version = 0.0;
+    if (!jsonNumber(json, "mains", mains) || (mains != 50.0 && mains != 60.0) || !jsonNumber(json, "version", version)
+        || (version != 1.0 && version != 2.0))
         return false;
-    if (!channelsFromJson(json, mains, stack.layers[0]))
+    const bool old = version == 1.0;
+    if (!channelsFromJson(json, mains, old, stack.layers[0]))
         return false;
     int count = 1;
     if (json.contains("stack"))
@@ -244,37 +352,38 @@ bool stackFromJson(const nlohmann::json& json, Stack& stack, double& mains)
         if (!more.is_array() || more.size() > static_cast<size_t>(kHumMaxLayers - 1))
             return false;
         for (const nlohmann::json& layer : more)
-            if (!channelsFromJson(layer, mains, stack.layers[count++]))
+            if (!channelsFromJson(layer, mains, old, stack.layers[count++]))
                 return false;
     }
     stack.count = count;
     return true;
 }
 
-// Whether two layers hold the same pickup's hum: channel 0's templates alike in shape at some shift (the phase a
-// template was saved from is arbitrary), and in level within 3 dB
-bool sameHum(const Profile& a, const Profile& b)
+double alike(const Profile& a, const Profile& b)
 {
-    constexpr int n = HumCanceller::kProfilePoints;
-    const float* x = a.channels[0].table;
-    const float* y = b.channels[0].table;
-    double px = 0.0, py = 0.0;
-    for (int k = 0; k < n; ++k)
+    const HumField::Shapes& x = a.channels[0].hum;
+    const HumField::Shapes& y = b.channels[0].hum;
+    return 0.5 * (x.likeness(y) + y.likeness(x));
+}
+
+void join(Profile& into, const Profile& other)
+{
+    for (int ch = 0; ch < 2; ++ch)
     {
-        px += double(x[k]) * x[k];
-        py += double(y[k]) * y[k];
+        if (!other.channels[ch].valid)
+            continue;
+        ChannelProfile& c = into.channels[ch];
+        if (!c.valid)
+            c = into.channels[0];
+        c.hum.join(other.channels[ch].hum);
+        const HissReducer::Noise& more = other.channels[ch].hiss;
+        if (!c.hiss.any())
+            c.hiss = more;
+        else if (more.any())
+            for (int b = 0; b < HissReducer::kBands; ++b)
+                for (int i = 0; i < HissReducer::kSums; ++i)
+                    c.hiss.sums[b][i] = 0.5 * (c.hiss.sums[b][i] + more.sums[b][i]);
     }
-    if (px <= 0.0 || py <= 0.0 || px > 2.0 * py || py > 2.0 * px)
-        return false;
-    double best = 0.0;
-    for (int shift = 0; shift < n; ++shift)
-    {
-        double c = 0.0;
-        for (int k = 0; k < n; ++k)
-            c += double(x[k]) * y[(k + shift) & (n - 1)];
-        best = std::max(best, c);
-    }
-    return best > kHumSameLayer * std::sqrt(px * py);
 }
 
 class HumEliminatorBlock : public Block {
@@ -287,22 +396,16 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
-        fSampleRate = sampleRate;
         for (Channel& channel : fChannels)
         {
+            channel.hum.setMains(fMains);
             channel.hum.prepare(sampleRate);
-            channel.tones.prepare(sampleRate);
-            channel.bursts.prepare(sampleRate);
+            channel.hiss.prepare(sampleRate);
+            channel.frames = channel.layer = 0;
             apply(channel);
         }
-        fLearnSamples = static_cast<int>(kHumLearnSeconds * sampleRate);
+        fSampleRate = sampleRate;
         fPublishEvery = static_cast<int>(sampleRate);
-        // the layers' matching: a period (at 50 Hz, the longest) of each layer's template and of the input
-        fMatchCap = static_cast<int>(sampleRate / 50.0) + 8;
-        fMatchSum.assign(static_cast<size_t>(fMatchCap), 0.0f);
-        fMatchSquares.assign(static_cast<size_t>(fMatchCap), 0.0f);
-        fMatchCount.assign(static_cast<size_t>(fMatchCap), 0);
-        fLayerTables.assign(static_cast<size_t>(fMatchCap * kHumMaxLayers), 0.0f);
         fStackLoaded = false;
         // what it had learnt survives a new sample rate (the plugin activated again)
         startOver();
@@ -315,7 +418,6 @@ public:
         if (config.is_object() && config.contains(kLearntKey))
         {
             double mains = 60.0;
-            fActive = 0;
             if (stackFromJson(config[kLearntKey], *fOwn, mains))
             {
                 fOwnMains = mains;
@@ -335,27 +437,28 @@ public:
         case kHumParamAmount:
             fAmount = std::clamp(value / 100.0f, 0.0f, 1.0f);
             break;
-        case kHumParamAdapt:
-            fAdapt = value;
-            break;
         case kHumParamMains:
         {
             const double mains = value >= 0.5f ? 50.0 : 60.0;
             if (mains != fMains)
             {
-                // the channels forget the hum (HumCanceller::setMains()): take the saved one again if it was for
-                // this mains, else learn afresh
+                // the channels forget the hum (HumField::setMains()): take the saved one again if it was for this
+                // mains, else learn afresh
                 fMains = mains;
                 for (Channel& channel : fChannels)
-                    apply(channel);
+                {
+                    channel.hum.setMains(mains);
+                    channel.hiss.reset();
+                    channel.frames = 0;
+                }
                 startOver();
                 fStackLoaded = false;
                 fPendingLoad = fOwn->any();
             }
             return;
         }
-        case kHumParamBursts:
-            fBursts = std::clamp(value / 100.0f, 0.0f, 1.0f);
+        case kHumParamHiss:
+            fHiss = std::clamp(value / 100.0f, 0.0f, 1.0f);
             break;
         case kHumParamLearning:
             fHoldMode = value >= 0.5f;
@@ -382,16 +485,9 @@ public:
             // forget everything (every layer of a stacked profile too), and learn afresh
             fLearnRequest = false;
             fPendingLoad = false;
-            for (Channel& channel : fChannels)
-            {
-                channel.hum.reset();
-                channel.tones.reset();
-                channel.bursts.reset();
-            }
-            startOver();
+            forget();
             fOwn->count = 0;
-            fOwn->layers[0] = Profile {};
-            fActive = 0;
+            fOwn->layers[0].channels[0].valid = fOwn->layers[0].channels[1].valid = false;
             fStackLoaded = false;
             publish();
         }
@@ -400,49 +496,26 @@ public:
             fPendingLoad = false;
             load();
         }
-        if (fSwitchTo >= 0)
-        {
-            fActive = fSwitchTo;
-            fSwitchTo = -1;
-            loadLayer();
-        }
-        // a stacked profile is kept as it is (Auto would turn the layer in use into the next pickup's hum before
-        // the switch to its own layer was made); Learn starts over from one
+        // a stacked profile is kept as it is; Learn starts over from one
         const bool hold = (fHoldMode || fStackLoaded) && fLearnt;
-        for (Channel& channel : fChannels)
-        {
-            channel.hum.setHold(hold);
-            channel.tones.setHold(hold);
-            channel.bursts.setHold(hold);
-        }
-        fMatchAdvance = 1.0 / fChannels[0].hum.period();
 
         // each channel has its own hum (a stereo block before this one may have changed it)
         for (uint32_t ch = 0; ch < numChannels && ch < 2; ++ch)
         {
             Channel& c = fChannels[ch];
+            c.hum.setHold(hold);
             float* x = io[ch];
             for (uint32_t i = 0; i < frames; ++i)
             {
-                if (ch == 0 && fStackLoaded)
-                    matchSample(x[i]);
-                // the whines first, so the hum's template never learns them (it would follow a whine near a harmonic
-                // as it slowly turned, and add it back under a note); they learn from what's left of both, and
-                // nothing learns while the hum's phase is searched for
-                const bool locked = c.hum.locked();
-                const float quiet = locked ? c.hum.learning() : 0.0f;
-                const float y = c.hum.process(x[i] - c.tones.estimate());
-                c.tones.update(y, quiet);
-                x[i] = c.bursts.process(y, c.hum.phase(), c.hum.period(), quiet, locked);
-                if (ch == 0 && !fLearnt && quiet >= 0.99f && ++fQuietSamples >= fLearnSamples)
+                const float y = c.hum.process(x[i]);
+                if (c.hum.frames() != c.frames)
                 {
-                    fLearnt = true;
-                    fSincePublish = fPublishEvery; // save it now
+                    c.frames = c.hum.frames();
+                    cycle(c, static_cast<int>(ch), hold);
                 }
+                x[i] = c.hiss.process(y);
             }
         }
-        if (fStackLoaded)
-            matchStep(frames);
 
         // what it has learnt, for the project to save: once learnt, then while it keeps learning, once a second
         if (fLearnt && (!hold || !fOwn->any()))
@@ -465,22 +538,12 @@ public:
             fLearnRequest = true;
         // process() wasn't called while bypassed: the hum's phase, and the whines', are out of step
         for (Channel& channel : fChannels)
-        {
             channel.hum.resync();
-            channel.tones.resync();
-        }
-        restartMatch();
     }
 
     void reset() override
     {
-        for (Channel& channel : fChannels)
-        {
-            channel.hum.reset();
-            channel.tones.reset();
-            channel.bursts.reset();
-        }
-        startOver();
+        forget();
         fStackLoaded = false;
         fPendingLoad = fOwn->any();
     }
@@ -488,7 +551,7 @@ public:
     // How far along the learning is (100 once learnt)
     float meter() const override
     {
-        return fLearnt ? 100.0f : 100.0f * static_cast<float>(fQuietSamples) / static_cast<float>(std::max(fLearnSamples, 1));
+        return fLearnt ? 100.0f : static_cast<float>(100.0 * std::min(fQuietSeconds / kHumLearnSeconds, 1.0));
     }
 
     nlohmann::json learnt() const override
@@ -504,90 +567,100 @@ public:
 
 private:
     struct Channel {
-        HumCanceller hum;
-        ToneCanceller tones;
-        BurstSuppressor bursts;
+        HumField hum;
+        HissReducer hiss;
+        int frames = 0; // the last of the hum's that was gone over
+        int layer = 0;  // the one whose hiss it uses
     };
 
     void apply(Channel& channel) const
     {
-        channel.hum.setMains(fMains);
-        channel.hum.setLearnTime(fAdapt);
         channel.hum.setAmount(fAmount);
-        channel.tones.setMains(fMains);
-        channel.tones.setAmount(fAmount);
-        channel.bursts.setAmount(fBursts);
+        channel.hiss.setAmount(fHiss);
     }
 
     void startOver()
     {
         fLearnt = false;
-        fQuietSamples = 0;
+        fQuietSeconds = 0.0;
         fSincePublish = 0;
     }
 
-    // RT. The channels take what fOwn holds (if it's for this mains), the layer in use, and search for its phase
+    void forget()
+    {
+        for (Channel& channel : fChannels)
+        {
+            channel.hum.reset();
+            channel.hiss.reset();
+            channel.frames = channel.layer = 0;
+        }
+        startOver();
+    }
+
+    // RT, once a mains cycle, when the hum's level is known afresh
+    void cycle(Channel& c, int ch, bool hold)
+    {
+        if (fStackLoaded && c.hum.layer() != c.layer && c.hum.layer() < fOwn->count)
+        {
+            c.layer = c.hum.layer();
+            c.hiss.setNoise(fOwn->layers[c.layer].channel(ch).hiss);
+        }
+        const bool known = c.hum.locked() && c.hum.shapes() > 0;
+        float hum[HissReducer::kBands], whines[HissReducer::kBands];
+        for (int b = 0; b < HissReducer::kBands; ++b)
+            c.hum.powerIn(HissReducer::kFrom[b], HissReducer::kTo[b], hum[b], whines[b]);
+        // (held, it still learns the hiss if the profile is from before there was any)
+        const bool learn = !hold || !fOwn->any() || !fOwn->layers[c.layer].channel(ch).hiss.any();
+        c.hiss.frame(hum, whines, c.hum.period(), c.hum.quiet(), learn ? kHissMemory * fMains : 0.0, known);
+        if (ch == 0 && !fLearnt && c.hum.quiet() >= 0.99f)
+        {
+            fQuietSeconds += c.hum.period() / fSampleRate;
+            if (fQuietSeconds >= kHumLearnSeconds)
+            {
+                fLearnt = true;
+                fSincePublish = fPublishEvery; // save it now
+            }
+        }
+    }
+
+    // RT. The channels take what fOwn holds (if it's for this mains), and search for its phase
     void load()
     {
         fStackLoaded = false;
         if (!fOwn->any() || fOwnMains != fMains)
             return;
-        fActive = std::clamp(fActive, 0, fOwn->count - 1);
-        loadLayer();
-        prepareMatch();
-    }
-
-    // RT. The layer fActive into the channels
-    void loadLayer()
-    {
-        const Profile& layer = fOwn->layers[fActive];
         for (int ch = 0; ch < 2; ++ch)
         {
-            // a second channel the project didn't keep starts from the first's
-            const ChannelProfile& p = layer.channels[ch].valid ? layer.channels[ch] : layer.channels[0];
-            if (!p.valid)
-                continue;
+            const HumField::Shapes* layers[kHumMaxLayers];
+            for (int l = 0; l < fOwn->count; ++l)
+                layers[l] = &fOwn->layers[l].channel(ch).hum;
             Channel& c = fChannels[ch];
-            c.hum.reset();
-            c.tones.reset();
-            c.bursts.reset();
-            c.hum.loadTemplate(p.table, p.hz);
-            c.bursts.loadProfile(p.bursts);
-            for (int k = 0; k < p.toneCount; ++k)
-                c.tones.addTone(p.toneHz[k], p.toneLevel[k]);
+            c.hum.load(layers, fOwn->count);
+            c.hiss.setNoise(fOwn->layers[0].channel(ch).hiss);
+            c.frames = c.layer = 0;
         }
+        fStackLoaded = fOwn->count > 1;
         fLearnt = true;
-        fQuietSamples = fLearnSamples;
+        fQuietSeconds = kHumLearnSeconds;
         fSincePublish = 0;
     }
 
-    // RT. What the channels hold now, into fOwn's layer in use (a hum learnt at another mains starts a new profile)
+    // RT. What the channels hold now, into fOwn (never a stacked profile, which is kept as it is)
     void save(uint32_t numChannels)
     {
-        if (fOwnMains != fMains || fActive >= fOwn->count)
-        {
-            fOwn->count = 0;
-            fActive = 0;
-        }
-        Profile& layer = fOwn->layers[fActive];
+        Profile& own = fOwn->layers[0];
         for (int ch = 0; ch < 2; ++ch)
         {
-            ChannelProfile& p = layer.channels[ch];
+            ChannelProfile& p = own.channels[ch];
             const Channel& c = fChannels[ch];
-            p.valid = (ch == 0 || static_cast<uint32_t>(ch) < numChannels) && c.hum.learnt()
-                && (ch == 0 || layer.channels[0].valid);
+            p.valid = (ch == 0 || static_cast<uint32_t>(ch) < numChannels) && c.hum.shapes() > 0
+                && (ch == 0 || own.channels[0].valid);
             if (!p.valid)
                 continue;
-            p.hz = c.hum.saveTemplate(p.table);
-            c.bursts.saveProfile(p.bursts);
-            p.toneCount = c.tones.toneCount();
-            for (int k = 0; k < p.toneCount; ++k)
-            {
-                p.toneHz[k] = c.tones.toneFrequency(k);
-                p.toneLevel[k] = c.tones.toneLevel(k);
-            }
+            c.hum.save(p.hum);
+            p.hiss = c.hiss.noise();
         }
-        fOwn->count = std::max(fOwn->count, fActive + 1);
+        fOwn->count = own.any() ? 1 : 0;
         fOwnMains = fMains;
     }
 
@@ -600,211 +673,22 @@ private:
         fBack = fShared.exchange(fBack | kDirty, std::memory_order_acq_rel) & kIndex;
     }
 
-    // ---- Which layer of a stacked profile: the input's last kMatchPeriods mains periods are averaged (by a phase of
-    // our own, at the canceller's period, so a template that doesn't fit can't pull it), which leaves the hum and
-    // little else while nothing plays. Each layer's template is slid along that average (every shift, as the phase a
-    // layer was saved at is arbitrary), and scored by how much less is left once it's taken away there, as the
-    // canceller takes it, at its own level: 2 <average, template> - |template|^2. The best wins when the same layer
-    // wins twice running and either
-    //  - most of the input repeats every period, the winner takes away at least half the average, and a quarter of
-    //    it more than the layer in use (a pickup with its own hum), or
-    //  - taking the layer in use away would leave half again more than came in, and the winner leaves less (a pickup
-    //    much quieter than the one in use: its hum may be under the hiss, but the louder one's template mustn't stay).
-
-    static constexpr int kMatchPeriods = 8;
-    static constexpr double kMatchPeriodic = 0.5; // how much of the input must repeat every period
-    static constexpr double kMatchExplains = 0.5; // how much of the average the winner must take away
-    static constexpr double kMatchBetter = 0.25;  // and how much more than the layer in use, of the average
-    static constexpr double kMatchWorse = 0.5;    // what the layer in use may add, of the input, before it's wrong
-    static constexpr int kMatchStride = 4;        // the coarse search: every 2nd shift, on every 4th sample
-
-    enum class MatchState { Gather, Score };
-
-    // RT. Each layer's channel 0 template over one period at this rate and mains
-    void prepareMatch()
-    {
-        fStackLoaded = fOwn->count > 1;
-        if (!fStackLoaded)
-            return;
-        fMatchSize = std::clamp(static_cast<int>(std::lround(fSampleRate / fMains)), 4, fMatchCap - 3);
-        for (int l = 0; l < fOwn->count; ++l)
-        {
-            const float* points = fOwn->layers[l].channels[0].table;
-            float* table = &fLayerTables[static_cast<size_t>(l * fMatchCap)];
-            double power = 0.0;
-            for (int k = 0; k < fMatchSize; ++k)
-            {
-                // linear between the 1024 points (it only has to rank the layers)
-                const double pos = static_cast<double>(k) * HumCanceller::kProfilePoints / fMatchSize;
-                const int i = static_cast<int>(pos);
-                const float t = static_cast<float>(pos - i);
-                const float v = points[i % HumCanceller::kProfilePoints] * (1.0f - t)
-                    + points[(i + 1) % HumCanceller::kProfilePoints] * t;
-                table[k] = v;
-                power += double(v) * v;
-            }
-            fLayerPower[l] = power;
-        }
-        fCandidate = -1;
-        restartMatch();
-    }
-
-    void restartMatch()
-    {
-        std::fill(fMatchSum.begin(), fMatchSum.end(), 0.0f);
-        std::fill(fMatchSquares.begin(), fMatchSquares.end(), 0.0f);
-        std::fill(fMatchCount.begin(), fMatchCount.end(), 0);
-        fMatchPeriodsDone = 0;
-        fMatchPhase = 0.0;
-        fMatchState = MatchState::Gather;
-    }
-
-    // RT, a sample of channel 0's input
-    void matchSample(float x)
-    {
-        if (fMatchState != MatchState::Gather)
-            return;
-        const int bin = std::min(static_cast<int>(fMatchPhase * fMatchSize), fMatchSize - 1);
-        fMatchSum[static_cast<size_t>(bin)] += x;
-        fMatchSquares[static_cast<size_t>(bin)] += x * x;
-        ++fMatchCount[static_cast<size_t>(bin)];
-        fMatchPhase += fMatchAdvance;
-        if (fMatchPhase >= 1.0)
-        {
-            fMatchPhase -= 1.0;
-            if (++fMatchPeriodsDone >= kMatchPeriods)
-                startScoring();
-        }
-    }
-
-    void startScoring()
-    {
-        // the average period (into fMatchSum), and how much of the input it holds
-        double periodic = 0.0, total = 0.0;
-        for (int b = 0; b < fMatchSize; ++b)
-        {
-            const int n = fMatchCount[static_cast<size_t>(b)];
-            const float mean = n > 0 ? fMatchSum[static_cast<size_t>(b)] / static_cast<float>(n) : 0.0f;
-            fMatchSum[static_cast<size_t>(b)] = mean;
-            periodic += double(mean) * mean;
-            total += n > 0 ? double(fMatchSquares[static_cast<size_t>(b)]) / n : 0.0;
-        }
-        fMatchPower = periodic;
-        fMatchTotal = total;
-        fMatchPeriodic = periodic >= kMatchPeriodic * total;
-        if (!(total > 1e-16))
-        {
-            restartMatch(); // nothing there
-            return;
-        }
-        fMatchState = MatchState::Score;
-        fMatchLayer = 0;
-        fMatchShift = 0;
-        fMatchBest = 0;
-        fMatchBestScore = -1e300;
-    }
-
-    double matchScore(int layer, int shift, int stride) const
-    {
-        const float* table = &fLayerTables[static_cast<size_t>(layer * fMatchCap)];
-        double acc = 0.0;
-        int k = shift;
-        for (int m = 0; m < fMatchSize; m += stride)
-        {
-            acc += double(fMatchSum[static_cast<size_t>(m)]) * table[k];
-            k += stride;
-            if (k >= fMatchSize)
-                k -= fMatchSize;
-        }
-        return acc;
-    }
-
-    // RT, after each buffer: some of the scoring (about 100 multiplies a sample)
-    void matchStep(uint32_t frames)
-    {
-        if (fMatchState != MatchState::Score)
-            return;
-        int budget = std::max(16, static_cast<int>(frames) / 2);
-        while (budget-- > 0 && fMatchState == MatchState::Score)
-        {
-            if (fMatchShift < fMatchSize)
-            {
-                if (const double sc = matchScore(fMatchLayer, fMatchShift, kMatchStride); sc > fMatchBestScore)
-                {
-                    fMatchBestScore = sc;
-                    fMatchBest = fMatchShift;
-                }
-                fMatchShift += 2;
-                continue;
-            }
-            // around the best, on every sample: how much of the average this layer explains (at the best gain)
-            double best = 0.0;
-            for (int j = fMatchBest - kMatchStride; j <= fMatchBest + kMatchStride; ++j)
-                best = std::max(best, matchScore(fMatchLayer, (j + fMatchSize) % fMatchSize, 1));
-            fLayerScore[fMatchLayer] = 2.0 * best - fLayerPower[fMatchLayer];
-            if (++fMatchLayer < fOwn->count)
-            {
-                fMatchShift = 0;
-                fMatchBest = 0;
-                fMatchBestScore = -1e300;
-                continue;
-            }
-            decide();
-            restartMatch();
-        }
-    }
-
-    void decide()
-    {
-        int best = 0;
-        for (int l = 1; l < fOwn->count; ++l)
-            if (fLayerScore[l] > fLayerScore[best])
-                best = l;
-        const double gain = fLayerScore[best], current = fLayerScore[fActive];
-        const bool ownHum = fMatchPeriodic && gain >= kMatchExplains * fMatchPower
-            && gain >= current + kMatchBetter * fMatchPower;
-        const bool tooLoud = current < -kMatchWorse * fMatchTotal && gain > current + kMatchWorse * fMatchTotal;
-        if (best != fActive && (ownHum || tooLoud))
-        {
-            if (fCandidate == best)
-            {
-                fSwitchTo = best;
-                fCandidate = -1;
-            }
-            else
-                fCandidate = best;
-        }
-        else
-            fCandidate = -1;
-    }
-
     static constexpr int kIndex = 3, kDirty = 4;
+    static constexpr double kHissMemory = 60.0; // s of quiet
 
     Channel fChannels[2];
     double fSampleRate = 48000.0;
     float fAmount = 1.0f;
-    float fBursts = 1.0f;
-    double fAdapt = 0.5;
+    float fHiss = 1.0f;
     double fMains = 60.0;
     bool fHoldMode = false, fLearnPressed = false, fLearnRequest = false, fPendingLoad = false;
     bool fLearnt = false;
-    int fQuietSamples = 0, fLearnSamples = 1, fSincePublish = 0, fPublishEvery = 48000;
+    double fQuietSeconds = 0.0; // heard so far, until it counts as learnt
+    int fSincePublish = 0, fPublishEvery = 48000;
 
     std::unique_ptr<Stack> fOwn; // the audio thread's (and configure()'s, before it runs)
     double fOwnMains = 60.0;
-    int fActive = 0;    // the layer in use
-    int fSwitchTo = -1; // the layer to change to at the next buffer
     bool fStackLoaded = false; // a stacked profile is loaded for this mains: its layers are matched
-
-    std::vector<float> fMatchSum, fMatchSquares, fLayerTables;
-    std::vector<int> fMatchCount;
-    int fMatchCap = 968, fMatchSize = 800, fMatchPeriodsDone = 0;
-    double fMatchPhase = 0.0, fMatchAdvance = 1.0 / 800.0, fMatchPower = 0.0, fMatchTotal = 0.0;
-    bool fMatchPeriodic = false;
-    MatchState fMatchState = MatchState::Gather;
-    int fMatchLayer = 0, fMatchShift = 0, fMatchBest = 0, fCandidate = -1;
-    double fMatchBestScore = 0.0;
-    double fLayerPower[kHumMaxLayers] = {}, fLayerScore[kHumMaxLayers] = {};
 
     std::unique_ptr<Stack[]> fBuffers;
     double fFrontMains[3] = { 60.0, 60.0, 60.0 };
@@ -823,9 +707,9 @@ const BlockDescriptor kHumEliminatorBlockDescriptor = {
     kHumParamCount,
     {
         ParamSpec { "Amount", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Adapt", "s", 0.1f, 3.0f, 0.5f, ParamScale::Log },
+        ParamSpec { "Adapt", "s", 0.1f, 3.0f, 0.5f, ParamScale::Log, nullptr, true },
         ParamSpec { "Mains", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kMainsNames },
-        ParamSpec { "Bursts", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Hiss", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Learning", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kLearningNames },
         ParamSpec { "Learn", "", 0.0f, 1.0f, 0.0f, ParamScale::Momentary },
     },
@@ -841,7 +725,6 @@ const BlockDescriptor kHumEliminatorBlockDescriptor = {
 HumStack stackHumLearnt(const nlohmann::json& base, const nlohmann::json& add)
 {
     HumStack result;
-    static_assert((HumCanceller::kProfilePoints & (HumCanceller::kProfilePoints - 1)) == 0, "sameHum() wraps by masking");
     // (off the audio thread: on the heap, they're big)
     auto into = std::make_unique<Stack>();
     auto more = std::make_unique<Stack>();
@@ -859,15 +742,19 @@ HumStack stackHumLearnt(const nlohmann::json& base, const nlohmann::json& add)
     for (int l = 0; l < more->count; ++l)
     {
         const Profile& layer = more->layers[l];
-        // the same pickup's hum again replaces what it had (the newer learning), else it's another layer
-        int same = -1;
-        for (int k = 0; k < into->count && same < 0; ++k)
-            if (sameHum(into->layers[k], layer))
-                same = k;
-        if (same >= 0)
+        // one much like it takes it in, else it's another layer
+        int like = -1;
+        double best = kHumSameLayer;
+        for (int k = 0; k < into->count; ++k)
+            if (const double a = alike(into->layers[k], layer); a >= best)
+            {
+                like = k;
+                best = a;
+            }
+        if (like >= 0)
         {
-            into->layers[same] = layer;
-            ++result.replaced;
+            join(into->layers[like], layer);
+            ++result.joined;
             continue;
         }
         if (into->count >= kHumMaxLayers)

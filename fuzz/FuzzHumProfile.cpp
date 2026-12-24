@@ -30,13 +30,14 @@ LUNAR_RIG_FUZZ_TARGET(hum_profile)
     if (learnt.is_discarded())
         return 0;
     (void)humProfileLayers(learnt);
-    // stacked onto itself (every layer the same pickup's: replaced, never added)
+    // stacked onto itself
     {
         const int layers = humLearntLayers(learnt);
         const HumStack stack = stackHumLearnt(learnt, learnt);
         FUZZ_CHECK((layers == 0) == (stack.error == HumStack::Error::Invalid));
         if (stack.error == HumStack::Error::None)
-            FUZZ_CHECK(humLearntLayers(stack.learnt) == stack.layers && stack.layers <= kHumMaxLayers);
+            FUZZ_CHECK(humLearntLayers(stack.learnt) == stack.layers && stack.layers <= kHumMaxLayers
+                       && stack.joined + stack.added == layers);
     }
     for (const double rate : { 48000.0, 44100.0 })
     {

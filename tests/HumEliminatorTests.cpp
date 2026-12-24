@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// Behaviour tests for the Hum Eliminator (blocks/HumEliminatorBlock.*, dsp/HumCanceller.hpp)
+// Behaviour tests for the Hum Eliminator (blocks/HumEliminatorBlock.*, dsp/HumField.hpp, dsp/HissReducer.hpp)
 
 #include <doctest/doctest.h>
 
 #include "TestSupport.hpp"
 #include "engine/Engine.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
-#include "engine/dsp/BurstSuppressor.hpp"
-#include "engine/dsp/HumCanceller.hpp"
-#include "engine/dsp/ToneCanceller.hpp"
+#include "engine/dsp/Biquad.hpp"
+#include "engine/dsp/HissReducer.hpp"
+#include "engine/dsp/HumField.hpp"
 #include "state/ChainMigration.hpp"
 #include "state/ChainState.hpp"
 #include "state/HumProfiles.hpp"
 #include "state/Paths.hpp"
+#include "state/SampleDecoder.hpp"
 
 #include <cmath>
+#include <complex>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -27,6 +29,8 @@ using namespace ::testing;
 
 namespace {
 
+constexpr double kLearnTime = kHumLearnSeconds + 1.5; // s: a block that heard only hum this long has learnt it
+
 // A single coil's buzz like the owner's (2026-11-14 recordings): harmonics of the mains up to ~12 kHz, the odd ones
 // stronger, most of the energy between 2 and 10 kHz. The mains wanders by up to `drift` Hz over a few seconds, the
 // level by 1 dB. About -72 dBFS RMS.
@@ -35,13 +39,12 @@ std::vector<float> buzz(double rate, double mains, size_t length, double drift =
     std::mt19937 rng(seed);
     std::uniform_real_distribution<double> phaseDist(0.0, 2.0 * M_PI);
     const int harmonics = static_cast<int>(std::min(12000.0, 0.45 * rate) / mains);
-    std::vector<double> amp(harmonics + 1), phase(harmonics + 1);
+    std::vector<std::complex<double>> part(harmonics + 1);
     for (int h = 1; h <= harmonics; ++h)
     {
         const double f = h * mains;
         const double band = f < 2000.0 ? 0.3 : (f < 10000.0 ? 1.0 : 0.4);
-        amp[h] = 2.2e-5 * band * (h % 2 == 1 ? 1.0 : 0.25);
-        phase[h] = phaseDist(rng);
+        part[h] = std::polar(2.2e-5 * band * (h % 2 == 1 ? 1.0 : 0.25), phaseDist(rng));
     }
     std::vector<float> y(length);
     double cycles = 0.0;
@@ -50,9 +53,12 @@ std::vector<float> buzz(double rate, double mains, size_t length, double drift =
         const double t = static_cast<double>(i) / rate;
         cycles += (mains + drift * std::sin(2.0 * M_PI * t / 6.0 + 1.0)) / rate;
         const double gain = std::pow(10.0, 0.05 * std::sin(2.0 * M_PI * t / 5.0) / 1.0);
+        // (each harmonic's turn from the one before's: a sine for each took most of these tests' time)
+        const std::complex<double> turn = std::polar(1.0, 2.0 * M_PI * std::fmod(cycles, 1.0));
+        std::complex<double> at = turn;
         double s = 0.0;
-        for (int h = 1; h <= harmonics; ++h)
-            s += amp[h] * std::sin(2.0 * M_PI * h * cycles + phase[h]);
+        for (int h = 1; h <= harmonics; ++h, at *= turn)
+            s += at.imag() * part[h].real() + at.real() * part[h].imag();
         y[i] = static_cast<float>(gain * s);
     }
     return y;
@@ -182,10 +188,19 @@ double highRmsOf(const std::vector<float>& a, const std::vector<float>& b, doubl
 }
 
 
-// Runs the block at its defaults (Mains as given) over `in`, mono
-std::vector<float> eliminate(const std::vector<float>& in, double rate, float mains = 0.0f, int* allocations = nullptr)
+// A block at its defaults, but for Hiss at 0: what's measured is what the subtraction leaves, against the hiss that was
+// there (which Hiss would turn down)
+std::unique_ptr<Block> subtractor(double rate)
 {
     auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    block->setParam(kHumParamHiss, 0.0f);
+    return block;
+}
+
+// Runs it (Mains as given) over `in`, mono
+std::vector<float> eliminate(const std::vector<float>& in, double rate, float mains = 0.0f, int* allocations = nullptr)
+{
+    auto block = subtractor(rate);
     block->setParam(kHumParamMains, mains);
     std::vector<std::vector<float>> io { in };
     runBlock(*block, io, 128, allocations);
@@ -302,9 +317,8 @@ TEST_CASE("hum eliminator: Amount scales what's taken away, and a stereo signal 
     const size_t length = static_cast<size_t>(4.0 * rate);
     const std::vector<float> hum = buzz(rate, 60.0, length);
     const std::vector<float> other = buzz(rate, 60.0, length, 0.01, 9);
-    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto block = subtractor(rate);
     block->setParam(kHumParamAmount, 50.0f);
-    block->setParam(kHumParamBursts, 0.0f); // (which would turn down what's left of the buzz's spikes too)
     std::vector<std::vector<float>> io { hum, other };
     runBlock(*block, io, 64);
     // half of it left on both sides
@@ -326,8 +340,8 @@ TEST_CASE("hum eliminator: starts from silence, and finds the phase again after 
         {
             CAPTURE(off);
             CAPTURE(told);
-            HumCanceller canceller;
-            canceller.prepare(rate);
+            HumField field;
+            field.prepare(rate);
             std::vector<float> out(length, 0.0f);
             bool was = false;
             for (size_t i = 0; i < length; ++i)
@@ -339,8 +353,8 @@ TEST_CASE("hum eliminator: starts from silence, and finds the phase again after 
                 else
                 {
                     if (was && told)
-                        canceller.resync();
-                    out[i] = canceller.process(hum[i]);
+                        field.resync();
+                    out[i] = field.process(hum[i]);
                 }
                 was = bypassed;
             }
@@ -348,8 +362,9 @@ TEST_CASE("hum eliminator: starts from silence, and finds the phase again after 
             const double back = 10.0 + off;
             CHECK(db(rmsOf(out, {}, rate, back + (told ? 0.1 : 1.5), 16.0)
                      / rmsOf(hum, {}, rate, back + (told ? 0.1 : 1.5), 16.0)) < -15.0);
-            // and while it searches, it never adds hum
-            CHECK(rmsOf(out, {}, rate, back, back + 0.1) < 1.1 * rmsOf(hum, {}, rate, back, back + 0.1));
+            // and while it searches, it adds no hum (not told, it takes a moment to notice)
+            CHECK(rmsOf(out, {}, rate, back, back + 0.1)
+                  < (told ? 1.05 : 1.5) * rmsOf(hum, {}, rate, back, back + 0.1));
         }
 }
 
@@ -357,23 +372,23 @@ TEST_CASE("hum eliminator: switched on, it learns from a clean slate; with Hold 
 {
     // (owner, 2026-12-21: each time it's switched on it learns afresh)
     constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(16.0 * rate);
+    const size_t length = static_cast<size_t>(26.0 * rate);
     const std::vector<float> hum = buzz(rate, 60.0, length);
     const std::vector<float> hiss = noise(length, 3e-5);
     for (const bool hold : { false, true })
     {
         CAPTURE(hold);
         std::vector<float> io = sum({ &hum, &hiss });
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        auto block = subtractor(rate);
         float meterBefore = 0.0f, meterAfter = 0.0f;
         bool was = false;
         for (size_t i = 0; i + 128 <= length; i += 128)
         {
             const double t = static_cast<double>(i) / rate;
-            if (hold && t >= 6.0 && t < 6.01)
+            if (hold && t >= 12.0 && t < 12.01)
                 block->setParam(kHumParamLearning, 1.0f); // learned by now: Hold it
-            const bool bypassed = t >= 7.0 && t < 8.0;
-            if (t >= 6.9 && t < 6.91)
+            const bool bypassed = t >= 13.0 && t < 14.0;
+            if (t >= 12.9 && t < 12.91)
                 meterBefore = block->meter();
             if (!bypassed)
             {
@@ -392,7 +407,7 @@ TEST_CASE("hum eliminator: switched on, it learns from a clean slate; with Hold 
         else
             CHECK(meterAfter < 5.0f); // starting over
         CHECK(block->meter() == doctest::Approx(100.0f)); // and learned again by the end
-        CHECK(db(rmsOf(io, hiss, rate, 13.0, 16.0) / rmsOf(hum, {}, rate, 13.0, 16.0)) < -15.0);
+        CHECK(db(rmsOf(io, hiss, rate, 23.0, 26.0) / rmsOf(hum, {}, rate, 23.0, 26.0)) < -15.0);
     }
 }
 
@@ -406,7 +421,7 @@ TEST_CASE("the engine's Hum Eliminator: switched off and on, it learns the hum a
     engine.setParameter(kParamLimiter, 0.0f);
     const int pedal = pedalSlot(kHumPedal);
     const uint32_t meter = slotMeterParam(pedal);
-    const size_t length = static_cast<size_t>(14.0 * rate);
+    const size_t length = static_cast<size_t>(25.0 * rate);
     const std::vector<float> hum = buzz(rate, 60.0, length);
     const std::vector<float> hiss = noise(length, 3e-5);
     const std::vector<float> in = sum({ &hum, &hiss });
@@ -416,13 +431,13 @@ TEST_CASE("the engine's Hum Eliminator: switched off and on, it learns the hum a
     for (size_t i = 0; i + buffer <= length; i += buffer)
     {
         const double t = static_cast<double>(i) / rate;
-        engine.setParameter(slotBypassParam(pedal), t >= 7.0 && t < 7.5 ? 1.0f : 0.0f);
+        engine.setParameter(slotBypassParam(pedal), t >= 13.0 && t < 13.5 ? 1.0f : 0.0f);
         const float* inputs[2] = { in.data() + i, in.data() + i };
         float* outputs[2] = { outL.data(), outR.data() };
         engine.process(inputs, outputs, buffer);
-        if (t < 7.0)
+        if (t < 13.0)
             before = engine.getParameter(meter);
-        else if (t >= 7.5 && t < 7.6)
+        else if (t >= 13.5 && t < 13.6)
             after = std::min(after, engine.getParameter(meter));
     }
     CHECK(before == doctest::Approx(100.0f));
@@ -430,14 +445,14 @@ TEST_CASE("the engine's Hum Eliminator: switched off and on, it learns the hum a
     CHECK(engine.getParameter(meter) == doctest::Approx(100.0f)); // and learned again
 }
 
-TEST_CASE("hum eliminator: switched off and on in the chain, it takes the hum away again at once")
+TEST_CASE("hum eliminator: switched off and on, it takes the hum away again within a second")
 {
     constexpr double rate = 48000.0;
     const size_t length = static_cast<size_t>(10.0 * rate);
     const std::vector<float> hum = buzz(rate, 60.0, length);
     const std::vector<float> hiss = noise(length, 3e-5);
     std::vector<float> io = sum({ &hum, &hiss });
-    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto block = subtractor(rate);
     bool was = false;
     for (size_t i = 0; i + 128 <= length; i += 128)
     {
@@ -452,7 +467,7 @@ TEST_CASE("hum eliminator: switched off and on in the chain, it takes the hum aw
         }
         was = bypassed;
     }
-    CHECK(db(rmsOf(io, hiss, rate, 5.87, 10.0) / rmsOf(hum, {}, rate, 5.87, 10.0)) < -15.0);
+    CHECK(db(rmsOf(io, hiss, rate, 6.5, 10.0) / rmsOf(hum, {}, rate, 6.5, 10.0)) < -15.0);
 }
 
 namespace {
@@ -477,24 +492,24 @@ void runPressing(Block& block, std::vector<float>& io, double rate, std::initial
 TEST_CASE("hum eliminator: Hold keeps what it learnt, Learn learns afresh")
 {
     constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(24.0 * rate);
-    // the hum changes at 8 s (another spot in the room): another waveform
+    const size_t length = static_cast<size_t>(40.0 * rate);
+    // the hum changes at 16 s (another spot in the room): another waveform
     const std::vector<float> first = buzz(rate, 60.0, length, 0.01, 1);
     const std::vector<float> second = buzz(rate, 60.0, length, 0.01, 7);
     const std::vector<float> hiss = noise(length, 3e-5);
     std::vector<float> hum(length);
     for (size_t i = 0; i < length; ++i)
-        hum[i] = static_cast<double>(i) / rate < 8.0 ? first[i] : second[i];
+        hum[i] = static_cast<double>(i) / rate < 16.0 ? first[i] : second[i];
     const std::vector<float> in = sum({ &hum, &hiss });
 
-    auto run = [&](float learning, std::initializer_list<double> presses, float* meterAt5 = nullptr) {
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto run = [&](float learning, std::initializer_list<double> presses, float* meterAt13 = nullptr) {
+        auto block = subtractor(rate);
         block->setParam(kHumParamLearning, learning);
-        std::vector<float> io(in.begin(), in.begin() + static_cast<long>(5.0 * rate));
+        std::vector<float> io(in.begin(), in.begin() + static_cast<long>(13.0 * rate));
         runPressing(*block, io, rate, {});
-        if (meterAt5)
-            *meterAt5 = block->meter();
-        std::vector<float> rest(in.begin() + static_cast<long>(5.0 * rate), in.end());
+        if (meterAt13)
+            *meterAt13 = block->meter();
+        std::vector<float> rest(in.begin() + static_cast<long>(13.0 * rate), in.end());
         runPressing(*block, rest, rate, presses);
         io.insert(io.end(), rest.begin(), rest.end());
         io.resize(length, 0.0f);
@@ -502,28 +517,28 @@ TEST_CASE("hum eliminator: Hold keeps what it learnt, Learn learns afresh")
     };
     float meter = 0.0f;
     const std::vector<float> autoOut = run(0.0f, {}, &meter);
-    CHECK(meter == doctest::Approx(100.0f)); // learnt in 4 s of quiet
+    CHECK(meter == doctest::Approx(100.0f)); // learnt by now
     const std::vector<float> holdOut = run(1.0f, {});
-    const std::vector<float> learnOut = run(1.0f, { 14.0 - 5.0 });
+    const std::vector<float> learnOut = run(1.0f, { 22.0 - 13.0 });
     // both take the first hum away (Hold a little less: this hum's level wanders by 1 dB, which it doesn't follow)
-    CHECK(db(rmsOf(autoOut, hiss, rate, 6.0, 8.0) / rmsOf(hum, {}, rate, 6.0, 8.0)) < -20.0);
-    CHECK(db(rmsOf(holdOut, hiss, rate, 6.0, 8.0) / rmsOf(hum, {}, rate, 6.0, 8.0)) < -14.0);
+    CHECK(db(rmsOf(autoOut, hiss, rate, 14.0, 16.0) / rmsOf(hum, {}, rate, 14.0, 16.0)) < -20.0);
+    CHECK(db(rmsOf(holdOut, hiss, rate, 14.0, 16.0) / rmsOf(hum, {}, rate, 14.0, 16.0)) < -14.0);
     // Auto follows the new one; Hold doesn't
-    CHECK(db(rmsOf(autoOut, hiss, rate, 11.0, 14.0) / rmsOf(hum, {}, rate, 11.0, 14.0)) < -15.0);
-    CHECK(db(rmsOf(holdOut, hiss, rate, 11.0, 14.0) / rmsOf(hum, {}, rate, 11.0, 14.0)) > -6.0);
-    CHECK(db(rmsOf(holdOut, hiss, rate, 20.0, 24.0) / rmsOf(hum, {}, rate, 20.0, 24.0)) > -6.0);
+    CHECK(db(rmsOf(autoOut, hiss, rate, 19.0, 22.0) / rmsOf(hum, {}, rate, 19.0, 22.0)) < -15.0);
+    CHECK(db(rmsOf(holdOut, hiss, rate, 19.0, 22.0) / rmsOf(hum, {}, rate, 19.0, 22.0)) > -6.0);
+    CHECK(db(rmsOf(holdOut, hiss, rate, 36.0, 40.0) / rmsOf(hum, {}, rate, 36.0, 40.0)) > -6.0);
     // until Learn is pressed: then it learns it, and holds that
-    CHECK(db(rmsOf(learnOut, hiss, rate, 20.0, 24.0) / rmsOf(hum, {}, rate, 20.0, 24.0)) < -15.0);
+    CHECK(db(rmsOf(learnOut, hiss, rate, 36.0, 40.0) / rmsOf(hum, {}, rate, 36.0, 40.0)) < -15.0);
 }
 
 TEST_CASE("hum eliminator: what it learnt is saved, and a new block takes it back at another rate")
 {
     constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(6.0 * rate);
+    const size_t length = static_cast<size_t>(kLearnTime * rate);
     const std::vector<float> hum = buzz(rate, 60.0, length);
     const std::vector<float> hiss = noise(length, 3e-5);
     std::vector<float> io = sum({ &hum, &hiss });
-    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto block = subtractor(rate);
     CHECK(block->learnt().is_null()); // nothing yet
     runPressing(*block, io, rate, {});
     const nlohmann::json learnt = block->learnt();
@@ -547,6 +562,7 @@ TEST_CASE("hum eliminator: what it learnt is saved, and a new block takes it bac
             b->configure(config);
             for (int p = 0; p < kHumEliminatorBlockDescriptor.numParams; ++p)
                 b->setParam(p, kHumEliminatorBlockDescriptor.params[p].def);
+            b->setParam(kHumParamHiss, 0.0f);
             b->setParam(kHumParamLearning, 1.0f); // Hold: only what was saved
             std::vector<std::vector<float>> out { in2 };
             int allocations = 0;
@@ -571,10 +587,10 @@ TEST_CASE("hum eliminator: what it learnt is saved, and a new block takes it bac
 TEST_CASE("hum eliminator: a saved hum that doesn't check out is ignored")
 {
     constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(6.0 * rate);
+    const size_t length = static_cast<size_t>(kLearnTime * rate);
     const std::vector<float> hum = buzz(rate, 60.0, length);
     std::vector<float> io = hum;
-    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto block = subtractor(rate);
     runPressing(*block, io, rate, {});
     const nlohmann::json good = block->learnt();
     REQUIRE(good.is_object());
@@ -582,7 +598,7 @@ TEST_CASE("hum eliminator: a saved hum that doesn't check out is ignored")
     std::vector<nlohmann::json> bad;
     bad.push_back("nonsense");
     bad.push_back(nlohmann::json::array());
-    for (const char* key : { "mains", "channels" })
+    for (const char* key : { "version", "mains", "channels" })
     {
         nlohmann::json j = good;
         j.erase(key);
@@ -593,22 +609,45 @@ TEST_CASE("hum eliminator: a saved hum that doesn't check out is ignored")
         j["mains"] = 55;
         bad.push_back(j);
     }
-    for (const char* key : { "hz", "peak", "template", "bursts", "tones" })
+    for (const char* key : { "hz", "harmonics", "whines", "shapes", "hiss" })
     {
         nlohmann::json j = good;
         j["channels"][0][key] = "AAAA";
         bad.push_back(j);
     }
+    for (const char* key : { "spread", "peak", "data" })
     {
         nlohmann::json j = good;
-        std::string t = j["channels"][0]["template"];
-        t[5] = '*';
-        j["channels"][0]["template"] = t;
+        j["channels"][0]["shapes"][0][key] = "AAAA";
         bad.push_back(j);
     }
     {
         nlohmann::json j = good;
-        j["channels"][0]["peak"] = 1e300;
+        std::string t = j["channels"][0]["shapes"][0]["data"];
+        t[5] = '*';
+        j["channels"][0]["shapes"][0]["data"] = t;
+        bad.push_back(j);
+    }
+    for (const auto& [key, value] : { std::pair { "peak", 1e300 }, std::pair { "spread", -1.0 }, std::pair { "spread", 1e9 } })
+    {
+        nlohmann::json j = good;
+        j["channels"][0]["shapes"][0][key] = value;
+        bad.push_back(j);
+    }
+    for (const double value : { 0.0, 1e9 })
+    {
+        nlohmann::json j = good;
+        j["channels"][0]["harmonics"] = value;
+        bad.push_back(j);
+    }
+    {
+        nlohmann::json j = good;
+        j["channels"][0]["hiss"][0][0] = -1.0;
+        bad.push_back(j);
+    }
+    {
+        nlohmann::json j = good;
+        j["version"] = 3;
         bad.push_back(j);
     }
     {
@@ -644,8 +683,8 @@ TEST_CASE("hum profiles: saved under a name, listed, loaded into another block, 
     fs::remove_all(dir);
 
     constexpr double rate = 48000.0;
-    std::vector<float> io = buzz(rate, 60.0, static_cast<size_t>(6.0 * rate));
-    auto learner = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    std::vector<float> io = buzz(rate, 60.0, static_cast<size_t>(kLearnTime * rate));
+    auto learner = subtractor(rate);
     runPressing(*learner, io, rate, {});
     const nlohmann::json learnt = learner->learnt();
     REQUIRE(learnt.is_object());
@@ -674,7 +713,7 @@ TEST_CASE("hum profiles: saved under a name, listed, loaded into another block, 
     const std::optional<nlohmann::json> loaded = decodeHumProfile(*text);
     REQUIRE(loaded);
     CHECK(*loaded == learnt);
-    auto other = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto other = subtractor(rate);
     REQUIRE(other->configure({ { kLearntKey, *loaded }, { kProfileKey, "Boden 7 Neck" }, { kProfileStampKey, 1 } }));
     std::vector<std::vector<float>> quiet { buzz(rate, 60.0, static_cast<size_t>(0.5 * rate), 0.01, 2) };
     runBlock(*other, quiet, 128);
@@ -701,30 +740,30 @@ TEST_CASE("hum eliminator: a power supply's whine, not the mains', is found and 
     for (const double rate : { 44100.0, 96000.0 })
     {
         CAPTURE(rate);
-        const size_t length = static_cast<size_t>(6.0 * rate);
-        const std::vector<float> hum = buzz(rate, 60.0, length);
+        const size_t length = static_cast<size_t>(8.0 * rate);
+        const std::vector<float> hum = buzz(rate, 60.0, length, 0.004);
         const std::vector<float> whine = whines(rate, length);
         const std::vector<float> hiss = noise(length, 3e-5);
-        const std::vector<float> in = sum({ &hum, &whine, &hiss });
         int allocations = 0;
-        const std::vector<float> out = eliminate(in, rate, 0.0f, &allocations);
+        const std::vector<float> out = eliminate(sum({ &hum, &whine, &hiss }), rate, 0.0f, &allocations);
         CHECK(allocations == 0);
         // found and learnt within a few seconds of quiet, hum and whine both
         const std::vector<float> both = sum({ &hum, &whine });
-        CHECK(db(rmsOf(out, hiss, rate, 4.0, 6.0) / rmsOf(both, {}, rate, 4.0, 6.0)) < -15.0);
-        CHECK(db(highRmsOf(out, hiss, rate, 4.0, 6.0) / highRmsOf(whine, {}, rate, 4.0, 6.0)) < -10.0);
+        CHECK(db(rmsOf(out, hiss, rate, 5.0, 8.0) / rmsOf(both, {}, rate, 5.0, 8.0)) < -18.0);
+        // (the whine's share of what's left: the output less the output without the whine)
+        const std::vector<float> without = eliminate(sum({ &hum, &hiss }), rate);
+        CHECK(db(rmsOf(out, without, rate, 5.0, 8.0) / rmsOf(whine, {}, rate, 5.0, 8.0)) < -10.0);
     }
 }
 
 TEST_CASE("hum eliminator: a whine stays taken away under a note, and the note is left alone")
 {
     constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(8.0 * rate);
-    // with a single coil's buzz too, which holds the mains' frequency (with no hum at all, the HumCanceller may take
-    // a whine for the mains, a little off 60 Hz, and fade it out under the note like hum)
+    const size_t length = static_cast<size_t>(11.0 * rate);
+    // with a single coil's buzz too, which the whines go with
     const std::vector<float> hum = buzz(rate, 60.0, length, 0.004);
     const std::vector<float> whine = whines(rate, length);
-    const std::vector<float> notes = guitar(rate, length, { { 4.0, 3.0, 220.0 } });
+    const std::vector<float> notes = guitar(rate, length, { { 7.0, 3.0, 220.0 } });
     const std::vector<float> hiss = noise(length, 3e-5);
     const std::vector<float> in = sum({ &hum, &whine, &notes, &hiss });
     // the whine's share of what comes out: the output less the output without the whine
@@ -734,52 +773,12 @@ TEST_CASE("hum eliminator: a whine stays taken away under a note, and the note i
     for (size_t i = 0; i < length; ++i)
         left[i] = out[i] - without[i];
     // the first second and a half of the note: still taken away; then faded out, never more than it was
-    CHECK(db(highRmsOf(left, {}, rate, 4.1, 5.4) / highRmsOf(whine, {}, rate, 4.1, 5.4)) < -10.0);
-    for (double t = 4.0; t + 0.5 <= 8.0; t += 0.5)
+    CHECK(db(highRmsOf(left, {}, rate, 7.1, 8.4) / highRmsOf(whine, {}, rate, 7.1, 8.4)) < -10.0);
+    for (double t = 7.0; t + 0.5 <= 11.0; t += 0.5)
     {
         CAPTURE(t);
         CHECK(highRmsOf(left, {}, rate, t, t + 0.5) < 1.26 * highRmsOf(whine, {}, rate, t, t + 0.5));
     }
-}
-
-TEST_CASE("hum eliminator: bursts at fixed points of the mains cycle are turned down between notes")
-{
-    for (const double rate : { 48000.0, 96000.0 })
-    {
-        CAPTURE(rate);
-        const size_t length = static_cast<size_t>(8.0 * rate);
-        const std::vector<float> hum = buzz(rate, 60.0, length, 0.004);
-        const std::vector<float> crackle = bursts(rate, 60.0, length, 6e-4);
-        const std::vector<float> hiss = noise(length, 3e-5);
-        const std::vector<float> notes = guitar(rate, length, { { 5.0, 2.0, 196.0 } });
-        const std::vector<float> in = sum({ &hum, &crackle, &hiss, &notes });
-        const std::vector<float> clean = sum({ &hiss, &notes });
-        int allocations = 0;
-        const std::vector<float> out = eliminate(in, rate, 0.0f, &allocations);
-        CHECK(allocations == 0);
-        // between notes: down by 6 dB or more (to the hiss around them)
-        CHECK(db(highRmsOf(out, hiss, rate, 3.0, 5.0) / highRmsOf(crackle, {}, rate, 3.0, 5.0)) < -6.0);
-        // under the note: the note's highs come through as they were (only the bursts may go)
-        CHECK(highRmsOf(out, clean, rate, 5.0, 5.3) < 1.1 * highRmsOf(crackle, {}, rate, 5.0, 5.3) +
-                  0.01 * highRmsOf(notes, {}, rate, 5.0, 5.3));
-        // Bursts at 0 leaves them
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
-        block->setParam(kHumParamBursts, 0.0f);
-        std::vector<std::vector<float>> io { in };
-        runBlock(*block, io, 128);
-        CHECK(db(highRmsOf(io[0], hiss, rate, 3.0, 5.0) / highRmsOf(crackle, {}, rate, 3.0, 5.0)) > -1.5);
-    }
-}
-
-TEST_CASE("hum eliminator: plain hiss isn't turned down")
-{
-    constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(6.0 * rate);
-    const std::vector<float> hum = buzz(rate, 60.0, length);
-    const std::vector<float> hiss = noise(length, 3e-5);
-    const std::vector<float> in = sum({ &hum, &hiss });
-    const std::vector<float> out = eliminate(in, rate);
-    CHECK(std::abs(db(highRmsOf(out, {}, rate, 3.0, 6.0) / highRmsOf(hiss, {}, rate, 3.0, 6.0))) < 0.5);
 }
 
 TEST_CASE("hum eliminator: a long note on a quiet pickup isn't learnt as hum")
@@ -821,17 +820,251 @@ TEST_CASE("hum eliminator: under a long note whose highs have died away, the buz
     CHECK(db(rmsOf(out, clean, rate, 4.0, 7.5) / rmsOf(hum, {}, rate, 4.0, 7.5)) < -6.0);
 }
 
-TEST_CASE("tone canceller: tracks a whine's frequency to within a hundredth of a hertz")
+namespace {
+
+// A guitar being turned about in the room: the hum's a changing mix of the field's directions, each its own waveform
+// (the owner's recordings, 2026-12-24: 15 dB from its quietest to its loudest). level: how loud it is, against one of them
+struct Turning {
+    std::vector<float> hum, level;
+};
+
+Turning turning(double rate, size_t length, double drift = 0.003)
+{
+    const std::vector<float> field[3] = { buzz(rate, 60.0, length, drift, 1), buzz(rate, 60.0, length, drift, 7),
+                                          buzz(rate, 60.0, length, drift, 13) };
+    Turning t { std::vector<float>(length), std::vector<float>(length) };
+    for (size_t i = 0; i < length; ++i)
+    {
+        const double at = static_cast<double>(i) / rate;
+        const double w[3] = { std::sin(2.0 * M_PI * 0.23 * at + 0.5), 0.8 * std::sin(2.0 * M_PI * 0.31 * at + 2.0),
+                              0.5 * std::sin(2.0 * M_PI * 0.47 * at + 4.0) };
+        double s = 0.0, power = 0.0;
+        for (int k = 0; k < 3; ++k)
+        {
+            s += w[k] * field[k][i];
+            power += w[k] * w[k];
+        }
+        t.hum[i] = static_cast<float>(s);
+        t.level[i] = static_cast<float>(std::sqrt(power));
+    }
+    return t;
+}
+
+} // namespace
+
+TEST_CASE("hum eliminator: learnt while the guitar was turned about, the hum goes whichever way it points")
+{
+    // (owner, 2026-12-24: "kind of like how we calibrate a compass")
+    constexpr double rate = 48000.0;
+    const size_t length = static_cast<size_t>(24.0 * rate);
+    const Turning t = turning(rate, length);
+    const std::vector<float> hiss = noise(length, 1e-5);
+    const std::vector<float> notes = guitar(rate, length, { { 17.0, 2.5, 110.0 }, { 17.0, 2.5, 164.81 }, { 20.0, 1.5, 246.94 } });
+    const std::vector<float> clean = sum({ &notes, &hiss });
+    std::vector<float> io = sum({ &t.hum, &notes, &hiss });
+    auto block = subtractor(rate);
+    float meter = 0.0f;
+    int allocations = 0;
+    {
+        AllocationGuard guard;
+        for (size_t i = 0; i + 128 <= length; i += 128)
+        {
+            const double at = static_cast<double>(i) / rate;
+            if (at >= 12.0 && meter == 0.0f)
+            {
+                meter = block->meter();
+                block->setParam(kHumParamLearning, 1.0f); // from here on it learns nothing more
+            }
+            float* p[1] = { io.data() + i };
+            block->process(p, 1, 128);
+        }
+        allocations = guard.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(meter == doctest::Approx(100.0f)); // turning it never stopped the learning
+    for (double at = 12.0; at < 17.0; at += 0.5)
+    {
+        CAPTURE(at);
+        CHECK(db(rmsOf(io, clean, rate, at, at + 0.5) / rmsOf(t.hum, {}, rate, at, at + 0.5)) < -10.0);
+    }
+    CHECK(db(rmsOf(io, clean, rate, 12.0, 17.0) / rmsOf(t.hum, {}, rate, 12.0, 17.0)) < -14.0);
+    // and under notes, with the guitar still moving
+    CHECK(db(rmsOf(io, clean, rate, 17.0, 22.0) / rmsOf(t.hum, {}, rate, 17.0, 22.0)) < -10.0);
+    CHECK(db(rmsOf(io, clean, rate, 22.0, 24.0) / rmsOf(t.hum, {}, rate, 22.0, 24.0)) < -14.0);
+}
+
+TEST_CASE("hum eliminator: Hiss turns down what's left between notes, and leaves the notes alone")
+{
+    for (const double rate : { 48000.0, 96000.0 })
+    {
+        CAPTURE(rate);
+        const size_t length = static_cast<size_t>(20.0 * rate);
+        const Turning t = turning(rate, length);
+        // noise that comes through the same coil: louder as the hum is, and in bursts at fixed points of the cycle
+        std::vector<float> rush = noise(length, 6e-5, 21);
+        const std::vector<float> crackle = bursts(rate, 60.0, length, 3e-4);
+        for (size_t i = 0; i < length; ++i)
+            rush[i] = t.level[i] * (rush[i] + crackle[i]);
+        const std::vector<float> notes = guitar(rate, length, { { 15.0, 2.0, 196.0 }, { 15.0, 2.0, 246.94 } });
+        const std::vector<float> in = sum({ &t.hum, &rush, &notes });
+        auto run = [&](float amount) {
+            auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+            block->setParam(kHumParamHiss, amount);
+            std::vector<std::vector<float>> io { in };
+            int allocations = 0;
+            runBlock(*block, io, 128, &allocations);
+            CHECK(allocations == 0);
+            return io[0];
+        };
+        const std::vector<float> with = run(100.0f), without = run(0.0f);
+        // between notes, wherever the guitar points
+        for (double at = 11.0; at < 15.0; at += 0.5)
+        {
+            CAPTURE(at);
+            CHECK(db(highRmsOf(with, {}, rate, at, at + 0.5) / highRmsOf(without, {}, rate, at, at + 0.5)) < -7.0);
+        }
+        // a note's attack as it was, and its highs as loud as they were for as long as they stand over the noise
+        CHECK(highRmsOf(with, without, rate, 15.0, 15.2) < 0.02 * highRmsOf(notes, {}, rate, 15.0, 15.2));
+        for (double at = 15.0; at < 16.0; at += 0.25)
+        {
+            CAPTURE(at);
+            CHECK(std::abs(db(highRmsOf(with, {}, rate, at, at + 0.25) / highRmsOf(without, {}, rate, at, at + 0.25))) < 0.4);
+        }
+    }
+}
+
+TEST_CASE("hum eliminator: a humbucker's quiet counts as learned, and nothing it plays changes")
 {
     constexpr double rate = 48000.0;
-    ToneCanceller tones;
-    tones.prepare(rate);
-    const double hz = 4351.37; // (not within 2 Hz of a harmonic of the mains: those are the HumCanceller's)
-    for (size_t i = 0; i < static_cast<size_t>(4.0 * rate); ++i)
-        tones.process(static_cast<float>(1e-4 * std::sin(2.0 * M_PI * hz * static_cast<double>(i) / rate)), 1.0f);
-    REQUIRE(tones.toneCount() == 1);
-    CHECK(tones.toneFrequency(0) == doctest::Approx(hz).epsilon(0.01 / hz));
-    CHECK(tones.toneLevel(0) == doctest::Approx(1e-4).epsilon(0.05));
+    const size_t length = static_cast<size_t>(18.0 * rate);
+    std::vector<float> in = noise(length, 6e-6); // -104 dB: an interface's own
+    // the guitar bumped now and then, as when it's turned about: low thumps
+    for (const double at : { 2.0, 4.5, 7.0 })
+        for (size_t i = 0; i < static_cast<size_t>(0.1 * rate); ++i)
+        {
+            const double x = static_cast<double>(i) / rate;
+            in[static_cast<size_t>(at * rate) + i] += static_cast<float>(2e-5 * std::sin(2.0 * M_PI * 70.0 * x) * std::sin(M_PI * x / 0.1));
+        }
+    const std::vector<float> notes = guitar(rate, length, { { 14.0, 3.0, 120.0 }, { 14.0, 3.0, 180.0 } }); // (on the mains')
+    in = sum({ &in, &notes });
+    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    std::vector<float> io(in.begin(), in.begin() + static_cast<long>(13.0 * rate));
+    runPressing(*block, io, rate, {});
+    CHECK(block->meter() == doctest::Approx(100.0f));
+    std::vector<float> rest(in.begin() + static_cast<long>(13.0 * rate), in.end());
+    runPressing(*block, rest, rate, {});
+    io.insert(io.end(), rest.begin(), rest.end());
+    CHECK(io == in);
+    CHECK(block->learnt().is_null()); // no hum to keep
+}
+
+TEST_CASE("hum eliminator: on the owner's recordings, turned every way (2026-12-24)")
+{
+    auto load = [](const char* name) {
+        const auto file = readAudioFile(std::string(LUNAR_RIG_RECORDINGS) + "/hum/" + name + ".flac");
+        REQUIRE(file.has_value());
+        auto audio = decodeAudio(*file, 60.0);
+        REQUIRE(audio.has_value());
+        REQUIRE(audio->sampleRate == 48000.0);
+        return audio->pcm;
+    };
+    const double rate = 48000.0;
+    // from 100 Hz up: under 50 Hz the recordings hold a rumble that's no hum, most of it below 20 Hz
+    auto audible = [rate](std::vector<float> y) {
+        Biquad cut[2];
+        for (Biquad& f : cut)
+            f.setHighPass(rate, 100.0);
+        for (float& v : y)
+            v = cut[1].process(cut[0].process(v));
+        return y;
+    };
+    // quiet and unplayed: the single coil's hum and hiss, while the guitar is moved about
+    struct Pickup {
+        const char *moving, *riff;
+        double gap; // s: nothing sounds in the riff for 0.3 s from here (later, a string is touched before the first note)
+    };
+    for (const Pickup& p : { Pickup { "moving-bridge-single-coil", "riff-bridge-single-coil", 0.2 },
+                             Pickup { "moving-neck-single-coil", "riff-neck-single-coil", 0.5 } })
+    {
+        CAPTURE(std::string(p.moving));
+        const auto still = load(p.moving), riff = load(p.riff);
+        std::vector<std::vector<float>> x(1, still);
+        x[0].insert(x[0].end(), riff.begin(), riff.end());
+        const std::vector<float> in = x[0];
+        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        runBlock(*block, x);
+        // learnt in the first seconds, and gone from then on, however the guitar is turned
+        const double length = static_cast<double>(still.size()) / rate;
+        const auto was = audible(in), is = audible(x[0]);
+        CHECK(db(rmsOf(is, {}, rate, 13.0, length - 0.5) / rmsOf(was, {}, rate, 13.0, length - 0.5)) < -12.0);
+        // the riff after it: its gaps as quiet, its notes as loud
+        CHECK(db(rmsOf(is, {}, rate, length + p.gap, length + p.gap + 0.3)
+                 / rmsOf(was, {}, rate, length + p.gap, length + p.gap + 0.3)) < -5.0);
+        CHECK(std::fabs(db(rmsOf(x[0], {}, rate, length + 1.5, length + 4.0)
+                           / rmsOf(in, {}, rate, length + 1.5, length + 4.0))) < 0.05);
+    }
+    // a humbucker, with nothing to take away, comes through bit for bit
+    std::vector<std::vector<float>> x(1, load("moving-neck-humbucker"));
+    const auto riff = load("riff-neck-humbucker");
+    x[0].insert(x[0].end(), riff.begin(), riff.end());
+    const std::vector<float> in = x[0];
+    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    runBlock(*block, x);
+    CHECK(x[0] == in);
+}
+
+TEST_CASE("hum eliminator: digital silence isn't learnt from")
+{
+    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, 48000.0);
+    std::vector<std::vector<float>> io { std::vector<float>(static_cast<size_t>(12.0 * 48000.0), 0.0f) };
+    runBlock(*block, io, 128);
+    CHECK(block->meter() == 0.0f);
+}
+
+TEST_CASE("hum eliminator: a profile from before 2026-12-24 still works")
+{
+    // version 1: one cycle of the hum, 1024 points, 16-bit in base64
+    constexpr double rate = 48000.0;
+    const std::vector<float> cycle = buzz(1024.0 * 60.0, 60.0, 1024, 0.0, 1);
+    float peak = 0.0f;
+    for (const float v : cycle)
+        peak = std::max(peak, std::abs(v));
+    std::string bytes;
+    for (const float v : cycle)
+    {
+        const auto n = static_cast<uint16_t>(static_cast<int16_t>(std::lround(v / peak * 32767.0f)));
+        bytes += static_cast<char>(n & 255);
+        bytes += static_cast<char>(n >> 8);
+    }
+    const char* const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string text;
+    for (size_t i = 0; i < bytes.size(); i += 3)
+    {
+        uint32_t v = 0;
+        for (size_t k = 0; k < 3; ++k)
+            v = v << 8 | (i + k < bytes.size() ? static_cast<uint8_t>(bytes[i + k]) : 0u);
+        for (size_t k = 0; k < 4; ++k)
+            text += i + k > bytes.size() ? '=' : digits[v >> (18 - 6 * k) & 63];
+    }
+    const nlohmann::json old = { { "version", 1 }, { "mains", 60 },
+        { "channels", { { { "hz", 60.0 }, { "peak", peak }, { "template", text }, { "tones", { { 3846.3, 2.4e-5 } } } } } } };
+    CHECK(humLearntLayers(old) == 1);
+
+    const size_t length = static_cast<size_t>(4.0 * rate);
+    const std::vector<float> hum = buzz(rate, 60.0, length, 0.004, 1);
+    const std::vector<float> hiss = noise(length, 3e-5);
+    auto block = subtractor(rate);
+    REQUIRE(block->configure({ { kLearntKey, old } }));
+    block->setParam(kHumParamLearning, 1.0f);
+    std::vector<std::vector<float>> io { sum({ &hum, &hiss }) };
+    runBlock(*block, io, 128);
+    CHECK(block->meter() == doctest::Approx(100.0f));
+    CHECK(db(rmsOf(io[0], hiss, rate, 1.0, 4.0) / rmsOf(hum, {}, rate, 1.0, 4.0)) < -15.0);
+    CHECK(block->learnt()["version"] == 2);
+    // and one learnt now is joined to it
+    const HumStack more = stackHumLearnt(old, block->learnt());
+    CHECK(more.error == HumStack::Error::None);
+    CHECK(more.joined == 1);
 }
 
 TEST_CASE("Hum Eliminator blocks are retired: the first one on gives the global pedal its settings")
@@ -907,9 +1140,9 @@ TEST_CASE("the global pedals' configs travel with the chain state")
 namespace {
 
 // What a block learns from `seconds` of a hum (a pickup's), with hiss
-nlohmann::json learnHum(const std::vector<float>& hum, double rate, double seconds = 6.0)
+nlohmann::json learnHum(const std::vector<float>& hum, double rate, double seconds = kLearnTime)
 {
-    auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+    auto block = subtractor(rate);
     const std::vector<float> hiss = noise(hum.size(), 3e-5, 11);
     std::vector<float> io = sum({ &hum, &hiss });
     io.resize(static_cast<size_t>(seconds * rate));
@@ -922,7 +1155,7 @@ nlohmann::json learnHum(const std::vector<float>& hum, double rate, double secon
 TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
 {
     constexpr double rate = 48000.0;
-    const size_t length = static_cast<size_t>(6.0 * rate);
+    const size_t length = static_cast<size_t>(kLearnTime * rate);
     const nlohmann::json neck = learnHum(buzz(rate, 60.0, length, 0.01, 1), rate);
     const nlohmann::json bridge = learnHum(buzz(rate, 60.0, length, 0.01, 7), rate);
     REQUIRE(neck.is_object());
@@ -934,20 +1167,20 @@ TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
     REQUIRE(both.error == HumStack::Error::None);
     CHECK(both.layers == 2);
     CHECK(both.added == 1);
-    CHECK(both.replaced == 0);
+    CHECK(both.joined == 0);
     CHECK(humLearntLayers(both.learnt) == 2);
     CHECK(humProfileLayers(both.learnt) == 2);
     CHECK(humProfileMains(both.learnt) == 60.0);
-    // the first layer stays where a single profile's hum is, so older builds still take the neck's
-    CHECK(both.learnt["channels"] == neck["channels"]);
+    // the first layer stays where a single profile's hum is
+    CHECK(both.learnt["channels"].size() == 1);
 
-    // the same pickup learnt again replaces its layer instead of adding one (the hum wanders a little between learnings)
-    const nlohmann::json neckAgain = learnHum(buzz(rate, 60.0, length, 0.01, 1), rate, 5.0);
+    // the same hum learnt again is joined to its layer instead of adding one
+    const nlohmann::json neckAgain = learnHum(buzz(rate, 60.0, length, 0.01, 1), rate);
     const HumStack again = stackHumLearnt(both.learnt, neckAgain);
     REQUIRE(again.error == HumStack::Error::None);
     CHECK(again.layers == 2);
     CHECK(again.added == 0);
-    CHECK(again.replaced == 1);
+    CHECK(again.joined == 1);
     // a stacked profile onto another: each of its layers
     const nlohmann::json middle = learnHum(buzz(rate, 60.0, length, 0.01, 13), rate);
     const HumStack three = stackHumLearnt(middle, both.learnt);
@@ -959,14 +1192,14 @@ TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
     nlohmann::json full = neck;
     for (unsigned seed = 20; humLearntLayers(full) < kHumMaxLayers; ++seed)
     {
-        const HumStack more = stackHumLearnt(full, learnHum(buzz(rate, 60.0, length, 0.01, seed), rate, 5.0));
+        const HumStack more = stackHumLearnt(full, learnHum(buzz(rate, 60.0, length, 0.01, seed), rate));
         REQUIRE(more.error == HumStack::Error::None);
         full = more.learnt;
     }
     CHECK(stackHumLearnt(full, middle).error == HumStack::Error::Full);
     // and a block takes them all, and saves them all again
     {
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        auto block = subtractor(rate);
         REQUIRE(block->configure({ { kLearntKey, full } }));
         CHECK(humLearntLayers(block->learnt()) == kHumMaxLayers);
     }
@@ -974,7 +1207,7 @@ TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
     // a 50 Hz hum onto a 60 Hz one: refused
     nlohmann::json fiftyLearnt;
     {
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        auto block = subtractor(rate);
         block->setParam(kHumParamMains, 1.0f);
         std::vector<float> io = buzz(rate, 50.0, length, 0.01, 3);
         runPressing(*block, io, rate, {});
@@ -987,14 +1220,14 @@ TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
     CHECK(stackHumLearnt(neck, nlohmann::json::object()).error == HumStack::Error::Invalid);
     CHECK(stackHumLearnt("nonsense", neck).error == HumStack::Error::Invalid);
     nlohmann::json badStack = both.learnt;
-    badStack["stack"][0]["channels"][0]["template"] = "AAAA";
+    badStack["stack"][0]["channels"][0]["shapes"][0]["data"] = "AAAA";
     CHECK(humLearntLayers(badStack) == 0);
     CHECK(stackHumLearnt(badStack, neck).error == HumStack::Error::Invalid);
     nlohmann::json tooMany = full;
     tooMany["stack"].push_back(tooMany["stack"][0]);
     CHECK(humLearntLayers(tooMany) == 0);
     {
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        auto block = subtractor(rate);
         block->configure({ { kLearntKey, badStack } });
         CHECK(block->learnt().is_null());
     }
@@ -1003,7 +1236,7 @@ TEST_CASE("hum profiles: stacking another pickup's hum onto a profile")
 TEST_CASE("hum eliminator: a stacked profile takes away whichever pickup's hum it hears")
 {
     constexpr double rate = 48000.0;
-    const size_t learnLength = static_cast<size_t>(6.0 * rate);
+    const size_t learnLength = static_cast<size_t>(kLearnTime * rate);
     const nlohmann::json neck = learnHum(buzz(rate, 60.0, learnLength, 0.01, 1), rate);
     const nlohmann::json bridge = learnHum(buzz(rate, 60.0, learnLength, 0.01, 7), rate);
     const HumStack both = stackHumLearnt(neck, bridge);
@@ -1024,7 +1257,7 @@ TEST_CASE("hum eliminator: a stacked profile takes away whichever pickup's hum i
     const std::vector<float> in = sum({ &hum, &hiss, &notes });
 
     auto run = [&](const nlohmann::json& learnt) {
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        auto block = subtractor(rate);
         REQUIRE(block->configure({ { kLearntKey, learnt } }));
         block->setParam(kHumParamLearning, 1.0f); // as loading a profile sets it
         std::vector<std::vector<float>> io { in };
@@ -1057,11 +1290,11 @@ TEST_CASE("hum eliminator: a stacked profile takes away whichever pickup's hum i
 TEST_CASE("hum eliminator: a stacked profile doesn't keep a loud pickup's hum on a much quieter one")
 {
     constexpr double rate = 48000.0;
-    const size_t learnLength = static_cast<size_t>(6.0 * rate);
-    // the second position's coils mostly cancel the hum: 20 dB quieter, about the hiss's level
+    const size_t learnLength = static_cast<size_t>(kLearnTime * rate);
+    // the second position's coils mostly cancel the hum: 12 dB quieter
     auto quieter = [](std::vector<float> v) {
         for (float& s : v)
-            s *= 0.1f;
+            s *= 0.25f;
         return v;
     };
     const nlohmann::json loud = learnHum(buzz(rate, 60.0, learnLength, 0.01, 1), rate);
@@ -1079,7 +1312,7 @@ TEST_CASE("hum eliminator: a stacked profile doesn't keep a loud pickup's hum on
     const std::vector<float> hiss = noise(length, 3e-5);
     const std::vector<float> in = sum({ &hum, &hiss });
     auto run = [&](const nlohmann::json& learnt) {
-        auto block = createWithDefaults(kHumEliminatorBlockDescriptor, rate);
+        auto block = subtractor(rate);
         REQUIRE(block->configure({ { kLearntKey, learnt } }));
         block->setParam(kHumParamLearning, 1.0f);
         std::vector<std::vector<float>> io { in };
@@ -1094,9 +1327,9 @@ TEST_CASE("hum eliminator: a stacked profile doesn't keep a loud pickup's hum on
     };
     // the loud pickup's hum taken away
     CHECK(left(stacked, 2.0, 4.0) < -15.0);
-    // on the quiet one, the loud pickup's template doesn't stay to add its hum (as the loud profile alone does): it does
-    // as well as the quiet pickup's own profile (whose hum, at the hiss's level, is hardly found at all)
-    CHECK(left(loudOnly, 5.0, 10.0) > 6.0);
-    CHECK(left(stacked, 5.0, 10.0) < 1.0);
+    // on the quiet one, the loud pickup's hum doesn't stay to add to it (it only takes away as much of each shape as it
+    // hears), and the quiet pickup's layer takes its hum away as well as its own profile does
+    CHECK(left(loudOnly, 5.0, 10.0) < 0.5);
+    CHECK(left(stacked, 5.0, 10.0) < -8.0);
     CHECK(left(stacked, 5.0, 10.0) < left(quietOnly, 5.0, 10.0) + 1.5);
 }
