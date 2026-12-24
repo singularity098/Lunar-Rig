@@ -1137,3 +1137,9 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     standard leaves undefined. Linux's and Windows' libraries multiply it out; Apple's (libc++) returns NaN, so the model's table
     was garbage there, it never took over, and Poly sounded like Classic; six tests failed on the macOS runner. To run a test with
     Apple's library here: `apt-get install libc++-18-dev libc++abi-18-dev`, and clang with `-stdlib=libc++`.
+71. **Old artwork out of the repository again** (owner, 2026-12-23: "remove all unused artwork and unused large files from the
+    repository git history ... We've replaced a lot of art"). As in 55, the history was rewritten (`git filter-repo
+    --strip-blobs-with-ids`): gone from every commit are the images that aren't in the current tree (mostly the amps and
+    cabinets before 63 and 64), old versions of the source files images are embedded in, and the built-in models under their
+    first two names. Nothing else changed, but commit ids from before 2026-12-24 did, so an older clone must be cloned afresh,
+    never merged or pushed. A full clone went from 185 MB to 101 MB.
