@@ -315,6 +315,65 @@ TEST_CASE("saxophone plays the note you play as every woodwind, the flute and pi
     }
 }
 
+TEST_CASE("a pick over a note still sounding starts the next one with a breath, not a crack")
+{
+    // the owner, 2026-12-24: "this harsh kind of distortion in the pick attack", a flute after a distortion: its sustain
+    // keeps each note loud up to the next pick, and the tongue's burst of air came on top of it; low notes started with
+    // breath as loud as the note, too
+    struct Case {
+        const BlockDescriptor* type;
+        int param, kind;
+    };
+    for (const Case& c : { Case { &kSaxophoneBlockDescriptor, kWindParamType, kFlute },
+                           Case { &kSaxophoneBlockDescriptor, kWindParamType, kPiccolo },
+                           Case { &kSaxophoneBlockDescriptor, kWindParamType, kClarinet },
+                           Case { &kTrumpetBlockDescriptor, kTrumpetParamType, 0 },
+                           Case { &kTrumpetBlockDescriptor, kTrumpetParamType, 4 } })
+    {
+        CAPTURE(std::string(c.type->params[static_cast<size_t>(c.param)].choices[c.kind]));
+        for (const double midi : { 43.0, 55.0, 67.0 })
+        {
+            CAPTURE(midi);
+            std::vector<guitar::Note> notes;
+            for (int k = 0; k < 8; ++k)
+                notes.push_back(pick(midi, 0.05 + 0.25 * k, 0.25));
+            const Signal clean = played(notes, 2.2);
+            Signal x = clean;
+            for (float& v : x[0])
+                v = 0.6f * std::tanh(40.0f * v);
+            auto block = testing::createWithDefaults(*c.type, kRate);
+            block->setParam(c.param, static_cast<float>(c.kind));
+            for (size_t i = 0; i + 128 <= x[0].size(); i += 128)
+            {
+                float* io[1] = { x[0].data() + i };
+                const float* rig[2] = { clean[0].data() + i, clean[0].data() + i };
+                block->setRigInput(rig, 2);
+                block->process(io, 1, 128);
+            }
+            CHECK(peakOf(x) < 1.0f);
+            Biquad filter[2];
+            for (auto& f : filter)
+                f.setHighPass(kRate, 3000.0);
+            std::vector<float> high(x[0]);
+            for (float& v : high)
+                v = filter[1].process(filter[0].process(v));
+            for (int k = 1; k < 8; ++k)
+            {
+                CAPTURE(k);
+                const double at = 50.0 + 250.0 * k;
+                const auto highs = [&](double from, double to) {
+                    double most = 0.0;
+                    for (double t = from; t < to; t += 1.0)
+                        most = std::max(most, testing::rms(high, ms(t), ms(t + 3.0)));
+                    return toDb(most / testing::rms(x[0], ms(at + 90.0), ms(at + 230.0)));
+                };
+                // well under the note, or no more than the note's own (a piccolo's tone is all highs)
+                CHECK(highs(at, at + 45.0) < std::max(-10.0, highs(at + 90.0, at + 230.0) + 3.0));
+            }
+        }
+    }
+}
+
 TEST_CASE("saxophone's types sound different, are as loud, and can be changed while a note plays")
 {
     const auto run = [](int kind, bool change) {

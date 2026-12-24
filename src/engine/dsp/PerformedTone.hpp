@@ -73,6 +73,11 @@ public:
         float vibrato = 1.0f;  // the recorded vibrato's depth (1 = as played)
         float rate = 1.0f;     // the motion's speed (1 = as played)
         float noise = 1.0f;    // the bow's or breath's level (1 = as played)
+        float burst = 1.0f;    // ... how many times that for a moment, as a note starts
+        // the most such a moment, with the recorded player's own puffs, brings the noise to: its power against the
+        // tone's. (Without it they added up to breath louder than the note, below the recorded notes above all.) The
+        // noise's steady level is let be.
+        float mostNoise = 1e9f;
     };
 
     // Non-RT. `spread` is how far the harmonics are spread across the stereo field, 0..1; `pulse` lines their phases up

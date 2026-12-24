@@ -320,7 +320,7 @@ void PerformedTone::update(const Controls& controls)
     fTone->tone(69.0 + 12.0 * std::log2(hz / 440.0), controls.dynamic, count, tone.data(), noise.data());
     // less vibrato moves the harmonics less, but bows and lips are never still
     const float swing = 0.4f + 0.6f * std::min(1.6f, controls.vibrato);
-    float power = 1e-9f;
+    float power = 1e-9f, noisePower = 0.0f;
     std::array<float, kHarmonics> amp {}, hiss {};
     for (int h = 0; h < count; ++h)
     {
@@ -329,12 +329,19 @@ void PerformedTone::update(const Controls& controls)
         amp[i] = gainOf(tone[i] + body + fNow[i] * swing);
         power += amp[i] * amp[i];
         hiss[i] = gainOf(noise[i] + body);
+        noisePower += hiss[i] * hiss[i];
     }
     const float level = controls.gain * gainOf(fNowLevel) / std::sqrt(power);
     // (the noise's spread around a harmonic, a one-pole's; its gain makes the measured level: see render())
     const float coef = static_cast<float>(1.0 - std::exp(-kTwoPi * 0.3 * sounding / fSampleRate));
     fNoiseCoef = std::min(coef, 0.9f);
-    const float noiseGain = level * controls.noise * gainOf(fNowHiss) * 1.155f * std::sqrt(3.0f * (2.0f - fNoiseCoef) / fNoiseCoef);
+    float moment = controls.burst * gainOf(fNowHiss);
+    if (moment > 1.0f)
+    {
+        const float steady = controls.noise * controls.noise * noisePower / power;
+        moment = 1.0f + (moment - 1.0f) / std::sqrt(1.0f + moment * moment * steady / controls.mostNoise);
+    }
+    const float noiseGain = level * controls.noise * moment * 1.155f * std::sqrt(3.0f * (2.0f - fNoiseCoef) / fNoiseCoef);
 
     // exact phases again, each harmonic's from the fundamental's
     const double step = sounding / fSampleRate;

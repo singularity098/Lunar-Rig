@@ -197,6 +197,38 @@ TEST_CASE("the update checker checks when due and records the latest build")
     CHECK(fetcher->fUrl == buildJsonUrl(Channel::Release));
 }
 
+TEST_CASE("a check the user asks for runs at once, however lately it was checked")
+{
+    const auto dir = testCacheDir();
+    const auto file = UpdateCache::path(dir, Channel::Dev);
+    auto fake = std::make_unique<FakeFetcher>(buildJson("0.1.0", 390, "dev"));
+    FakeFetcher* fetcher = fake.get();
+    UpdateChecker checker(std::move(fake), dir);
+
+    const int64_t now = 1800000000;
+    REQUIRE(checker.start(now, Channel::Dev));
+    waitFor(checker);
+    CHECK(checker.poll());
+    CHECK(checker.succeeded());
+
+    // a build published minutes later is found by asking, not by the daily check
+    fetcher->fBody = buildJson("0.1.0", 391, "dev");
+    CHECK(!checker.start(now + 300, Channel::Dev));
+    REQUIRE(checker.start(now + 300, Channel::Dev, true));
+    waitFor(checker);
+    CHECK(checker.poll());
+    CHECK(checker.succeeded());
+    CHECK(UpdateCache::load(file) == UpdateCache { now + 300, { "0.1.0", 391 } });
+
+    // no answer: said so, and the last known build stays
+    fetcher->fBody = std::nullopt;
+    REQUIRE(checker.start(now + 301, Channel::Dev, true));
+    waitFor(checker);
+    CHECK(checker.poll());
+    CHECK(!checker.succeeded());
+    CHECK(UpdateCache::load(file).latest.build == 391);
+}
+
 TEST_CASE("the update checker's destructor cancels a running check")
 {
     const auto dir = testCacheDir();

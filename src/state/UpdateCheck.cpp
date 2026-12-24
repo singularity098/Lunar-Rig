@@ -199,7 +199,7 @@ UpdateChecker::~UpdateChecker()
     stop();
 }
 
-bool UpdateChecker::start(int64_t now, Channel channel)
+bool UpdateChecker::start(int64_t now, Channel channel, bool asked)
 {
     if (fBusy.load())
         return false;
@@ -207,7 +207,7 @@ bool UpdateChecker::start(int64_t now, Channel channel)
         fThread.join(); // the last check's thread, already finished
     const std::filesystem::path file = UpdateCache::path(fCacheDir, channel);
     UpdateCache cache = UpdateCache::load(file);
-    if (!cache.checkDue(now))
+    if (!asked && !cache.checkDue(now))
         return false;
     // claim this check, so other instances opening now don't make their own (a failed check waits a day too)
     cache.checkedAt = now;
@@ -215,9 +215,12 @@ bool UpdateChecker::start(int64_t now, Channel channel)
     fBusy = true;
     fThread = std::thread([this, now, channel, file] {
         // build.json is a few lines
+        std::optional<PublishedBuild> latest;
         if (const std::optional<std::string> body = fFetcher->get(buildJsonUrl(channel), 1 << 16))
-            if (const std::optional<PublishedBuild> latest = publishedBuild(*body, channel))
-                UpdateCache { now, *latest }.save(file);
+            latest = publishedBuild(*body, channel);
+        if (latest)
+            UpdateCache { now, *latest }.save(file);
+        fSucceeded = latest.has_value();
         fFinished = true;
         fBusy = false;
     });
