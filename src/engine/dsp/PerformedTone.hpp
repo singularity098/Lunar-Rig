@@ -32,7 +32,9 @@ public:
         const int8_t* deviation = nullptr; // 0.25 dB, frames * harmonics
     };
 
-    // The built-in ones: "violin", "viola", "cello", "bass", "trumpet", "harmon", "straight". Non-RT the first time.
+    // The built-in ones: "violin", "viola", "cello", "bass", "trumpet", "harmon", "straight", "tenor",
+    // "tenorvib" (motion), "alto", "baritone", "soprano", "sopranovib" (motion), "flute", "flutevib" (motion), "piccolo", "altoflute",
+    // "bassflute", "clarinet", "clarinetplay" (motion), "altoclarinet", "bassclarinet". Non-RT the first time.
     static const PerformanceData& builtin(const char* id);
 
     // Parses a file's bytes, which must outlive this; nothing (empty()) if they make no sense. Non-RT.

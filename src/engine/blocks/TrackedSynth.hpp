@@ -163,7 +163,7 @@ protected:
                 fVoiceSynths[static_cast<size_t>(v)]->setParam(index, value);
     }
 
-    void setOctave(float choice) { fOctaveRatio = std::exp2(std::clamp(static_cast<int>(choice), 0, 3) - 2); }
+    void setOctave(float choice) { fOctaveRatio = std::exp2(std::clamp(static_cast<int>(choice), 0, 4) - 2); }
     void setMix(float percent) { fMix.setTarget(percent / 100.0f); }
 
     void setAttack(float ms)

@@ -622,6 +622,22 @@ def _(a):   # a bell flaring
     for i in range(-3, 4): a.line(fn(lambda x: i * (.34 + 1.75 * max(0, (x + 3.0) / 9.6) ** 2.6), -7, 6.4), .42, B if i % 2 else S)
     a.fill(ell(6.4, 0, .85, 5.0).difference(ell(6.4, 0, .42, 4.5)), B)
 
+@art("saxophone")
+def _(a):   # a horn curling round, its keys along it
+    p = smooth([(-6.4, 4.6), (-4.6, 6.2), (-2.8, 5.0), (-1.9, 1.6), (-1.0, -2.8), (1.2, -5.6), (4.0, -4.4), (5.0, -1.0), (5.4, 2.6)])
+    a.fill(taper(p, 0, f=lambda t: .55 + 4.6 * t ** 2.4), B)
+    a.line([(2.6, 2.95), (8.3, 2.25)], .8, B)
+    for x, y, r in ((.7, 4.4, .62), (1.0, 2.2, .72), (1.5, -.1, .82)): ringg(a, x, y, r, .36, S)
+
+@art("xylophone")
+def _(a):   # bars, one of them just struck
+    for i, x in enumerate(span(-6.2, 6.2, 7)):
+        h = 6.2 - i * .62; g = rect(x - .72, -h, x + .72, h, .28)
+        a.fill(g if i == 4 else g.difference(g.buffer(-.36)), B if i % 2 == 0 else S)
+        for y in (1, -1):
+            if i == 4: a.cut(circ(x, y * h * .56, .26))
+            else: a.dot(x, y * h * .56, .24, B if i % 2 == 0 else S)
+
 @art("violin")
 def _(a):   # sound holes and strings
     for s in (1, -1):

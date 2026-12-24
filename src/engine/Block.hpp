@@ -215,6 +215,8 @@ struct BlockDescriptor {
     // finder (dsp/PolyNoteFinder.hpp) over the single-note tracker; the UI shows a Tracking button (Mono, the default,
     // or Poly)
     bool poly = false;
+    // More words Add Block's search finds it by: the instruments it has as modes ("viola cello"); null: none
+    const char* alsoFoundBy = nullptr;
 };
 
 // The "poly" block config (BlockDescriptor::poly): true for Poly tracking; absent, false or not an object: Mono

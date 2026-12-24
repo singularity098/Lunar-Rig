@@ -2228,6 +2228,59 @@ constexpr BlockHelp kBlockHelp[] = {
     { "trumpet", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "trumpet", "Track", TRACK_HELP },
     { "trumpet", "Room", "The sound of a small room around the trumpet. 0% is dry, as if the microphone were in the bell." },
+    { "saxophone", "Type",
+      "Which instrument plays: four saxophones from the small, piercing Soprano to the big, gruff Baritone, four "
+      "flutes from Piccolo to Bass, and three clarinets. The other knobs are relative, so each one sounds natural "
+      "with them where they are. Turn Octave down for the deepest ones." },
+    { "saxophone", "Bright",
+      "How bright the instrument is. It gets brighter the harder you pick too; low settings are soft and mellow. The "
+      "default is what suits the one you've picked." },
+    { "saxophone", "Breath",
+      "The air around the note, and the puff each one starts with. Turn it up for a breathy ballad sax or a folky "
+      "flute, down for a clean, pure tone." },
+    { "saxophone", "Growl",
+      "The player singing into the instrument while playing it: a rough, snarling edge, strongest at the start of "
+      "hard notes. It's the rock and roll sax, and the rock flute. 0% is a clean tone." },
+    { "saxophone", "Scoop",
+      "Each note starts below its pitch and slides up into it, as sax players love to, and klezmer clarinets. 0% is "
+      "off, 100% two whole semitones." },
+    { "saxophone", "Vibrato",
+      "How much the player's vibrato moves the note. It comes in once a note has held for a moment. 0% is a straight "
+      "tone, as clarinets mostly play." },
+    { "saxophone", "Section",
+      "Turns one player into five, on instruments of different sizes from the same family, each a little apart in "
+      "pitch and time: a horn section. It takes about twice the CPU." },
+    { "saxophone", "Attack", SYNTH_ATTACK_HELP },
+    { "saxophone", "Release", SYNTH_RELEASE_HELP },
+    { "saxophone", "Octave",
+      "Moves the instrument by octaves from the note you play. At 0 each type is where it suits a guitar: at your "
+      "pitch, or an octave above it for the Flute and Piccolo. Try -1 for the Baritone Sax and Bass Clarinet." },
+    { "saxophone", "Glide", SYNTH_GLIDE_HELP },
+    { "saxophone", "Room",
+      "The sound of a small room around the player. 0% is dry and close, for when your own reverb comes after it." },
+    { "saxophone", "Mix", SYNTH_MIX_HELP },
+    { "saxophone", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "saxophone", "Track", TRACK_HELP },
+    { "xylophone", "Mallets",
+      "What strikes the bars. Hard mallets are bright and clicky, the classic xylophone; soft ones are round and warm, "
+      "close to a marimba." },
+    { "xylophone", "Bright", "How bright the xylophone is. The harder you pick, the brighter each note, as on a real one." },
+    { "xylophone", "Decay",
+      "How long the bars ring. All the way up they ring as long as the real ones did; lower gives short, dry "
+      "plinks." },
+    { "xylophone", "Roll",
+      "Strikes the bar over and over while your note lasts, with two mallets in turn: how a xylophone player holds a "
+      "long note. Off, each note is struck once." },
+    { "xylophone", "Speed", "How fast the mallets strike while Roll is on. Around 12 to 16 strokes a second is a smooth roll." },
+    { "xylophone", "Knock",
+      "The click of the mallet hitting the wood. 50% is as recorded; turn it up for a sharper hit, down for a softer "
+      "one." },
+    { "xylophone", "Octave",
+      "Moves the xylophone up from the note you play. A real one sounds high, so +1 (the default) puts a guitar in its "
+      "range; at 0 it's nearer a marimba." },
+    { "xylophone", "Mix", SYNTH_MIX_HELP },
+    { "xylophone", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "xylophone", "Track", TRACK_HELP },
     { "violin", "Body",
       "The size of the instrument: Violin, Viola (a little deeper) or Cello (deep and woody). Use Octave to put it in "
       "its range: a violin's lowest note is a guitar's open G string, a cello sounds best an octave or two down." },
@@ -2721,6 +2774,14 @@ constexpr TypeHelp kTypeHelp[] = {
     { "trumpet",
       "A trumpet playing your notes, made from recordings of a real one: brighter as you dig in, scooping up into "
       "notes, with a vibrato and mutes. Play single notes. It sounds most real from the middle of the neck up." },
+    { "saxophone",
+      "A saxophone playing your notes, made from recordings of real players, and the other woodwinds too: pick a "
+      "soprano to baritone sax, a flute or a clarinet with Type. Growl, scoops up into notes and a breath of air, or "
+      "a whole horn section. Play single notes; a tenor sax's range is nearly a guitar's." },
+    { "xylophone",
+      "A real xylophone, sampled, playing your notes: each one you pick strikes a wooden bar with a soft, medium or "
+      "hard mallet. The bars ring on when your string stops. Roll holds long notes the way a player does; set Tracking "
+      "to Poly for chords." },
     { "violin",
       "A violin, viola or cello playing your notes, made from recordings of real players, or a section with Ensemble. "
       "Each pick is a new bow stroke; hammer-ons and slides stay on the same one. Play single notes, melodies most of "

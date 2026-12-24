@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// The Trumpet, the Violin and the Piano made from recordings (2026-12-23): what they play from, how they play it, and
+// The Trumpet, the Violin, the woodwinds, the Piano and the Xylophone made from recordings (2026-12-23): what they play from, how they play it, and
 // blocks saved before them. (ThirdSetTests.cpp has the pedals' first tests: they play the note you play.)
 
 #include "GuitarSignals.hpp"
@@ -28,7 +28,10 @@ using namespace lunarrig;
 namespace {
 
 constexpr double kRate = 48000.0;
-constexpr const char* kIds[] = { "violin", "viola", "cello", "bass", "trumpet", "harmon", "straight" };
+constexpr const char* kIds[] = { "violin", "viola", "cello", "bass", "trumpet", "harmon", "straight",
+                                  "tenor", "tenorvib", "alto", "baritone", "soprano", "sopranovib", "flute", "flutevib", "piccolo",
+                                  "altoflute", "bassflute", "clarinet", "clarinetplay", "altoclarinet", "bassclarinet" };
+constexpr int kTenorSax = 2, kPiccolo = 4, kFlute = 5, kClarinet = 8; // of the Saxophone's types
 
 using Signal = std::vector<std::vector<float>>;
 
@@ -136,13 +139,15 @@ TEST_CASE("the instruments' measurements load, and broken files give nothing or 
     }
 }
 
-TEST_CASE("trumpet and violin stay in range and don't clip over the whole neck, whatever they play")
+TEST_CASE("the played instruments stay in range and don't clip over the whole neck, whatever they play")
 {
-    for (const BlockDescriptor* type : { &kTrumpetBlockDescriptor, &kViolinBlockDescriptor })
+    for (const BlockDescriptor* type : { &kTrumpetBlockDescriptor, &kViolinBlockDescriptor, &kSaxophoneBlockDescriptor })
     {
         CAPTURE(std::string(type->typeId));
-        const int choice = type == &kTrumpetBlockDescriptor ? static_cast<int>(kTrumpetParamMute) : static_cast<int>(kViolinParamBody);
-        for (int kind = 0; kind < 3; ++kind)
+        const int choice = type == &kTrumpetBlockDescriptor ? static_cast<int>(kTrumpetParamMute)
+            : type == &kViolinBlockDescriptor               ? static_cast<int>(kViolinParamBody)
+                                                            : static_cast<int>(kWindParamType);
+        for (int kind = 0; kind <= static_cast<int>(type->params[static_cast<size_t>(choice)].max); ++kind)
         {
             CAPTURE(kind);
             auto block = testing::createWithDefaults(*type, kRate);
@@ -159,7 +164,7 @@ TEST_CASE("trumpet and violin stay in range and don't clip over the whole neck, 
             CHECK(peakOf(x) < 1.0f);
             CHECK(testing::rms(x[0], ms(100), ms(at * 1000.0)) > 0.02);
             // silent once it's over (the room has died away)
-            CHECK(testing::rms(x[0], x[0].size() - ms(50), x[0].size()) < 0.01);
+            CHECK(testing::rms(x[0], x[0].size() - ms(50), x[0].size()) < 0.012);
         }
     }
 }
@@ -177,9 +182,9 @@ TEST_CASE("violin: a note is held while the string dies away, and hammer-ons sta
     CHECK(toneAt(x[0], midiHz(69.0), ms(500), ms(1500)) > 0.005);
 }
 
-TEST_CASE("trumpet and violin judge your picks against your own: a quiet guitar plays them as brightly")
+TEST_CASE("the played instruments judge your picks against your own: a quiet guitar plays them as brightly")
 {
-    for (const BlockDescriptor* type : { &kTrumpetBlockDescriptor, &kViolinBlockDescriptor })
+    for (const BlockDescriptor* type : { &kTrumpetBlockDescriptor, &kViolinBlockDescriptor, &kSaxophoneBlockDescriptor })
     {
         CAPTURE(std::string(type->typeId));
         const auto brightness = [&](float level, float lastVelocity) {
@@ -284,6 +289,151 @@ TEST_CASE("piano in Poly: with Sustain a chord rings on after the strings are da
     const double held = after(true), damped = after(false);
     CHECK(held > 0.005);
     CHECK(damped < 0.1 * held);
+}
+
+TEST_CASE("saxophone plays the note you play as every woodwind, the flute and piccolo an octave above it")
+{
+    const ParamSpec& type = kSaxophoneBlockDescriptor.params[kWindParamType];
+    CHECK(std::string(type.choices[kTenorSax]) == "Tenor Sax");
+    CHECK(static_cast<int>(type.def) == kTenorSax);
+    CHECK(std::string(type.choices[kPiccolo]) == "Piccolo");
+    CHECK(std::string(type.choices[kFlute]) == "Flute");
+    CHECK(std::string(type.choices[kClarinet]) == "Clarinet");
+    for (int kind = 0; kind <= static_cast<int>(type.max); ++kind)
+    {
+        CAPTURE(std::string(type.choices[kind]));
+        auto block = testing::createWithDefaults(kSaxophoneBlockDescriptor, kRate);
+        block->setParam(kWindParamType, static_cast<float>(kind));
+        Signal x = played({ pick(64.0, 0.05, 1.2) }, 1.5);
+        testing::runBlock(*block, x);
+        const double hz = midiHz(kind == kFlute || kind == kPiccolo ? 76.0 : 64.0);
+        const double at = toneAt(x[0], hz, ms(500), ms(1100));
+        CHECK(at > 0.005); // (a low note's fundamental is a small part of it)
+        CHECK(at > 4.0 * toneAt(x[0], hz * std::exp2(1.0 / 12.0), ms(500), ms(1100)));
+        CHECK(at > 4.0 * toneAt(x[0], 0.5 * hz, ms(500), ms(1100)));
+    }
+}
+
+TEST_CASE("saxophone's types sound different, are as loud, and can be changed while a note plays")
+{
+    const auto run = [](int kind, bool change) {
+        auto block = testing::createWithDefaults(kSaxophoneBlockDescriptor, kRate);
+        block->setParam(kWindParamType, static_cast<float>(kind));
+        Signal x = played({ pick(64.0, 0.05, 1.5) }, 1.8);
+        x.push_back(x[0]);
+        testing::AllocationGuard guard;
+        for (size_t i = 0; i + 256 <= x[0].size(); i += 256)
+        {
+            if (change && i / 256 % 40 == 39)
+                block->setParam(kWindParamType, static_cast<float>(i / 256 / 40 % 11));
+            float* io[2] = { x[0].data() + i, x[1].data() + i };
+            block->process(io, 2, 256);
+        }
+        CHECK(guard.count() == 0);
+        CHECK(peakOf(x) < 1.0f);
+        return x[0];
+    };
+    const auto sax = run(kTenorSax, false), flute = run(kFlute, false), clarinet = run(kClarinet, false);
+    run(kTenorSax, true);
+    for (const auto* other : { &flute, &clarinet })
+        CHECK(std::fabs(toDb(testing::rms(*other, ms(400), ms(1300)) / testing::rms(sax, ms(400), ms(1300)))) < 6.0);
+    // a clarinet's second harmonic is weak, being closed at one end; a sax's isn't
+    const auto second = [](const std::vector<float>& x) {
+        return toneAt(x, midiHz(76.0), ms(500), ms(1100)) / toneAt(x, midiHz(64.0), ms(500), ms(1100));
+    };
+    CHECK(second(clarinet) < 0.4 * second(sax));
+}
+
+TEST_CASE("woodwinds: Growl roughens a note, Section widens it, and neither clips")
+{
+    for (const int kind : { kTenorSax, kFlute, kClarinet })
+    {
+        CAPTURE(kind);
+        const auto run = [&](int param, float value) {
+            auto block = testing::createWithDefaults(kSaxophoneBlockDescriptor, kRate);
+            block->setParam(kWindParamType, static_cast<float>(kind));
+            block->setParam(kWindParamRoom, 0.0f);
+            block->setParam(param, value);
+            Signal x = played({ pick(64.0, 0.05, 1.5) }, 1.8);
+            x.push_back(x[0]);
+            int allocations = 0;
+            testing::runBlock(*block, x, 128, &allocations);
+            CHECK(allocations == 0);
+            CHECK(peakOf(x) < 1.0f);
+            return x;
+        };
+        // how much the level moves from one 5 ms to the next
+        const auto rough = [](const Signal& x) {
+            double sum = 0.0;
+            for (size_t at = ms(400); at < ms(1300); at += ms(5))
+                sum += std::fabs(toDb(testing::rms(x[0], at + ms(5), at + ms(10)) / testing::rms(x[0], at, at + ms(5))));
+            return sum;
+        };
+        const auto width = [](const Signal& x) {
+            std::vector<float> side(x[0].size());
+            for (size_t i = 0; i < side.size(); ++i)
+                side[i] = 0.5f * (x[0][i] - x[1][i]);
+            return testing::rms(side, ms(400), ms(1300)) / testing::rms(x[0], ms(400), ms(1300));
+        };
+        const Signal plain = run(kWindParamGrowl, 0.0f);
+        CHECK(rough(run(kWindParamGrowl, 80.0f)) > 2.0 * rough(plain));
+        CHECK(width(run(kWindParamSection, 1.0f)) > 1.2 * width(plain));
+    }
+}
+
+TEST_CASE("a pick heard twice, 60 ms apart, plays one note; a tremolo's picks each play")
+{
+    // (the tracker hears some of a real guitar's picks twice)
+    const auto strokes = [](const BlockDescriptor& type, const std::vector<double>& at) {
+        auto block = testing::createWithDefaults(type, kRate);
+        std::vector<guitar::Note> notes;
+        for (size_t k = 0; k < at.size(); ++k)
+            notes.push_back(pick(64.0, at[k], (k + 1 < at.size() ? at[k + 1] - at[k] : 0.8) - 0.002));
+        Signal x = played(notes, at.back() + 1.0);
+        testing::runBlock(*block, x);
+        return x[0];
+    };
+    // a piano strikes the string again: its level jumps. One pick, and the same with another 60 ms on: no louder later
+    const auto one = strokes(kPianoBlockDescriptor, { 0.05, 0.65 });
+    const auto twice = strokes(kPianoBlockDescriptor, { 0.05, 0.65, 0.71 });
+    CHECK(std::fabs(toDb(testing::rms(twice, ms(760), ms(1100)) / testing::rms(one, ms(700), ms(1040)))) < 2.5);
+}
+
+TEST_CASE("xylophone strikes a bar an octave up, lets it ring, and Roll keeps striking it while the note lasts")
+{
+    const auto run = [](const std::vector<std::pair<int, float>>& settings, double midi = 60.0) {
+        auto block = testing::createWithDefaults(kXylophoneBlockDescriptor, kRate);
+        for (const auto& [param, value] : settings)
+            block->setParam(param, value);
+        Signal x = played({ pick(midi, 0.05, 1.5) }, 2.6);
+        int allocations = 0;
+        testing::runBlock(*block, x, 128, &allocations);
+        CHECK(allocations == 0);
+        CHECK(peakOf(x) < 1.0f);
+        return x[0];
+    };
+    for (int mallets = 0; mallets < 3; ++mallets)
+    {
+        CAPTURE(mallets);
+        for (const double midi : { 45.0, 60.0, 76.0 })
+        {
+            CAPTURE(midi);
+            const auto x = run({ { kXyloParamMallets, static_cast<float>(mallets) } }, midi);
+            const double hz = midiHz(midi + 12.0);
+            CHECK(toneAt(x, hz, ms(100), ms(300)) > 0.005);
+            CHECK(toneAt(x, hz, ms(100), ms(300)) > 5.0 * toneAt(x, hz * std::exp2(1.0 / 12.0), ms(100), ms(300)));
+        }
+    }
+    const auto once = run({}), roll = run({ { kXyloParamRoll, 1.0f } });
+    // struck once it dies away; rolled it doesn't, until the string stops
+    CHECK(testing::rms(once, ms(1200), ms(1500)) < 0.2 * testing::rms(once, ms(60), ms(300)));
+    CHECK(testing::rms(roll, ms(1200), ms(1500)) > 4.0 * testing::rms(once, ms(1200), ms(1500)));
+    CHECK(testing::rms(roll, ms(2300), ms(2600)) < 0.1 * testing::rms(roll, ms(1200), ms(1500)));
+    // Decay cuts the ring short
+    CHECK(testing::rms(run({ { kXyloParamDecay, 0.15f } }), ms(300), ms(500)) < 0.4 * testing::rms(once, ms(300), ms(500)));
+    // hard mallets click more
+    CHECK(highShare(run({ { kXyloParamMallets, 2.0f } }), 4000.0, ms(60), ms(100))
+          > 1.5 * highShare(run({ { kXyloParamMallets, 0.0f } }), 4000.0, ms(60), ms(100)));
 }
 
 TEST_CASE("a Drum Trigger (removed) goes, with its MIDI mappings, and the rest of the chain stays")

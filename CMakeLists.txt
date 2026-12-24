@@ -194,6 +194,8 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/InstrumentBlocks.cpp
   src/engine/blocks/PerformedBlocks.cpp
   src/engine/blocks/PianoBlock.cpp
+  src/engine/blocks/StruckSynth.cpp
+  src/engine/blocks/XylophoneBlock.cpp
   src/engine/blocks/SamplerBlock.cpp
   src/engine/blocks/IrBlock.cpp
   src/engine/blocks/LooperBlock.cpp
@@ -290,7 +292,8 @@ function(lunar_rig_rebuild_on_removal list)
 endfunction()
 
 # Sounds embedded as byte arrays at build time: the Fart pedal's samples (tools/prepare_fart_samples.py), the Piano's
-# (tools/prepare_piano_samples.py), and what the Violin and Trumpet play from (tools/prepare_instruments.py)
+# (tools/prepare_piano_samples.py), the Xylophone's (tools/prepare_xylophone_samples.py), and what the winds and strings
+# play from (tools/prepare_instruments.py)
 function(lunar_rig_embed_samples name folder ext function header)
   file(GLOB ${name}Files CONFIGURE_DEPENDS resources/${folder}/*.${ext})
   lunar_rig_rebuild_on_removal(${name}Files)
@@ -307,6 +310,7 @@ endfunction()
 lunar_rig_embed_samples(FartSamples farts wav builtinFartSample engine/blocks/FartSamples.hpp)
 lunar_rig_embed_samples(InstrumentFiles instruments bin builtinInstrument engine/dsp/InstrumentFiles.hpp)
 lunar_rig_embed_samples(PianoSamples piano mp3 builtinPianoSample engine/dsp/InstrumentFiles.hpp)
+lunar_rig_embed_samples(XylophoneSamples xylophone mp3 builtinXylophoneSample engine/dsp/InstrumentFiles.hpp)
 
 # The built-in NAM models: resources/nam/ (made by tools/prepare_builtin_nams.py), embedded as byte arrays at build time
 file(GLOB LUNAR_RIG_NAMS CONFIGURE_DEPENDS resources/nam/*.nam)

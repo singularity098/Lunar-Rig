@@ -600,7 +600,9 @@ bool matchesSearch(const LibraryEntry& entry, const std::string& query)
 
 bool matchesSearch(const BlockDescriptor& type, const std::string& query)
 {
-    return matchesWords(std::string(type.displayName) + " " + categoryName(type.category), query);
+    return matchesWords(std::string(type.displayName) + " " + categoryName(type.category)
+                            + (type.alsoFoundBy != nullptr ? std::string(" ") + type.alsoFoundBy : ""),
+                        query);
 }
 
 // Appends a Unicode code point as UTF-8

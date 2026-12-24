@@ -4,7 +4,7 @@
 # Writes a C++ file with every file of one kind in a folder as a byte array, and the function that finds them by id
 # (the file name). Run at build time (cmake -DSOURCE=<folder> -DEXT=<wav, bin, mp3> -DFUNCTION=<name>
 # -DHEADER=<the header declaring it> -DOUT=<file> -P EmbedSamples.cmake), so the samples are committed only as they are.
-# The Fart's (resources/farts/), the Piano's (resources/piano/) and the played instruments' (resources/instruments/).
+# The Fart's (resources/farts/), the Piano's (resources/piano/), the Xylophone's (resources/xylophone/) and the played instruments' (resources/instruments/).
 
 file(GLOB samples RELATIVE "${SOURCE}" "${SOURCE}/*.${EXT}")
 list(SORT samples)

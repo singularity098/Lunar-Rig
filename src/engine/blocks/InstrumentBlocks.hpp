@@ -90,6 +90,52 @@ enum ViolinParam {
     kViolinParamCount
 };
 
+// Saxophone: the woodwinds (owner, 2026-12-23: "a saxophone pedal using the same high level of quality"; 2026-12-24: "I
+// want a flute and clarinet", as modes of one pedal named after the family's most common one), played like the Trumpet
+// and Violin above from recorded players' notes: a tenor's and a saxello's (a soprano's sister), a flute's and a
+// clarinet's. The other sizes are those made smaller or bigger. Growl is the player singing into the instrument, Breath
+// the air around the note, and Section five players in unison on instruments of different sizes. The knobs are relative:
+// at their defaults each type plays as its player does.
+extern const BlockDescriptor kSaxophoneBlockDescriptor;
+
+enum WindParam {
+    kWindParamType,    // choice: four saxophones, four flutes, three clarinets (kWindTypes)
+    kWindParamBright,  // %
+    kWindParamBreath,  // %
+    kWindParamGrowl,   // %
+    kWindParamScoop,   // %, how far below the note each note starts
+    kWindParamVibrato, // %
+    kWindParamSection, // toggle
+    kWindParamAttack,  // ms
+    kWindParamRelease, // ms
+    kWindParamOctave,  // choice: -2, -1, 0, +1 (the Flute and Piccolo an octave above that)
+    kWindParamGlide,   // ms
+    kWindParamRoom,    // %
+    kWindParamMix,     // %
+    kWindParamPickFilter, // ms
+    kWindParamTrack,   // choice: Block In, Rig In
+    kWindParamCount
+};
+
+// Xylophone (XylophoneBlock.cpp; owner, 2026-12-24): samples of a real one, its bars struck with soft, medium or hard
+// mallets. It rings on when your string stops, as bars do; Roll strikes the bar over and over while your note lasts, the
+// way a player holds a note on one.
+extern const BlockDescriptor kXylophoneBlockDescriptor;
+
+enum XylophoneParam {
+    kXyloParamMallets, // choice: Soft, Medium, Hard
+    kXyloParamBright,  // %
+    kXyloParamDecay,   // s, 60 dB down (at most: as recorded)
+    kXyloParamRoll,    // toggle
+    kXyloParamSpeed,   // the roll's strokes, Hz
+    kXyloParamKnock,   // %, the mallet's click (50 = as recorded)
+    kXyloParamOctave,  // choice: 0, +1, +2
+    kXyloParamMix,     // %
+    kXyloParamPickFilter, // ms
+    kXyloParamTrack,   // choice: Block In, Rig In
+    kXyloParamCount
+};
+
 // Piano (PianoBlock.cpp): samples of a Steinway B (resources/piano/), 20 notes struck softly and hard. Each note you pick
 // strikes one, up to twelve ringing at once, brighter the harder you pick. Letting go of a note damps it, unless Sustain
 // is on (the pedal down). Decay at its top lets notes ring as recorded; Detune sets a copy of each a little out of tune.

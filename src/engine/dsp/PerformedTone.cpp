@@ -35,7 +35,10 @@ const PerformanceData& PerformanceData::builtin(const char* id)
             data.load(file.data, file.size);
         }
     };
-    static const Named all[] = { Named("violin"), Named("viola"), Named("cello"), Named("bass"), Named("trumpet"), Named("harmon"), Named("straight") };
+    static const Named all[] = { Named("violin"), Named("viola"), Named("cello"), Named("bass"), Named("trumpet"), Named("harmon"), Named("straight"),
+                                 Named("tenor"), Named("tenorvib"), Named("alto"), Named("baritone"), Named("soprano"), Named("sopranovib"),
+                                 Named("flute"), Named("flutevib"), Named("piccolo"), Named("altoflute"), Named("bassflute"),
+                                 Named("clarinet"), Named("clarinetplay"), Named("altoclarinet"), Named("bassclarinet") };
     for (const Named& named : all)
         if (std::strcmp(named.id, id) == 0)
             return named.data;
