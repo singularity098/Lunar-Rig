@@ -212,21 +212,22 @@ struct BlockDescriptor {
     // The block makes a stereo sound from a mono one (ping-pong echoes): in Mono mode the chain turns stereo at it
     bool stereo = false;
     // The block follows the played note and has a Poly mode (owner, 2026-11-10): the "poly" config picks the chord
-    // finder (dsp/PolyNoteFinder.hpp) over the single-note tracker; the UI shows a Tracking button (Mono, the default,
-    // or Poly)
+    // finder (dsp/PolyNoteFinder.hpp) over the single-note tracker; the UI shows a Tracking button (Poly, the default
+    // since 2026-12-24, or Mono)
     bool poly = false;
     // More words Add Block's search finds it by: the instruments in it ("viola cello"); null: none
     const char* alsoFoundBy = nullptr;
 };
 
-// The "poly" block config (BlockDescriptor::poly): true for Poly tracking; absent, false or not an object: Mono
+// The "poly" block config (BlockDescriptor::poly): false for Mono tracking, true for Poly. Absent it's Poly, on pedals saved
+// before that was the default too (owner, 2026-12-24: "make poly the default everywhere (both new and old pedals)")
 inline bool polyFromConfig(const nlohmann::json& config)
 {
     if (!config.is_object())
-        return false;
+        return true;
     const auto it = config.find("poly");
     if (it == config.end())
-        return false;
+        return true;
     if (it->is_boolean())
         return it->get<bool>();
     return it->is_number() && it->get<double>() >= 0.5;

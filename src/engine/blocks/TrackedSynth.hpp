@@ -139,7 +139,8 @@ protected:
     virtual double targetHz(double tracked) { return tracked; }
     // After the voices are added up (or the one, in Mono), on this synth alone: what they share, such as a room
     virtual void finish(float& /*left*/, float& /*right*/) {}
-    // Poly: true while the synth still sounds after its note's Release (a ringing piano string), so its voice plays on
+    // Poly: true while the synth still sounds after its note's Release (a ringing piano string, a one-shot sample, an
+    // echo), so its voice plays on, as it does in Mono
     virtual bool ringing() const { return false; }
     // Poly: another instance of the synth, for a voice (Voiced<> makes them)
     virtual std::unique_ptr<TrackedSynth> makeVoice() const { return nullptr; }

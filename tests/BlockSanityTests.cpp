@@ -108,7 +108,9 @@ TEST_CASE("every built-in block stays finite and bounded, and doesn't allocate, 
                     CAPTURE(s);
                     CAPTURE(rate);
                     CAPTURE(channels);
-                    const Result r = run(*type, sets[s], rate, channels, static_cast<uint32_t>(s + 1));
+                    // (what follows notes, in Mono; in Poly, its default, below)
+                    const Result r = run(*type, sets[s], rate, channels, static_cast<uint32_t>(s + 1),
+                                         type->poly ? nlohmann::json { { "poly", false } } : nlohmann::json::object());
                     CHECK(r.finite);
                     CHECK(r.allocations == 0);
                     // input peaks at 0.5; nothing should come out wildly louder (some drives and boosts add
@@ -148,15 +150,15 @@ TEST_CASE("every built-in block is silent for silence at its defaults")
         CHECK(peak < 1e-4f);
         if (type->poly)
         {
-            // in Poly too
-            block->configure(nlohmann::json { { "poly", true } });
+            // in Mono too
+            block->configure(nlohmann::json { { "poly", false } });
             std::vector<std::vector<float>> y(2, std::vector<float>(48000, 0.0f));
             testing::runBlock(*block, y, 256);
-            float polyPeak = 0.0f;
+            float monoPeak = 0.0f;
             for (const auto& ch : y)
                 for (float v : ch)
-                    polyPeak = std::max(polyPeak, std::fabs(v));
-            CHECK(polyPeak < 1e-4f);
+                    monoPeak = std::max(monoPeak, std::fabs(v));
+            CHECK(monoPeak < 1e-4f);
         }
     }
 }

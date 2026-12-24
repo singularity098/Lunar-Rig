@@ -86,8 +86,8 @@ private:
 // pedal's input's, and so is its velocity (the rig's, scaled by how much louder or quieter the pedal's input is),
 // so a volume pedal, gate or drive before it still shapes what it plays.
 //
-// Tracking (block config "poly", BlockDescriptor::poly; owner, 2026-11-10): Mono, the default, follows single notes
-// with the NoteTracker; Poly finds the notes of chords with the PolyNoteFinder instead. In Poly the note process()
+// Tracking (block config "poly", BlockDescriptor::poly; owner, 2026-11-10): Mono follows single notes with the
+// NoteTracker; Poly, the default (owner, 2026-12-24), finds the notes of chords with the PolyNoteFinder instead. In Poly the note process()
 // returns stands for the chord: the pitch of the lowest of the notes played last (PolyNoteFinder::Frame::lead: a chord's
 // root, a melody's note, or the lowest string left ringing under one, as in Mono), on while any note sounds, an onset when any note
 // starts; and frame() has every note, for the blocks that play them all (the synths, TrackedSynth.hpp). A new frame comes

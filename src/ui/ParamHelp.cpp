@@ -1203,7 +1203,7 @@ constexpr BlockHelp kBlockHelp[] = {
     // Synth
     { "synth", "Wave",
       "The synth's basic sound. Square is hollow and woody, Saw is bright and buzzy, Pulse is nasal, and Sub adds a "
-      "square wave an octave down for weight. Play single notes." },
+      "square wave an octave down for weight. Play single notes or chords." },
     { "synth", "Octave",
       "Moves the synth up or down in octaves from the note you play. -1 or -2 give a synth bass; +1 a bright "
       "lead." },
@@ -2761,15 +2761,15 @@ constexpr TypeHelp kTypeHelp[] = {
       "shape." },
     { "supersaw",
       "A huge, detuned synth: seven saws slightly out of tune with each other and spread across the stereo field, "
-      "the classic trance lead and big pad sound. Play single notes; it follows your pitch and your dynamics. Put "
+      "the classic trance lead and big pad sound. Play single notes or chords; it follows your pitch and your dynamics. Put "
       "it first in the chain, or after a compressor for an even level." },
     { "fmsynth",
       "An FM synth: one sine modulating another, for electric pianos, glassy bells, plucky basses and metallic "
-      "tones that brighten on every pick and mellow as they ring. Ratio picks the kind of sound. Play single notes; "
+      "tones that brighten on every pick and mellow as they ring. Ratio picks the kind of sound. Play single notes or chords; "
       "put it first in the chain." },
     { "foldsynth",
       "A west-coast style synth: a sine folded into rich harmonics as you dig in, through a low-pass gate that "
-      "follows your playing or pings on each pick like a struck wooden bar. Play single notes; put it first in the "
+      "follows your playing or pings on each pick like a struck wooden bar. Play single notes or chords; put it first in the "
       "chain." },
     { "acidsynth",
       "An acid bass synth in the style of the 303: a saw or square through a squelchy resonant filter that snaps "
@@ -2777,11 +2777,11 @@ constexpr TypeHelp kTypeHelp[] = {
       "in the chain, and try a distortion after it." },
     { "stringsynth",
       "A 70s string machine: saws in three octaves through a lush ensemble chorus, with slow swells, for warm, "
-      "sweeping string pads. Play single notes or slow lines; it follows your pitch. Put it first in the chain and "
+      "sweeping string pads. Play chords or slow lines; it follows your pitch. Put it first in the chain and "
       "add reverb after it." },
     { "chipsynth",
       "An 8-bit game console synth: thin pulse waves or a stepped triangle, notes snapped to semitones, fast "
-      "arpeggios that fake chords, and a delayed vibrato, for chiptune leads and basses. Play single notes; put it "
+      "arpeggios that fake chords, and a delayed vibrato, for chiptune leads and basses. Play single notes or chords; put it "
       "first in the chain." },
     { "theremin",
       "A theremin: a pure, singing tone that glides along your pitch without starting each note afresh, so slides, "
@@ -2789,14 +2789,14 @@ constexpr TypeHelp kTypeHelp[] = {
       "lines; put it first in the chain and add reverb." },
     { "synclead",
       "A hard-sync lead: a saw restarted by each cycle of your note, so it keeps your pitch while a hard, vocal "
-      "band of harmonics screams on top; every pick sweeps it. Play single notes; put it first in the chain." },
+      "band of harmonics screams on top; every pick sweeps it. Play single notes or chords; put it first in the chain." },
     { "pdsynth",
       "A phase distortion synth in the style of the Casio CZ: a soft wave bent into a saw, square, pulse or "
-      "resonant sweep, brighter on every pick: glassy, digital basses, leads and electric pianos. Play single "
-      "notes; put it first in the chain." },
+      "resonant sweep, brighter on every pick: glassy, digital basses, leads and electric pianos. Play single notes "
+      "or chords; put it first in the chain." },
     { "wavetable",
       "A wavetable synth: it morphs through a table of waves (vowels, metal, pulses, digital combs) as you dig in "
-      "or as an LFO sweeps, so your dynamics change the sound itself. Play single notes; put it first in the "
+      "or as an LFO sweeps, so your dynamics change the sound itself. Play single notes or chords; put it first in the "
       "chain." },
     { "subbass",
       "A Moog-style bass synth: a round or buzzy wave an octave down with a sine below it, through a warm ladder "
@@ -2811,7 +2811,7 @@ constexpr TypeHelp kTypeHelp[] = {
     { "harmonicpainter",
       "An additive synth that paints your note's tone from its harmonics: their brightness, the odd/even balance, "
       "a stretch that makes them bell-like, and a shimmer that keeps them moving: organs, flutes, bells and glassy "
-      "pads. Play single notes; put it first in the chain." },
+      "pads. Play single notes or chords; put it first in the chain." },
     { "sympathetic",
       "Twelve strings tuned to a key, which ring along when you play their notes, like the drone strings of a "
       "sitar or a harp left undamped: a shimmering halo that follows the harmony. Put it after drive and before "
@@ -2862,22 +2862,22 @@ constexpr TypeHelp kTypeHelp[] = {
     { "xylophone",
       "Real mallet instruments, sampled, playing your notes: pick a xylophone, a marimba, a vibraphone, a "
       "glockenspiel, tubular bells or a balafon with Type. Each note you pick strikes a bar, which rings on when your "
-      "string stops. Roll holds long notes the way a player does; set Tracking to Poly for chords." },
+      "string stops. Roll holds long notes the way a player does. Plays chords too." },
     { "banjo",
       "Real plucked strings, sampled, playing your notes: pick a banjo, a mandolin, a ukulele, a harp or a zither "
-      "with Type. Bends and slides carry over, Tremolo picks a held note over and over like a mandolin player. Set "
-      "Tracking to Poly for chords and arpeggios." },
+      "with Type. Bends and slides carry over, Tremolo picks a held note over and over like a mandolin player. Plays "
+      "chords and arpeggios too." },
     { "harmonica",
       "A harmonica or an accordion playing your notes, made from recordings of real players: pick a blues harp, a "
       "chromatic harmonica or an accordion with Type. Notes bend up into pitch, hands cup and flutter around the harp, "
-      "and Grit plays it through a bullet mic and a small amp. Play single notes for the harps; Tracking on Poly for chords." },
+      "and Grit plays it through a bullet mic and a small amp. Play single notes for the harps, or chords." },
     { "violin",
       "A violin, viola or cello playing your notes, made from recordings of real players, or a section with Ensemble. "
       "Each pick is a new bow stroke; hammer-ons and slides stay on the same one. Play single notes, melodies most of "
       "all." },
     { "piano",
       "A real grand piano, sampled, playing your notes: each note you pick strikes a piano note that rings and decays "
-      "on its own, brighter the harder you pick. Set Tracking to Poly for chords, and Sustain for arpeggios." },
+      "on its own, brighter the harder you pick. Plays chords too; raise Sustain for arpeggios." },
     { "midiout",
       "Turns your playing into MIDI notes, to play a synth or sampler plugin from your guitar. In Reaper, put the "
       "synth after Lunar Rig in the same FX chain (it receives the notes), or send the track's MIDI to another track. "
@@ -2885,13 +2885,13 @@ constexpr TypeHelp kTypeHelp[] = {
     { "fart",
       "Plays a real fart recording at the pitch of every note you pick: 25 of them, from deep rumbles to tiny "
       "squeaks, each pitched to your note like a sampler, picked at random from the ones nearest your note or chosen "
-      "by name. Because why not. Play single notes (or chords with Tracking on Poly); an octave down sounds best." },
+      "by name. Because why not. Play single notes or chords; an octave down sounds best." },
     { "sampler",
       "Plays a sound at the pitch of every note you pick: a singing cat to start with, one of the other sounds that "
       "come with it, or your own. Click Sample… and choose a sound file (WAV, AIFF, FLAC "
       "or MP3): Lunar Rig finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
       "slowing it down, so every note lasts as long as the sample. Use it for a vocal, a horn stab, a synth hit or "
-      "anything you've recorded. Play single notes, or chords with Tracking on Poly; put it near the start of the "
+      "anything you've recorded. Play single notes or chords; put it near the start of the "
       "chain, with Mix to blend in your guitar." },
 };
 

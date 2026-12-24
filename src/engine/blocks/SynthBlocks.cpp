@@ -235,6 +235,9 @@ protected:
         fPing = fPeak = 0.0f;
     }
 
+    // (a ping dies away in its own time, not the note's)
+    bool ringing() const override { return fPluck && fPing * fPeak > 1e-5f; }
+
     void render(const Note& note, float& left, float& right) override
     {
         advancePhase(fPhase, note.dt);
