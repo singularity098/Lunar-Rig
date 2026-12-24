@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <limits>
 #include <random>
 #include <vector>
@@ -315,4 +316,56 @@ TEST_CASE("Retune's Mode: Poly by default, also in projects from before it")
     CHECK(mode.def == static_cast<float>(kRetunePoly));
     CHECK(mode.toValue(0.0f) == static_cast<float>(kRetunePoly)); // an unused control was saved as 0
     CHECK(mode.toValue(1.0f) == static_cast<float>(kRetuneClassic));
+}
+
+TEST_CASE("Retune's Timbre keeps the guitar as bright as it was, and changes nothing at 0")
+{
+    std::vector<float> noise(96000);
+    std::mt19937 rng(3);
+    std::uniform_real_distribution<float> any(-0.2f, 0.2f);
+    for (float& s : noise)
+        s = any(rng);
+    auto run = [&](float shift, float timbre) {
+        auto block = kRetuneBlockDescriptor.create();
+        block->setParam(kRetuneParamShift, shift);
+        block->setParam(kRetuneParamFine, 0.0f);
+        block->setParam(kRetuneParamTimbre, timbre);
+        block->setParam(kRetuneParamMode, static_cast<float>(kRetuneClassic));
+        block->prepare(48000.0, 64);
+        std::vector<float> y = noise;
+        testing::AllocationGuard guard;
+        for (size_t i = 0; i + 64 <= y.size(); i += 64)
+        {
+            float* io[2] = { y.data() + i, nullptr };
+            block->process(io, 1, 64);
+        }
+        CHECK(guard.count() == 0);
+        return y;
+    };
+    // the level around `hz` (many bins of it), dB
+    auto level = [](const std::vector<float>& y, double hz) {
+        double sum = 0.0;
+        for (int k = 0; k < 60; ++k)
+        {
+            const std::complex<double> step = std::polar(1.0, -2.0 * M_PI * (hz + 4.0 * k) / 48000.0);
+            std::complex<double> bin = 0.0, turn = 1.0;
+            for (size_t i = 24000; i < y.size(); ++i, turn *= step)
+                bin += static_cast<double>(y[i]) * turn;
+            sum += std::norm(bin);
+        }
+        return 10.0 * std::log10(sum);
+    };
+    CHECK(run(0.0f, 100.0f) == noise);
+    CHECK(run(0.0f, 0.0f) == noise);
+    const auto plainDown = run(-5.0f, 0.0f), keptDown = run(-5.0f, 100.0f);
+    const auto plainUp = run(5.0f, 0.0f), keptUp = run(5.0f, 100.0f);
+    for (const double hz : { 200.0, 6000.0 })
+    {
+        CAPTURE(hz);
+        const double down = level(keptDown, hz) - level(plainDown, hz), up = level(keptUp, hz) - level(plainUp, hz);
+        CAPTURE(down);
+        CAPTURE(up);
+        CHECK(down == doctest::Approx(hz < 1000.0 ? 0.0 : 4.8).epsilon(0.1).scale(4.0)); // (12 dB an octave: 5 semitones of it)
+        CHECK(up == doctest::Approx(hz < 1000.0 ? 0.0 : -4.8).epsilon(0.1).scale(4.0));
+    }
 }

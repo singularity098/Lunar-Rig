@@ -58,7 +58,7 @@ in ─► Input level ─► Hum Eliminator ─┬─► Retune ─► Chain (up
                                      └─► boost ─► Tuner analysis (dry input)
 ```
 
-- **Global pedals** (decisions log 45): the **Hum Eliminator** (first, since retuning would hide the hum's mains period) and **Retune** (the capo until 2026-12-21, decisions log 41: Shift in semitones, Fine in cents, Timbre, Mode; `blocks/RetuneBlock.*`, `dsp/RetuneShifter.hpp` on `dsp/CapoShifter.hpp`, chords by `dsp/PartialModel.*`, decisions log 66; 0 passes straight through) are blocks outside the chain, in every preset. The tuner reads the input after the Hum Eliminator and before Retune, and global bypass passes the input untouched. The global Bass/Middle/Treble tone stack is gone (2026-12-21).
+- **Global pedals** (decisions log 45): the **Hum Eliminator** (first, since retuning would hide the hum's mains period) and **Retune** (the capo until 2026-12-21, decisions log 41: Shift in semitones, Fine in cents, Timbre, Mode; `blocks/RetuneBlock.*`, `dsp/RetuneShifter.hpp` on `dsp/CapoShifter.hpp`, chords by `dsp/PartialModel.*`, decisions log 66 and 72; 0 passes straight through) are blocks outside the chain, in every preset. The tuner reads the input after the Hum Eliminator and before Retune, and global bypass passes the input untouched. The global Bass/Middle/Treble tone stack is gone (2026-12-21).
 - **Global bypass** passes the input straight to the output (meters keep running).
 - **Tuner mute** silences the guitar path only; the metronome stays audible.
 - **Metronome** is mixed in before the limiter, so clicks cannot clip the output.
@@ -820,7 +820,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     `kParamCapo`, `kParamCapoFine`, `kParamBass`, `kParamMiddle`, `kParamTreble` stay (automation IDs), hidden and
     unused; presets no longer store the tone controls. Add Block offers neither type (`globalPedalOf()`). The Retune
     block's Timbre is the old Capo's (the dry highs above 1 kHz mixed back at each attack, read at the shifter's
-    delay). The Learn button opens a bar over it that fills with the Learned meter and goes away 1.2 s after 100%
+    delay; another since 2026-12-24, decisions log 72). The Learn button opens a bar over it that fills with the Learned meter and goes away 1.2 s after 100%
     (`drawHumLearning()`). Tests: `tests/CapoTests.cpp` (Retune in the engine, the retirement), 
     `tests/HumEliminatorTests.cpp` (the Hum Eliminator's retirement, the pedals' round trip).
     Also on 2026-12-21: **Retune breaking up when shifting up** (owner: "the signal breaks up and crackles ... as if
@@ -1143,3 +1143,42 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     cabinets before 63 and 64), old versions of the source files images are embedded in, and the built-in models under their
     first two names. Nothing else changed, but commit ids from before 2026-12-24 did, so an older clone must be cloned afresh,
     never merged or pushed. A full clone went from 185 MB to 101 MB.
+72. **Retune: sooner attacks, cleaner splices, the guitar's own brightness** (owner, 2026-12-24: "Lower latency, better
+    retained attack, better overall sound, reduced artifacts ... make sure no regressions occur"). Most of it is in
+    `CapoShifter`, so the pitch blocks have it too. Still no latency reported.
+    - **Picks** (`dsp/PickDetector.hpp`): the last millisecond's energy above 3 kHz against the loudest of the 40 ms before. It
+      finds 350 of the recordings' 446 picked notes, over strings that still ring too; the one before it (a jump in the slope)
+      147, and the notes it missed came as late as the delay happened to be. The tap then starts 1.5 ms back (was 3), after a
+      3 ms crossfade, in which what was ringing below 400 Hz takes 6 ms to go (cut off faster, a low string thumps).
+    - **Reading between samples** (`dsp/SincReader.hpp`): 32-tap windowed sinc, filtered when shifting up; was a four-point
+      curve, which lost highs and folded some back.
+    - **Splices**: the six likeliest spots are each compared over 35 ms, not just the likeliest, and must be peaks (a mellow low
+      note's own slope 2 ms away used to pass). Crossfades of 10 ms shifting down (were 3). Shifting up, no jump goes back to
+      before the note's own attack, and a tap within 12 ms of a pick stays put. The search runs on a quarter of the samples in
+      arrays the compiler vectorizes.
+    - **Poly**: the poorer the splice, the less sure of itself the model has to be to take over (-24 dB against a fair splice,
+      -12 against a poor one), and it gives up 6 dB over that. Shifting down, if the sound repeats further back the tap waits up
+      to 40 ms for the whole period instead of handing over.
+    - **Timbre** does something else, for the same reason (the attack retuning loses). It mixed the dry pick click back in, which
+      put sound at the wrong pitch into every attack. Now that attacks aren't late there's nothing to make up for but tone: a
+      guitar tuned down keeps its pickups, but a shift moves their fall-off with the notes, so the shifted sound is duller, its
+      attacks most. So it goes through the pickup's response over the shifted pickup's (2 kHz, Q 0.7: fitted to the fret by fret
+      recordings, a note shifted down onto the same string's real lower one), at most 7 semitones' worth (7 dB). At 0, or a shift
+      of 0, nothing is touched.
+    - Measured, before -> now, at -5 / -2 / +2 semitones. Scenes with a known answer, how much of the sound shouldn't be there:
+      Poly 8.8 / 4.6 / 13.6% -> 3.9 / 2.0 / 7.3%, Classic 14.7 / 7.4 / 16.3% -> 9.2 / 3.7 / 10.8% (at -12 Poly 15.7 -> 6.3%, at +5 22.1 ->
+      12.8%). The recordings' 446 picks, how late they come in Poly: 9.9 / 7.5 / 14.4 ms -> 3.3 / 2.4 / 5.7 ms, one in ten later than 21.7 /
+      14.3 / 22.4 -> 6.3 / 4.6 / 11.2 ms. The recordings against themselves at another tape speed: better in total at all three in Poly (27, 21
+      and 19 of 33 clips), in Classic at -5 and -2 and even at +2. CPU: Classic 0.8-2.2% of a core -> 0.4-1%, its worst 64-sample
+      buffer about half or less but in one case; Poly about the same or less.
+    - The whole pedal as it comes (Poly, Timbre 100%): 14.8 / 10.0 / 17.3% -> 6.1 / 2.7 / 6.6% that shouldn't be there, and the
+      first 5 ms of the recordings' picks between 3 and 6 kHz -6.3 / -2.6 / -11.9 dB against the guitar's -> -0.9 / -0.5 / -2.0 dB.
+    - Where a clip came out worse it's fast picking shifted up (bass-fast, tetris, fast-picked bass at +2): each pick heard
+      sooner is one more place where the tap jumps. Staying put within 12 ms took that from 25 clips in Classic to 15, for 1.5 ms of delay.
+    - A trap in the measuring: a comparison that assumes one delay calls a version that's sooner or later worse. Each version is
+      compared at the delay that suits it.
+    - Tried and dropped: segments of 8 and 15 ms, 25, 45 and 50 ms for the second comparison, searching more often, landing on
+      the best match near a pick instead of on it, letting a pick cut short a running crossfade, 15 ms crossfades (cleaner
+      still, but attacks half a millisecond later), longer shortest jumps, the dry click beside the new Timbre.
+    - Tests: `tests/CapoTests.cpp` (the reader, the picks, a note picked over ringing strings, fast sweeps),
+      `tests/RetuneShifterTests.cpp` (Timbre).

@@ -8,7 +8,9 @@
 #include "engine/blocks/RetuneBlock.hpp"
 #include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/PickDetector.hpp"
 #include "engine/dsp/PitchShifter.hpp"
+#include "engine/dsp/SincReader.hpp"
 #include "state/ChainMigration.hpp"
 #include "state/Preset.hpp"
 
@@ -231,6 +233,129 @@ TEST_CASE("capo shifting down: a new note's attack comes through within a few mi
         CAPTURE(lateMs);
         CHECK(lateMs < 5.0);
     }
+}
+
+TEST_CASE("the taps read between samples without losing highs or folding any back")
+{
+    SincReader reader;
+    reader.prepare();
+    // what's left of a sine at `hz` read `ratio` times as fast, and what's wrong with it, against the sine itself
+    auto read = [&](double hz, double ratio) {
+        reader.setRatio(ratio);
+        std::vector<float> x(4096);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] = static_cast<float>(std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kRate));
+        double level = 0.0, wrong = 0.0;
+        int count = 0;
+        for (double at = SincReader::kHalf; at + SincReader::kHalf + 1 < 4096.0; at += ratio, ++count)
+        {
+            const double whole = std::floor(at);
+            const float y = reader.read(x.data() + static_cast<size_t>(whole) - (SincReader::kHalf - 1),
+                                        static_cast<float>(at - whole));
+            level += 2.0 * y * y;
+            wrong += 2.0 * std::pow(y - std::sin(2.0 * M_PI * hz * at / kRate), 2.0);
+        }
+        return std::pair<double, double> { std::sqrt(level / count), std::sqrt(wrong / count) };
+    };
+    for (const double ratio : { 0.5, 0.749, 0.944 })
+        for (const double hz : { 82.4, 1000.0, 8000.0, 16000.0 })
+        {
+            CAPTURE(ratio);
+            CAPTURE(hz);
+            CHECK(read(hz, ratio).second < 0.002);
+        }
+    // shifting up: what still fits comes through, what doesn't is filtered out
+    CHECK(read(1000.0, 1.5).second < 0.002);
+    CHECK(read(12000.0, 1.5).second < 0.03);
+    CHECK(read(20000.0, 1.5).first < 0.03); // (30 kHz: would sound at 18)
+    CHECK(read(18000.0, 2.0).first < 0.03);
+    CHECK(read(8000.0, 8.0).first < 0.03);
+}
+
+TEST_CASE("picks are found at once, also over ringing strings, and a steady low note has none")
+{
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        CAPTURE(rate);
+        PickDetector picks;
+        picks.prepare(rate);
+        // a drop A string ringing on, its overtones dying down as a string's do; at 1 s a quieter one is picked over it
+        // (a string let go moves with its edge first: its overtones start together)
+        std::vector<double> found;
+        for (int i = 0; i < static_cast<int>(2.0 * rate); ++i)
+        {
+            const double t = i / rate - 0.1;
+            double x = 0.0;
+            for (int h = 1; h <= 60; ++h)
+            {
+                const double hz = h * 55.0;
+                if (t > 0.0)
+                    x += 0.2 / h * std::min(t / 0.001, 1.0) * std::exp(-t * (0.5 + 0.2 * h)) * std::cos(2.0 * M_PI * hz * t);
+                if (t > 0.9)
+                    x += 0.06 / h * std::min((t - 0.9) / 0.001, 1.0) * std::exp(-(t - 0.9) * (0.5 + 0.2 * h))
+                         * std::cos(2.0 * M_PI * 3.0 * hz * (t - 0.9));
+            }
+            if (picks.process(static_cast<float>(x)))
+                found.push_back(i / rate);
+        }
+        REQUIRE(found.size() == 2);
+        CHECK(found[0] == doctest::Approx(0.1015).epsilon(0.02));
+        CHECK(found[1] - 1.0 < 0.003);
+        CHECK(found[1] >= 1.0);
+    }
+}
+
+TEST_CASE("capo: a note picked over strings that still ring comes through at once too")
+{
+    // (until 2026-12-24 it was 5 ms late shifting down, 28 to 33 shifting up)
+    for (const int semitones : { -7, -5, -2, 2, 5 })
+    {
+        CAPTURE(semitones);
+        std::vector<float> x = chord({ 40, 47, 52 }, 1.5);
+        const auto second = pluck(midiHz(76), 1.5, 1.0, 0.2, 4);
+        for (size_t i = 0; i < x.size(); ++i)
+            x[i] += second[i];
+        CapoShifter capo;
+        capo.prepare(kRate);
+        capo.setRatio(std::exp2(semitones / 12.0));
+        runCapo(capo, x);
+        // the new note's octave, where the chord has nothing left to speak of
+        const double hz = 4.0 * midiHz(76) * std::sqrt(1.0 + 16e-4) * std::exp2(semitones / 12.0);
+        const double settled = toneAt(x, hz, 52800, 55200);
+        size_t heard = 47000;
+        while (heard < 52800 && toneAt(x, hz, heard - 240, heard + 240) < 0.5 * settled)
+            heard += 24;
+        const double lateMs = (static_cast<double>(heard) - 48000.0) / kRate * 1000.0;
+        CAPTURE(lateMs);
+        CHECK(lateMs < (semitones < 0 ? 4.5 : 15.0));
+        CHECK(lateMs > -3.0);
+    }
+}
+
+TEST_CASE("capo sweeping fast up and down never runs out of room")
+{
+    // a splice made on the way down still crossfades when the pitch goes up: its fade must not outlast the tap's room
+    for (const double hz : { 0.7, 2.0, 8.0 })
+        for (const double depth : { 2.0, 12.0, 24.0 })
+        {
+            CAPTURE(hz);
+            CAPTURE(depth);
+            CapoShifter capo;
+            capo.prepare(kRate);
+            auto x = chord({ 33, 45, 52 }, 3.0);
+            double closest = 1e9;
+            for (size_t i = 0; i + 32 <= x.size(); i += 32)
+            {
+                capo.setRatio(std::exp2(depth / 12.0 * std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kRate)));
+                float* io[1] = { x.data() + i };
+                capo.process(io, 1, 32);
+                if (capo.delay() != 0.0)
+                    closest = std::min(closest, capo.delay());
+            }
+            CHECK(closest > 4.0);
+            for (const float s : x)
+                REQUIRE(std::fabs(s) < 2.0f);
+        }
 }
 
 TEST_CASE("capo keeps stereo channels together, stays quiet for silence and doesn't allocate")
