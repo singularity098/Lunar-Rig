@@ -242,7 +242,8 @@ TEST_CASE("no built-in block runs away over a long stretch")
                 loudest = std::max(loudest, testing::rms(x[0], second * 48000, (second + 1) * 48000));
             const double last = testing::rms(x[0], 9 * 48000, 10 * 48000);
             CHECK(std::isfinite(last));
-            CHECK(last <= loudest * 1.0001 + 1e-9);
+            // (what Freeze holds breathes a little; ReverbTankTests.cpp holds it for two minutes)
+            CHECK(last <= loudest * (typeId == "freeze" ? 1.03 : 1.0001) + 1e-9);
         }
     }
 }

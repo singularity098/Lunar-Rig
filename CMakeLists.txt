@@ -233,6 +233,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/dsp/HumField.cpp
   src/engine/dsp/NoteNetWeights.cpp
   src/engine/dsp/PartialModel.cpp
+  src/engine/dsp/SpectralHold.cpp
   src/engine/dsp/PerformedTone.cpp
   src/engine/tuner/Tuner.cpp
   src/engine/Params.cpp
@@ -507,6 +508,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/ResamplerTests.cpp
     tests/RetuneShifterTests.cpp
     tests/ReverbBlockTests.cpp
+    tests/ReverbTankTests.cpp
     tests/SettingsTests.cpp
     tests/SynthTests.cpp
     tests/TextEditTests.cpp
