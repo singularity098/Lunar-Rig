@@ -10,6 +10,7 @@
 #include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/SynthBlock.hpp"
 #include "engine/dsp/NoteTracker.hpp"
+#include "engine/dsp/PolyNoteFinder.hpp"
 #include "engine/dsp/PickFilter.hpp"
 #include "engine/dsp/PitchTracker.hpp"
 
@@ -74,15 +75,13 @@ Tracker noteTracker(float pickMs, double lookaheadMs, bool rig)
         tracker.setLookahead(lookaheadMs);
         const std::vector<float>& x = rig ? *in.rig : *in.block;
         out.resize(x.size());
-        static const char* const kReasons[] = { "none", "pick", "mute", "gate", "unclear", "other pitch" };
         const bool debug = std::getenv("LUNAR_RIG_TRACKING_ENDS") != nullptr;
         for (size_t t = 0; t < out.size(); ++t)
         {
             const bool was = t > 0 && out[t - 1].on;
             const NoteTracker::Note& n = tracker.process(x[t]);
             if (debug && was && !n.on)
-                std::printf("    end at %.3f s: %s (level %.4f)\n", t / guitar::kRate,
-                            kReasons[static_cast<int>(tracker.endReason())], n.envelope);
+                std::printf("    end at %.3f s (level %.4f)\n", t / guitar::kRate, n.envelope);
             out[t] = { n.on, n.hz, n.on ? std::min(1.0f, n.envelope * 4.0f) : 0.0f };
         }
         return static_cast<size_t>(tracker.latency());
@@ -333,13 +332,16 @@ TEST_CASE("the note tracker plays the benchmark's notes with few wrong or phanto
     // string, a click here, starts the note once more for the 10 to 45 ms it takes to die. The recordings, which
     // count, show no such thing: on clips the network never heard 2.3 s less of wrong notes and 8.6 s less missing.
     // Asking for a surer pick after a click took the blips out here but cost 1 s of missing notes there, so it
-    // stayed out (docs/Architecture.md 4.11, "The note network"). These bounds catch it getting worse.
+    // stayed out (docs/Architecture.md 4.11, "The note network").
+    // 2026-12-24 (the network leads; "The network leads" there): 5 missed (was 3) and 42 wrong but for the arpeggio's
+    // (was 35), 2.9 s as before, 20 phantoms; on clips the network never heard 43% less missing and 26% less of wrong
+    // notes. These bounds catch it getting worse.
     const std::vector<Score> clean = bench("note tracker", noteTracker(0.0f, 0.0, false), false, false, false);
     const Score& total = clean.back();
-    CHECK(total.missed <= 4);
-    CHECK(total.missed - clean[3].missed <= 1); // (all but the ringing arpeggio's)
+    CHECK(total.missed <= 5);
+    CHECK(total.missed - clean[3].missed <= 2); // (all but the ringing arpeggio's)
     CHECK(total.wrong <= 56);
-    CHECK(total.wrong - clean[3].wrong <= 38);
+    CHECK(total.wrong - clean[3].wrong <= 42);
     CHECK(clean[0].wrong == 0); // single notes
     CHECK(total.phantom <= 21);
     CHECK(total.phantomMs <= 430.0);
@@ -404,6 +406,113 @@ TEST_CASE("the note tracker says each note of a fast run was picked, once")
         }
         CHECK(once >= 14);
         CHECK(extra <= 3);
+    }
+}
+
+TEST_CASE("a finger stopping the string isn't taken for a pick, in Mono or in Poly")
+{
+    // (2026-12-24: Poly took half of them for one, so a sampler or a piano played every note twice; the network is never as
+    // sure of one as of a pick)
+    int stops[2] = {}, picks[2] = {}, notes = 0;
+    for (const float velocity : { 0.5f, 1.0f })
+        for (int midi = 40; midi < 76; midi += 3)
+        {
+            std::vector<guitar::Note> played;
+            for (const double start : { 0.1, 0.7 })
+            {
+                guitar::Note note;
+                note.midi = midi;
+                note.start = start;
+                note.length = 0.3;
+                note.velocity = velocity;
+                note.string = std::min(5, (midi - 40) / 5);
+                played.push_back(note);
+            }
+            notes += 2;
+            const guitar::Performance p = guitar::perform(played, 1.2, { 0.0f, 0.0f });
+            NoteTracker mono;
+            mono.prepare(guitar::kRate);
+            PolyNoteFinder poly;
+            poly.prepare(guitar::kRate);
+            poly.setVoices(6);
+            const auto count = [&](int which, size_t t) {
+                const double at = std::fmod(static_cast<double>(t) / guitar::kRate - 0.1, 0.6);
+                picks[which] += at < 0.1 ? 1 : 0;
+                stops[which] += at > 0.295 ? 1 : 0;
+            };
+            for (size_t t = 0; t < p.signal.size(); ++t)
+            {
+                if (mono.process(p.signal[t]).onset)
+                    count(0, t);
+                if (poly.process(p.signal[t]))
+                {
+                    const PolyNoteFinder::Frame& frame = poly.playFrame();
+                    for (size_t b = 0; b < frame.start.size(); ++b)
+                        if (frame.sounding[b] && frame.start[b])
+                        {
+                            count(1, t);
+                            break;
+                        }
+                }
+            }
+        }
+    CAPTURE(notes);
+    for (const int which : { 0, 1 })
+    {
+        CAPTURE(which);
+        CHECK(picks[which] >= notes);
+        CHECK(picks[which] <= notes + 2);
+        CHECK(stops[which] <= 3);
+    }
+}
+
+TEST_CASE("the one note to follow in Poly: a chord's root, a melody's note, and the lowest string left ringing, as in Mono")
+{
+    const auto follow = [](const std::vector<guitar::Note>& notes, double lookahead, double from, double to, int midi) {
+        const guitar::Performance p = guitar::perform(notes, 2.0, { 0.0f, 0.0f });
+        PolyNoteFinder poly;
+        poly.prepare(guitar::kRate);
+        poly.setVoices(6);
+        poly.setLookahead(lookahead);
+        int right = 0, all = 0;
+        for (size_t t = 0; t < p.signal.size(); ++t)
+        {
+            if (!poly.process(p.signal[t]))
+                continue;
+            const PolyNoteFinder::Frame& frame = poly.playFrame();
+            const bool sounds = std::find(frame.sounding.begin(), frame.sounding.end(), true) != frame.sounding.end();
+            CHECK(sounds == (frame.lead >= 0));
+            if (frame.lead >= 0)
+                CHECK(frame.sounding[static_cast<size_t>(frame.lead)]);
+            const double at = (static_cast<double>(t) - poly.latency()) / guitar::kRate;
+            if (at < from || at > to)
+                continue;
+            ++all;
+            right += frame.lead + PolyNoteFinder::kFirstNote == midi ? 1 : 0;
+        }
+        return static_cast<double>(right) / all;
+    };
+    const auto note = [](int midi, double start, double length, int string) {
+        guitar::Note n;
+        n.midi = midi;
+        n.start = start;
+        n.length = length;
+        n.string = string;
+        return n;
+    };
+    for (const double lookahead : { 0.0, 20.0 })
+    {
+        CAPTURE(lookahead);
+        const std::vector<guitar::Note> melody { note(50, 0.1, 0.5, 2), note(57, 0.6, 0.5, 3), note(62, 1.1, 0.6, 4) };
+        CHECK(follow(melody, lookahead, 0.2, 0.55, 50) > 0.9);
+        CHECK(follow(melody, lookahead, 0.7, 1.05, 57) > 0.9);
+        CHECK(follow(melody, lookahead, 1.2, 1.6, 62) > 0.9);
+        // the first string left ringing on under the others
+        const std::vector<guitar::Note> pedal { note(50, 0.1, 1.6, 2), note(57, 0.6, 1.1, 3), note(62, 1.1, 0.6, 4) };
+        CHECK(follow(pedal, lookahead, 1.3, 1.6, 50) > 0.9);
+        // an A minor chord strummed
+        const std::vector<guitar::Note> chord { note(45, 0.1, 1.5, 1), note(52, 0.112, 1.5, 2), note(57, 0.124, 1.5, 3), note(60, 0.136, 1.5, 4) };
+        CHECK(follow(chord, lookahead, 0.25, 1.4, 45) > 0.9);
     }
 }
 

@@ -219,24 +219,30 @@ TEST_CASE("theremin: a pure sine at Timbre 0, gliding between notes")
     CHECK(toneAt(y[0], 440.0, 24000, 48000) + toneAt(y[0], 660.0, 24000, 48000)
           > 0.1 * toneAt(y[0], 220.0, 24000, 48000));
 
-    // a long glide passes through the notes between, where a short one jumps
-    const auto midGlide = [](float glideMs) {
+    // a long glide passes through the notes between, where a short one jumps: in Poly too, for a melody (2026-12-24: only
+    // steps of a semitone or two glided there)
+    const auto midGlide = [](float glideMs, bool poly, double to) {
         auto block = make(kThereminBlockDescriptor);
+        block->configure({ { "poly", poly } });
         block->setParam(kThereminParamGlide, glideMs);
         block->setParam(kThereminParamVibrato, 0.0f);
         block->setParam(kThereminParamWobble, 0.0f);
         block->setParam(kThereminParamTimbre, 0.0f);
-        std::vector<std::vector<float>> m { melody({ 220.0, 440.0 }, 0.6) };
+        std::vector<std::vector<float>> m { melody({ 220.0, to }, 0.6) };
         testing::runBlock(*block, m);
         // 100-300 ms after the change (allowing the tracker its few periods)
         return crossingRate(m[0], ms(700), ms(900));
     };
-    const double slow = midGlide(600.0), fast = midGlide(2.0);
-    CAPTURE(slow);
-    CAPTURE(fast);
-    CHECK(fast > 420.0);
-    CHECK(slow < 400.0);
-    CHECK(slow > 230.0);
+    for (const bool poly : { false, true })
+    {
+        const double slow = midGlide(600.0f, poly, 370.0), fast = midGlide(2.0f, poly, 370.0);
+        CAPTURE(poly);
+        CAPTURE(slow);
+        CAPTURE(fast);
+        CHECK(fast > 355.0);
+        CHECK(slow < 340.0);
+        CHECK(slow > 225.0);
+    }
 }
 
 TEST_CASE("theremin: no new attack on a new note, the level carries on")

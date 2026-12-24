@@ -11,8 +11,8 @@ namespace lunarrig {
 // up to four pitch-shifted copies of it come in one after another, Strum ms apart, like a hand sweeping across the
 // strings: low to high (Down), high to low (Up), or alternating. Chord picks the notes over the played one:
 // Diatonic builds them from Key and Scale, so every note gets the chord that belongs to it; the others are fixed
-// shapes. Track and Lookahead as in the synths (blocks/TrackedInput.hpp); in Poly the shape goes on the chord's
-// lowest note, strummed when any of its notes starts.
+// shapes. Track and Lookahead as in the synths (blocks/TrackedInput.hpp); in Poly the shape goes on the lowest
+// of the notes played last, strummed when any of its notes starts.
 extern const BlockDescriptor kStrumBlockDescriptor;
 
 enum StrumParam {
