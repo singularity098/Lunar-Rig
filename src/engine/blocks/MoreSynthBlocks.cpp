@@ -740,6 +740,7 @@ protected:
     {
         fLine.prepare(static_cast<size_t>(std::ceil(kLaserMaxEchoMs / 1000.0 * fSampleRate)) + 4);
         fTimeSmoothing = follow(fSampleRate, 50.0);
+        fLongestEcho = kLaserMaxEchoMs / 1000.0 * fSampleRate;
     }
 
     void resetVoice() override
@@ -749,7 +750,11 @@ protected:
         fSinceRepeat = 0.0;
         fLine.reset();
         fDelay = fTimeMs;
+        fQuiet = 1e9;
     }
+
+    // (the echoes go on after the note, until there's nothing left of them in the line)
+    bool ringing() const override { return fQuiet <= fLongestEcho; }
 
     void render(const Note& note, float& left, float& right) override
     {
@@ -781,7 +786,9 @@ protected:
         const float wetL = fLine.readFractional(std::max(1.0f, samples));
         const float wetR = fLine.readFractional(std::max(1.0f, samples * 0.75f));
         const float feedback = 0.85f * fEcho;
-        fLine.write(std::tanh(dry + wetL * feedback));
+        const float echoed = std::tanh(dry + wetL * feedback);
+        fLine.write(echoed);
+        fQuiet = std::fabs(echoed) > 1e-5f ? 0.0 : fQuiet + 1.0;
         left = dry + 0.6f * fEcho * wetL;
         right = dry + 0.6f * fEcho * wetR;
     }
@@ -797,6 +804,7 @@ private:
     double fSince = 1e9, fSinceRepeat = 0.0;
     DelayLine fLine;
     float fDelay = 180.0f;
+    double fQuiet = 1e9, fLongestEcho = 0.0; // samples since anything went into the line, and the longest it holds
     float fTimeSmoothing = 1.0f;
 };
 

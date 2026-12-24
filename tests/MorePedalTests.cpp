@@ -629,7 +629,7 @@ TEST_CASE("an Organ from before it had keys plays chords as it did, and gets the
     chain.blocks.push_back(organ);
     migrateBlocks(chain);
     const BlockState& now = chain.blocks[0];
-    CHECK(now.config.value("poly", false));
+    CHECK(polyFromConfig(now.config));
     for (const int p : { static_cast<int>(kOrganParamClick), static_cast<int>(kOrganParamRotor), static_cast<int>(kOrganParamTrack) })
     {
         const ParamSpec& spec = kOrganBlockDescriptor.params[p];
@@ -638,7 +638,7 @@ TEST_CASE("an Organ from before it had keys plays chords as it did, and gets the
     // a new one set to Mono by hand stays Mono
     chain.blocks[0].config["poly"] = false;
     migrateBlocks(chain);
-    CHECK_FALSE(chain.blocks[0].config.value("poly", true));
+    CHECK_FALSE(polyFromConfig(chain.blocks[0].config));
 }
 
 TEST_CASE("arpeggiator notes and patterns")

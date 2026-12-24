@@ -57,15 +57,14 @@ struct TempWav {
     }
 };
 
-std::unique_ptr<Block> sampler(const std::string& path, bool poly = false)
+std::unique_ptr<Block> sampler(const std::string& path, bool poly = true)
 {
     auto block = kSamplerBlockDescriptor.create();
     block->prepare(kRate, 128);
     nlohmann::json config = nlohmann::json::object();
     if (!path.empty())
         config["path"] = path;
-    if (poly)
-        config["poly"] = true;
+    config["poly"] = poly;
     block->configure(config);
     for (int p = 0; p < kSamplerBlockDescriptor.numParams; ++p)
         block->setParam(p, kSamplerBlockDescriptor.params[p].def);
@@ -143,27 +142,31 @@ TEST_CASE("sampler plays the sample at the note, its length unchanged")
     struct Played {
         double start, end, hz;
     };
-    auto play = [&](double midi) {
-        auto block = sampler(wav.file.string());
-        auto x = picked(midi, 0.3, 2.0);
-        int allocations = 0;
-        testing::runBlock(*block, x, 128, &allocations);
-        CHECK(allocations == 0);
-        const auto [start, end] = soundingSpan(x[0], 1e-3f);
-        const size_t from = static_cast<size_t>((start + 0.4) * kRate);
-        return Played { start, end, analyzeSample(x[0].data() + from, static_cast<size_t>(0.4 * kRate), kRate) };
-    };
-    const Played same = play(57.0), fifth = play(64.0), down = play(45.0);
-    CAPTURE(same.end - same.start);
-    CAPTURE(fifth.end - fifth.start);
-    CAPTURE(down.end - down.start);
-    CHECK(std::abs(cents(same.hz, 220.0)) < 10.0);
-    CHECK(std::abs(cents(fifth.hz, 329.63)) < 10.0);
-    CHECK(std::abs(cents(down.hz, 110.0)) < 10.0);
-    // a second, whatever the note: not sped up or slowed down
-    CHECK(same.end - same.start == doctest::Approx(1.0).epsilon(0.05));
-    CHECK(fifth.end - fifth.start == doctest::Approx(1.0).epsilon(0.05));
-    CHECK(down.end - down.start == doctest::Approx(1.0).epsilon(0.05));
+    for (const bool poly : { true, false }) // (longer than the note and its Release in both)
+    {
+        CAPTURE(poly);
+        auto play = [&](double midi) {
+            auto block = sampler(wav.file.string(), poly);
+            auto x = picked(midi, 0.3, 2.0);
+            int allocations = 0;
+            testing::runBlock(*block, x, 128, &allocations);
+            CHECK(allocations == 0);
+            const auto [start, end] = soundingSpan(x[0], 1e-3f);
+            const size_t from = static_cast<size_t>((start + 0.4) * kRate);
+            return Played { start, end, analyzeSample(x[0].data() + from, static_cast<size_t>(0.4 * kRate), kRate) };
+        };
+        const Played same = play(57.0), fifth = play(64.0), down = play(45.0);
+        CAPTURE(same.end - same.start);
+        CAPTURE(fifth.end - fifth.start);
+        CAPTURE(down.end - down.start);
+        CHECK(std::abs(cents(same.hz, 220.0)) < 10.0);
+        CHECK(std::abs(cents(fifth.hz, 329.63)) < 10.0);
+        CHECK(std::abs(cents(down.hz, 110.0)) < 10.0);
+        // a second, whatever the note: not sped up or slowed down
+        CHECK(same.end - same.start == doctest::Approx(1.0).epsilon(0.05));
+        CHECK(fifth.end - fifth.start == doctest::Approx(1.0).epsilon(0.05));
+        CHECK(down.end - down.start == doctest::Approx(1.0).epsilon(0.05));
+    }
 }
 
 TEST_CASE("sampler's notes are in tune however far they are from the sample's pitch")

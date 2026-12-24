@@ -198,10 +198,10 @@ constexpr const char* kA2SizeHelp =
     "it when you run several amps, a split or a slow computer. Click to switch. Other models ignore it. The size "
     "new blocks start with is in Settings.";
 constexpr const char* kTrackingHelp =
-    "How this pedal hears your notes. Mono (the default) follows single notes: it's the fastest and surest, and "
-    "chords confuse it. Poly hears every note of a chord: the synths give each note its own voice (up to six), and "
-    "the other pedals follow a chord's root (Hard Tune tunes the whole chord at once). A chord's notes can take "
-    "a moment longer to be found than a single note, and the low ones come last. "
+    "How this pedal hears your notes. Poly (the default) hears single notes and every note of a chord: the synths give "
+    "each note its own voice (up to six), and the other pedals follow a chord's root (Hard Tune tunes the whole chord at "
+    "once). A chord's notes can take a moment longer to be found than a single note. Mono plays one note at a time, "
+    "and chords confuse it: try it for a lead line while other strings ring, or to save some CPU. "
     "Click to switch.";
 constexpr float kTunerInTuneCents = 2.0f;
 

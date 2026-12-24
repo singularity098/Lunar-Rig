@@ -136,6 +136,15 @@ protected:
 
     void stopSounds() override { cutAll(); }
 
+    // (a one-shot plays on after its note's Release)
+    bool ringing() const override
+    {
+        for (const Voice& voice : fVoices)
+            if (voice.active)
+                return true;
+        return false;
+    }
+
     void prepareVoice() override { updateTone(); }
 
     void resetVoice() override

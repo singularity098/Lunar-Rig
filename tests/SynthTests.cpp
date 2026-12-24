@@ -207,6 +207,20 @@ TEST_CASE("fold synth folds harder with Fold, and Pluck dies away")
     testing::runBlock(*pluck, x);
     CHECK(testing::rms(x[0], ms(30), ms(80)) > 0.01);
     CHECK(testing::rms(x[0], ms(700), ms(900)) < 0.01 * testing::rms(x[0], ms(30), ms(80)));
+
+    // a slow ping rings on after a short note, in Poly as in Mono
+    for (const bool poly : { true, false })
+    {
+        CAPTURE(poly);
+        auto slow = make(kFoldSynthBlockDescriptor);
+        slow->configure({ { "poly", poly } });
+        slow->setParam(kFoldParamGate, 1.0f);
+        slow->setParam(kFoldParamDecay, 2000.0f);
+        auto y = note(196.0, 72000);
+        std::fill(y[0].begin() + ms(300), y[0].end(), 0.0f);
+        testing::runBlock(*slow, y);
+        CHECK(testing::rms(y[0], ms(1200), ms(1400)) > 0.1 * testing::rms(y[0], ms(150), ms(300)));
+    }
 }
 
 TEST_CASE("acid synth's filter snaps open on the pick and closes")
@@ -517,9 +531,11 @@ TEST_CASE("the synths in poly play every note of a chord, each with its own voic
     }
 }
 
-TEST_CASE("poly tracking: a block without the key is Mono, and Poly takes the lookahead in whole hops")
+TEST_CASE("poly tracking: Poly is the default, and takes the lookahead in whole hops")
 {
-    CHECK_FALSE(polyFromConfig(nlohmann::json::object()));
+    CHECK(polyFromConfig(nlohmann::json::object()));
+    CHECK(polyFromConfig(nlohmann::json { { "lookahead", 10.0 } }));
+    CHECK(polyFromConfig(nlohmann::json()));
     CHECK_FALSE(polyFromConfig(nlohmann::json { { "poly", false } }));
     CHECK(polyFromConfig(nlohmann::json { { "poly", true } }));
     for (const BlockDescriptor* type : BlockRegistry::builtin().types())
@@ -534,6 +550,9 @@ TEST_CASE("poly tracking: a block without the key is Mono, and Poly takes the lo
         CHECK(block->latency() == 512);
         block->configure(nlohmann::json { { "poly", false }, { "lookahead", 10.0 } });
         CHECK(block->latency() == 480);
+        // without the key: a new block, or one saved while Mono was the default
+        block->configure(nlohmann::json { { "lookahead", 10.0 } });
+        CHECK(block->latency() == 512);
     }
 }
 

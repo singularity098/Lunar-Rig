@@ -428,8 +428,9 @@ TEST_CASE("fart plays every sample, and each stops on its own")
 
 TEST_CASE("fart follows the note like a sampler: an octave up plays twice as fast")
 {
-    auto span = [](double midi, bool natural) {
+    auto span = [](double midi, bool natural, bool poly = true) {
         auto block = make(kFartBlockDescriptor);
+        block->configure({ { "poly", poly } });
         block->setParam(kFartParamType, static_cast<float>(kFartTypes)); // Mouse, the highest: 0.38 s
         block->setParam(kFartParamOctave, 2.0f);                        // 0: at the note
         block->setParam(kFartParamPitch, natural ? 1.0f : 0.0f);
@@ -444,6 +445,8 @@ TEST_CASE("fart follows the note like a sampler: an octave up plays twice as fas
     // A3 is 220 Hz: the 595 Hz sample at 0.37 times the speed lasts about 1 s; A4 about 0.5 s
     CHECK(low == doctest::Approx(1.03).epsilon(0.1));
     CHECK(low / high == doctest::Approx(2.0).epsilon(0.05));
+    // (they last longer than the note and its Release: Poly's voices play on as long as Mono)
+    CHECK(span(57.0, false, false) == doctest::Approx(low).epsilon(0.02));
     // Natural: as recorded, whatever the note
     CHECK(span(57.0, true) == doctest::Approx(0.38).epsilon(0.1));
     CHECK(span(69.0, true) == doctest::Approx(span(57.0, true)).epsilon(0.02));

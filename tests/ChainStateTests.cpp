@@ -339,3 +339,36 @@ TEST_CASE("a Poly Chip (removed) becomes a Chip Synth in Poly, keeping its setti
     CHECK(chain->midi[0].param == slotParam(3, kChipParamCrush));
     CHECK(chain->midi[1].param == slotBypassParam(3));
 }
+
+TEST_CASE("pedals that follow notes track in Poly, new ones and saved ones alike, but for those set to Mono")
+{
+    // (owner, 2026-12-24: "make poly the default everywhere (both new and old pedals)")
+    int count = 0;
+    for (const BlockDescriptor* type : BlockRegistry::builtin().types())
+    {
+        if (!type->poly)
+            continue;
+        ++count;
+        const std::string typeId = type->typeId;
+        CAPTURE(typeId);
+        BlockState fresh;
+        fresh.typeId = type->typeId;
+        markMigrated(fresh);
+        CHECK(polyFromConfig(fresh.config));
+        // a project from before, with no Tracking set; and one switched to Mono by hand
+        ChainState chain;
+        BlockState old;
+        old.typeId = type->typeId;
+        old.slot = 0;
+        chain.blocks.push_back(old);
+        old.slot = 1;
+        old.config["poly"] = false;
+        chain.blocks.push_back(old);
+        migrateBlocks(chain);
+        const std::optional<ChainState> back = ChainState::fromJson(chain.toJson());
+        REQUIRE(back);
+        CHECK(polyFromConfig(back->blocks[0].config));
+        CHECK_FALSE(polyFromConfig(back->blocks[1].config));
+    }
+    CHECK(count >= 25);
+}

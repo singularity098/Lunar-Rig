@@ -135,10 +135,12 @@ TEST_CASE("each new synth plays the note you play, and an octave down when asked
         CAPTURE(std::string(type->typeId));
         const int octave = paramNamed(*type, "Octave");
         REQUIRE(octave >= 0);
-        for (const float choice : { 2.0f, 1.0f }) // 0, -1
+        for (const auto& [choice, poly] : { std::pair { 2.0f, true }, { 1.0f, true }, { 2.0f, false }, { 1.0f, false } }) // 0, -1
         {
             CAPTURE(choice);
+            CAPTURE(poly);
             auto block = make(*type);
+            block->configure({ { "poly", poly } });
             block->setParam(octave, choice);
             auto x = note(196.0, 48000);
             int allocations = 0;
@@ -146,7 +148,7 @@ TEST_CASE("each new synth plays the note you play, and an octave down when asked
             CHECK(allocations == 0);
             const double hz = choice == 2.0f ? 196.0 : 98.0;
             const double played = toneAt(x[0], hz, 24000, 48000);
-            CHECK(played > 0.01);
+            CHECK(played > (poly ? 0.0085 : 0.01)); // (TrackedSynth's kPolyLevel)
             CHECK(played > 3.0 * toneAt(x[0], hz * std::exp2(-1.0 / 12.0), 24000, 48000));
             CHECK(played > 3.0 * toneAt(x[0], hz * std::exp2(1.0 / 12.0), 24000, 48000));
         }
@@ -517,16 +519,21 @@ TEST_CASE("laser: each pick dives from high down to the note, Repeat fires again
     CHECK(highest > 2.0 * 220.0);
 
     // the echo rings on after the note
-    const auto tail = [](float echo) {
-        auto b = make(kLaserBlockDescriptor);
-        b->setParam(kLaserParamEcho, echo);
-        b->setParam(kLaserParamRelease, 10.0f);
-        std::vector<std::vector<float>> m { melody({ 220.0 }, 0.5, 1.0) };
-        testing::runBlock(*b, m);
-        return testing::rms(m[0], ms(700), ms(1000));
-    };
-    CHECK(tail(70.0f) > 0.005);
-    CHECK(tail(0.0f) < 0.1 * tail(70.0f));
+    for (const bool poly : { true, false })
+    {
+        CAPTURE(poly);
+        const auto tail = [poly](float echo) {
+            auto b = make(kLaserBlockDescriptor);
+            b->configure({ { "poly", poly } });
+            b->setParam(kLaserParamEcho, echo);
+            b->setParam(kLaserParamRelease, 10.0f);
+            std::vector<std::vector<float>> m { melody({ 220.0 }, 0.5, 1.0) };
+            testing::runBlock(*b, m);
+            return testing::rms(m[0], ms(700), ms(1000));
+        };
+        CHECK(tail(70.0f) > 0.005);
+        CHECK(tail(0.0f) < 0.1 * tail(70.0f));
+    }
 }
 
 TEST_CASE("drone keeper finds the root from what you play")
