@@ -3,6 +3,7 @@
 
 #include "state/SampleBrowser.hpp"
 
+#include "state/BuiltinNams.hpp"
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
 
@@ -188,6 +189,8 @@ bool naturalLess(std::string_view a, std::string_view b)
 
 std::string normalizeSampleLocation(const std::string& location)
 {
+    if (isBuiltinPath(location))
+        return std::string(kBuiltinSounds);
     if (const std::optional<ArchivePath> at = splitArchivePath(location))
     {
         std::string entry = at->entry;
@@ -212,6 +215,13 @@ std::optional<std::vector<SampleBrowserItem>> listSampleLocation(const std::stri
     const std::string normal = normalizeSampleLocation(location);
     if (normal.empty())
         return std::nullopt;
+    if (isBuiltinPath(normal))
+    {
+        std::vector<SampleBrowserItem> items;
+        for (const BuiltinNam& sound : builtinSounds())
+            items.push_back({ SampleBrowserItem::Kind::Sample, pathToUtf8(pathFromUtf8(sound.file).stem()), normal + "/" + sound.file });
+        return items;
+    }
     if (const std::optional<ArchivePath> at = splitArchivePath(normal))
         return listArchive(*at);
     return listFolder(normal);
@@ -219,6 +229,8 @@ std::optional<std::vector<SampleBrowserItem>> listSampleLocation(const std::stri
 
 std::string sampleLocationOf(const std::string& samplePath)
 {
+    if (isBuiltinPath(samplePath))
+        return std::string(kBuiltinSounds);
     if (const std::optional<ArchivePath> at = splitArchivePath(samplePath))
     {
         const size_t slash = at->entry.find_last_of('/');
@@ -230,6 +242,8 @@ std::string sampleLocationOf(const std::string& samplePath)
 std::string parentSampleLocation(const std::string& location)
 {
     const std::string normal = normalizeSampleLocation(location);
+    if (isBuiltinPath(normal))
+        return normal;
     if (const std::optional<ArchivePath> at = splitArchivePath(normal))
     {
         if (at->entry.empty())
@@ -266,6 +280,8 @@ std::optional<std::string> stepSample(const std::string& samplePath, int delta)
 std::string sampleLocationTitle(const std::string& location)
 {
     const std::string normal = normalizeSampleLocation(location);
+    if (isBuiltinPath(normal))
+        return kBuiltinFolder;
     if (const std::optional<ArchivePath> at = splitArchivePath(normal))
     {
         std::string title = pathToUtf8(pathFromUtf8(at->archive).filename());

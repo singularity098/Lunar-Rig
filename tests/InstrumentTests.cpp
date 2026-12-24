@@ -30,7 +30,8 @@ namespace {
 constexpr double kRate = 48000.0;
 constexpr const char* kIds[] = { "violin", "viola", "cello", "bass", "trumpet", "harmon", "straight",
                                   "tenor", "tenorvib", "alto", "baritone", "soprano", "sopranovib", "flute", "flutevib", "piccolo",
-                                  "altoflute", "bassflute", "clarinet", "clarinetplay", "altoclarinet", "bassclarinet" };
+                                  "altoflute", "bassflute", "clarinet", "clarinetplay", "altoclarinet", "bassclarinet", "harmonica", "harmonicavib", "chromatic", "chromaticvib", "accordion", "piccolotrumpet", "flugelhorn",
+                                  "horn", "hornmute", "trombone", "basstrombone", "tuba", "harmonlow", "straightlow", "straighttuba" };
 constexpr int kTenorSax = 2, kPiccolo = 4, kFlute = 5, kClarinet = 8; // of the Saxophone's types
 
 using Signal = std::vector<std::vector<float>>;
@@ -434,6 +435,139 @@ TEST_CASE("xylophone strikes a bar an octave up, lets it ring, and Roll keeps st
     // hard mallets click more
     CHECK(highShare(run({ { kXyloParamMallets, 2.0f } }), 4000.0, ms(60), ms(100))
           > 1.5 * highShare(run({ { kXyloParamMallets, 0.0f } }), 4000.0, ms(60), ms(100)));
+}
+
+namespace {
+
+// Plays a note on a struck or blown instrument of the given type, checking what every one must do
+Signal playType(const BlockDescriptor& type, int typeParam, int which, double midi, std::vector<std::pair<int, float>> settings = {},
+                double length = 1.2)
+{
+    auto block = testing::createWithDefaults(type, kRate);
+    block->setParam(typeParam, static_cast<float>(which));
+    for (const auto& [param, value] : settings)
+        block->setParam(param, value);
+    Signal x = played({ pick(midi, 0.05, length) }, 1.6);
+    int allocations = 0;
+    testing::runBlock(*block, x, 128, &allocations);
+    CHECK(allocations == 0);
+    CHECK(peakOf(x) < 1.0f);
+    return x;
+}
+
+int choicesOf(const BlockDescriptor& type, int param) { return static_cast<int>(type.params[param].max) + 1; }
+
+// How much of [from, to) is at `hz`'s first four harmonics, against a semitone above them: well over 1 plays that note
+double inTune(const std::vector<float>& x, double hz, size_t from, size_t to)
+{
+    double on = 0.0, off = 0.0;
+    for (int h = 1; h <= 4; ++h)
+    {
+        on += toneAt(x, hz * h, from, to);
+        off += toneAt(x, hz * h * std::exp2(1.0 / 12.0), from, to);
+    }
+    return on / std::max(1e-9, off);
+}
+
+} // namespace
+
+TEST_CASE("trumpet's types: every horn plays your note, in its own octave, about as loudly")
+{
+    REQUIRE(choicesOf(kTrumpetBlockDescriptor, kTrumpetParamType) == 7);
+    const int octave[] = { 0, 1, 0, 0, -1, -1, -1 };
+    std::vector<double> levels;
+    for (int which = 0; which < 7; ++which)
+    {
+        CAPTURE(which);
+        for (const double midi : { 52.0, 64.0 })
+        {
+            CAPTURE(midi);
+            const Signal x = playType(kTrumpetBlockDescriptor, kTrumpetParamType, which, midi, { { kTrumpetParamVibrato, 0.0f } });
+            CHECK(inTune(x[0], midiHz(midi + 12 * octave[which]), ms(400), ms(1000)) > 4.0);
+            levels.push_back(toDb(testing::rms(x[0], ms(400), ms(1000))));
+        }
+    }
+    CHECK(*std::max_element(levels.begin(), levels.end()) - *std::min_element(levels.begin(), levels.end()) < 13.0);
+    // a mute on the low horns, and a section, stay in tune and in range
+    for (const int which : { 4, 6 })
+        for (const auto& extra : { std::pair<int, float> { kTrumpetParamMute, 1.0f }, std::pair<int, float> { kTrumpetParamMute, 2.0f },
+                                   std::pair<int, float> { kTrumpetParamSection, 1.0f } })
+        {
+            CAPTURE(which);
+            CAPTURE(extra.first);
+            CAPTURE(extra.second);
+            CHECK(inTune(playType(kTrumpetBlockDescriptor, kTrumpetParamType, which, 52.0, { extra })[0], midiHz(40.0), ms(400), ms(1000)) > 2.0);
+        }
+}
+
+TEST_CASE("xylophone's types: every instrument strikes your note; the vibraphone's Motor throbs, its bars ring longest")
+{
+    REQUIRE(choicesOf(kXylophoneBlockDescriptor, kXyloParamType) == 6);
+    const int octave[] = { 1, 0, 0, 2, 0, 1 }; // each in its own range with Octave at its default
+    for (int which = 0; which < 6; ++which)
+    {
+        CAPTURE(which);
+        for (const double midi : { 48.0, 60.0, 71.0 })
+        {
+            CAPTURE(midi);
+            const Signal x = playType(kXylophoneBlockDescriptor, kXyloParamType, which, midi);
+            CHECK(testing::rms(x[0], ms(80), ms(300)) > 0.002);
+            if (which == 4)
+                continue; // a tubular bell's strike note is heard, not there to measure
+            const double hz = midiHz(midi + 12 * octave[which]);
+            CHECK(toneAt(x[0], hz, ms(100), ms(300)) > 3.0 * toneAt(x[0], hz * std::exp2(1.0 / 12.0), ms(100), ms(300)));
+        }
+    }
+    const auto ring = [](int which) {
+        const Signal x = playType(kXylophoneBlockDescriptor, kXyloParamType, which, 60.0);
+        return testing::rms(x[0], ms(900), ms(1200)) / testing::rms(x[0], ms(60), ms(300));
+    };
+    CHECK(ring(2) > 3.0 * ring(0));
+}
+
+TEST_CASE("banjo's types: every instrument plucks your note; Tremolo keeps picking, and Ring lets it ring on")
+{
+    REQUIRE(choicesOf(kBanjoBlockDescriptor, kBanjoParamType) == 5);
+    const int octave[] = { 0, 1, 1, 0, 0 }; // each in its own range
+    for (int which = 0; which < 5; ++which)
+    {
+        CAPTURE(which);
+        for (const double midi : { 45.0, 57.0, 69.0 })
+        {
+            CAPTURE(midi);
+            CHECK(inTune(playType(kBanjoBlockDescriptor, kBanjoParamType, which, midi)[0], midiHz(midi + 12 * octave[which]), ms(100), ms(400)) > 3.0);
+        }
+    }
+    const auto late = [](std::vector<std::pair<int, float>> settings, double length, double from, double to) {
+        const Signal x = playType(kBanjoBlockDescriptor, kBanjoParamType, 1, 57.0, std::move(settings), length);
+        return testing::rms(x[0], ms(from), ms(to)) / testing::rms(x[0], ms(60), ms(200));
+    };
+    CHECK(late({ { kBanjoParamTremolo, 1.0f } }, 1.4, 900, 1300) > 2.0 * late({}, 1.4, 900, 1300));
+    CHECK(late({ { kBanjoParamRing, 1.0f } }, 0.3, 700, 1000) > 2.0 * late({}, 0.3, 700, 1000));
+}
+
+TEST_CASE("harmonica's types: each plays your note; Hands close over it, Grit and Musette change it, none clips")
+{
+    REQUIRE(choicesOf(kHarmonicaBlockDescriptor, kHarpParamType) == 3);
+    const int octave[] = { 0, 1, 0 };
+    for (int which = 0; which < 3; ++which)
+    {
+        CAPTURE(which);
+        for (const double midi : { 57.0, 69.0 })
+        {
+            CAPTURE(midi);
+            const Signal x = playType(kHarmonicaBlockDescriptor, kHarpParamType, which, midi, { { kHarpParamVibrato, 0.0f } });
+            CHECK(inTune(x[0], midiHz(midi + 12 * octave[which]), ms(400), ms(1000)) > 3.0);
+        }
+    }
+    const auto bright = [](float hands) {
+        const Signal x = playType(kHarmonicaBlockDescriptor, kHarpParamType, 0, 64.0, { { kHarpParamHands, hands } });
+        return highShare(x[0], 2000.0, ms(100), ms(1000));
+    };
+    CHECK(bright(100.0f) < bright(0.0f));
+    for (const auto& extra : { std::pair<int, float> { kHarpParamGrit, 100.0f }, std::pair<int, float> { kHarpParamMusette, 1.0f },
+                               std::pair<int, float> { kHarpParamBend, 100.0f } })
+        CHECK(testing::rms(playType(kHarmonicaBlockDescriptor, kHarpParamType, 0, 64.0, { extra })[0], ms(400), ms(1000)) > 0.003);
 }
 
 TEST_CASE("a Drum Trigger (removed) goes, with its MIDI mappings, and the rest of the chain stays")

@@ -1579,24 +1579,33 @@ constexpr BlockHelp kBlockHelp[] = {
     { "arpeggiator", "Mix", MIX_HELP("arpeggio") " At 100% you hear only the pattern." },
 
     // Organ
-    { "organ", "Sub",
-      "The level of an octave below your note, like an organ's 16-foot drawbar. Adds weight and depth." },
-    { "organ", "Fund",
-      "The level of your own note, like the 8-foot drawbar: the core of the organ sound." },
-    { "organ", "Octave",
-      "The level of an octave above, like the 4-foot drawbar. Adds brightness and a classic organ shimmer." },
+    { "organ", "Type",
+      "Which organ plays: Tonewheel (the big drawbar organ of jazz, gospel and rock), Combo (the thin, reedy portable "
+      "of the sixties) or Pipe (a church organ, in its church)." },
+    { "organ", "Sub", "The level of an octave below your note, the 16-foot drawbar. Adds weight and depth." },
+    { "organ", "Fund", "The level of your own note, the 8-foot drawbar: the core of the organ sound. Usually all the way up." },
+    { "organ", "Octave", "The level of an octave above, the 4-foot drawbar. Adds brightness and body without getting shrill." },
     { "organ", "12th",
-      "The level of an octave and a fifth above, like the 2 2/3-foot drawbar. Adds a hollow, churchy colour." },
-    { "organ", "2 Oct",
-      "The level of two octaves above, like the 2-foot drawbar. Adds sparkle and a whistling top." },
+      "The level of an octave and a fifth above, the 2 2/3-foot drawbar. Adds the hollow colour that says 'organ'." },
+    { "organ", "2 Oct", "The level of two octaves above, the 2-foot drawbar. Adds sparkle and a whistling top." },
     { "organ", "Attack",
-      "How quickly each note swells in. Short times keep some of the pick; longer ones hide it completely, like "
-      "pressing an organ key slowly." },
+      "How quickly each note speaks. Short is a key pressed down; longer swells in, like opening the pedal." },
     { "organ", "Tone",
       "Brightness of the organ. Turn it down for a soft, mellow sound; up for a brighter, buzzier one. All the "
       "way up it's off." },
-    { "organ", "Dry",
-      "Mixes in your normal guitar sound under the organ, pick attack and all. 0% is organ only." },
+    { "organ", "Dry", "Mixes in your normal guitar sound under the organ, pick attack and all. 0% is organ only." },
+    { "organ", "Click",
+      "The click of the key's contacts at the start of each note, once thought a fault and now half the sound. On Pipe "
+      "it's the chiff of the air. 0% is none." },
+    { "organ", "Percussion",
+      "A short, ringing ping at the start of each note, on the 2nd harmonic (an octave up) or the 3rd (a twelfth), as "
+      "on the jazz organs." },
+    { "organ", "Rotor",
+      "What the organ plays through: nothing, the console's own chorus, or a rotating speaker turning Slow or Fast. "
+      "Changing between Slow and Fast, it takes a moment to speed up and slow down, like the real one." },
+    { "organ", "Drive", "Turns up the speaker's tube amp until it growls, more on chords and hard playing. 0% is clean." },
+    { "organ", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "organ", "Track", TRACK_HELP },
 
     // Sustainer
     { "sustainer", "Sustain",
@@ -1636,24 +1645,32 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Talk Box
     { "talkbox", "Position",
-      "Where along the vowels the filter sits, from the first vowel to the last. Map an expression pedal to it "
-      "with MIDI learn to make the guitar talk. With Envelope it's where it rests; with LFO, how far it sweeps." },
+      "How far along the vowels the mouth goes. With LFO (the default) it's how far it opens on each syllable; with "
+      "Envelope, where it rests; with Pedal it's the mouth itself: map an expression pedal to it with MIDI learn to make "
+      "the guitar talk." },
     { "talkbox", "Vowels",
-      "The vowels Position moves through: Oo-Ah (the classic talk box), Ee-Ah, Oo-Ee, or all five vowels." },
+      "The vowels the mouth moves through: Oo-Ah (the classic talk box), Ee-Ah, Oo-Ee, or all five, which the LFO says "
+      "one after another." },
     { "talkbox", "Source",
-      "What moves the vowels: Pedal (the Position knob), Envelope (your picking: harder playing opens it) or LFO "
-      "(a steady sweep at Rate)." },
+      "What moves the mouth: LFO (it speaks a syllable each turn, at Rate), Envelope (your picking: harder playing opens "
+      "it) or Pedal (the Position knob)." },
     { "talkbox", "Sensitivity",
-      "With Envelope: how easily your playing opens the vowel. Turn it up if you play lightly." },
+      "With Envelope: how easily your playing opens the mouth. Turn it up if you play lightly." },
     { "talkbox", "Rate",
-      "With LFO: how fast the vowels sweep, in cycles per second. Slow rates give a lazy wah-wah; fast ones a "
-      "babbling, yammering voice." },
+      "With LFO: how many syllables a second. Slow is a lazy wah-wah, around 2 to 3 is speech, fast is babble. With "
+      "Human up, a new pick starts a new syllable too." },
     { "talkbox", "Resonance",
       "How sharp the vowels are. Higher settings sound more like a mouth and more pronounced; lower ones are "
       "softer and more subtle." },
     { "talkbox", "Mix", MIX_HELP("talking sound") },
     { "talkbox", "Level",
       "Output volume of the effect, to make up for the volume the vowels take away. 0 dB leaves it as it is." },
+    { "talkbox", "Human",
+      "With LFO: how much like a person the mouth moves. The lips close between syllables, no two are quite alike, and "
+      "each note you pick is mouthed. 0% is a smooth, even machine." },
+    { "talkbox", "Drive",
+      "How hard the driver blowing the sound up the tube is pushed. More is grittier, more even and easier to "
+      "understand; less stays closer to your clean guitar." },
 
     // Super Saw
     { "supersaw", "Detune",
@@ -2210,16 +2227,23 @@ constexpr BlockHelp kBlockHelp[] = {
       "Stack lets notes pile up: a new note starts the sample again while the last plays on (up to four). Single "
       "plays one at a time: a new note cuts the last one short, and with Tracking on Poly a chord plays its lowest "
       "note only." },
+    { "trumpet", "Type",
+      "Which horn plays: a trumpet, the little piccolo trumpet, the mellow flugelhorn, a French horn, a trombone, a "
+      "bass trombone or a tuba. The trombones and the tuba sound an octave below your note, so they're in their own "
+      "range." },
+    { "trumpet", "Section",
+      "Turns one player into a section of them, each a little apart in pitch and time. It takes more "
+      "CPU." },
     { "trumpet", "Bright",
-      "How bright the trumpet is. It gets brighter the harder you pick too; low settings stay mellow, like a "
-      "flugelhorn." },
+      "How bright the horn is. It gets brighter the harder you pick too; low settings stay mellow and round." },
     { "trumpet", "Growl",
       "A growl in the player's throat, strongest at the start of hard notes. 0% is a clean tone." },
     { "trumpet", "Scoop", "Each note starts this far below its pitch and slides up into it, like a player lipping up into the note. 0 is off." },
     { "trumpet", "Vibrato",
       "A vibrato that comes in once a note has held for a moment, like a trumpeter's. 0% is off." },
     { "trumpet", "Mute",
-      "Open, or a mute in the bell: Harmon (thin and buzzy, the jazz ballad sound) or Straight (tight and nasal)." },
+      "Open, or a mute in the bell: Harmon (thin and buzzy, the jazz ballad sound) or Straight (tight and nasal). "
+      "It works on every horn." },
     { "trumpet", "Attack", SYNTH_ATTACK_HELP },
     { "trumpet", "Release", SYNTH_RELEASE_HELP },
     { "trumpet", "Octave", SYNTH_OCTAVE_HELP },
@@ -2227,7 +2251,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "trumpet", "Mix", SYNTH_MIX_HELP },
     { "trumpet", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "trumpet", "Track", TRACK_HELP },
-    { "trumpet", "Room", "The sound of a small room around the trumpet. 0% is dry, as if the microphone were in the bell." },
+    { "trumpet", "Room", "The sound of a small room around the horn. 0% is dry, as if the microphone were in the bell." },
     { "saxophone", "Type",
       "Which instrument plays: four saxophones from the small, piercing Soprano to the big, gruff Baritone, four "
       "flutes from Piccolo to Bass, and three clarinets. The other knobs are relative, so each one sounds natural "
@@ -2261,10 +2285,17 @@ constexpr BlockHelp kBlockHelp[] = {
     { "saxophone", "Mix", SYNTH_MIX_HELP },
     { "saxophone", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "saxophone", "Track", TRACK_HELP },
+    { "xylophone", "Type",
+      "Which instrument you strike: a xylophone, a marimba (deep, round wood), a vibraphone (metal bars that ring and "
+      "shimmer), a glockenspiel (tiny steel bars), tubular bells (a church bell in a tube) or a balafon (an African "
+      "xylophone with buzzing gourds)." },
+    { "xylophone", "Motor",
+      "Vibraphone only: the fans that open and close its tubes, for the slow throb it's named after. 0% is the motor "
+      "off." },
     { "xylophone", "Mallets",
       "What strikes the bars. Hard mallets are bright and clicky, the classic xylophone; soft ones are round and warm, "
       "close to a marimba." },
-    { "xylophone", "Bright", "How bright the xylophone is. The harder you pick, the brighter each note, as on a real one." },
+    { "xylophone", "Bright", "How bright the instrument is. The harder you pick, the brighter each note, as on a real one." },
     { "xylophone", "Decay",
       "How long the bars ring. All the way up they ring as long as the real ones did; lower gives short, dry "
       "plinks." },
@@ -2276,11 +2307,59 @@ constexpr BlockHelp kBlockHelp[] = {
       "The click of the mallet hitting the wood. 50% is as recorded; turn it up for a sharper hit, down for a softer "
       "one." },
     { "xylophone", "Octave",
-      "Moves the xylophone up from the note you play. A real one sounds high, so +1 (the default) puts a guitar in its "
-      "range; at 0 it's nearer a marimba." },
+      "Moves the instrument up from the note you play. +1 (the default) puts a guitar in the range of the instrument "
+      "picked, whichever it is; 0 and +2 are an octave below and above that." },
     { "xylophone", "Mix", SYNTH_MIX_HELP },
     { "xylophone", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "xylophone", "Track", TRACK_HELP },
+    { "banjo", "Type",
+      "Which instrument plays: a banjo (bright and twangy, over a drum's skin), a mandolin, a ukulele (soft nylon), a "
+      "harp or a zither (thin steel, shimmering)." },
+    { "banjo", "Bright", "How bright the strings are. The harder you pick, the brighter each note, as on a real one." },
+    { "banjo", "Pick",
+      "How much of the pluck you hear at the start of each note. 50% is as recorded; turn it up for a sharper pick, "
+      "down for a softer finger." },
+    { "banjo", "Decay",
+      "How long the strings ring. All the way up they ring as long as the real ones did; lower damps them sooner, like "
+      "a palm on the bridge." },
+    { "banjo", "Ring",
+      "Lets notes ring on after your string stops, over each other like a harp's. Off, each note is damped when yours "
+      "ends." },
+    { "banjo", "Tremolo",
+      "Picks the note over and over while yours lasts, fast and even: how a mandolin player holds a long note." },
+    { "banjo", "Speed", "How fast the pick goes while Tremolo is on, in strokes a second. Around 11 to 14 sounds like a mandolin player." },
+    { "banjo", "Octave",
+      "Moves the instrument up or down by octaves. At 0 (the default) each one is in its own range: a banjo, a harp and a "
+      "zither play the note you play, the smaller mandolin and ukulele the octave above it." },
+    { "banjo", "Mix", SYNTH_MIX_HELP },
+    { "banjo", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "banjo", "Track", TRACK_HELP },
+    { "harmonica", "Type",
+      "Which instrument plays: Harmonica (a ten-hole blues harp), Chromatic (the bigger, sweeter one with the button) "
+      "or Accordion." },
+    { "harmonica", "Bright", "How bright the reeds are. It gets brighter the harder you pick too; low settings are mellow and dark." },
+    { "harmonica", "Breath", "The air around the reeds: a hiss with each note, strongest as it starts. 0% is none." },
+    { "harmonica", "Hands",
+      "The player's hands cupped round the harmonica: they open as each note blooms, and flutter on long ones, for the "
+      "wah of a blues harp. 0% leaves it open." },
+    { "harmonica", "Bend",
+      "How much notes start flat and get pulled up into pitch, the way blues players bend a reed. Harder picks bend "
+      "further. 0% is off." },
+    { "harmonica", "Vibrato", "A vibrato from the throat and hands that comes in once a note has held for a moment. 0% is off." },
+    { "harmonica", "Grit",
+      "Plays the harmonica through a bullet microphone and a small amp turned up: the Chicago blues sound. 0% is the "
+      "clean, acoustic harmonica." },
+    { "harmonica", "Musette",
+      "Sounds three reeds for every note, a little out of tune with each other, for the shimmer of a French "
+      "accordion (or a tremolo harmonica)." },
+    { "harmonica", "Attack", SYNTH_ATTACK_HELP },
+    { "harmonica", "Release", SYNTH_RELEASE_HELP },
+    { "harmonica", "Octave", SYNTH_OCTAVE_HELP },
+    { "harmonica", "Glide", SYNTH_GLIDE_HELP },
+    { "harmonica", "Room", "The sound of a small room around the player. 0% is dry and close, for when your own reverb comes after it." },
+    { "harmonica", "Mix", SYNTH_MIX_HELP },
+    { "harmonica", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "harmonica", "Track", TRACK_HELP },
     { "violin", "Body",
       "The size of the instrument: Violin, Viola (a little deeper) or Cello (deep and woody). Use Octave to put it in "
       "its range: a violin's lowest note is a guitar's open G string, a cello sounds best an octave or two down." },
@@ -2563,11 +2642,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "Adds notes one and two octaves below, and one above, what you play, for bass-like riffs and big, organ-like "
       "sounds, like the classic analog octave pedals: the octaves are the note you play, divided down (a thick, "
       "square-ish tone with no warble). It tracks single notes; play cleanly and put it before any drive for the best "
-      "tracking. Raise Sub 1 for a bass line under your riff. For chords, or an octave down that keeps your guitar's "
-      "own sound, use the Poly Octave." },
+      "tracking. Raise Sub 1 for a bass line under your riff. With Tracking on Poly it follows a chord's lowest note, "
+      "still one octave voice; for octaves of every note in a chord, in your guitar's own sound, use the Poly Octave." },
     { "polyoctave",
-      "An octave pedal that works on chords too: adds copies one or two octaves below and above everything you "
-      "play. Use the subs for huge, organ-like chords or a bass under your riffs, and the octaves up for 12-string "
+      "An octave pedal for chords: shifts everything you play, every note of it, one or two octaves below and above. Use the subs for huge, organ-like chords or a bass under your riffs, and the octaves up for 12-string "
       "sparkle. Put it before drive and time-based effects." },
     { "pitch",
       "Shifts your sound up or down by up to two octaves, with two independent voices. Use small Detune amounts for "
@@ -2663,9 +2741,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "time with your DAW when synced. Use it for synth-like sequences and rhythmic textures. Put it before drive, "
       "or after the amp for a cleaner shift." },
     { "organ",
-      "Turns the guitar into an organ: drawbar-like levels add an octave below and octaves and a twelfth above "
-      "your note, and Attack swells each note in like a pressed key instead of a pick. Put it first in the chain, "
-      "and try a rotary speaker after the amp for the classic sound." },
+      "Turns the guitar into an organ, chords and all: a tonewheel organ through a rotating speaker, a sixties combo "
+      "organ or a church's pipes. The drawbars set its tone, and notes hold steady for as long as your strings ring. "
+      "Put it first in the chain; it follows chords unless you set Tracking to Mono." },
     { "sustainer",
       "Infinite sustain, like an E-Bow or a sustainer pickup: holds each note at the level you picked it, and over "
       "Bloom lets it grow into a harmonic like an amp feeding back. A new pick starts again. Put it first in the "
@@ -2675,10 +2753,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "synth-like textures. The steps can be random, a repeating eight-step pattern, or follow your picking. Put it "
       "before or after drive." },
     { "talkbox",
-      "A talk box: formant filters that make the guitar sound like it's saying vowels. Rock its treadle (drag it) "
-      "or map Position to an expression pedal to make it talk, let your picking open it (Envelope), or sweep it "
-      "with the LFO; the treadle shows where it is. Put it "
-      "after drive, where there are more harmonics to shape." },
+      "A talk box: your guitar up a tube into a player's mouth, which shapes it into vowels. By itself it speaks, a "
+      "syllable at a time and one for each note you pick (LFO); let your picking open the mouth (Envelope), or move it "
+      "yourself by dragging the treadle or with an expression pedal (Pedal). Good after drive, where there's more to "
+      "shape." },
     { "supersaw",
       "A huge, detuned synth: seven saws slightly out of tune with each other and spread across the stereo field, "
       "the classic trance lead and big pad sound. Play single notes; it follows your pitch and your dynamics. Put "
@@ -2772,16 +2850,25 @@ constexpr TypeHelp kTypeHelp[] = {
       "the robotic hard-tune sound, or higher to just tidy up your intonation. Play single notes; put it early in "
       "the chain." },
     { "trumpet",
-      "A trumpet playing your notes, made from recordings of a real one: brighter as you dig in, scooping up into "
-      "notes, with a vibrato and mutes. Play single notes. It sounds most real from the middle of the neck up." },
+      "A trumpet playing your notes, made from recordings of real players, and the other brass too: pick a "
+      "flugelhorn, a French horn, a trombone or a tuba with Type. Brighter as you dig in, scooping up into notes, with "
+      "a vibrato and mutes, or a whole section. Play single notes." },
     { "saxophone",
       "A saxophone playing your notes, made from recordings of real players, and the other woodwinds too: pick a "
       "soprano to baritone sax, a flute or a clarinet with Type. Growl, scoops up into notes and a breath of air, or "
       "a whole horn section. Play single notes; a tenor sax's range is nearly a guitar's." },
     { "xylophone",
-      "A real xylophone, sampled, playing your notes: each one you pick strikes a wooden bar with a soft, medium or "
-      "hard mallet. The bars ring on when your string stops. Roll holds long notes the way a player does; set Tracking "
-      "to Poly for chords." },
+      "A real xylophone, sampled, playing your notes, and the other mallet instruments too: pick a marimba, a "
+      "vibraphone, a glockenspiel, tubular bells or a balafon with Type. Each note you pick strikes a bar, which rings "
+      "on when your string stops. Roll holds long notes the way a player does; set Tracking to Poly for chords." },
+    { "banjo",
+      "A real banjo, sampled, playing your notes, and other plucked strings too: pick a mandolin, a ukulele, a harp or "
+      "a zither with Type. Bends and slides carry over, Tremolo picks a held note over and over like a mandolin "
+      "player. Set Tracking to Poly for chords and arpeggios." },
+    { "harmonica",
+      "A harmonica playing your notes, made from recordings of real players: a blues harp, a chromatic harmonica or, "
+      "with Type, an accordion. Notes bend up into pitch, hands cup and flutter around it, and Grit plays it through a "
+      "bullet mic and a small amp. Play single notes for the harps; Tracking on Poly for chords." },
     { "violin",
       "A violin, viola or cello playing your notes, made from recordings of real players, or a section with Ensemble. "
       "Each pick is a new bow stroke; hammer-ons and slides stay on the same one. Play single notes, melodies most of "
@@ -2798,7 +2885,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "squeaks, each pitched to your note like a sampler, picked at random from the ones nearest your note or chosen "
       "by name. Because why not. Play single notes (or chords with Tracking on Poly); an octave down sounds best." },
     { "sampler",
-      "Plays a sound of your own at the pitch of every note you pick. Click Sample… and choose a sound file (WAV, AIFF, FLAC "
+      "Plays a sound at the pitch of every note you pick: a singing cat to start with, one of the other sounds that "
+      "come with it, or your own. Click Sample… and choose a sound file (WAV, AIFF, FLAC "
       "or MP3): Lunar Rig finds the pitch it's at, then each note plays it shifted from there to your note, without speeding it up or "
       "slowing it down, so every note lasts as long as the sample. Use it for a vocal, a horn stab, a synth hit or "
       "anything you've recorded. Play single notes, or chords with Tracking on Poly; put it near the start of the "

@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""Measures real violin, viola, cello, trumpet, flute, clarinet and saxophone recordings and writes what those pedals play from
+"""Measures real violin, viola, cello, trumpet, flute, clarinet, saxophone and harmonica recordings and writes what those pedals play from
 (resources/instruments/<id>.bin; src/engine/dsp/PerformedTone.hpp reads them).
 
 The recordings are Versilian Studios' VSCO 2 Community Edition and (the saxophones) Versilian Community Sample
 Library, both CC0 1.0 (public domain):
 
     git clone --depth 1 https://github.com/sgossner/vsco-2-ce
-    python3 tools/prepare_instruments.py <that folder> violin bass viola cello trumpet harmon straight flute flutevib \
+    python3 tools/prepare_instruments.py <that folder> violin bass viola cello trumpet piccolotrumpet harmon harmonlow straight straightlow straighttuba horn flugelhorn hornmute trombone \
+        basstrombone tuba flute flutevib \
         piccolo altoflute bassflute clarinet clarinetplay altoclarinet bassclarinet
     git clone --depth 1 https://github.com/sgossner/VCSL
-    python3 tools/prepare_instruments.py <that folder> tenor tenorvib alto baritone soprano sopranovib
+    python3 tools/prepare_instruments.py <that folder> tenor tenorvib alto baritone soprano sopranovib \
+        harmonica harmonicavib chromatic chromaticvib
+    git clone --depth 1 https://github.com/freepats/button-accordion-HN     # CC0 1.0 too
+    python3 tools/prepare_instruments.py <that folder> accordion
     # (numpy, scipy, soundfile)
 
 Nothing of the audio is kept. Each recorded note becomes: the mean level of each of its harmonics, and of the noise
@@ -41,10 +45,11 @@ TOP_HZ = 16000.0
 BODY_LOW, BODY_STEP, BODY_COUNT = 60.0, 20.0, 490  # the body response's grid: Hz, cents
 NOTES = {n: i for i, n in enumerate(["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"])}
 
-# id: [(files, the note's place in the name, the octave names' offset, how loud each layer is (0..1), motion?)], and
+# id: [(files, the note's place in the name (its layer's is the next, or with -1 the one before), the octave names' offset, how loud each layer is (0..1), motion?)], and
 # the body: "fit" from the recordings, or another instrument's with its resonances moved by a ratio
 V, T = "Strings/Solo Violin/Arco Vib/", "Brass/Trumpet/"
-W = "Woodwinds/"
+W, B = "Woodwinds/", "Brass/"
+H = "Aerophones/Free Aerophones/Harmonica-Hohner-"
 S, X = "Aerophones/Reed Aerophones/Tenor Saxophone/", "Aerophones/Reed Aerophones/Saxello/"
 TAKES = {"var1": 0.5, "var2": 0.5, "var3": 0.5, "var4": 0.5}
 SETS = {
@@ -58,6 +63,12 @@ SETS = {
                  (T + "susvib/*.wav", 3, 2, {"v2": 1.0}, False)], None),
     "harmon": ([(T + "harmonM-sus/*.wav", 3, 2, {"v1": 0.15, "v3": 0.95}, False)], None),
     "straight": ([(T + "straightM-sus/*.wav", 3, 2, {"v1": 0.15, "v3": 0.95}, False)], None),
+    # the other brass; each one's middle layer is also its motion
+    "horn": ([(B + "F Horn/sus/*.wav", 2, 2, {"v1": 0.10, "v3": 0.70}, False), (B + "F Horn/sus/*.wav", 2, 2, {"v2": 0.40}, True)], None),
+    "hornmute": ([(B + "F Horn/mute/*.wav", 2, 2, {"v1": 0.15, "v2": 0.80}, False)], None),
+    "trombone": ([(B + "Tenor Trombone/sus/*.wav", 2, 2, {"v1": 0.10, "v3": 0.70}, False),
+                  (B + "Tenor Trombone/sus/*.wav", 2, 2, {"v2": 0.40}, True)], None),
+    "tuba": ([(B + "Tuba/sus/*.wav", 2, 2, {"v1": 0.10, "v3": 0.75}, False), (B + "Tuba/sus/*.wav", 2, 2, {"v2": 0.45}, True)], None),
     # the saxophones: the tone from notes played straight, the motion from ones with vibrato
     "tenor": ([(S + "Non-Vibrato/*.wav", 3, 2, {"vl2": 0.25, "vl3": 0.90}, False)], None),
     "tenorvib": ([(S + "Vibrato/*.wav", 3, 2, TAKES, True)], None),
@@ -67,6 +78,12 @@ SETS = {
     "flutevib": ([(W + "Flute/susvib/*.wav", 2, 2, {"v1": 0.5}, True)], None),
     "clarinet": ([(W + "Clarinet/susLong/*.wav", 2, 2, {"v1": 0.15, "v2": 0.50, "v3": 0.90}, False)], None),
     "clarinetplay": ([(W + "Clarinet/susLong/*.wav", 2, 2, {"v2": 0.5}, True)], None),
+    # the free reeds: a blues harp in C, a chromatic harmonica and a button accordion (their names an octave and two off)
+    "harmonica": ([(H + "Special20-C/Sustains/*/*.wav", -1, 2, {"Soft": 0.15, "Normal": 0.55, "Vib": 0.95}, False)], None),
+    "harmonicavib": ([(H + "Special20-C/Sustains/Vib/*.wav", -1, 2, {"Vib": 0.5}, True)], None),
+    "chromatic": ([(H + "Super64/Sustains/*/*.wav", -1, 2, {"Normal": 0.35, "Accented": 0.90}, False)], None),
+    "chromaticvib": ([(H + "Super64/Sustains/Vib/*.wav", -1, 2, {"Vib": 0.5}, True)], None),
+    "accordion": ([("Button Accordion HN *.flac", -1, 0, {"HN": 0.5}, True)], None),
     # there's no alto or baritone: the tenor's horn made smaller or bigger, so its every note is the same some
     # semitones up or down; the same goes for the flutes and clarinets
     "alto": ("tenor", 5),
@@ -76,6 +93,14 @@ SETS = {
     "bassflute": ("flute", -12),
     "altoclarinet": ("clarinet", -7),
     "bassclarinet": ("clarinet", -12),
+    # nor a small or a big trumpet, a flugelhorn (wide like a horn, as long as a trumpet), or a bass trombone; and only the
+    # trumpet was recorded with the straight and Harmon mutes: a trombone's and a tuba's are its, bigger
+    "piccolotrumpet": ("trumpet", 9),
+    "flugelhorn": ("horn", 5),
+    "basstrombone": ("trombone", -5),
+    "harmonlow": ("harmon", -14),
+    "straightlow": ("straight", -14),
+    "straighttuba": ("straight", -24),
 }
 
 
@@ -249,9 +274,11 @@ def measure_all(source, groups):
         for path in sorted(glob.glob(os.path.join(source, pattern))):
             if os.path.basename(path).startswith(SQUEAKS):
                 continue
-            parts = os.path.basename(path)[:-4].split("_")
-            if parts[place + 1] in layers and not path.endswith("_2.wav"):
-                jobs.append((path, midi_of(parts[place], offset), layers[parts[place + 1]], motion))
+            stem = os.path.splitext(os.path.basename(path))[0]
+            parts = [p.strip() for p in stem.split("_" if "_" in stem else " ")]
+            layer = parts[place - 1 if place < 0 else place + 1]
+            if layer in layers and not path.endswith("_2.wav"):
+                jobs.append((path, midi_of(parts[place], offset), layers[layer], motion))
     if not jobs:
         sys.exit(f"no recordings in {source}: is it the right library?")
     with ProcessPoolExecutor(3) as pool:

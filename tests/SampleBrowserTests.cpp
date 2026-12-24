@@ -15,6 +15,7 @@
 
 #include <miniz.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -172,6 +173,36 @@ TEST_CASE("sample browser opens zips and MPC expansions a level at a time")
     // something that isn't a zip
     writeFile(dir.path / "Broken.xpn", "not a zip");
     CHECK_FALSE(listSampleLocation(pathToUtf8(dir.path / "Broken.xpn")));
+}
+
+TEST_CASE("the Sampler's built-in sounds: listed, stepped through, and every one loads; the Nyan's note is found")
+{
+    const std::string location(kBuiltinSounds);
+    const auto items = listSampleLocation(location);
+    REQUIRE(items.has_value());
+    // never rename or remove one that has shipped: projects point at them by name
+    for (const char* name : { "Burp", "Cat", "Cat 2", "Clown Horn", "Cow", "Dog", "Duck", "Goat", "Jaw Harp", "Kazoo", "Kitten",
+                              "Mouth Pop", "Nya", "Nyan", "Puppy", "Rooster", "Rubber Chicken", "Squeaky Toy" })
+    {
+        CAPTURE(std::string(name));
+        const auto it = std::find_if(items->begin(), items->end(), [&](const SampleBrowserItem& item) { return item.name == name; });
+        REQUIRE(it != items->end());
+        CHECK(it->location == location + "/" + name + ".flac");
+        CHECK(libraryFileExists(it->location));
+        CHECK(sampleLocationOf(it->location) == location);
+        const auto sample = loadSamplerSample(it->location);
+        REQUIRE(sample != nullptr);
+        CHECK(sample->seconds > 0.1);
+        CHECK(sample->seconds < 3.0);
+    }
+    CHECK(loadSamplerSample(location + "/Nyan.flac")->hz == doctest::Approx(353.0).epsilon(0.03));
+    CHECK(stepSample(location + "/Nya.flac", 1) == location + "/Nyan.flac");
+    CHECK(parentSampleLocation(location) == location);
+    // only ours
+    CHECK_FALSE(libraryFileExists(location + "/../Nyan.flac"));
+    CHECK_FALSE(libraryFileExists(location));
+    CHECK_FALSE(materializeLibraryFile(location + "/None.flac").has_value());
+    CHECK_FALSE(libraryFileExists("builtin:/SoundsNyan.flac"));
 }
 
 TEST_CASE("sampler plays a sample just picked once, and stays quiet for an old pick")

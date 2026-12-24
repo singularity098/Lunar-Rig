@@ -254,7 +254,7 @@ std::vector<std::string> ampIds()
 
 } // namespace
 
-TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered alike; a few a full stack")
+TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered alike; a few a full stack or a 2x12")
 {
     const std::vector<std::string> ids = ampIds();
     const size_t amps = imagesOfKind(ids, "lhead").size();
@@ -262,7 +262,10 @@ TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered 
     const std::vector<std::string> fulls = imagesOfKind(ids, "lfull");
     for (const std::string& full : fulls)
         CHECK(std::find(ids.begin(), ids.end(), "lhead" + full.substr(full.find('-'))) != ids.end());
-    CHECK(ids.size() == 3 * amps + fulls.size()); // and nothing else
+    const std::vector<std::string> twins = imagesOfKind(ids, "ltwin"); // a 2x12 combo beside the 1x12 one
+    for (const std::string& twin : twins)
+        CHECK(std::find(ids.begin(), ids.end(), "lcombo" + twin.substr(twin.find('-'))) != ids.end());
+    CHECK(ids.size() == 3 * amps + fulls.size() + twins.size()); // and nothing else
     for (const char* kind : { "lhead", "lcombo", "lstack" })
     {
         const std::vector<std::string> some = imagesOfKind(ids, kind);
@@ -342,7 +345,7 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
         const std::string number = head.substr(head.find('-'));
         CHECK(imageKind(head) == "lhead");
         CHECK(defaultStackImage(key, ids, "Lead") == "lstack" + number);
-        CHECK(defaultStackImage(key, ids, "AC30 Top Boost") == "lcombo" + number);
+        CHECK(defaultStackImage(key, ids, "AC30 Top Boost") == (number == "-29" ? "ltwin" : "lcombo") + number);
         CHECK(defaultAmpImage(key, reversed) == head);
         ++uses[head];
     }
@@ -354,7 +357,38 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
 TEST_CASE("the built-in models show the Magnetar, a combo")
 {
     const std::string path = "builtin:/Magnetar 3844 Combo Red II.nam", name = "Magnetar 3844 Combo Red II";
-    CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), name) == "lcombo-29");
+    CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), name) == "ltwin-29"); // its 2x12 (owner, 2026-12-24)
+    CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), "Magnetar 3844 1x12") == "lcombo-29");
+    CHECK(ampLabel("ltwin-29") == "T29");
+}
+
+TEST_CASE("a file that says ivory gets a white amp, and one that says orange an orange one")
+{
+    const std::vector<std::string> ids = ampIds();
+    const auto number = [&](const char* path) {
+        const std::string key = ampKeyOf(path, "h"), head = defaultAmpImage(key, ids), n = head.substr(head.find('-') + 1);
+        CHECK(defaultStackImage(key, ids, "Lead") == "lstack-" + n);
+        CHECK(defaultStackImage(key, ids, "Combo") == "lcombo-" + n);
+        return n;
+    };
+    const auto white = [&](const char* path) { const std::string n = number(path); return n == "19" || n == "22" || n == "33"; };
+    for (const char* path : { "~/NAM/Ivory Clean.nam", "~/NAM/IVORY_Lead_G7.nam", "~/NAM/JCM800 Ivory.nam", "~/NAM/Ivory/Red Channel.nam",
+                              "~/NAM/Kraken-ivory.nam", "~/NAM/Blonde Bassman.nam" })
+    {
+        CAPTURE(std::string(path));
+        CHECK(white(path));
+    }
+    CHECK(ampKeyOf("~/NAM/Ivory Clean.nam", "1") == ampKeyOf("~/NAM/Ivory Red G7.nam", "2")); // one amp's channels
+    CHECK(ampKeyOf("~/NAM/Orange Clean.nam", "1") == ampKeyOf("~/NAM/Orange Dirty.nam", "2"));
+    for (const char* path : { "~/NAM/Orange OR120.nam", "~/NAM/Orange Clean.nam", "~/NAM/Rockerverb 50 Dirty.nam", "~/NAM/Orange/Crunch.nam" })
+    {
+        CAPTURE(std::string(path));
+        CHECK(number(path) == "27");
+    }
+    // a channel's colour, and words with these in them
+    CHECK(ampKeyOf("~/NAM/Kraken Orange Channel.nam", "h") == "kraken");
+    CHECK(ampKeyOf("~/NAM/Kraken White.nam", "h") == "kraken");
+    CHECK(ampKeyOf("~/NAM/Oranges.nam", "h") == "oranges");
 }
 
 TEST_CASE("an amp's face lights in its own colour, in the one its file names, or in the user's pick")

@@ -9,8 +9,10 @@
 #include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
+#include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/RetuneBlock.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
+#include "engine/blocks/TalkBoxBlock.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
 
@@ -25,7 +27,16 @@ constexpr Migration kMigrations[] = {
     { &kHumEliminatorBlockDescriptor, kHumBurstsKey, kHumParamBursts, kHumParamBursts }, // HumEliminatorBlock.hpp
     { &kTrumpetBlockDescriptor, kPerformedRoomKey, kTrumpetParamRoom, kTrumpetParamRoom }, // InstrumentBlocks.hpp
     { &kViolinBlockDescriptor, kPerformedRoomKey, kViolinParamRoom, kViolinParamRoom },
+    { &kOrganBlockDescriptor, kOrganKeysKey, kOrganParamType, kOrganParamTrack }, // OrganBlock.hpp
+    { &kTalkBoxBlockDescriptor, kTalkHumanKey, kTalkParamHuman, kTalkParamDrive }, // TalkBoxBlock.hpp
 };
+
+// An Organ plays chords unless it's told not to: every other pedal starts with Mono tracking
+void organTracksChords(BlockState& block)
+{
+    if (block.typeId == kOrganBlockDescriptor.typeId && !block.config.contains("poly"))
+        block.config["poly"] = true;
+}
 
 } // namespace
 
@@ -58,6 +69,7 @@ std::vector<MigratedSlot> migrateBlocks(ChainState& chain)
             if (block.typeId != migration.type->typeId || block.config.contains(migration.key))
                 continue;
             setMigratedDefaults(block, migration);
+            organTracksChords(block);
             block.config[migration.key] = true;
             changed.push_back({ static_cast<int>(block.slot), &migration });
         }
@@ -70,6 +82,7 @@ void markMigrated(BlockState& block)
     for (const Migration& migration : kMigrations)
         if (block.typeId == migration.type->typeId)
             block.config[migration.key] = true;
+    organTracksChords(block);
 }
 
 std::optional<LooperSettings> retireLoopers(ChainState& chain)

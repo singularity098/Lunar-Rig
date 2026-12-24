@@ -305,7 +305,30 @@ std::string ampWord(std::string_view word)
 
 } // namespace
 
-std::string ampKeyOf(std::string_view path, std::string_view hash)
+namespace {
+
+// Orange's amps among kAmpModels: they're orange without the maker's name
+bool isOrangeModel(std::string_view model)
+{
+    constexpr std::string_view models[] = { "rockerverb", "thunderverb", "tinyterror", "dualterror", "or50", "or120", "or15", "th30", "ad30" };
+    return std::find(std::begin(models), std::end(models), model) != std::end(models);
+}
+
+// What a file's name, or else its folder's, says its amp is covered in (owner, 2026-12-24): "ivory" for a white amp,
+// "orange" for an orange one, or the maker of them (not "Orange Channel"); else ""
+std::string_view ampCovering(std::string_view path)
+{
+    for (const std::string& part : nameParts(path, 1))
+    {
+        if (hasWord(part, "ivory") || hasWord(part, "blonde") || hasWord(part, "blond"))
+            return "ivory";
+        if (hasWord(part, "orange") && !hasWord(part, "orange ch", true))
+            return "orange";
+    }
+    return {};
+}
+
+std::string ampModelOf(std::string_view path, std::string_view hash)
 {
     const std::vector<std::string> parts = nameParts(path, 3);
     for (const std::string& part : parts)
@@ -334,6 +357,17 @@ std::string ampKeyOf(std::string_view path, std::string_view hash)
     return std::string(hash);
 }
 
+} // namespace
+
+std::string ampKeyOf(std::string_view path, std::string_view hash)
+{
+    const std::string model = ampModelOf(path, hash);
+    const std::string_view covering = ampCovering(path);
+    if (!covering.empty() && model == hash)
+        return std::string(covering);
+    return covering.empty() || hasWord(model, covering) || (covering == "orange" && isOrangeModel(model)) ? model : std::string(covering) + " " + model;
+}
+
 namespace {
 
 // Amp keys (ampKeyOf()) that always show one amp, by the image's number: the built-in models, the Magnetar (owner, 2026-12-23)
@@ -342,6 +376,10 @@ struct NamedAmp {
     std::string_view number;
 };
 constexpr NamedAmp kNamedAmps[] = { { "magnetar3844", "29" } };
+
+// The amps in white and in orange, by their images' numbers, for the files that say theirs is (ampCovering())
+constexpr std::string_view kWhiteAmps[] = { "19", "22", "33" }; // the Reentry, the Telemetry, the Hull
+constexpr std::string_view kOrangeAmps[] = { "27" };            // the Ignition
 
 // The amp of a key among one kind of image: the same number for every kind, as long as they have as many
 std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids, std::string_view kind)
@@ -356,8 +394,33 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
             if (const std::string id = std::string(kind) + "-" + std::string(amp.number);
                 std::find(sorted.begin(), sorted.end(), id) != sorted.end())
                 return id;
+    const std::string words(key);
+    const bool white = hasWord(words, "ivory"), orange = hasWord(words, "orange") || isOrangeModel(key);
+    if (white || orange)
+    {
+        std::vector<std::string> covered;
+        for (const std::string& id : sorted)
+        {
+            const std::string_view number = std::string_view(id).substr(kind.size() + 1);
+            if (white ? std::find(std::begin(kWhiteAmps), std::end(kWhiteAmps), number) != std::end(kWhiteAmps)
+                      : std::find(std::begin(kOrangeAmps), std::end(kOrangeAmps), number) != std::end(kOrangeAmps))
+                covered.push_back(id);
+        }
+        if (!covered.empty())
+            sorted = std::move(covered);
+    }
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
+}
+
+// `combo` ("lcombo-<n>"), or the amp's 2x12 one if it has both (owner, 2026-12-24) and the file's name doesn't say one speaker
+std::string comboFor(std::string combo, const std::vector<std::string>& ids, std::string_view fileName)
+{
+    const std::string name = lowerAscii(fileName);
+    if (combo.empty() || hasWord(name, "1x10") || hasWord(name, "1x12") || hasWord(name, "1x15"))
+        return combo;
+    const std::string twin = "ltwin" + combo.substr(combo.rfind('-'));
+    return std::find(ids.begin(), ids.end(), twin) != ids.end() ? twin : combo;
 }
 
 } // namespace
@@ -365,7 +428,8 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
 std::string ampLabel(std::string_view id)
 {
     const std::string_view kind = imageKind(id);
-    const char* const letter = kind == "lhead" ? "H" : kind == "lcombo" ? "C" : kind == "lstack" ? "S" : kind == "lfull" ? "F" : nullptr;
+    const char* const letter = kind == "lhead" ? "H" : kind == "lcombo" ? "C" : kind == "lstack" ? "S" : kind == "lfull" ? "F"
+                             : kind == "ltwin" ? "T" : nullptr;
     return letter == nullptr ? std::string() : letter + std::string(id.substr(kind.size() + 1));
 }
 
@@ -387,7 +451,7 @@ bool comboInName(std::string_view name)
 
 std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName)
 {
-    std::string id = comboInName(fileName) ? ampOfKind(ampKey, ids, "lcombo") : std::string();
+    std::string id = comboInName(fileName) ? comboFor(ampOfKind(ampKey, ids, "lcombo"), ids, fileName) : std::string();
     return id.empty() ? ampOfKind(ampKey, ids, "lstack") : id;
 }
 
@@ -412,7 +476,7 @@ std::string pickedAmpImage(const std::map<std::string, std::string>& picks, std:
     if (const std::string other = pick(ampPickKey(ampKey, !stack)); !other.empty())
     {
         const std::string number = other.substr(other.rfind('-'));
-        if (std::string id = (!stack ? "lhead" : comboInName(fileName) ? "lcombo" : "lstack") + number; has(id))
+        if (std::string id = !stack ? "lhead" + number : comboInName(fileName) ? comboFor("lcombo" + number, ids, fileName) : "lstack" + number; has(id))
             return id;
     }
     return pick(fileKey);
@@ -492,9 +556,8 @@ unsigned ampFaceColour(std::string_view pick, std::string_view path, unsigned ow
 
 bool ampKeepsColour(std::string_view id)
 {
-    constexpr std::string_view orange[] = { "27" }; // their numbers: the Ignition
     const std::string_view kind = imageKind(id);
-    return !ampLabel(id).empty() && std::find(std::begin(orange), std::end(orange), id.substr(kind.size() + 1)) != std::end(orange);
+    return !ampLabel(id).empty() && std::find(std::begin(kOrangeAmps), std::end(kOrangeAmps), id.substr(kind.size() + 1)) != std::end(kOrangeAmps);
 }
 
 unsigned ampChannelColour(std::string_view path)
