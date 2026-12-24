@@ -695,30 +695,45 @@ TEST_CASE("the instrument families are named after the family, and Add Block's s
     }
 }
 
-TEST_CASE("woodwinds: Breath is off by default, and a block saved with it at 25% keeps the air it had")
+TEST_CASE("woodwinds, harmonica and accordion: Breath is off by default, and a block saved with it at 25% keeps the air it had")
 {
-    CHECK(kSaxophoneBlockDescriptor.params[kWindParamBreath].def == 0.0f);
-    // the noise between a long note's harmonics
-    for (const int kind : { kTenorSax, kFlute, kClarinet })
+    struct Case {
+        const BlockDescriptor* type;
+        int typeParam, kind, breathParam, vibratoParam, roomParam;
+        double midi; // as it sounds
+    };
+    const auto wind = [](int kind, double midi) {
+        return Case { &kSaxophoneBlockDescriptor, kWindParamType, kind, kWindParamBreath, kWindParamVibrato, kWindParamRoom, midi };
+    };
+    const auto reed = [](int kind, double midi) {
+        return Case { &kHarmonicaBlockDescriptor, kHarpParamType, kind, kHarpParamBreath, kHarpParamVibrato, kHarpParamRoom, midi };
+    };
+    for (const Case& c : { wind(kTenorSax, 64.0), wind(kFlute, 76.0), wind(kClarinet, 64.0), reed(0, 76.0), reed(1, 76.0), reed(2, 64.0) })
     {
-        CAPTURE(kind);
+        CAPTURE(std::string(c.type->params[static_cast<size_t>(c.typeParam)].choices[c.kind]));
+        CHECK(c.type->params[static_cast<size_t>(c.breathParam)].def == 0.0f);
+        // the noise between a long note's harmonics
         const auto air = [&](float breath) {
-            auto block = testing::createWithDefaults(kSaxophoneBlockDescriptor, kRate);
-            block->setParam(kWindParamType, static_cast<float>(kind));
-            block->setParam(kWindParamVibrato, 0.0f);
-            block->setParam(kWindParamRoom, 0.0f);
+            auto block = testing::createWithDefaults(*c.type, kRate);
+            block->setParam(c.typeParam, static_cast<float>(c.kind));
+            block->setParam(c.vibratoParam, 0.0f);
+            block->setParam(c.roomParam, 0.0f);
+            if (c.type == &kHarmonicaBlockDescriptor)
+                block->setParam(kHarpParamHands, 0.0f); // (they flutter on a long note)
             if (breath >= 0.0f)
-                block->setParam(kWindParamBreath, breath);
+                block->setParam(c.breathParam, breath);
             Signal x = played({ pick(64.0, 0.05, 1.8) }, 2.0);
             testing::runBlock(*block, x);
             CHECK(std::isfinite(peakOf(x)));
             CHECK(testing::rms(x[0], ms(600), ms(1600)) > 0.01);
             double sum = 0.0;
             for (int h = 2; h < 10; ++h)
-                sum += toneAt(x[0], midiHz(kind == kFlute ? 76.0 : 64.0) * (h + 0.5), ms(600), ms(1600));
+                sum += toneAt(x[0], midiHz(c.midi) * (h + 0.5), ms(600), ms(1600));
             return sum;
         };
         const double off = air(0.0f), player = air(25.0f);
+        CAPTURE(off);
+        CAPTURE(player);
         CHECK(air(-1.0f) == off);
         CHECK(player > 2.0 * off);
     }
