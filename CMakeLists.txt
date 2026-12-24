@@ -220,6 +220,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/SynthBlocks.cpp
   src/engine/blocks/TalkBoxBlock.cpp
   src/engine/blocks/TextureBlocks.cpp
+  src/engine/blocks/AcousticBlock.cpp
   src/engine/blocks/TimeFxBlocks.cpp
   src/engine/blocks/TremoloBlock.cpp
   src/engine/blocks/VolumeBlocks.cpp

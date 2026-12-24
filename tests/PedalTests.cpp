@@ -232,6 +232,184 @@ TEST_CASE("15-band EQ: narrower 2/3-octave bands from 25 Hz to 16 kHz")
     CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(4.0).epsilon(0.1));
 }
 
+namespace {
+
+// A block's response in dB at each frequency, from an impulse (the block must be linear)
+std::vector<double> responseDb(Block& block, double rate, const std::vector<double>& hz)
+{
+    std::vector<std::vector<float>> x(1, std::vector<float>(static_cast<size_t>(rate)));
+    x[0][0] = 1.0f;
+    testing::runBlock(block, x);
+    std::vector<double> db;
+    for (const double f : hz)
+    {
+        std::complex<double> sum = 0.0, turn = 1.0;
+        const std::complex<double> step = std::polar(1.0, -2.0 * M_PI * f / rate);
+        for (const float v : x[0])
+        {
+            sum += static_cast<double>(v) * turn;
+            turn *= step;
+        }
+        db.push_back(20.0 * std::log10(std::abs(sum)));
+    }
+    return db;
+}
+
+// An analog peak's response in dB (the audio EQ cookbook's prototype)
+double analogPeakDb(double hz, double centre, double gainDb, double q)
+{
+    const double boost = std::pow(10.0, gainDb / 20.0), u = (hz / centre - centre / hz) * q;
+    return 10.0 * std::log10((boost + u * u) / (1.0 / boost + u * u));
+}
+
+} // namespace
+
+TEST_CASE("graphic EQs: the curve goes through the sliders, whatever the ones beside them do")
+{
+    struct Eq {
+        const BlockDescriptor* type;
+        const float* freqs;
+        int bands;
+        float most;
+    };
+    std::mt19937 rng(5);
+    for (const Eq& eq : { Eq { &kGraphicEqBlockDescriptor, kGraphicEqFreqs, kGraphicEqBands, 15.0f },
+                          Eq { &kGraphicEq10BlockDescriptor, kGraphicEq10Freqs, kGraphicEq10Bands, 15.0f },
+                          Eq { &kGraphicEq15BlockDescriptor, kGraphicEq15Freqs, kGraphicEq15Bands, 12.0f } })
+        for (const double rate : { 44100.0, 48000.0, 96000.0 })
+            for (int curve = 0; curve < 5; ++curve)
+            {
+                CAPTURE(eq.type->typeId);
+                CAPTURE(rate);
+                CAPTURE(curve);
+                auto block = testing::createWithDefaults(*eq.type, rate);
+                std::vector<float> sliders;
+                std::vector<double> hz;
+                for (int b = 0; b < eq.bands; ++b)
+                {
+                    float v = 0.0f;
+                    switch (curve)
+                    {
+                    case 0: v = eq.most; break;                                 // all up (it made 24 dB)
+                    case 1: v = b % 2 ? eq.most : -eq.most; break;              // a zigzag
+                    case 2: v = b == 2 || b == 3 ? eq.most : 0.0f; break;       // two neighbours
+                    case 3: v = b == 3 ? -eq.most : eq.most; break;             // a hole
+                    case 4: v = std::uniform_real_distribution<float>(-eq.most, eq.most)(rng); break;
+                    }
+                    sliders.push_back(v);
+                    hz.push_back(eq.freqs[b]);
+                    block->setParam(b, v);
+                }
+                const std::vector<double> db = responseDb(*block, rate, hz);
+                for (int b = 0; b < eq.bands; ++b)
+                {
+                    CAPTURE(hz[b]);
+                    CHECK(std::fabs(db[b] - sliders[b]) < 0.35);
+                }
+            }
+}
+
+TEST_CASE("graphic EQs: no ripple to speak of between sliders at the same height, and bands past Nyquist left out")
+{
+    auto block = make(kGraphicEqBlockDescriptor);
+    for (int b = 0; b < kGraphicEqBands; ++b)
+        block->setParam(b, 10.0f);
+    std::vector<double> hz;
+    for (double f = 100.0; f < 6400.0; f *= 1.05)
+        hz.push_back(f);
+    for (const double db : responseDb(*block, kRate, hz))
+        CHECK(std::fabs(db - 10.0) < 1.2);
+
+    // at 22.05 kHz there's nothing at 16 kHz to turn up
+    auto low = testing::createWithDefaults(kGraphicEq15BlockDescriptor, 22050.0);
+    for (int b = 0; b < kGraphicEq15Bands; ++b)
+        low->setParam(b, 12.0f);
+    for (const double db : responseDb(*low, 22050.0, { 100.0, 1000.0, 6300.0, 10900.0 }))
+    {
+        CHECK(std::isfinite(db));
+        CHECK(db < 13.0);
+    }
+}
+
+TEST_CASE("matched filters keep the analog shape up to the top of the spectrum")
+{
+    for (const double rate : { 44100.0, 48000.0 })
+        for (const double gain : { 15.0, -15.0, 6.0 })
+        {
+            CAPTURE(rate);
+            CAPTURE(gain);
+            auto block = testing::createWithDefaults(kParametricEqBlockDescriptor, rate);
+            block->setParam(kParEqParamMidFreq, 6000.0f);
+            block->setParam(kParEqParamMid, static_cast<float>(gain));
+            const std::vector<double> hz = { 100.0, 1000.0, 3000.0, 6000.0, 9000.0, 12000.0, 15000.0 };
+            const std::vector<double> db = responseDb(*block, rate, hz);
+            for (size_t i = 0; i < hz.size(); ++i)
+            {
+                CAPTURE(hz[i]);
+                CHECK(std::fabs(db[i] - analogPeakDb(hz[i], 6000.0, gain, 1.0)) < 0.4);
+            }
+        }
+    // High Cut: 12 dB an octave, not a brick wall below Nyquist (it was 5 dB too low at 15 kHz)
+    auto block = make(kParametricEqBlockDescriptor);
+    block->setParam(kParEqParamHighCut, 8000.0f);
+    const std::vector<double> hz = { 1000.0, 5000.0, 8000.0, 12000.0, 15000.0 };
+    const std::vector<double> db = responseDb(*block, kRate, hz);
+    for (size_t i = 0; i < hz.size(); ++i)
+    {
+        CAPTURE(hz[i]);
+        CHECK(std::fabs(db[i] + 10.0 * std::log10(1.0 + std::pow(hz[i] / 8000.0, 4.0))) < 0.4);
+    }
+}
+
+TEST_CASE("parametric EQ: the cuts switch on and off at the ends of their ranges without a click")
+{
+    // a low E, and nothing else: whatever is up high in the output is a click
+    for (const int param : { kParEqParamLowCut, kParEqParamHighCut })
+    {
+        CAPTURE(param);
+        auto block = make(kParametricEqBlockDescriptor);
+        const float off = kParametricEqBlockDescriptor.params[param].def, on = param == kParEqParamLowCut ? 25.0f : 15000.0f;
+        auto x = sine(41.2, 0.5f, 96000);
+        double worst = 0.0;
+        float before[2] = {};
+        for (size_t t = 0; t < 96000; t += 480)
+        {
+            block->setParam(param, (t / 9600) % 2 ? on : off);
+            float* io[1] = { x[0].data() + t };
+            block->process(io, 1, 480);
+            for (size_t i = t; i < t + 480; ++i)
+            {
+                if (t > 4800)
+                    worst = std::max<double>(worst, std::fabs(x[0][i] - 2.0f * before[1] + before[0]));
+                before[0] = before[1];
+                before[1] = x[0][i];
+            }
+        }
+        CHECK(worst < 3e-5); // the sine's own is 1.5e-5
+    }
+}
+
+TEST_CASE("the EQs allocate nothing while every control moves")
+{
+    for (const BlockDescriptor* type : { &kGraphicEqBlockDescriptor, &kGraphicEq10BlockDescriptor,
+                                         &kGraphicEq15BlockDescriptor, &kParametricEqBlockDescriptor })
+    {
+        CAPTURE(type->typeId);
+        auto block = make(*type);
+        std::vector<float> l(256, 0.1f), r(256, -0.1f);
+        float* io[2] = { l.data(), r.data() };
+        block->process(io, 2, 256);
+        testing::AllocationGuard guard;
+        for (int k = 0; k < 40; ++k)
+        {
+            for (int p = 0; p < type->numParams; ++p)
+                block->setParam(p, k % 2 ? type->params[p].max : type->params[p].min);
+            block->process(io, 2, 256);
+        }
+        CHECK(guard.count() == 0);
+    }
+}
+
 TEST_CASE("parametric EQ: mid band, cuts off at the ends of their ranges, and cutting")
 {
     auto block = make(kParametricEqBlockDescriptor);

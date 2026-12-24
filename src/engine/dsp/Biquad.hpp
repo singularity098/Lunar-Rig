@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace lunarrig {
@@ -74,6 +75,73 @@ public:
         set(1 - alpha, -2 * cw, 1 + alpha, 1 + alpha, -2 * cw, 1 - alpha);
     }
 
+    // A peak like setPeak()'s that keeps its analog shape near the top of the spectrum. The bilinear transform behind
+    // the cookbook squeezes everything towards Nyquist: at 44.1 kHz a one-octave 8 kHz band at +15 dB is 2.7 dB short
+    // at 16 kHz. Here the poles are the analog ones (impulse invariance) and the zeros are solved so that the
+    // response is the analog one at DC, at the centre and a little below it (after M. Vicanek, "Matched Second Order
+    // Digital Filters", 2016, with that third point in place of his): within 0.2 dB up to 12 kHz. A cut is the boost
+    // turned upside down.
+    void setPeakMatched(double sampleRate, double freq, double gainDb, double q)
+    {
+        const double w = 2.0 * M_PI * freq / sampleRate;
+        // low down the two are the same, and the solving below loses its precision
+        if (w < 0.1)
+            return setPeak(sampleRate, freq, gainDb, q);
+        const double a = std::pow(10.0, std::fabs(gainDb) / 40.0);
+        const Poles p = matchedPoles(w, a * q);
+        const double qq = q * q, aa = a * a;
+        // the numerator's |B|^2 over sin^2(w/2) at a frequency, less what DC gives it
+        auto need = [&](double at, double s) {
+            const double u = at - 1.0 / at;
+            const double h = (aa + u * u * qq) / (1.0 / aa + u * u * qq);
+            return (p.power(s) * h - p.dc * (1.0 - s)) / s;
+        };
+        constexpr double kBelow = 0.55;
+        const double s0 = square(std::sin(0.5 * w)), s1 = square(std::sin(0.5 * w * kBelow));
+        const double r0 = need(1.0, s0), r1 = need(kBelow, s1);
+        const double n2 = (r0 - r1) / (4.0 * (s1 - s0));
+        const double n1 = std::max(0.0, r0 - 4.0 * n2 * (1.0 - s0));
+        const double sum = std::sqrt(p.dc), diff = std::sqrt(n1); // B(1) and B(-1)
+        const double half = 0.5 * (sum + diff);
+        const double b0 = 0.5 * (half + std::sqrt(std::max(0.0, half * half + n2)));
+        const double b1 = 0.5 * (sum - diff), b2 = -n2 / (4.0 * b0);
+        if (gainDb >= 0.0)
+            set(b0, b1, b2, 1.0, p.a1, p.a2);
+        else
+            set(1.0, p.a1, p.a2, b0, b1, b2);
+    }
+
+    // A low-pass like setLowPass()'s without its extra roll-off towards Nyquist (Vicanek's matched low-pass)
+    void setLowPassMatched(double sampleRate, double freq, double q = M_SQRT1_2)
+    {
+        const double w = 2.0 * M_PI * freq / sampleRate;
+        if (w < 0.1)
+            return setLowPass(sampleRate, freq, q);
+        const Poles p = matchedPoles(w, q);
+        const double s = square(std::sin(0.5 * w));
+        const double n1 = std::max(0.0, (p.power(s) * q * q - p.dc * (1.0 - s)) / s);
+        const double sum = std::sqrt(p.dc), b0 = 0.5 * (sum + std::sqrt(n1));
+        set(b0, sum - b0, 0.0, 1.0, p.a1, p.a2);
+    }
+
+    // What a filter has heard and said, kept outside it: one design can then serve several channels
+    struct History {
+        double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    };
+
+    // Direct form I, for filters whose controls sweep. process() below keeps partial sums made with the coefficients
+    // of the moment, so each new set of them steps the output (a high cut swept over a held note ticked every 32
+    // samples); these are plain samples, which mean the same to any set.
+    float process(float x, History& h) const
+    {
+        const double y = fB0 * x + fB1 * h.x1 + fB2 * h.x2 - fA1 * h.y1 - fA2 * h.y2;
+        h.x2 = h.x1;
+        h.x1 = x;
+        h.y2 = h.y1;
+        h.y1 = y;
+        return static_cast<float>(y);
+    }
+
     float process(float x)
     {
         const double y = fB0 * x + fZ1;
@@ -94,6 +162,21 @@ public:
     }
 
 private:
+    static double square(double x) { return x * x; }
+
+    // An analog resonance's poles in z, and the denominator's power |A|^2 against s = sin^2(w/2)
+    struct Poles {
+        double a1, a2, dc, nyquist;
+        double power(double s) const { return dc * (1.0 - s) + nyquist * s - 16.0 * a2 * s * (1.0 - s); }
+    };
+    static Poles matchedPoles(double w, double q)
+    {
+        const double d = 0.5 / q, decay = std::exp(-d * w);
+        const double turn = d <= 1.0 ? std::cos(std::sqrt(1.0 - d * d) * w) : std::cosh(std::sqrt(d * d - 1.0) * w);
+        const double a1 = -2.0 * decay * turn, a2 = decay * decay;
+        return { a1, a2, square(1.0 + a1 + a2), square(1.0 - a1 + a2) };
+    }
+
     void set(double b0, double b1, double b2, double a0, double a1, double a2)
     {
         fB0 = b0 / a0;
