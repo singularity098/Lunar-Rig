@@ -500,32 +500,29 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Hum Eliminator
     { "humeliminator", "Amount",
-      "How much of the hum it has learned is taken away, and of the steady whines it has found (a power supply's or "
-      "a light's, which aren't the mains' own). 100% removes all of it; lower it only if you want some of it back. "
-      "Your guitar's sound isn't touched at any setting: only the hum and whines are subtracted." },
-    { "humeliminator", "Adapt",
-      "How fast the learned hum follows changes, while you're not playing. Short (0.2 s) catches up quickly when you "
-      "turn or move and the hum changes; long (1-2 s) takes away more of a steady hum. 0.5 s suits most rooms." },
+      "How much of the hum is taken away, and of the steady whines it has found (a power supply's or a computer's, "
+      "which aren't the mains' own). 100% removes all of it; lower it only if you want some of it back. Your "
+      "guitar's sound isn't touched at any setting: the hum and whines are subtracted, not filtered out." },
     { "humeliminator", "Mains",
       "Your mains power's frequency: 60 Hz in North America and parts of South America and Asia, 50 Hz in Europe, "
       "Africa, Australia and most of Asia. The hum comes from it, so it has to match." },
-    { "humeliminator", "Bursts",
-      "Turns down the crackly bursts of noise a single coil picks up from dimmers and power supplies, which come at "
-      "the same points of every mains cycle and can't be subtracted like the hum. Only the highs, only at those "
-      "moments, and only as far as your playing leaves them audible: between notes and as notes fade. Under a note "
-      "it does nothing. 100% brings them down to the hiss around them; 0% leaves them." },
+    { "humeliminator", "Hiss",
+      "Turns down the hiss and crackle a single coil picks up along with the hum, which can't be subtracted. It has "
+      "learned how loud that is whichever way the guitar points, and turns down the highs only while there's nothing "
+      "but that in them: between notes and as notes fade. As soon as your playing stands out over it, the highs come "
+      "through untouched. 100% takes away the most; 0% leaves it all." },
     { "humeliminator", "Learning",
-      "Auto keeps learning the hum whenever you stop playing, so it follows you when you move or turn, and learns it "
-      "afresh each time you switch the pedal on. Hold keeps what it has learned and stops learning: nothing you do "
-      "between notes, nor switching it off and on, can change it. Use Hold once it has learned your rig in a quiet "
-      "moment (the Learned meter at 100%), or press Learn to learn it again first. "
-      "Either way, what it learned is saved with your project, so it knows the hum the moment you open it again. "
+      "Auto learns the hum afresh each time you switch the pedal on, and goes on learning whenever you're not "
+      "playing. Hold keeps what it has learned: nothing you do between notes, nor switching it off and on, can "
+      "change it. Either way it follows the hum as you move and turn, since it knows what the hum is like in every "
+      "direction. What it learned is saved with your project, so it knows the hum the moment you open it again. "
       "Loading a profile (Profile…) sets Hold, so the profile stays exactly as it was saved." },
     { "humeliminator", "Learn",
-      "Forgets the hum and learns it afresh: press it, then don't play for a few seconds while the Learned meter fills "
-      "to 100%. In Hold it then keeps that. Press it again after moving to another spot, another guitar or another "
-      "room, or if it ever learned something it shouldn't have. To retrain a saved profile, press Learn, wait for the "
-      "meter, and Save it again under its name (Profile…)." },
+      "Forgets the hum and learns it afresh. Press it, mute the strings, and turn the guitar every way, slowly, like "
+      "calibrating a phone's compass, until the Learned meter is at 100%: about ten seconds. The hum changes with "
+      "the way the pickup points, and this shows it all of it. Do it again in another room, or after moving a power "
+      "supply or a computer near you. To retrain a saved profile, press Learn, wait for the meter, and Save it again "
+      "under its name (Profile…)." },
 
     // Volume
     { "volume", "Volume",
@@ -685,11 +682,11 @@ constexpr BlockHelp kBlockHelp[] = {
       "How sharp the single coil's treble peak is. Up gives a glassier, more pronounced chime; down a smoother, "
       "flatter top end." },
     { "singlecoil", "Body",
-      "Boosts or cuts the low mids around 250 Hz. Cut a little for the thinner, scooped feel of a single coil; boost "
-      "if it gets too thin." },
+      "Boosts or cuts the low mids around 250 Hz. A single coil's scooped mids are already in the sound at 0; boost "
+      "a little if it gets too thin for you, cut for more scoop." },
     { "singlecoil", "Output",
-      "Volume after the pedal. Single coils are about 6-8 dB quieter than humbuckers, and the default -6 dB keeps "
-      "that, so an amp after it breaks up less, as it would. Set it near 0 dB to keep your level." },
+      "Volume after the pedal. Single coils are quieter than humbuckers, most of all in the mids, and the default "
+      "-6 dB keeps that, so an amp after it breaks up less, as it would. Set it near 0 dB to keep your level." },
 
     // Chorus
     { "chorus", "Rate",
@@ -2539,13 +2536,13 @@ constexpr TypeHelp kTypeHelp[] = {
       "Threshold until the noise between notes disappears, but not so far that quiet notes get cut." },
     { "humeliminator",
       "Takes away the 60 Hz (or 50 Hz) hum and buzz that single-coil pickups pick up, which high gain makes so loud, "
-      "without filtering your guitar: it learns the hum's exact waveform whenever you stop playing, follows its timing, "
-      "and subtracts it, so your tone stays exactly as it was. It also finds steady whines from power supplies and "
-      "lights and subtracts those, and turns down the crackly bursts that dimmers add between notes. Put it first in "
-      "the chain, before any drive or amp. Give it a few seconds of not playing to learn the hum when you start (the "
-      "Learned meter fills up); what it learned is saved with the project. Learn makes it learn again, and Hold keeps "
-      "it from changing. Profile… saves what it learned under a name, like the guitar and pickup it's for (\"Boden 7 "
-      "Neck\"), to load into any Hum Eliminator later: then it knows that pickup's hum at once." },
+      "without filtering your guitar: it learns what the hum is like in every direction the guitar can point, then "
+      "works out how much of each it hears from moment to moment, and subtracts it, under your playing too. It also "
+      "finds steady whines from power supplies and computers and subtracts those, and turns down the hiss left "
+      "between notes. When it's switched on, mute the strings and turn the guitar every way for about ten seconds, "
+      "like calibrating a phone's compass, until the Learned meter is full. Learn makes it learn again, and Hold "
+      "keeps it from changing. Profile… saves what it learned under a name, like your guitar's (\"Boden 7\"), to load "
+      "later: then it knows the hum at once, on every pickup." },
     { "volume",
       "A volume pedal. Map Volume to an expression pedal with MIDI learn (right-click the knob) to fade in, swell or "
       "turn down. Before drive blocks it changes how hard they're hit; after them it only changes the level. Audio "
@@ -2572,9 +2569,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "cuts. Use it after the cab to fix problems, like cutting a boomy low end, taming harsh highs or boosting "
       "the mids so a solo cuts through." },
     { "singlecoil",
-      "Makes a humbucker sound like a single coil pickup: brighter, glassier and quieter, with the humbucker's "
-      "treble peak swapped for a single coil's higher one. Put it first in the chain, before any drive or amp, "
-      "where your guitar's own sound comes in. Bridge and Neck match those pickups." },
+      "Makes a humbucker sound like a single coil pickup, without a single coil's hum: brighter and glassier, with "
+      "the humbucker's treble peak swapped for a single coil's higher one, its thick mids scooped and its lows kept. "
+      "Loveliest on clean and slightly driven sounds. Put it first in the chain, before any drive or amp, where your "
+      "guitar's own sound comes in. Bridge and Neck match those pickups." },
     { "chorus",
       "Chorus thickens your sound by adding slightly detuned, moving copies of it, for shimmering cleans and lush "
       "80s tones. Classic is the familiar pedal, Dimension is a subtle, wide studio thickener, Tri is three voices "

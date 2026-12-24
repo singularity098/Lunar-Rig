@@ -78,7 +78,7 @@ public:
             const float gain = fOutput.next();
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                float x = fSwap[ch].process(io[ch][i]);
+                float x = fLows[ch].process(fSwap[ch].process(io[ch][i]));
                 if (fBodyOn)
                     x = fBodyFilter[ch].process(x);
                 io[ch][i] = x * gain;
@@ -91,12 +91,16 @@ public:
         for (int ch = 0; ch < 2; ++ch)
         {
             fSwap[ch].reset();
+            fLows[ch].reset();
             fBodyFilter[ch].reset();
         }
     }
 
 private:
-    std::array<Smoother*, 5> controls() { return { &fHumFreq, &fHumQ, &fSingleFreq, &fSingleQ, &fBody }; }
+    std::array<Smoother*, 9> controls()
+    {
+        return { &fHumFreq, &fHumQ, &fSingleFreq, &fSingleQ, &fMids, &fLow, &fLowFreq, &fLowQ, &fBody };
+    }
 
     void snapAll()
     {
@@ -106,7 +110,7 @@ private:
     }
 
     // The resonances as log2 values, so a sweep moves evenly in octaves. Amount slides the single coil's from the
-    // humbucker's (where the filter is flat) to its own.
+    // humbucker's (where the filter is flat) to its own, and the levels from nothing.
     void retarget()
     {
         const PickupPair& pair = kPickupPairs[fPickup];
@@ -117,6 +121,10 @@ private:
         fHumQ.setTarget(humQ);
         fSingleFreq.setTarget(humF + (singleF - humF) * fAmount);
         fSingleQ.setTarget(humQ + (singleQ - humQ) * fAmount);
+        fMids.setTarget(pair.mids * fAmount);
+        fLow.setTarget(pair.lows * fAmount);
+        fLowFreq.setTarget(std::log2(pair.lowFreq));
+        fLowQ.setTarget(std::log2(pair.lowQ));
     }
 
     void updateFilters()
@@ -135,6 +143,14 @@ private:
         for (Biquad& f : fSwap)
             f.setAnalog(c, 1.0 / (wh * wh), 1.0 / (wh * qh), 1.0, 1.0 / (ws * ws), 1.0 / (ws * qs), 1.0);
 
+        // a low shelf over the mids' level: g A (s² + s sqrt(A)/Q + A) / (A s² + s sqrt(A)/Q + 1), s against its middle
+        const double wl = warp(fLowFreq.value());
+        const double a = std::pow(10.0, static_cast<double>(fLow.value()) / 40.0);
+        const double g = std::pow(10.0, static_cast<double>(fMids.value()) / 20.0);
+        const double damp = std::sqrt(a) / (std::exp2(static_cast<double>(fLowQ.value())) * wl);
+        for (Biquad& f : fLows)
+            f.setAnalog(c, g * a / (wl * wl), g * a * damp, g * a * a, a / (wl * wl), damp, 1.0);
+
         fBodyOn = std::fabs(fBody.value()) > 0.01f;
         for (Biquad& f : fBodyFilter)
             f.setPeak(fSampleRate, kBodyFreq, fBody.value(), kBodyQ);
@@ -143,8 +159,8 @@ private:
     double fSampleRate = 48000.0;
     int fPickup = 0;
     float fAmount = 1.0f, fBite = 0.0f, fGlass = 0.0f;
-    Smoother fHumFreq, fHumQ, fSingleFreq, fSingleQ, fBody, fOutput;
-    Biquad fSwap[2], fBodyFilter[2];
+    Smoother fHumFreq, fHumQ, fSingleFreq, fSingleQ, fMids, fLow, fLowFreq, fLowQ, fBody, fOutput;
+    Biquad fSwap[2], fLows[2], fBodyFilter[2];
     bool fBodyOn = false;
     uint32_t fCounter = 0;
     bool fSnap = true;
