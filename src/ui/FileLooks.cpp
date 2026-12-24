@@ -193,7 +193,7 @@ std::vector<std::string> nameParts(std::string_view path, int folders, bool keep
 // makers' lines. A * stands for more letters and digits ("jcm*" in "jcm800"); a space also for a hyphen or nothing
 // ("ac 30": "AC30", "ac-30"), and before the end of a name with a *, too ("JCM 800").
 constexpr const char* kAmpModels[] = {
-    "honeycomb 3844", // a built-in one (resources/nam/), always on one amp: kNamedAmps
+    "magnetar 3844", // a built-in one (resources/nam/), always on one amp: kNamedAmps
     "5150 iii", "5153", "5150 ii", "5150", "6505*", "6534", "invective", "jsx",
     "dual rec*", "triple rec*", "rectifier", "recto", "mark iv", "mark v", "mark iic*", "mark 2c*", "mark iii", "triple crown",
     "badlander", "road king", "powerball", "savage", "invader", "fireball", "vh 4", "herbert", "hagen", "d moll",
@@ -336,15 +336,12 @@ std::string ampKeyOf(std::string_view path, std::string_view hash)
 
 namespace {
 
-// Amp keys (ampKeyOf()) that always show one amp, by the image's number; the first there is. The built-in models: a Honeycomb
-// lit in the channel's colour, made for them (owner, 2026-12-23), or the Regolith, theirs before it, while there's none
+// Amp keys (ampKeyOf()) that always show one amp, by the image's number: the built-in models, the Magnetar (owner, 2026-12-23)
 struct NamedAmp {
     std::string_view key;
     std::string_view number;
 };
-constexpr NamedAmp kNamedAmps[] = { { "honeycomb3844", "35" }, { "honeycomb3844", "13" } };
-// Amps no other file shows unless the user picks them
-constexpr std::string_view kReservedAmps[] = { "35" };
+constexpr NamedAmp kNamedAmps[] = { { "magnetar3844", "29" } };
 
 // The amp of a key among one kind of image: the same number for every kind, as long as they have as many
 std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids, std::string_view kind)
@@ -359,11 +356,6 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
             if (const std::string id = std::string(kind) + "-" + std::string(amp.number);
                 std::find(sorted.begin(), sorted.end(), id) != sorted.end())
                 return id;
-    std::erase_if(sorted, [](const std::string& id) {
-        return std::find(std::begin(kReservedAmps), std::end(kReservedAmps), id.substr(id.rfind('-') + 1)) != std::end(kReservedAmps);
-    });
-    if (sorted.empty())
-        return {};
     Dice dice(key);
     return sorted[static_cast<size_t>(dice.below(static_cast<int>(sorted.size())))];
 }
@@ -373,7 +365,7 @@ std::string ampOfKind(std::string_view key, const std::vector<std::string>& ids,
 std::string ampLabel(std::string_view id)
 {
     const std::string_view kind = imageKind(id);
-    const char* const letter = kind == "lhead" ? "H" : kind == "lcombo" ? "C" : kind == "lstack" ? "S" : nullptr;
+    const char* const letter = kind == "lhead" ? "H" : kind == "lcombo" ? "C" : kind == "lstack" ? "S" : kind == "lfull" ? "F" : nullptr;
     return letter == nullptr ? std::string() : letter + std::string(id.substr(kind.size() + 1));
 }
 
@@ -441,9 +433,13 @@ void pickAmpImage(std::map<std::string, std::string>& picks, std::string_view am
         picks[ampPickKey(ampKey, stack)] = id;
 }
 
-unsigned ampChannelColour(std::string_view path)
+namespace {
+
+constexpr unsigned kChannelGreen = 0x30e060, kChannelAmber = 0xff9c1c, kChannelRed = 0xff2418;
+
+// The file's name and its folder's, in lowercase words ("KrakenRed": two)
+std::vector<std::string> channelParts(std::string_view path)
 {
-    constexpr unsigned green = 0x30e060, amber = 0xff9c1c, red = 0xff2418;
     std::vector<std::string> parts = nameParts(path, 1, true);
     for (std::string& part : parts)
     {
@@ -453,16 +449,23 @@ unsigned ampChannelColour(std::string_view path)
                 part.insert(i, 1, ' ');
         part = lowerAscii(part);
     }
-    // the colour it names, in the file's name first
-    for (const std::string& part : parts)
+    return parts;
+}
+
+} // namespace
+
+std::optional<unsigned> ampNamedColour(std::string_view path)
+{
+    // in the file's name first
+    for (const std::string& part : channelParts(path))
     {
         const auto has = [&part](std::string_view word) { return hasWord(part, word); };
         if (has("green"))
-            return green;
+            return kChannelGreen;
         if (has("red"))
-            return red;
+            return kChannelRed;
         if (has("amber") || has("orange channel") || has("orange ch")) // "Orange" alone is a maker
-            return amber;
+            return kChannelAmber;
         if (has("blue") && !has("alnico") && !has("celestion")) // the speaker
             return 0x3a86ff;
         if (has("yellow"))
@@ -474,21 +477,45 @@ unsigned ampChannelColour(std::string_view path)
         if (has("white"))
             return 0xf2f5ff;
     }
+    return std::nullopt;
+}
+
+unsigned ampFaceColour(std::string_view pick, std::string_view path, unsigned own)
+{
+    if (pick == kAmpColourOwn)
+        return own;
+    for (const AmpColour& colour : kAmpColours)
+        if (pick == colour.name)
+            return colour.rgb;
+    return ampNamedColour(path).value_or(own);
+}
+
+bool ampKeepsColour(std::string_view id)
+{
+    constexpr std::string_view orange[] = { "27" }; // their numbers: the Ignition
+    const std::string_view kind = imageKind(id);
+    return !ampLabel(id).empty() && std::find(std::begin(orange), std::end(orange), id.substr(kind.size() + 1)) != std::end(orange);
+}
+
+unsigned ampChannelColour(std::string_view path)
+{
+    if (const std::optional<unsigned> named = ampNamedColour(path))
+        return *named;
     // else what it says of the sound: a heavy amp's clean channel is a clean one
-    for (const std::string& part : parts)
+    for (const std::string& part : channelParts(path))
     {
         const auto any = [&part](std::initializer_list<std::string_view> words) {
             return std::any_of(words.begin(), words.end(), [&part](std::string_view word) { return hasWord(part, word); });
         };
         if (any({ "clean", "cln", "jazz", "glassy", "chime", "sparkle", "pristine" }))
-            return green;
+            return kChannelGreen;
         if (any({ "lead", "high gain", "highgain", "hi gain", "higain", "hg", "heavy", "djent", "metal", "shred", "thrash",
                   "death", "doom", "sludge", "brutal", "chug", "solo", "distortion", "dist" }))
-            return red;
+            return kChannelRed;
         if (any({ "crunch", "crnch", "rhythm", "edge", "breakup", "break up", "drive", "overdrive", "od", "dirty" }))
-            return amber;
+            return kChannelAmber;
     }
-    return green;
+    return kChannelGreen;
 }
 
 } // namespace lunarrig

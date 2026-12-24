@@ -420,6 +420,7 @@ dpf_add_plugin(lunar-rig
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
     src/ui/LedFlare.cpp
+    src/ui/AmpLight.cpp
     src/ui/TextEdit.cpp
     src/ui/Tone3000Logos.cpp
     src/ui/Tone3000Platform.cpp
@@ -483,6 +484,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/ParamHelpTests.cpp
     tests/PedalFaceTests.cpp
     tests/LedFlareTests.cpp
+    tests/AmpLightTests.cpp
     tests/PhaseCheckTests.cpp
     tests/PedalTests.cpp
     tests/PolyTrackingTests.cpp
@@ -519,6 +521,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     src/ui/ParamHelp.cpp
     src/ui/PedalFaces.cpp
     src/ui/LedFlare.cpp
+    src/ui/AmpLight.cpp
     src/ui/RasterImage.cpp
     src/ui/TextEdit.cpp
     src/ui/WebpImage.cpp)

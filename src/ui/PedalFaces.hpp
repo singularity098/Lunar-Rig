@@ -75,7 +75,7 @@ const PedalFace* genericPedalFace(const char* id);
 const std::vector<PedalFace>& renderedPedalFaces();
 
 // The amps' faces (resources/amps/, tools/blender/gear_space.py; owner, 2026-12-23), by image id ("lhead-<n>",
-// "lcombo-<n>", "lstack-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
+// "lcombo-<n>", "lstack-<n>", "lfull-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
 // switch, which turns the block on or off. No LEDs: what lights is the render's (AmpSprites). nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
 const std::vector<PedalFace>& renderedAmpFaces();
@@ -87,7 +87,8 @@ const std::vector<PedalFace>& renderedAmpFaces();
 // - "<id>-glow", the light its LED gives, in white, added over (onX, onY, onW, onH) (fractions of the image) while the
 //   block is on, tinted: a pedal's in `led`, an amp's in the colour of the channel its file names (ampChannelColour());
 // - "<id>-lights", what else lights with it, added over the whole image: a pedal's (its glyph and its pointers' glow; a
-//   treadle without knobs has none) in white, tinted with `led`, an amp's in its own colours.
+//   treadle without knobs has none) in white, tinted with `led`, an amp's in its own colour, `accent`, which the UI can
+//   change (AmpLight.hpp).
 // A pedal also has where the UI prints the block's name (nameX, nameY, nameW, nameH, fractions of the image; nameH is
 // the text's height) and the colour it, and its knobs' names, are printed in (0xRRGGBB); an amp's names are on it, and
 // its nameH is 0.
@@ -99,15 +100,11 @@ struct AmpSprites {
     unsigned ink = 0;
     unsigned led = 0; // the LED's colour (0xRRGGBB); an amp's, for a file that names no channel
     // Dots round each knob, lit up to its value (owner, 2026-12-22: every knob's) in the LED's colour, an amp's in
-    // `accent`: the radius they sit at round the first knob (others by their radius to its), a fraction of the image's
+    // its light's (`accent`): the radius they sit at round the first knob (others by their radius to its), a fraction of the image's
     // width; 0 for none.
     float dots = 0.0f;
-    unsigned accent = 0; // an amp: the colour it lights in; 0 on a pedal. kChannelLit: all of it in its channel LED's
+    unsigned accent = 0; // an amp: the colour it lights in; 0 on a pedal.
 };
-
-// An `accent`: an amp whose whole face glows in the channel's colour, not just its LED (owner, 2026-12-23: the built-in models'
-// Honeycomb, "red highlight color for red channel and green for green"); its "-lights" are white
-inline constexpr unsigned kChannelLit = 0xffffff;
 
 // A rendered head's (or combo's, half stack's, pedal's) sprites, or nullptr for an image without them
 const AmpSprites* ampSprites(const char* id);

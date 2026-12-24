@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,7 +52,8 @@ CabLook cabLook(std::string_view key);
 
 // The built-in images (BlockImages.hpp): the pedals rendered by tools/blender/decal_pedals.py ("apedal-<n>", each block
 // type's; "pedal-<n>", the generic ones), and the amps and cabinets by gear_space.py (owner, 2026-12-23): amps, each
-// as a head ("lhead-<n>"), a combo ("lcombo-<n>") and on a cabinet ("lstack-<n>"), the same amp under the same number,
+// as a head ("lhead-<n>"), a combo ("lcombo-<n>") and on a cabinet ("lstack-<n>"), a few on two ("lfull-<n>"), the same amp under
+// the same number,
 // and cabinets ("l<size>-<n>").
 
 // The cabinets' sizes, in the picker's order: bass cabs, then guitar cabs
@@ -88,7 +90,7 @@ std::string ampKeyOf(std::string_view path, std::string_view hash);
 // its cab a half stack, or a combo when `fileName` says it's one (comboInName()): always the same amp (number) for the
 // same key. An empty key gets the first. "" if `ids` has none.
 // An amp image's ID as the UI shows it, so amps can be told apart in words (owner, 2026-12-23): "H3" for "lhead-3", a head,
-// "C3" its combo, "S3" its half stack; empty for anything else. A number is never used for another amp
+// "C3" its combo, "S3" its half stack, "F3" its full stack; empty for anything else. A number is never used for another amp
 std::string ampLabel(std::string_view id);
 std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids);
 std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName = {});
@@ -111,5 +113,25 @@ bool comboInName(std::string_view name);
 // folder names ("green", "red", "amber", "blue"...); else by what the name says of the sound: green for a clean one,
 // amber for crunch, red for a lead; else green.
 unsigned ampChannelColour(std::string_view path);
+// Only the colour it names, if it names one
+std::optional<unsigned> ampNamedColour(std::string_view path);
+
+// The colours the user can light an amp's face in (owner, 2026-12-24), beside its own; Settings::ampColours keeps their names
+struct AmpColour {
+    const char* name;
+    unsigned rgb;
+};
+constexpr std::array<AmpColour, 11> kAmpColours { {
+    { "red", 0xff2a1e }, { "orange", 0xff6a22 }, { "amber", 0xffa028 }, { "yellow", 0xffdc3c }, { "green", 0x30e060 }, { "teal", 0x2fe0b4 },
+    { "cyan", 0x35c8ff }, { "blue", 0x3f6cff }, { "purple", 0x9a4dff }, { "pink", 0xff5ab0 }, { "white", 0xf2f5ff },
+} };
+constexpr const char* kAmpColourOwn = "original"; // always the amp's own
+
+// The colour an amp's face lights in: the user's `pick` (one of the above; "" or an unknown name: automatic), else the colour
+// its file's path names (a "Red" one's face is red; owner, 2026-12-24), else its `own`
+unsigned ampFaceColour(std::string_view pick, std::string_view path, unsigned own);
+// Whether an amp image (its id) always lights in its own colour: the orange amps, with which others clash (owner, 2026-12-24:
+// "they look hideous that way")
+bool ampKeepsColour(std::string_view id);
 
 } // namespace lunarrig

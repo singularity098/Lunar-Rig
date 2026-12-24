@@ -46,6 +46,7 @@ std::string Settings::toJson() const
         { "cabImages", cabImages },
         { "pedalImages", pedalImages },
         { "ampImages", ampImages },
+        { "ampColours", ampColours },
         { "blockDefaults", blockDefaults },
         { "programPresets", programPresetsJson(programPresets) },
     };
@@ -110,6 +111,7 @@ Settings Settings::fromJson(std::string_view text)
         get("cabImages", settings.cabImages);
         get("pedalImages", settings.pedalImages);
         get("ampImages", settings.ampImages);
+        get("ampColours", settings.ampColours);
         if (const auto programs = root.find("programPresets"); programs != root.end() && programs->is_array())
         {
             for (const json& item : *programs)

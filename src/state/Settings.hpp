@@ -55,6 +55,8 @@ struct Settings {
     // block type shows in the Real look (owner, 2026-12-09: alternates to pick from)
     std::map<std::string, std::string> pedalImages;
     std::map<std::string, std::string> ampImages;   // the amp a NAM file is of -> the image picked for it (pickAmpImage())
+    // ... -> the colour picked for its face's light (owner, 2026-12-24): kAmpColours or kAmpColourOwn (ampFaceColour()); none: automatic
+    std::map<std::string, std::string> ampColours;
     // The user's own defaults for new blocks (the block panel's Set as Default; owner, 2026-10-31): block typeId ->
     // control name -> value, in the control's units. Controls not listed keep the type's default.
     std::map<std::string, std::map<std::string, float>> blockDefaults;
