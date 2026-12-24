@@ -18,7 +18,8 @@ namespace lunarrig {
 
 // The update check: at most once a day, the UI reads build.json from the chosen channel's GitHub release and shows a
 // banner when it describes a newer build than this one. Nothing is downloaded or installed; the banner opens the
-// release page. Off in Settings (and off to start with in a local build).
+// release page. Off in Settings (and off to start with in a local build). Settings' Check Now checks at once, however
+// lately it was done and with the daily check off too (owner, 2026-12-24: several builds a day).
 
 // This build: the project version in CMakeLists.txt, the CI run number (0 for a local build) and "release", "dev" or
 // "local"
@@ -99,11 +100,14 @@ public:
     UpdateChecker(const UpdateChecker&) = delete;
     UpdateChecker& operator=(const UpdateChecker&) = delete;
 
-    // Starts a check of the channel if its cache says one is due and none is running; true if it started
-    bool start(int64_t now, Channel channel);
+    // Starts a check of the channel if its cache says one is due (or whatever it says: `asked`, the user's own) and none
+    // is running; true if it started
+    bool start(int64_t now, Channel channel, bool asked = false);
     // True once after a check finished (whether it found anything or not): time to reload the cache
     bool poll() { return fFinished.exchange(false); }
     bool busy() const { return fBusy.load(); }
+    // Whether the last finished check got the channel's build (not without a connection, or a build published there)
+    bool succeeded() const { return fSucceeded.load(); }
     // Stops a running check, if any, and waits for its thread
     void stop();
 
@@ -113,6 +117,7 @@ private:
     std::thread fThread;
     std::atomic<bool> fBusy { false };
     std::atomic<bool> fFinished { false };
+    std::atomic<bool> fSucceeded { false };
 };
 
 } // namespace lunarrig

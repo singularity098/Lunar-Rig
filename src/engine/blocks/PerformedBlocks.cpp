@@ -39,6 +39,8 @@ protected:
     static constexpr int kMaxPlayers = 5;
     static constexpr int kBlock = PerformedTone::kBlock;
     static constexpr float kFall = 9.0f; // dB a second
+    static constexpr float kCut = 0.014f; // s: the bow turns, the tongue stops the air
+    static constexpr float kMostBreath = 0.04f; // a start's breath against its note: 14 dB under it (power)
 
     // The note at a control update
     struct Moment {
@@ -46,6 +48,18 @@ protected:
         float loudness = 0.0f;  // 0..1: how hard the note is played now
         float envelope = 0.0f;  // 0..1: its start and end
         float since = 0.0f;     // s since its pick
+        float speaking = 0.0f;  // s since the note before it was cut short and it could start (under 0: not yet)
+        bool again = false;     // picked while another sounded
+
+        // The burst of air a note starts with, 0..1, gone after some `seconds`. Never over the note before: that one is
+        // still at its full level when the pick comes, and the burst on it was a harsh crack.
+        float burst(float seconds) const
+        {
+            if (speaking < 0.0f)
+                return 0.0f;
+            // (a note out of silence brings its own rise)
+            return std::exp(-speaking / seconds) * (again ? 1.0f - std::exp(-speaking / 0.0025f) : 1.0f);
+        }
     };
 
     // The pedal's say in how a player plays the moment
@@ -68,6 +82,7 @@ protected:
         fStroke = fWasOn = fSounding = false;
         fEnvelope = 0.0f;
         fDip = 0.0f;
+        fAgain = false;
         fSince = fGap = 10.0f; // since the last pick, and between it and the one before
         fLevel = fPlayed = -60.0f;
         fWaiting.fill(-1);
@@ -157,7 +172,8 @@ private:
             }
             if (fSince > 0.045f)
                 fGap = fSince;
-            fDip = fresh ? 0.0f : 0.014f; // the bow turns, the tongue stops the air
+            fAgain = !fresh;
+            fDip = fresh ? 0.0f : kCut;
             fSince = 0.0f;
             fLevel = std::max(level, fresh ? -60.0f : fLevel - 6.0f);
             for (int p = 0; p < fPlaying; ++p)
@@ -194,6 +210,8 @@ private:
         now.loudness = std::clamp(1.0f + fPlayed / 32.0f, 0.0f, 1.0f);
         now.envelope = fEnvelope;
         now.since = fSince;
+        now.again = fAgain;
+        now.speaking = fAgain ? fSince - kCut : fSince;
         // held far longer than the string holds it, but a volume pedal turned down still turns it down
         const float gate = std::clamp((fLevel + 52.0f) / 14.0f, 0.0f, 1.0f);
         const float gain = loudness(note) * fEnvelope * gate * std::exp2((now.loudness - 1.0f) * fRange / 6.02f);
@@ -220,7 +238,7 @@ private:
     std::array<float, kMaxPlayers> fPlayerLeft { 1, 1, 1, 1, 1 }, fPlayerRight { 1, 1, 1, 1, 1 };
     std::array<int, kMaxPlayers> fWaiting {};
     int fCount = 0;
-    bool fStroke = false, fWasOn = false, fSounding = false;
+    bool fStroke = false, fWasOn = false, fSounding = false, fAgain = false;
     double fTarget = 220.0, fPitch = 7.78; // Hz; log2 of Hz
     float fGlide = 8.0f, fEnvelope = 0.0f, fDip = 0.0f, fSince = 10.0f, fGap = 10.0f, fLevel = -60.0f, fPlayed = -60.0f;
     Fdn fRoom;
@@ -349,7 +367,9 @@ protected:
         controls.dynamic = std::clamp(now.loudness * (0.35f + 0.65f * opening) + 0.9f * (fBright - 0.6f) + 0.10f * swell - 0.35f * flutter,
                                       0.0f, 1.15f);
         controls.gain *= std::exp2(0.25f * swell - 1.1f * flutter);
-        controls.noise = 1.0f + 5.0f * std::exp(-now.since / 0.012f) + 2.0f * growl; // the tongue
+        controls.noise = 1.0f + 2.0f * growl;
+        controls.burst = 1.0f + 5.0f * now.burst(0.012f); // the tongue
+        controls.mostNoise = kMostBreath;
     }
 
 private:
@@ -591,7 +611,9 @@ protected:
         const float opening = 1.0f - fWind->opening + fWind->opening * now.envelope * now.envelope;
         controls.dynamic = std::clamp(now.loudness * opening + 0.9f * (fBright - 0.5f) + 0.1f * wave + 0.25f * growl, 0.0f, 1.15f);
         // the tongue lets the air go
-        controls.noise = fBreath * (1.0f + fWind->chiff * std::exp(-now.since / 0.013f)) + 1.5f * growl;
+        controls.noise = fBreath + 1.5f * growl;
+        controls.burst = 1.0f + fWind->chiff * now.burst(0.013f);
+        controls.mostNoise = kMostBreath;
     }
 
 private:
@@ -789,7 +811,9 @@ protected:
         controls.vibrato = kReeds[fType].vibrato * depth;
         const float opening = 0.6f + 0.4f * now.envelope * now.envelope;
         controls.dynamic = std::clamp(now.loudness * opening + 0.4f * (fBright - 0.5f), 0.0f, 1.1f);
-        controls.noise = fBreath * (1.0f + 3.0f * std::exp(-now.since / 0.015f));
+        controls.noise = fBreath;
+        controls.burst = 1.0f + 3.0f * now.burst(0.015f);
+        controls.mostNoise = kMostBreath;
     }
 
 private:

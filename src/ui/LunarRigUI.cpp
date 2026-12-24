@@ -280,6 +280,7 @@ enum class Hit {
     SettingsParallel,
     SettingsTheme,  // index = position in ink::themes()
     SettingsUpdates, // the update check on/off
+    SettingsCheckNow, // checks for a newer build at once (owner, 2026-12-24)
     SettingsChannel, // the update check's channel: index 0 releases, 1 dev builds
     SettingsTouch,  // touch mode on/off
     OpenAbout,      // the About dialog, from Settings
@@ -1574,6 +1575,7 @@ protected:
             return true;
 
         case Hit::OpenSettings:
+            fUpdateAnswer = UpdateAnswer::None;
             openDialog(Dialog::Settings);
             return true;
 
@@ -1631,7 +1633,14 @@ protected:
             updateSettings([index = hit->index](Settings& settings) {
                 settings.updateChannel = channelName(index == 1 ? Channel::Dev : Channel::Release);
             });
+            fUpdateAnswer = UpdateAnswer::None;
             loadUpdateCache();
+            return true;
+
+        case Hit::SettingsCheckNow:
+            fUpdateAsked = true;
+            pollUpdateCheck();
+            repaint();
             return true;
 
         case Hit::SettingsEmbed:
@@ -4824,20 +4833,37 @@ private:
     }
 
     // Once a second: starts the daily update check when it's due (a few seconds after opening, so it doesn't compete
-    // with loading), stops it when it's turned off, and picks up the result, also when another instance checked
+    // with loading), stops it when it's turned off, and picks up the result, also when another instance checked. A check
+    // the user asked for (Settings' Check Now) starts as soon as no other runs, due or not, the daily one on or off.
     void pollUpdateCheck()
     {
         const bool enabled = updateCheckOn(fSettings.updateCheck, kAppChannel);
-        if (!enabled && fUpdateChecker.busy())
+        if (!enabled && !fUpdateChecking && fUpdateChecker.busy())
             fUpdateChecker.stop();
         const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
                                 std::chrono::system_clock::now().time_since_epoch())
                                 .count();
         const bool settled = std::chrono::steady_clock::now() - fOpenedAt > std::chrono::seconds(3);
-        if (enabled && settled && fUpdateCache.checkDue(now))
+        const bool finished = fUpdateChecker.poll();
+        if (finished && fUpdateChecking)
+        {
+            fUpdateChecking = false;
+            if (fUpdateCheckingChannel == updateChannel())
+                fUpdateAnswer = fUpdateChecker.succeeded() ? UpdateAnswer::Checked : UpdateAnswer::Failed;
+        }
+        if (fUpdateAsked)
+        {
+            if (fUpdateChecker.start(now, updateChannel(), true))
+            {
+                fUpdateAsked = false;
+                fUpdateChecking = true;
+                fUpdateCheckingChannel = updateChannel();
+            }
+        }
+        else if (enabled && settled && fUpdateCache.checkDue(now))
             fUpdateChecker.start(now, updateChannel());
         const int64_t time = fileTime(updateCachePath());
-        if (fUpdateChecker.poll() || time != fUpdateCacheTime || updateChannel() != fUpdateCacheChannel)
+        if (finished || time != fUpdateCacheTime || updateChannel() != fUpdateCacheChannel)
         {
             loadUpdateCache();
             repaint();
@@ -7859,7 +7885,12 @@ private:
             return { "Check for Updates",
                      "Once a day, Lunar Rig reads the latest build's number from GitHub and shows a notice in the top "
                      "bar when it's newer than yours. Nothing about you is sent, and nothing is downloaded or "
-                     "installed. Turn it off to never contact the internet." };
+                     "installed. When it's off, Lunar Rig only checks when you click Check Now." };
+        case Hit::SettingsCheckNow:
+            return { "Check Now",
+                     "Asks GitHub for the latest build on this channel right away, however lately it was checked. If "
+                     "there's a newer one than yours, a Get Build button appears that opens its download page in "
+                     "your web browser." };
         case Hit::SettingsChannel:
             return { "Update Channel",
                      "Release tells you about finished releases. Dev tells you about every new development build, "
@@ -13639,8 +13670,26 @@ private:
                    theme::accent, Hit::SettingsChannel, 0);
         drawButton({ controlX + 166.0f, row, 72.0f, 28.0f }, "Dev", updateChannel() == Channel::Dev, theme::accent,
                    Hit::SettingsChannel, 1);
-        label(controlX + 254.0f, row + 14.0f, "once a day; a notice in the top bar", theme::textDim, 11.0f,
-              ALIGN_LEFT | ALIGN_MIDDLE);
+        // Check Now, and what's known: a newer build's page (one whose notice was hidden too), or how the check went
+        drawButton({ controlX + 254.0f, row, 92.0f, 28.0f }, "Check Now", false, theme::accent, Hit::SettingsCheckNow, 0);
+        const float answerX = controlX + 358.0f;
+        const std::optional<PublishedBuild> newer = updateChannel() == fUpdateCacheChannel
+            ? updateToShow(fUpdateCache, kAppVersion, kAppBuild, 0) : std::nullopt;
+        if (fUpdateAsked || fUpdateChecking)
+            label(answerX, row + 14.0f, "Checking…", theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        else if (fUpdateAnswer == UpdateAnswer::Failed)
+            label(answerX, row + 14.0f, "No answer, or no build there yet", theme::warn, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        else if (newer)
+            drawButton({ answerX, row, 132.0f, 28.0f }, ("Get Build " + std::to_string(newer->build)).c_str(), true,
+                       theme::accent, Hit::UpdateOpen, 0);
+        else if (fUpdateAnswer == UpdateAnswer::Checked)
+            label(answerX, row + 14.0f,
+                  kAppBuild > 0 ? "You have the latest build"
+                                : ("The latest is build " + std::to_string(fUpdateCache.latest.build)).c_str(),
+                  theme::text, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        else
+            label(answerX, row + 14.0f, checking ? "also once a day by itself" : "only when you ask", theme::textDim, 11.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
         rowLabel("Export with files");
@@ -14311,6 +14360,11 @@ private:
     UpdateChecker fUpdateChecker { std::make_unique<HttpGet>(), cacheDir() };
     UpdateCache fUpdateCache;      // the last check's result (shared by every instance)
     int64_t fUpdateCacheTime = 0;
+    enum class UpdateAnswer { None, Checked, Failed };
+    UpdateAnswer fUpdateAnswer = UpdateAnswer::None; // how the last check asked for in Settings went
+    bool fUpdateAsked = false;     // Check Now was clicked: a check to start
+    bool fUpdateChecking = false;  // ... and is running
+    Channel fUpdateCheckingChannel = Channel::Release;
     Channel fUpdateCacheChannel = Channel::Release; // whose check fUpdateCache holds
     std::vector<LibraryEntry> fNamLibrary = builtinNamEntries(), fIrLibrary;
     bool fRescanAsked = false; // the user asked for the running scan: say what it found
