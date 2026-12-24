@@ -1552,9 +1552,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "A small extra shift in cents (hundredths of a semitone), to match a recording or an instrument that isn't at "
       "concert pitch. 0 for a plain capo or drop tuning." },
     { "retune", "Timbre",
-      "Gives back the pick attack that retuning softens, which you hear most on palm mutes and fast picking. At "
-      "each attack it mixes in the click of your unshifted pick for a few milliseconds, too short to hear as out of "
-      "tune. 0% is the plain shifted sound; 100%, the default, gives the attack back in full." },
+      "Keeps your guitar as bright as it is. A plain shift moves the pickup's own sound along with the notes: tuned "
+      "down it gets duller and the pick softer, tuned up thinner and sharper. 0% is that plain shift; 100%, the "
+      "default, sounds as if the strings themselves had been retuned. Turn it down if tuning down brings up hiss." },
     { "retune", "Mode",
       "How it shifts. Poly keeps ringing chords clean and steady: once a chord can't be shifted seamlessly in one "
       "piece, each of its overtones is shifted on its own. Classic is the older way, which warbles a little on "

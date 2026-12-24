@@ -21,19 +21,28 @@ namespace lunarrig {
 // its strings out of phase: the last of the warble. So:
 // - A note or chord starts on the tap, its attack as soon as ever (3 ms, shifting down).
 // - Splices that match well (kGood) are taken, as before.
-// - Where the best splice is a poor one, the PartialModel takes over instead, if it's sure of itself (kReady): it
-//   carries on with every partial in the phase the tap had it in, so there's nothing to hear, and shifts them one by
-//   one from there, 6.7 ms late. Not sure (a chug, a slide), the splice is taken as before: it never does worse.
-// - A new attack, or the model losing the thread (kLost), goes back to the tap, near the newest input, where the
+// - Where the best splice is a poor one, the PartialModel takes over instead, if it's sure of itself: the poorer the
+//   splice, the less sure it has to be. It carries on with every partial in the phase the tap had it in, so there's
+//   nothing to hear, and shifts them one by one from there, 6.7 ms late. Not sure (a chug, a slide), the splice is
+//   taken as before: it never does worse.
+// - A new attack, or the model losing the thread (kLostDb), goes back to the tap, near the newest input, where the
 //   waveform carries on best from what was just heard.
 //
 // Tuned on scenes with a known answer (strings made partial by partial, then again at the new pitch) and the owner's
-// recordings against themselves at another tape speed; docs/Architecture.md, decisions log 66.
+// recordings against themselves at another tape speed; docs/Architecture.md, decisions log 66 and 72.
 class RetuneShifter : public CapoShifter {
 public:
     static constexpr float kGood = 0.92f;      // a splice's match, and over 35 ms
-    static constexpr double kReadyDb = -24.0;  // PartialModel::error() to take over ...
-    static constexpr double kLostDb = -14.0;   // ... and to give up
+    static constexpr double kReadyDb = -24.0;  // PartialModel::error() to take over from a fair splice (kFair) ...
+    static constexpr double kPoorDb = -12.0;   // ... and from a poor one (kPoor)
+    static constexpr float kFair = 0.95f;
+    static constexpr float kPoor = 0.75f;
+    static constexpr double kLostDb = 6.0;     // ... and to give up: this much worse than that
+    // Shifting down, a low note has no whole period to splice by until the delay has grown to one: if the sound repeats
+    // this well further back, the tap (perfect until it splices) waits for it, up to kPatienceMs
+    static constexpr float kRepeats = 0.75f;
+    static constexpr double kPatienceMs = 40.0;
+    static constexpr double kJoinMs = 3.0;     // the crossfade to the model and back
     static constexpr double kLandMs = 4.0;     // how much later than the newest input it may land then
 
     // Non-RT
@@ -47,6 +56,7 @@ public:
             size <<= 1;
         fPlayed.assign(size, 0.0f);
         fLand = static_cast<int>(kLandMs * 0.001 * sampleRate);
+        fJoin = std::max(1, static_cast<int>(kJoinMs * 0.001 * sampleRate));
         reset();
     }
 
@@ -83,7 +93,7 @@ public:
     void process(float* const* io, uint32_t numChannels, uint32_t frames)
     {
         numChannels = std::min<uint32_t>(numChannels, 2);
-        if (fState == State::Tap && fFade == 0 && (!fPoly || (fRatio == 1.0 && fDelay == 0.0)))
+        if (fState == State::Tap && !fading() && (!fPoly || (fRatio == 1.0 && fDelay == 0.0)))
         {
             CapoShifter::process(io, numChannels, frames);
             fStale = true;
@@ -102,12 +112,12 @@ public:
             float mono = 0.0f;
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                fRing[ch][fWrite] = io[ch][i];
+                write(ch, io[ch][i]);
                 mono += io[ch][i];
             }
             mono /= static_cast<float>(numChannels);
-            fMono[fWrite] = mono;
-            const bool onset = detectOnset(mono);
+            hear(mono);
+            const bool onset = fPick == 0;
             if (fFilled < fMask)
                 ++fFilled;
             // the second channel has a model of its own only while it differs from the first
@@ -124,30 +134,26 @@ public:
 
             if (fDelay != 0.0)
                 fDelay += step;
-            if (fFade > 0 && fOld != 0.0)
+            if (fading() && fOld != 0.0)
                 fOld += step;
             ++fSince;
+            fStruck = std::max(0, fStruck - 1);
             ++fAttackAgo;
             if (onset && !fFromModel)
                 fAttackAgo = 0;
             if (onset && fState == State::Tap && !fFromModel)
                 struck(0);
 
-            if (fFade == 0)
-                decide(onset, step);
+            if (!fading())
+                decide(step);
 
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                float y = fState == State::Model ? modelled[ch] : tap(ch, fDelay);
-                if (fFade > 0)
-                {
-                    const float t = 1.0f - static_cast<float>(fFade) / static_cast<float>(fCrossfade);
-                    const float g = 0.5f - 0.5f * std::cos(static_cast<float>(M_PI) * t);
-                    y = y * g + (fFromModel ? modelled[ch] : tap(ch, fOld)) * (1.0f - g);
-                }
-                io[ch][i] = y;
+                const float y = fState == State::Model ? modelled[ch] : tap(ch, fDelay);
+                io[ch][i] = fading() ? faded(ch, y, fFromModel ? modelled[ch] : tap(ch, fOld)) : y;
             }
-            if (fFade > 0 && --fFade == 0 && fFromModel)
+            fadeOn();
+            if (fFromModel && !fading())
             {
                 fFromModel = false;
                 struck(fAttackAgo);
@@ -179,17 +185,14 @@ private:
         struck(0);
     }
 
-    bool ready() const { return fModels[0].ready(kReadyDb) && (!fStereo || fModels[1].ready(kReadyDb)); }
-    bool lost() const { return fModels[0].error() > kLostDb || (fStereo && fModels[1].error() > kLostDb); }
+    bool ready(double errorDb) const { return fModels[0].ready(errorDb) && (!fStereo || fModels[1].ready(errorDb)); }
+    bool lost() const { return fModels[0].error() > fLostDb || (fStereo && fModels[1].error() > fLostDb); }
 
-    // where a new note starts: the newest input shifting down, room for the tap to run into shifting up
-    double start() const { return fRatio < 1.0 ? fLow : fLow + fUpOnset; }
-
-    // ... and coming back from the model. Shifting up that's no further back than the model was: the model has played the
-    // new note's first milliseconds by then, and they'd be heard twice
+    // Coming back from the model, a new note starts as it does on the tap; but shifting up no further back than the model
+    // was: it has played the note's first milliseconds by then, and they'd be heard twice
     double backFrom() const
     {
-        return fRatio < 1.0 ? fLow : std::clamp<double>(fModels[0].latency(), fLow + fMinLag, fLow + fUpOnset);
+        return fRatio < 1.0 ? fStart : std::min<double>(fStart, std::max<double>(fModels[0].latency(), fLow + fMinLag));
     }
 
     void toTap(bool onset)
@@ -203,15 +206,20 @@ private:
             return;
         }
         // fDelay went on while the model played: it means nothing now
-        const double to = fRatio == 1.0 ? 0.0 : onset ? backFrom() : land();
-        splice(to);
+        const double to = fRatio == 1.0 ? 0.0 : onset ? backFrom() + std::max(fPick, 0) : land();
+        fPick = -1;
+        if (onset && fRatio != 1.0)
+            spliceToPick(to);
+        else
+            splice(to, 0.0f, fJoin);
         fOld = 0.0;
         fFromModel = true;
         fAttackAgo = 0;
     }
 
-    void decide(bool onset, double step)
+    void decide(double step)
     {
+        const bool onset = fPick >= 0;
         if (fState == State::Model)
         {
             if (onset || fRatio == 1.0 || !fPoly || lost())
@@ -227,18 +235,21 @@ private:
                     splice(0.0);
             }
             else if (fDelay == 0.0)
-                splice(start());
+                splice(fStart);
+            fPick = -1;
             return;
         }
         if (fDelay == 0.0)
         {
-            splice(start());
+            splice(fStart);
+            fPick = -1;
             return;
         }
-        if (onset && fDelay > start() + (step > 0.0 ? 0.5 : 1.0) * fMinLag)
+        if (onset)
         {
-            toTap(true);
-            splice(start());
+            if (fState != State::Tap)
+                toTap(true);
+            strike();
             return;
         }
         if (fState == State::Tap)
@@ -255,7 +266,7 @@ private:
         }
         else if (fState == State::Joining && first.hopDone() && ++fJoined == 2)
         {
-            splice(fDelay); // both sound the same now: from the tap (fOld) to the model
+            splice(fDelay, 1.0f, fJoin); // both sound the same now: from the tap (fOld) to the model
             fState = State::Model;
             ++fTakeovers;
         }
@@ -265,10 +276,11 @@ private:
     void consider(double step)
     {
         const bool down = step > 0.0;
-        const bool forced = down ? fDelay > fLow + fMaxLag : fDelay < fLow;
-        const bool room = down ? fDelay > fLow + fMinLag : fDelay < start();
+        const double reach = std::max<double>(fStart - fLow, fMinLag);
+        const bool forced = down ? fDelay > fStart + fMaxLag : fDelay < fLow;
+        const bool room = down ? fDelay > fLow + fMinLag : fDelay < fLow + reach;
         const bool closeToEnd = !down && fDelay < fLow + 0.5 * fMinLag && fSince >= std::max(1, fCheck / 6);
-        if (!forced && !closeToEnd && !(room && fSince >= fCheck))
+        if (!forced && (fStruck > 0 || (!closeToEnd && !(room && fSince >= fCheck))))
             return;
         fSince = 0;
         float match = 0.0f;
@@ -277,28 +289,38 @@ private:
             to = search(fLow, fDelay - fMinLag, fLow, match);
         else
         {
-            const double lo = std::max(fDelay + fMinLag, fLow + fCrossfade * (fRatio - 1.0));
-            to = search(lo, std::max(lo, fDelay + fMaxLag), lo, match);
+            const double lo = furthestOn();
+            to = search(lo, furthestBack(lo), lo, match);
         }
         if (match >= kGood && fVerified >= kGood)
         {
-            splice(to);
+            splice(to, match);
             return;
         }
         fModels[0].listen(true);
         fModels[1].listen(fStereo);
         // (shifting up, the tap must last until the model is heard: a hop to wait for, two to join, the crossfade)
-        const double needs = down ? 0.0 : -step * (3 * fModels[0].hopSamples() + fCrossfade);
-        if (ready() && fDelay > fLow + needs)
+        const double needs = down ? 0.0 : -step * (3 * fModels[0].hopSamples() + fJoin);
+        const double poor = std::clamp((kFair - std::min(match, fVerified)) / (kFair - kPoor), 0.0f, 1.0f);
+        const double errorDb = kReadyDb + (kPoorDb - kReadyDb) * poor;
+        if (ready(errorDb) && fDelay > fLow + needs)
         {
+            if (down && fDelay < fLow + kPatienceMs * 0.001 * fSampleRate)
+            {
+                float older = 0.0f;
+                const double from = fDelay + fMinLag;
+                search(from, from + kPatienceMs * 0.001 * fSampleRate, from, older);
+                if (std::min(older, fVerified) >= kRepeats)
+                    return;
+            }
+            fLostDb = errorDb + kLostDb;
             fState = State::Waiting;
             return;
         }
-        const float frac = std::clamp(static_cast<float>(down ? (fDelay - fLow) / fRamp : (start() - fDelay) / fUpOnset),
+        const float frac = std::clamp(static_cast<float>(down ? (fDelay - fLow) / fRamp : (fLow + reach - fDelay) / reach),
                                       0.0f, 1.0f);
-        if (forced || (match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac
-                       && fVerified >= kVerifyMatch - (kVerifyMatch - kVerifyLow) * frac))
-            splice(to);
+        if (forced || goodMatch(match, frac))
+            splice(to, match);
     }
 
     // The delay, up to kLandMs past backFrom(), whose input best carries on from what was just played
@@ -338,7 +360,8 @@ private:
     bool fStereo = false;    // the channels differ
     bool fFromModel = false; // the crossfade comes from the model
     bool fStale = true;      // the models haven't heard the last input
-    int fJoined = 0, fLand = 192, fAttackAgo = 0, fTakeovers = 0;
+    double fLostDb = -14.0; // the model's error to give up at
+    int fJoined = 0, fLand = 192, fJoin = 144, fAttackAgo = 0, fTakeovers = 0;
 };
 
 } // namespace lunarrig
