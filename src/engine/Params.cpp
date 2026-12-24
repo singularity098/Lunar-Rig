@@ -163,7 +163,7 @@ static_assert(sizeof(kNewestParams) / sizeof(kNewestParams[0]) == kParamPedalBas
 // The global pedals' parameters (owner, 2026-12-21), named from their types: normalized like a slot's, a control the
 // pedal doesn't have hidden; then their meters
 struct PedalSpecs {
-    static constexpr int kCount = kParamCount - kParamPedalBase;
+    static constexpr int kCount = kParamPedalMeterEnd - kParamPedalBase;
     char names[kCount][40];
     char symbols[kCount][24];
     GlobalParamSpec specs[kCount];
@@ -217,6 +217,12 @@ struct PedalSpecs {
     }
 };
 
+// What came after the global pedals
+constexpr GlobalParamSpec kAfterPedalParams[] = {
+    { "Hum Default", "hum_default", "", 0.0f, 16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
+};
+static_assert(sizeof(kAfterPedalParams) / sizeof(kAfterPedalParams[0]) == kParamCount - kParamPedalMeterEnd);
+
 // The per-slot outputs: the meters, and the latched footswitches
 struct SlotOutputSpecs {
     char names[kMaxBlocks][24];
@@ -238,10 +244,12 @@ struct SlotOutputSpecs {
 
 const GlobalParamSpec& globalParamSpec(uint32_t index)
 {
+    if (index >= kParamPedalMeterEnd)
+        return kAfterPedalParams[std::min<uint32_t>(index, kParamCount - 1) - kParamPedalMeterEnd];
     if (index >= kParamPedalBase)
     {
         static const PedalSpecs pedals;
-        return pedals.specs[std::min<uint32_t>(index, kParamCount - 1) - kParamPedalBase];
+        return pedals.specs[index - kParamPedalBase];
     }
     if (index >= kParamSlotMeterBase)
     {

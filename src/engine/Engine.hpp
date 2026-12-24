@@ -135,6 +135,11 @@ public:
     // follow from the next buffer, smoothly.
     void setNormalizeLevels(NormalizeLevels levels);
 
+    // Non-RT. The Hum Eliminator's default profile (Settings::defaultHumProfile): what it learnt, taken whenever the
+    // pedal is switched on (Block::setDefaultLearnt()), and its humProfileId(); null and 0 for none. While the pedal
+    // holds it, kParamHumDefault reports that id.
+    void setHumDefault(const nlohmann::json& learnt, int id);
+
 private:
     struct Node {
         std::shared_ptr<Block> block;
@@ -232,6 +237,8 @@ private:
     // non-RT side
     std::array<CachedBlock, kMaxBlocks> fCache;
     std::array<CachedBlock, kPedalCount> fPedalCache;
+    nlohmann::json fHumDefault; // setHumDefault()'s, for the Hum Eliminators made after it
+    int fHumDefaultId = 0;
 
     // handover
     std::atomic<Graph*> fPending { nullptr };

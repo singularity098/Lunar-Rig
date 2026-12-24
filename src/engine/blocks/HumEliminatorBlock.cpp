@@ -391,6 +391,7 @@ public:
     HumEliminatorBlock()
         : fOwn(new Stack)
         , fBuffers(new Stack[3])
+        , fDefaults(new Default[3])
     {
     }
 
@@ -414,6 +415,7 @@ public:
 
     bool configure(const nlohmann::json& config) override
     {
+        fKeep = config.is_object() && config.contains(kProfileSessionKey);
         // a saved project's hum: taken at the first process(), once the host has set Mains
         if (config.is_object() && config.contains(kLearntKey))
         {
@@ -454,6 +456,9 @@ public:
                 startOver();
                 fStackLoaded = false;
                 fPendingLoad = fOwn->any();
+                fInUse = 0;
+                if (fRan)
+                    fWantsDefault = false; // changed by hand: the default isn't for this mains
             }
             return;
         }
@@ -461,13 +466,22 @@ public:
             fHiss = std::clamp(value / 100.0f, 0.0f, 1.0f);
             break;
         case kHumParamLearning:
-            fHoldMode = value >= 0.5f;
+        {
+            const bool hold = value >= 0.5f;
+            if (fHoldMode && !hold)
+                fInUse = 0; // Auto, by hand: it learns on from the default
+            fHoldMode = hold;
             return;
+        }
         case kHumParamLearn:
         {
             const bool pressed = value >= 0.5f;
             if (pressed && !fLearnPressed)
-                fLearnRequest = true;
+            {
+                // by hand, so it's kept: switched off and on it doesn't go back to the default
+                fLearnRequest = fKeep = true;
+                fWantsDefault = fLoadDefault = false;
+            }
             fLearnPressed = pressed;
             return;
         }
@@ -480,6 +494,8 @@ public:
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
+        takeDefault();
+        fRan = true;
         if (fLearnRequest)
         {
             // forget everything (every layer of a stacked profile too), and learn afresh
@@ -489,6 +505,7 @@ public:
             fOwn->count = 0;
             fOwn->layers[0].channels[0].valid = fOwn->layers[0].channels[1].valid = false;
             fStackLoaded = false;
+            fInUse = 0;
             publish();
         }
         if (fPendingLoad)
@@ -496,8 +513,11 @@ public:
             fPendingLoad = false;
             load();
         }
-        // a stacked profile is kept as it is; Learn starts over from one
-        const bool hold = (fHoldMode || fStackLoaded) && fLearnt;
+        // (the default can come a moment after the pedal is switched on, or be set while it's learning)
+        if (fLoadDefault || (fWantsDefault && !fLearnt && defaultProfile().id != 0))
+            loadDefault();
+        // a stacked profile is kept as it is, and so is the default; Learn starts over from one
+        const bool hold = (fHoldMode || fStackLoaded || fInUse != 0) && fLearnt;
 
         // each channel has its own hum (a stereo block before this one may have changed it)
         for (uint32_t ch = 0; ch < numChannels && ch < 2; ++ch)
@@ -532,10 +552,18 @@ public:
 
     void resume() override
     {
-        // Switched on (owner, 2026-12-21): it learns from a clean slate, every time; Hold (a loaded profile) keeps
-        // what it has
-        if (!fHoldMode)
-            fLearnRequest = true;
+        // Switched on: it takes the default profile (owner, 2026-12-24: "we are not going to relearn every time we turn
+        // the pedal on. It just loads that profile right away and engages"), but keeps what was learned with Learn, or
+        // a profile picked by hand, since the plugin was opened. Without a default (owner, 2026-12-21) it learns from
+        // a clean slate, every time; Hold (a loaded profile) keeps what it has.
+        takeDefault();
+        if (defaultProfile().id != 0)
+            fLoadDefault = !fLearnRequest && !(fKeep && (fLearnt || fPendingLoad)); // (Learn pressed while off: it learns)
+        else if (!fLearnRequest)
+        {
+            fWantsDefault = true;
+            fLearnRequest = !fHoldMode;
+        }
         // process() wasn't called while bypassed: the hum's phase, and the whines', are out of step
         for (Channel& channel : fChannels)
             channel.hum.resync();
@@ -547,6 +575,20 @@ public:
         fStackLoaded = false;
         fPendingLoad = fOwn->any();
     }
+
+    void setDefaultLearnt(const nlohmann::json& learnt, int id) override
+    {
+        const std::lock_guard<std::mutex> lock(fDefaultMutex);
+        Default& next = fDefaults[fDefaultBack];
+        next.id = id > 0 && stackFromJson(learnt, next.stack, next.mains) ? id : 0;
+        if (fDefaultGiven >= 0 && next.id != fDefaultGiven)
+            ++fDefaultChanges;
+        fDefaultGiven = next.id;
+        next.change = fDefaultChanges;
+        fDefaultBack = fDefaultShared.exchange(fDefaultBack | kDirty, std::memory_order_acq_rel) & kIndex;
+    }
+
+    int defaultInUse() const override { return fInUse; }
 
     // How far along the learning is (100 once learnt)
     float meter() const override
@@ -572,6 +614,48 @@ private:
         int frames = 0; // the last of the hum's that was gone over
         int layer = 0;  // the one whose hiss it uses
     };
+
+    // The default profile (setDefaultLearnt()), taken whenever the pedal is switched on
+    struct Default {
+        Stack stack;
+        double mains = 60.0;
+        int id = 0;     // 0: there's none
+        int change = 0; // counts the times it became another profile
+    };
+
+    const Default& defaultProfile() const { return fDefaults[fDefaultFront]; }
+
+    // RT. The newest default, if there's a new one. Another profile set as the default is what the pedal takes next,
+    // whatever was picked or learned before.
+    void takeDefault()
+    {
+        if (!(fDefaultShared.load(std::memory_order_acquire) & kDirty))
+            return;
+        const int change = defaultProfile().change;
+        fDefaultFront = fDefaultShared.exchange(fDefaultFront, std::memory_order_acq_rel) & kIndex;
+        if (defaultProfile().change != change)
+            fKeep = false;
+    }
+
+    // RT. The default profile in place of what the block has, and held; its mains goes before the Mains control (the
+    // UI and the plugin set that to it)
+    void loadDefault()
+    {
+        fLoadDefault = fWantsDefault = false;
+        const Default& from = defaultProfile();
+        if (from.id == 0)
+            return;
+        fMains = from.mains;
+        for (Channel& channel : fChannels)
+            channel.hum.setMains(fMains);
+        forget();
+        fOwn->copyFrom(from.stack);
+        fOwnMains = from.mains;
+        load();
+        publish();
+        fKeep = false;
+        fInUse = from.id;
+    }
 
     void apply(Channel& channel) const
     {
@@ -696,6 +780,19 @@ private:
     mutable std::atomic<int> fShared { 1 };
     mutable int fFront = 2;
     mutable std::mutex fReadMutex;
+
+    // The default profile, handed to the audio thread the way learnt() is handed back: through a triple buffer
+    std::unique_ptr<Default[]> fDefaults;
+    int fDefaultBack = 0;
+    std::atomic<int> fDefaultShared { 1 };
+    int fDefaultFront = 2; // the audio thread's
+    std::mutex fDefaultMutex;
+    int fDefaultGiven = -1, fDefaultChanges = 0; // under the mutex: the last one's id, -1 before the first
+    int fInUse = 0;             // the id of the default it took and holds
+    bool fKeep = false;         // what it has was learned or picked by hand: switched on, it keeps it
+    bool fLoadDefault = false;  // at the next process()
+    bool fWantsDefault = true;  // it's learning only because there was no default yet
+    bool fRan = false;
 };
 
 } // namespace

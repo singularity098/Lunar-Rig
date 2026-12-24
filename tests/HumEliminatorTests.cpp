@@ -21,7 +21,9 @@
 #include <complex>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <random>
+#include <utility>
 #include <vector>
 
 using namespace lunarrig;
@@ -445,6 +447,289 @@ TEST_CASE("the engine's Hum Eliminator: switched off and on, it learns the hum a
     CHECK(engine.getParameter(meter) == doctest::Approx(100.0f)); // and learned again
 }
 
+namespace {
+
+// What a block learned from a hum (a profile's learnt part); learned once for all the tests
+const nlohmann::json& learntFrom(double mains, unsigned seed)
+{
+    static std::map<std::pair<double, unsigned>, nlohmann::json> known;
+    nlohmann::json& learnt = known[{ mains, seed }];
+    if (learnt.is_null())
+    {
+        constexpr double rate = 48000.0;
+        auto block = subtractor(rate);
+        block->setParam(kHumParamMains, mains == 50.0 ? 1.0f : 0.0f);
+        std::vector<std::vector<float>> io { buzz(rate, mains, static_cast<size_t>(kLearnTime * rate), 0.01, seed) };
+        runBlock(*block, io, 128);
+        learnt = block->learnt();
+        REQUIRE(learnt.is_object());
+    }
+    return learnt;
+}
+
+// A Hum Eliminator hearing a hum that goes on for as long as it's asked to, on or off
+struct HumRig {
+    static constexpr double kRate = 48000.0;
+    static constexpr int kFrames = 128;
+    std::unique_ptr<Block> block;
+    std::vector<float> hum;
+    size_t at = 0;
+    bool wasOff = true; // a project's pedal is off until it's switched on
+    int allocations = 0;
+
+    explicit HumRig(std::vector<float> h, std::unique_ptr<Block> b = subtractor(kRate))
+        : block(std::move(b))
+        , hum(std::move(h))
+    {
+    }
+
+    void off(double seconds)
+    {
+        at += static_cast<size_t>(seconds * kRate);
+        wasOff = true;
+    }
+
+    // Plays on, and says how far down the hum was over the last half of it, in dB
+    double on(double seconds)
+    {
+        double in = 0.0, out = 0.0;
+        const size_t end = std::min(hum.size(), at + static_cast<size_t>(seconds * kRate));
+        const size_t half = at + (end - at) / 2;
+        float buffer[kFrames];
+        for (; at + kFrames <= end; at += kFrames)
+        {
+            std::copy_n(hum.begin() + static_cast<std::ptrdiff_t>(at), kFrames, buffer);
+            float* io[1] = { buffer };
+            {
+                AllocationGuard guard;
+                if (std::exchange(wasOff, false))
+                    block->resume(); // as the engine does
+                block->process(io, 1, kFrames);
+                allocations += guard.count();
+            }
+            if (at >= half)
+                for (int i = 0; i < kFrames; ++i)
+                {
+                    in += static_cast<double>(hum[at + i]) * hum[at + i];
+                    out += static_cast<double>(buffer[i]) * buffer[i];
+                }
+        }
+        return 10.0 * std::log10(out / in);
+    }
+};
+
+} // namespace
+
+TEST_CASE("hum eliminator: switched on, it takes the default profile at once and learns nothing")
+{
+    // (owner, 2026-12-24: "we are not going to relearn every time we turn the pedal on. It just loads that profile
+    // right away and engages")
+    const nlohmann::json& learnt = learntFrom(60.0, 1);
+    for (const bool hold : { false, true })
+    {
+        CAPTURE(hold);
+        HumRig rig(buzz(HumRig::kRate, 60.0, static_cast<size_t>(20.0 * HumRig::kRate)));
+        rig.block->setParam(kHumParamLearning, hold ? 1.0f : 0.0f);
+        rig.block->setDefaultLearnt(nullptr, 0); // as the engine makes it
+        rig.block->setDefaultLearnt(learnt, 7);
+        CHECK(rig.block->defaultInUse() == 0);
+        CHECK(rig.block->meter() == 0.0f);
+
+        rig.on(0.003); // the first buffer
+        CHECK(rig.block->meter() == 100.0f);
+        CHECK(rig.block->defaultInUse() == 7);
+        CHECK(rig.on(0.6) < -15.0);
+        const nlohmann::json held = rig.block->learnt();
+        // and it's held as it was saved, with Learning on Auto too, however long nothing's played
+        CHECK(rig.on(12.0) < -15.0);
+        CHECK(rig.block->learnt() == held);
+        for (int again = 0; again < 3; ++again)
+        {
+            rig.off(0.37);
+            rig.on(0.003);
+            CHECK(rig.block->meter() == 100.0f);
+            CHECK(rig.on(0.6) < -15.0);
+            CHECK(rig.block->learnt() == held);
+        }
+        CHECK(rig.allocations == 0);
+    }
+}
+
+TEST_CASE("hum eliminator: what's learned with Learn stays when it's switched off and on, until there's another default")
+{
+    HumRig rig(buzz(HumRig::kRate, 60.0, static_cast<size_t>(45.0 * HumRig::kRate), 0.01, 3)); // another room's hum
+    rig.block->setDefaultLearnt(nullptr, 0);
+    rig.block->setDefaultLearnt(learntFrom(60.0, 1), 7);
+    const double wrongRoom = rig.on(1.0);
+    REQUIRE(rig.block->defaultInUse() == 7);
+
+    // Learn, let go of halfway: the default again
+    rig.block->setParam(kHumParamLearn, 1.0f);
+    rig.block->setParam(kHumParamLearn, 0.0f);
+    rig.on(4.0);
+    CHECK(rig.block->defaultInUse() == 0);
+    CHECK(rig.block->meter() > 5.0f);
+    CHECK(rig.block->meter() < 90.0f);
+    rig.off(0.5);
+    rig.on(0.003);
+    CHECK(rig.block->defaultInUse() == 7);
+    CHECK(rig.block->meter() == 100.0f);
+
+    // learned: it stays
+    rig.block->setParam(kHumParamLearn, 1.0f);
+    rig.block->setParam(kHumParamLearn, 0.0f);
+    rig.on(kLearnTime);
+    CHECK(rig.block->meter() == 100.0f);
+    const double learned = rig.on(1.0);
+    CHECK(learned < -15.0);
+    CHECK(learned < wrongRoom - 6.0);
+    rig.off(0.5);
+    rig.on(0.003);
+    CHECK(rig.block->defaultInUse() == 0);
+    CHECK(rig.block->meter() == 100.0f);
+    CHECK(rig.on(1.0) < -15.0);
+
+    // the same default given again (its file saved anew) changes nothing; another one is what it takes next
+    rig.block->setDefaultLearnt(learntFrom(60.0, 1), 7);
+    rig.off(0.5);
+    rig.on(0.1);
+    CHECK(rig.block->defaultInUse() == 0);
+    rig.block->setDefaultLearnt(learntFrom(60.0, 2), 8);
+    rig.on(0.1);
+    CHECK(rig.block->defaultInUse() == 0); // when it's switched on, not before
+    rig.off(0.5);
+    rig.on(0.1);
+    CHECK(rig.block->defaultInUse() == 8);
+
+    // Learn pressed while it's off: it learns when it's switched on
+    rig.off(0.5);
+    rig.block->setParam(kHumParamLearn, 1.0f);
+    rig.block->setParam(kHumParamLearn, 0.0f);
+    rig.on(0.1);
+    CHECK(rig.block->defaultInUse() == 0);
+    CHECK(rig.block->meter() < 5.0f);
+
+    // no default any more: it learns when it's switched on, as before there were any
+    rig.on(kLearnTime);
+    REQUIRE(rig.block->meter() == 100.0f);
+    rig.block->setDefaultLearnt(nullptr, 0);
+    rig.off(0.5);
+    rig.on(0.1);
+    CHECK(rig.block->meter() < 5.0f);
+    CHECK(rig.allocations == 0);
+}
+
+TEST_CASE("hum eliminator: a default that comes late, for the other mains, or that doesn't check out")
+{
+    // set while the pedal is learning for want of one: taken there and then
+    HumRig late(buzz(HumRig::kRate, 60.0, static_cast<size_t>(8.0 * HumRig::kRate)));
+    late.block->setDefaultLearnt(nullptr, 0);
+    late.on(2.0);
+    CHECK(late.block->meter() < 50.0f);
+    late.block->setDefaultLearnt(learntFrom(60.0, 1), 7);
+    late.on(0.003);
+    CHECK(late.block->meter() == 100.0f);
+    CHECK(late.block->defaultInUse() == 7);
+    // Learning set to Auto by hand: it learns on from there
+    late.block->setParam(kHumParamLearning, 1.0f);
+    CHECK(late.block->defaultInUse() == 7);
+    late.block->setParam(kHumParamLearning, 0.0f);
+    CHECK(late.block->defaultInUse() == 0);
+    CHECK(late.block->meter() == 100.0f);
+
+    // one for 50 Hz, with Mains still at 60: the profile's counts, and Mains set to it then changes nothing
+    HumRig europe(buzz(HumRig::kRate, 50.0, static_cast<size_t>(8.0 * HumRig::kRate)));
+    europe.block->setDefaultLearnt(nullptr, 0);
+    europe.block->setDefaultLearnt(learntFrom(50.0, 1), 9);
+    CHECK(europe.on(1.0) < -15.0);
+    europe.block->setParam(kHumParamMains, 1.0f);
+    europe.on(0.003);
+    CHECK(europe.block->defaultInUse() == 9);
+    CHECK(europe.block->meter() == 100.0f);
+    CHECK(europe.on(1.0) < -15.0);
+    // but Mains changed by hand means something: the default isn't for that
+    europe.block->setParam(kHumParamMains, 0.0f);
+    europe.on(0.5);
+    CHECK(europe.block->defaultInUse() == 0);
+    CHECK(europe.block->meter() < 50.0f);
+
+    // a file with nonsense in it is no default
+    HumRig bad(buzz(HumRig::kRate, 60.0, static_cast<size_t>(2.0 * HumRig::kRate)));
+    bad.block->setDefaultLearnt({ { "version", 2 }, { "mains", 60 }, { "channels", "none" } }, 5);
+    bad.on(0.5);
+    CHECK(bad.block->defaultInUse() == 0);
+    CHECK(bad.block->meter() < 50.0f);
+    CHECK(late.allocations + europe.allocations + bad.allocations == 0);
+}
+
+TEST_CASE("the engine's Hum Eliminator: its default profile, however it's switched on, and a profile picked by hand")
+{
+    constexpr double rate = 48000.0;
+    constexpr uint32_t buffer = 256;
+    Engine engine { testing::testRegistry() };
+    engine.prepare(rate, buffer);
+    engine.setParameter(kParamLimiter, 0.0f);
+    engine.setParameter(kParamInstanceId, 1234.0f);
+    const uint32_t bypass = slotBypassParam(pedalSlot(kHumPedal)), meter = slotMeterParam(pedalSlot(kHumPedal));
+    const std::vector<float> hum = buzz(rate, 60.0, static_cast<size_t>(4.0 * rate));
+    size_t at = 0;
+    std::vector<float> outL(buffer), outR(buffer);
+    const auto run = [&](double seconds) {
+        for (size_t end = at + static_cast<size_t>(seconds * rate); at + buffer <= end; at += buffer)
+        {
+            const float* inputs[2] = { hum.data() + at % (hum.size() - buffer), hum.data() + at % (hum.size() - buffer) };
+            float* outputs[2] = { outL.data(), outR.data() };
+            engine.process(inputs, outputs, buffer);
+        }
+    };
+    const auto switchOn = [&] {
+        engine.setParameter(bypass, 1.0f);
+        run(0.2);
+        engine.setParameter(bypass, 0.0f);
+        run(0.02);
+    };
+    const nlohmann::json& home = learntFrom(60.0, 1);
+    const nlohmann::json& other = learntFrom(60.0, 2);
+
+    run(0.1); // off, as it starts
+    engine.setHumDefault(home, 7);
+    CHECK(engine.getParameter(kParamHumDefault) == 0.0f);
+    engine.setParameter(bypass, 0.0f); // the button, automation or a footswitch
+    run(0.02);
+    CHECK(engine.getParameter(kParamHumDefault) == 7.0f);
+    CHECK(engine.getParameter(meter) == 100.0f);
+    CHECK(engine.learntOf(pedalSlot(kHumPedal)).is_object()); // the project keeps it
+
+    // a profile picked by hand in this instance stays, switched off and on...
+    ChainState chain;
+    chain.pedals[kHumPedal] = { { kLearntKey, other }, { kProfileKey, "Other" }, { kProfileStampKey, 1 },
+                                { kProfileSessionKey, 1234 } };
+    REQUIRE(engine.setChain(chain));
+    run(0.3);
+    switchOn();
+    CHECK(engine.getParameter(kParamHumDefault) == 0.0f);
+    CHECK(engine.getParameter(meter) == 100.0f);
+    // ... but one a saved project had, picked in another instance, gives way to the default when it's switched on
+    chain.pedals[kHumPedal][kProfileSessionKey] = 999;
+    REQUIRE(engine.setChain(chain));
+    run(0.3);
+    CHECK(engine.getParameter(kParamHumDefault) == 0.0f); // it was on: as it was saved
+    CHECK(engine.getParameter(meter) == 100.0f);
+    switchOn();
+    CHECK(engine.getParameter(kParamHumDefault) == 7.0f);
+
+    // a new block (a rebuilt chain's) has the default too
+    engine.forgetBlocks();
+    REQUIRE(engine.setChain(ChainState {}));
+    run(0.3);
+    CHECK(engine.getParameter(kParamHumDefault) == 7.0f);
+
+    engine.setHumDefault(nullptr, 0);
+    switchOn();
+    CHECK(engine.getParameter(kParamHumDefault) == 0.0f);
+    CHECK(engine.getParameter(meter) < 5.0f); // it learns
+}
+
 TEST_CASE("hum eliminator: switched off and on, it takes the hum away again within a second")
 {
     constexpr double rate = 48000.0;
@@ -718,6 +1003,20 @@ TEST_CASE("hum profiles: saved under a name, listed, loaded into another block, 
     std::vector<std::vector<float>> quiet { buzz(rate, 60.0, static_cast<size_t>(0.5 * rate), 0.01, 2) };
     runBlock(*other, quiet, 128);
     CHECK(other->meter() == doctest::Approx(100.0f));
+
+    // by its name, and by the number that stands for its name in a host parameter
+    CHECK(readHumProfile(dir, " Boden 7 Neck") == learnt);
+    CHECK_FALSE(readHumProfile(dir, "Boden 6"));
+    CHECK_FALSE(readHumProfile(dir, "../lunar-rig-test-hum-profiles/bridge"));
+    CHECK_FALSE(readHumProfile(dir, ""));
+    const int id = humProfileId("Boden 7 Neck");
+    CHECK(id == humProfileId(" Boden 7 Neck "));
+    CHECK(id != humProfileId("bridge"));
+    CHECK(id >= 1);
+    CHECK(static_cast<int>(static_cast<float>(id)) == id);
+    CHECK(humProfileWithId(dir, id) == "Boden 7 Neck");
+    CHECK(humProfileWithId(dir, 0).empty());
+    CHECK(humProfileWithId(dir, id == 5 ? 6 : 5).empty());
 
     // a file that isn't a profile gives nothing
     CHECK_FALSE(decodeHumProfile("nonsense"));

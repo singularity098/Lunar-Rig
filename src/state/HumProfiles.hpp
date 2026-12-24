@@ -50,6 +50,16 @@ double humProfileMains(const nlohmann::json& learnt);
 // showing; the block checks the rest.
 int humProfileLayers(const nlohmann::json& learnt);
 
+// A number for the profile called `name` (trimmed), which a host parameter can carry (1..16777215, exact in a float):
+// how the plugin tells the UI which profile the Hum Eliminator took as its default (kParamHumDefault)
+int humProfileId(const std::string& name);
+
+// The profile in `dir` with that number, "" if there's none
+std::string humProfileWithId(const std::filesystem::path& dir, int id);
+
+// The learnt part of the profile called `name` in `dir`, or nullopt if it isn't there, can't be read or isn't a profile
+std::optional<nlohmann::json> readHumProfile(const std::filesystem::path& dir, const std::string& name);
+
 // Writes and deletes a profile file inside `dir` (a path elsewhere is refused)
 bool saveHumProfile(const std::filesystem::path& file, const std::string& name, const nlohmann::json& learnt);
 bool deleteHumProfile(const std::filesystem::path& dir, const std::string& path);

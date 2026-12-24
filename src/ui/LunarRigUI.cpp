@@ -315,6 +315,7 @@ enum class Hit {
     HumProfileRow,  // Hum Profiles: index = profile in fHumProfiles, loaded into the block
     HumProfileDelete, // index = profile in fHumProfiles: the first click asks, the second deletes
     HumProfileStack,  // index = profile in fHumProfiles: what the block has learned stacked onto it (another hum)
+    HumProfileDefault, // index = profile in fHumProfiles: taken whenever the pedal is switched on (again: none is)
     HumProfileSave, // Hum Profiles: saves what the block has learnt under the typed name
     ClearDefaults,  // ... and Clear Default: index = position in the chain
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
@@ -792,6 +793,7 @@ public:
         fDefaultPending = !fSettings.defaultPreset.empty();
         fSettingsTime = fileTime(Settings::defaultPath());
         applySettings();
+        checkHumDefault();
         rescan();
         loadUpdateCache();
 
@@ -825,7 +827,9 @@ protected:
     {
         if (index >= kParamCount)
             return;
-        fParams[index] = value;
+        const float before = std::exchange(fParams[index], value);
+        if (index == kParamHumDefault && value != before)
+            fHumDefaultTaken = value >= 1.0f;
         if (index == kParamLooperState || (index >= kParamLooperCellBase && index < kParamLooperCellEnd))
             looperOutput(index, value);
         if (index == kParamLooperExported)
@@ -1922,9 +1926,19 @@ protected:
                     fHumDeleteArmed.clear();
                     if (!deleteHumProfile(humProfilesDir(), entry.path))
                         showToast("Couldn't delete the hum profile " + entry.name);
+                    else if (fSettings.defaultHumProfile == entry.name)
+                        setHumDefault({});
                     refreshHumProfiles();
                 }
                 repaint();
+            }
+            return true;
+
+        case Hit::HumProfileDefault:
+            if (hit->index >= 0 && hit->index < static_cast<int>(fHumProfiles.size()))
+            {
+                const std::string name = fHumProfiles[static_cast<size_t>(hit->index)].name;
+                setHumDefault(fSettings.defaultHumProfile == name ? std::string() : name);
             }
             return true;
 
@@ -2519,6 +2533,8 @@ protected:
             showToast(fHumSaveStack ? "The hum profile couldn't be stacked: the plugin didn't answer."
                                     : "The hum profile couldn't be saved: the plugin didn't answer.");
         }
+        if (std::exchange(fHumDefaultTaken, false))
+            showHumDefault();
         if (fRetiredLooper)
         {
             // a project's Looper block: its settings go to the global looper and the chain goes without it
@@ -2633,6 +2649,7 @@ protected:
                     rescan();
                 repaint();
             }
+            checkHumDefault();
             pollUpdateCheck();
         }
 
@@ -3054,7 +3071,10 @@ private:
         {
             // a global pedal's footswitch (not an undo step: the pedals aren't in undo)
             const uint32_t index = slotBypassParam(pedalSlot(block - kPedalIndexBase));
-            setNormalized(index, normalized(index) >= 0.5f ? 0.0f : 1.0f, true);
+            const bool turningOn = normalized(index) >= 0.5f;
+            setNormalized(index, turningOn ? 0.0f : 1.0f, true);
+            if (turningOn && block - kPedalIndexBase == kHumPedal && !fSettings.defaultHumProfile.empty() && !fHumDefaultReady)
+                showToast("The default hum profile " + fSettings.defaultHumProfile + " is gone from the hum-profiles folder");
             return;
         }
         beginEdit();
@@ -3305,6 +3325,7 @@ private:
             fPedalBlocks[static_cast<size_t>(pedal)].config = config.is_object() ? config : nlohmann::json::object();
             config = nullptr;
         }
+        fHumDefaultTaken = fParams[kParamHumDefault] >= 1.0f; // (saved before it took its default)
     }
 
     // A chain from the host had Poly Chip blocks (removed): they're Chip Synths in Poly now, and the host gets their
@@ -3858,6 +3879,62 @@ private:
         }
     }
 
+    // The default profile (owner, 2026-12-24; Settings::defaultHumProfile): the DSP takes it by itself whenever the
+    // pedal is switched on (Engine::setHumDefault()), however that's done, and says so in kParamHumDefault. Here: is
+    // its file there?
+    void checkHumDefault()
+    {
+        const std::optional<std::filesystem::path> file = humProfilePath(humProfilesDir(), fSettings.defaultHumProfile);
+        const bool ready = file && fileExists(pathToUtf8(*file));
+        if (std::exchange(fHumDefaultReady, ready) != ready)
+            repaint();
+    }
+
+    // Makes the profile called `name` the default, or "" for none: then the pedal learns each time it's switched on
+    // again, so Learning goes back to Auto if it's on Hold for the default's sake
+    void setHumDefault(const std::string& name)
+    {
+        if (name.empty() && fParams[kParamHumDefault] >= 1.0f)
+            setNormalized(slotParam(pedalSlot(kHumPedal), kHumParamLearning), 0.0f, true);
+        updateSettings([&name](Settings& settings) { settings.defaultHumProfile = name; });
+        checkHumDefault();
+    }
+
+    // The pedal holds its default profile, taken when it was switched on: the pedal shows its name, and Mains and
+    // Learning (Hold) follow, as when a profile is loaded by hand. (Nothing's sent to the DSP but those two: it has the
+    // profile. In VST3 it has set them already.)
+    void showHumDefault()
+    {
+        const std::string name = humProfileWithId(humProfilesDir(), static_cast<int>(fParams[kParamHumDefault]));
+        if (name.empty())
+            return;
+        const std::optional<nlohmann::json> learnt = readHumProfile(humProfilesDir(), name);
+        if (!learnt)
+            return;
+        nlohmann::json& config = humConfig();
+        config[kLearntKey] = *learnt;
+        config[kProfileKey] = name;
+        fHumRelearned = false;
+        const int slot = pedalSlot(kHumPedal);
+        const float mains = humProfileMains(*learnt) == 50.0 ? 1.0f : 0.0f;
+        if (fParams[slotParam(slot, kHumParamMains)] != mains)
+            setNormalized(slotParam(slot, kHumParamMains), mains, true);
+        if (fParams[slotParam(slot, kHumParamLearning)] < 0.5f)
+            setNormalized(slotParam(slot, kHumParamLearning), 1.0f, true);
+        repaint();
+    }
+
+    // The pedal will hold its default profile any moment: it's off, or was switched on just now
+    bool humDefaultComing()
+    {
+        const bool on = fParams[slotBypassParam(pedalSlot(kHumPedal))] < 0.5f;
+        const auto now = std::chrono::steady_clock::now();
+        if (on && !fHumWasOn)
+            fHumOnAt = now;
+        fHumWasOn = on;
+        return fHumDefaultReady && (!on || now - fHumOnAt < kHumDefaultWait);
+    }
+
     // How many hums the global Hum Eliminator's profile holds (1 unless stacked), 0 if it has none
     int humLayers() const
     {
@@ -3904,6 +3981,13 @@ private:
         config[kLearntKey] = learnt;
         config[kProfileKey] = name;
         config[kProfileStampKey] = stamp >= 1000000 ? 1 : stamp + 1;
+        // picked by hand, it stays when the pedal is switched off and on, until the plugin is opened again; the default
+        // is taken from its file each time
+        if (name == fSettings.defaultHumProfile)
+            config.erase(kProfileSessionKey);
+        else
+            config[kProfileSessionKey] = fInstanceId;
+        fHumRelearned = false;
         const int slot = pedalSlot(kHumPedal);
         // a profile is for the mains it was learned at: the block ignores one for the other
         if (const double mains = humProfileMains(learnt); mains > 0.0)
@@ -4019,7 +4103,9 @@ private:
         nlohmann::json& config = humConfig();
         config[kProfileKey] = fHumSaveName;
         config[kLearntKey] = std::move(learnt);
+        fHumRelearned = false;
         sendChain();
+        checkHumDefault();
         refreshHumProfiles();
         showToast("Saved the hum profile " + fHumSaveName);
         repaint();
@@ -7625,7 +7711,8 @@ private:
                      "loading one sets Learning to Hold, so it stays exactly as it was saved. To make or retrain one: "
                      "press Learn, turn the guitar every way with the strings muted until the Learned meter is full, "
                      "then open this and Save under its name. One profile usually covers all of a guitar's pickups, "
-                     "which hear the same hum; Stack adds another pickup's or another room's to it." };
+                     "which hear the same hum; Stack adds another pickup's or another room's to it. Default makes one "
+                     "load by itself whenever the pedal is switched on." };
         case Hit::HumProfileStep:
             return { hit.value < 0.0f ? "Previous profile" : "Next profile",
                      hit.value < 0.0f ? "Loads the hum profile before this one (by name), without opening the list."
@@ -7635,6 +7722,12 @@ private:
         case Hit::HumProfileDelete:
             return { "Delete", "Deletes this hum profile's file. Click again to confirm. Blocks that loaded it keep "
                                "what it held." };
+        case Hit::HumProfileDefault:
+            return { "Default",
+                     "Makes this the default profile: whenever the Hum Eliminator is switched on, in any project, it "
+                     "loads it and takes the hum away at once, instead of learning it afresh. Another profile you load, "
+                     "or what you teach it with Learn, stays until you close the plugin or project. Click again to "
+                     "have no default: then it learns each time it's switched on, with Learning on Auto." };
         case Hit::HumProfileStack:
             return { "Stack",
                      "Adds what the Hum Eliminator has learned now to this profile, so one profile covers both: another "
@@ -7832,7 +7925,8 @@ private:
                        ? HelpText { "Hum Eliminator",
                                     "Opens the whole Hum Eliminator pedal: Amount, Hiss, Mains, Learning, Learn, "
                                     "how much it has learned, and its profiles (Profile…), to save what it learned "
-                                    "about your hum under a name and load it again later." }
+                                    "about your hum under a name, load it again later, or make it the default, "
+                                    "loaded whenever the pedal is switched on." }
                        : HelpText { "Retune",
                                     "Opens the whole Retune pedal: the shift in semitones, Fine (cents), Timbre, "
                                     "which gives back the pick attack retuning softens, and Mode, which shifts "
@@ -7842,10 +7936,11 @@ private:
                        ? HelpText { "Hum Eliminator On/Off",
                                     "Turns the Hum Eliminator on or off. It takes a single coil's mains hum, buzz and "
                                     "whines away before everything else, Retune and the tuner included, whatever the "
-                                    "preset. Each time you switch it on it learns your rig's hum afresh: mute the "
-                                    "strings and turn the guitar every way, like calibrating a phone's compass, until "
-                                    "the bar above is full, about ten seconds. Then it knows the hum whichever way you "
-                                    "point. (With Learning on Hold, as a loaded profile sets it, it keeps what it has "
+                                    "preset. Switched on, it loads your default hum profile and works at once (Default, "
+                                    "under Profile… in its popup, picks it). Without one it learns your rig's hum afresh: "
+                                    "mute the strings and turn the guitar every way, like calibrating a phone's compass, "
+                                    "until the bar above is full, about ten seconds. Then it knows the hum whichever way "
+                                    "you point. (With Learning on Hold, as a loaded profile sets it, it keeps what it has "
                                     "instead.) Learn, in its popup, makes it learn again." }
                        : HelpText { "Retune On/Off",
                                     "Turns Retune on or off: it shifts everything after the Hum Eliminator and the "
@@ -12663,7 +12758,9 @@ private:
             label(r.x + 14.0f, r.y + r.h / 2, entry.name.c_str(), entry.name == current ? theme::accent : theme::text,
                   13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             const bool armed = entry.path == fHumDeleteArmed;
-            const Rect del { r.x + r.w - 92.0f, r.y + 5.0f, 84.0f, r.h - 10.0f };
+            const bool isDefault = entry.name == fSettings.defaultHumProfile;
+            const Rect def { r.x + r.w - 92.0f, r.y + 5.0f, 84.0f, r.h - 10.0f };
+            const Rect del { def.x - 92.0f, def.y, 84.0f, def.h };
             const Rect stack { del.x - 92.0f, del.y, 84.0f, del.h };
             const int layers = i < static_cast<int>(fHumProfileLayers.size()) ? fHumProfileLayers[static_cast<size_t>(i)] : 0;
             if (layers > 1)
@@ -12671,6 +12768,8 @@ private:
                 const std::string count = std::to_string(layers) + " hums";
                 label(stack.x - 10.0f, r.y + r.h / 2, count.c_str(), theme::textDim, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
             }
+            if (isDefault || hover)
+                drawButton(def, "Default", isDefault, theme::accent, Hit::HumProfileDefault, i);
             if (armed || hover)
             {
                 drawButton(stack, "Stack", false, theme::accent, Hit::HumProfileStack, i);
@@ -12679,10 +12778,12 @@ private:
             const float top = std::max(r.y, listY), bottom = std::min(r.y + r.h, listY + listH);
             if (bottom > top)
             {
-                fHits.push_back({ { r.x, top, r.w - 192.0f, bottom - top }, Hit::HumProfileRow, i });
+                fHits.push_back({ { r.x, top, r.w - 284.0f, bottom - top }, Hit::HumProfileRow, i });
+                const float y0 = std::max(del.y, listY), y1 = std::min(del.y + del.h, listY + listH);
+                if (isDefault || hover)
+                    fHits.push_back({ { def.x, y0, def.w, y1 - y0 }, Hit::HumProfileDefault, i });
                 if (armed || hover)
                 {
-                    const float y0 = std::max(del.y, listY), y1 = std::min(del.y + del.h, listY + listH);
                     fHits.push_back({ { stack.x, y0, stack.w, y1 - y0 }, Hit::HumProfileStack, i });
                     fHits.push_back({ { del.x, y0, del.w, y1 - y0 }, Hit::HumProfileDelete, i });
                 }
@@ -12734,11 +12835,15 @@ private:
         status = fitText(status, w - 48.0f);
         label(x + 24.0f, row, status.c_str(), statusColor, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         label(x + 24.0f, row + 22.0f,
-              fitText("To retrain: close this, press Learn, turn the guitar every way until the meter is full, and Save again.", w - 48.0f).c_str(),
+              fitText("To retrain: press Learn, turn the guitar every way until the meter's full, and Save it again.", w - 48.0f).c_str(),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        label(x + 20.0f, y + h - 20.0f,
-              fitText("Click a profile to load it. Stack adds what it has learned now to that profile: another pickup's hum, or another room's.",
-                      w - 40.0f).c_str(),
+        label(x + 24.0f, y + h - 42.0f,
+              fitText("Default: loaded whenever the Hum Eliminator is switched on, in every project.",
+                      w - 48.0f).c_str(),
+              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(x + 24.0f, y + h - 20.0f,
+              fitText("Click a profile to load it. Stack adds what it has learned now: another pickup or room.",
+                      w - 48.0f).c_str(),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
@@ -13983,8 +14088,9 @@ private:
         const bool humOn = fParams[slotBypassParam(hum)] < 0.5f;
         const uint32_t humAmount = slotParam(hum, kHumParamAmount);
         // its Amount (owner, 2026-12-21: was On/Off, the whole group dimmed while off), or, until it has learned the
-        // hum, "Not learned yet" in gray; its button shows whether it's on
-        const bool humLearned = fParams[slotMeterParam(hum)] >= 99.5f;
+        // hum, "Not learned yet" in gray (not with a default profile, which it takes when it's switched on); its
+        // button shows whether it's on
+        const bool humLearned = humDefaultComing() || fParams[slotMeterParam(hum)] >= 99.5f;
         const bool showAmount = humLearned || fDragParam == static_cast<int>(humAmount);
         const std::string humValue = showAmount ? valueText(humAmount) : std::string("Not learned yet");
         drawSideKnob(x, cy, humAmount, humName, compact, humValue.c_str(), humTextW,
@@ -14059,7 +14165,7 @@ private:
         const float percent = std::clamp(fParams[slotMeterParam(hum)], 0.0f, 100.0f);
         const auto now = std::chrono::steady_clock::now();
         if (on && percent < 99.5f)
-            fHumLearning = true;
+            fHumLearning = !humDefaultComing(); // (the default profile leaves nothing to learn)
         else if (fHumLearning)
         {
             fHumLearning = false;
@@ -14069,6 +14175,8 @@ private:
                                && now - fHumLearnedAt < kHumLearnedLinger;
         if (!fHumLearning && !lingering)
             return;
+        if (fHumLearning)
+            fHumRelearned = true; // whatever profile it had
         // (owner, 2026-12-24: it tells you to turn the guitar about, "kind of like how we calibrate a compass")
         const float w = fHumLearning ? 330.0f : 190.0f, h = fHumLearning ? 74.0f : 40.0f;
         const float x = std::clamp(fHumLearnAnchor.x + fHumLearnAnchor.w / 2 - w / 2, 8.0f, fWidth - w - 8.0f);
@@ -14164,11 +14272,17 @@ private:
             drawStepArrows(button, Hit::HumProfileStep, 0, true, true);
             buttonsX = button.x;
             const int layers = humLayers();
-            detail = (profile.empty() ? std::string("No profile: Profile… saves what it has learned")
-                                      : "Profile: " + profile
-                          + (layers > 1 ? " (" + std::to_string(layers) + " hums, stacked)" : std::string()))
-                   + "  ·  " + detail;
-            if (!bypassed && fParams[slotMeterParam(slot)] < 99.5f)
+            const bool isDefault = !profile.empty() && profile == fSettings.defaultHumProfile;
+            if (profile.empty())
+                detail = "No profile: Profile… saves what it has learned  ·  " + detail;
+            else if (fHumRelearned)
+                detail = "Learned again since the profile " + profile + ": Profile… saves it  ·  " + detail;
+            else
+                detail = "Profile: " + profile + (isDefault ? ", your default" : "")
+                       + (layers > 1 ? " (" + std::to_string(layers) + " hums, stacked)" : std::string()) + "  ·  " + detail;
+            if (bypassed && fHumDefaultReady && fParams[slotMeterParam(slot)] < 99.5f)
+                detail = "Switched on, it loads your default profile, " + fSettings.defaultHumProfile + ", and works at once";
+            if (!bypassed && fParams[slotMeterParam(slot)] < 99.5f && !humDefaultComing())
                 detail = "Learning: mute the strings and turn the guitar every way, like calibrating a compass";
         }
         fontSize(11.0f);
@@ -14326,6 +14440,13 @@ private:
     std::chrono::steady_clock::time_point fHumLearnMovedAt {};
     static constexpr std::chrono::milliseconds kHumLearnPause { 700 };
     Rect fHumLearnAnchor {}; // the bottom bar's Hum Eliminator button, as last drawn
+    // The default hum profile (owner, 2026-12-24): its file is there; the pedal was on when last drawn, and when it was
+    // switched on (it takes the profile at once, but the meter says so a moment later); and what the pedal has was
+    // learned since the profile it names
+    bool fHumDefaultReady = false, fHumWasOn = false, fHumRelearned = false;
+    bool fHumDefaultTaken = false; // the DSP says it took it: showHumDefault() at the next idle
+    std::chrono::steady_clock::time_point fHumOnAt {};
+    static constexpr std::chrono::milliseconds kHumDefaultWait { 600 };
     // Hum Profiles (owner, 2026-12-20)
     std::vector<HumProfileEntry> fHumProfiles; // the saved profiles, as listed when the dialog opened or changed
     std::string fHumDeleteArmed;              // the profile whose Delete was clicked once
