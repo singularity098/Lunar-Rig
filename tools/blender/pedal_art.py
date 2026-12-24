@@ -226,10 +226,10 @@ def _(a):   # hiss on one side, silence on the other
     hbar(a, 0, 2.2, 7, .62)
 
 @art("humeliminator")
-def _(a):   # hum everywhere but in the middle
-    c = circ(0, 0, 3.7)
-    for i in range(-3, 4): a.inside(circ(0, 0, 9).difference(c), ln(fn(lambda x: i * 1.95 + .62 * sin(x * 2.2)), .4), S)
-    ringg(a, 0, 0, 3.4, .5); a.line([(-2.1, 0), (2.1, 0)], .8, B)
+def _(a):   # rough with hum outside, still in the middle (owner's pick of twelve, 2026-12-24)
+    for r, k, w, c in ((6.6, .62, .42, S), (5.2, .4, .49, S), (3.85, .18, .56, B), (2.55, 0, .63, B)):
+        a.line(shut(pol(lambda t: r + k * sin(math.radians(t * 18)), 720)), w, c)
+    a.dot(0, 0, 1.05, B)
 
 
 @art("swell")
