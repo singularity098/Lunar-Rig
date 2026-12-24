@@ -23,6 +23,7 @@ std::unique_ptr<Block> compressor(float threshold, float ratio, float knee = 0.0
     block->setParam(kCompParamKnee, knee);
     block->setParam(kCompParamAttack, 1.0f);
     block->setParam(kCompParamRelease, 50.0f);
+    block->setParam(kCompParamMakeup, 0.0f);
     return block;
 }
 
@@ -119,4 +120,32 @@ TEST_CASE("compressor attack and release")
     CHECK(meters[150] == doctest::Approx(18.0f).epsilon(0.02)); // after 150 ms: settled
     CHECK(meters[200 + 20] > 18.0f * 0.5f); // 20 ms into the release: mostly still reduced
     CHECK(meters[200 + 600] < 0.5f);     // 600 ms into the release: recovered
+}
+
+TEST_CASE("compressor: the ratio is what it says and low notes stay clean, whatever Attack and Release are")
+{
+    struct Times {
+        float attack, release;
+    };
+    for (const Times times : { Times { 10.0f, 150.0f }, Times { 1.0f, 50.0f }, Times { 100.0f, 50.0f } })
+    {
+        CAPTURE(times.attack);
+        std::unique_ptr<Block> block = compressor(-20.0f, 4.0f);
+        block->setParam(kCompParamAttack, times.attack);
+        block->setParam(kCompParamRelease, times.release);
+        // the low A of a 7-string: a detector following the wave would settle short, and waver with it
+        std::vector<std::vector<float>> x(1, std::vector<float>(96000));
+        const double amplitude = std::pow(10.0, -10.0 / 20.0);
+        for (size_t i = 0; i < x[0].size(); ++i)
+            x[0][i] = static_cast<float>(amplitude * std::sin(2.0 * M_PI * 55.0 * static_cast<double>(i) / kRate));
+        const auto in = x[0];
+        testing::runBlock(*block, x);
+        CHECK(block->meter() == doctest::Approx(7.5f).epsilon(0.01));
+        // the gain holds still over the last second: the output is the input at one gain
+        const double gain = std::pow(10.0, -7.5 / 20.0);
+        double worst = 0.0;
+        for (size_t i = 48000; i < x[0].size(); ++i)
+            worst = std::max(worst, std::fabs(x[0][i] - gain * in[i]));
+        CHECK(worst < 0.002 * amplitude);
+    }
 }

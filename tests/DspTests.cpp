@@ -6,6 +6,7 @@
 #include "engine/Block.hpp"
 #include "engine/dsp/Limiter.hpp"
 #include "engine/dsp/Meter.hpp"
+#include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/ToneStack.hpp"
 
 #include <cmath>
@@ -120,4 +121,32 @@ TEST_CASE("meter tracks peaks and holds the clip flag")
     meter.process(silence.data(), 48000);
     CHECK_FALSE(meter.clipping());
     CHECK(meter.level() < 0.1f); // fallen by more than 20 dB after a second
+}
+
+TEST_CASE("peak hold stays put over a cycle, rises at once and lets go a window after the last peak, however loud")
+{
+    PeakHold level;
+    level.setWindow(kRate, 20.0);
+    float lowest = 1.0f;
+    for (int i = 0; i < 9600; ++i)
+    {
+        const float now = level.process(std::fabs(std::sin(2.0f * 3.14159265f * 41.2f * static_cast<float>(i) / 48000.0f)));
+        if (i > 1200)
+            lowest = std::min(lowest, now);
+    }
+    CHECK(lowest > 0.999f); // a bass's low E
+
+    for (const float peak : { 0.01f, 1.0f })
+    {
+        CAPTURE(peak);
+        level.reset();
+        for (int i = 0; i < 100; ++i)
+            CHECK(level.process(0.001f) == doctest::Approx(0.001f));
+        CHECK(level.process(peak) == doctest::Approx(peak));
+        int held = 0;
+        while (level.process(0.001f) > 0.0011f && held < 48000)
+            ++held;
+        CHECK(held >= 955); // 20 ms, up to an eighth longer
+        CHECK(held <= 1090);
+    }
 }

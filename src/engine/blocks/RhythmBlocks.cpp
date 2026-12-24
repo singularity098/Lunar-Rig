@@ -237,16 +237,18 @@ public:
             float target = killed ? 0.0f : 1.0f;
             if (stutter && phase() >= fDuty)
                 target = 0.0f;
-            fGain = target + (fGain - target) * fCoef;
+            // an S-shaped fade that's over after Fade: smooth for its length, and then true silence
+            fFade = target > fFade ? std::min(target, fFade + fFadeStep) : std::max(target, fFade - fFadeStep);
+            const float gain = fFade * fFade * (3.0f - 2.0f * fFade);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
-                io[ch][i] *= fGain;
+                io[ch][i] *= gain;
         }
     }
 
     void reset() override
     {
         fCycles = fSweepPhase = 0.0;
-        fGain = active(fKill) != fInvert ? 0.0f : 1.0f;
+        fFade = active(fKill) != fInvert ? 0.0f : 1.0f;
         fWasStuttering = false;
     }
 
@@ -312,7 +314,7 @@ private:
         fPhaseStep = 1000.0 / (ms * fSampleRate);
     }
 
-    void updateFade() { fCoef = EnvelopeFollower::coef(fSampleRate, std::max<double>(kMinFadeMs / 3.0, fFadeMs / 3.0)); }
+    void updateFade() { fFadeStep = static_cast<float>(1000.0 / (std::max<double>(kMinFadeMs, fFadeMs) * fSampleRate)); }
 
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
@@ -330,8 +332,8 @@ private:
     double fPhaseStep = 0.0; // cycles of Time per sample
     double fCycles = 0.0;
     double fSweepPhase = 0.0;
-    float fCoef = 0.0f;
-    float fGain = 1.0f;
+    float fFadeStep = 0.0f;
+    float fFade = 1.0f; // where the fade is, 0 (off) to 1
     bool fWasStuttering = false;
     bool fSongPlaying = false;
 };

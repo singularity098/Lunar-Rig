@@ -5,6 +5,7 @@
 
 #include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/Oversampler.hpp"
+#include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 #include "engine/dsp/Waveshapers.hpp"
@@ -42,6 +43,41 @@ float follow(float value, float target, float attackCoef, float releaseCoef)
 }
 
 float coef(double sampleRate, double ms) { return EnvelopeFollower::coef(sampleRate, ms); }
+
+// The level's window: a cycle of a low note, so the gain doesn't waver with the wave
+constexpr double kLevelMs = 15.0;
+
+// A reduction in two parts, as a release network of two time constants makes it: the fast one does the work at once,
+// the slow one takes `share` of it over as the playing goes on. A short peak is let go quickly, a long passage slowly.
+class TwoPartReduction {
+public:
+    void reset() { fFast = fSlow = 0.0f; }
+
+    void setTimes(double sampleRate, double attackMs, double fastReleaseMs, double slowAttackMs, double slowReleaseMs,
+                  float share)
+    {
+        fAttack = coef(sampleRate, attackMs);
+        fFastRelease = coef(sampleRate, fastReleaseMs);
+        fSlowAttack = coef(sampleRate, slowAttackMs);
+        fSlowRelease = coef(sampleRate, slowReleaseMs);
+        fShare = share;
+    }
+
+    float value() const { return fFast + fSlow; }
+
+    // One step towards `target` (dB)
+    float process(float target)
+    {
+        fSlow = follow(fSlow, target * fShare, fSlowAttack, fSlowRelease);
+        fFast = follow(fFast, std::max(target - fSlow, 0.0f), fAttack, fFastRelease);
+        return value();
+    }
+
+private:
+    float fAttack = 0.0f, fFastRelease = 0.0f, fSlowAttack = 0.0f, fSlowRelease = 0.0f;
+    float fShare = 0.0f;
+    float fFast = 0.0f, fSlow = 0.0f;
+};
 
 // A triode-like stage: the wave flattens sooner on one side (even harmonics); no output for no input
 constexpr float kTubeBias = 0.15f;
@@ -163,6 +199,14 @@ protected:
     double nyquistSafe(double hz) const { return std::min(hz, 0.45 * fSampleRate); }
     float dcBlock(int ch, float x) { return fDcBlock[ch].highPass(x); }
 
+    // The dry side of Mix or Blend, for a wet side that went through an oversampler: its filters turn the highs' phase (by
+    // half a cycle at 6 kHz), and against an untouched dry signal that cuts a notch there. So the dry goes through the
+    // same filters. Not needed with nothing dry in the mix.
+    float dryInPhase(int ch, float x, float mix)
+    {
+        return mix < 1.0f ? fOversampler[ch][1].process(x, [](float v) { return v; }) : x;
+    }
+
     // A transformer's iron: only the lows (under the filter `lowPass`, 150 Hz or so) go through a slightly asymmetric
     // curve, and replace the clean lows by `amount`; at unity for small signals
     float iron(int ch, int lowPass, float x, float drive, float amount)
@@ -174,7 +218,7 @@ protected:
 
     double fSampleRate = 48000.0;
     Biquad fFilters[2][6];
-    Oversampler4x fOversampler[2][2];
+    Oversampler4x fOversampler[2][2]; // the wet side's, and the dry's (dryInPhase())
     float fReduction = 0.0f; // dB, set by frame()
 
 private:
@@ -188,58 +232,56 @@ private:
 };
 
 // The Neve diode-bridge compressor's control side, shared by Diode Bridge and Console Comp. It's a feedback design:
-// the detector listens to the bridge's output, so a slope s gives a ratio of 1 + s. The reduction is a fast part and a
-// slow part (both the same for the fixed recovery times; the 33609's Auto settings mix a fast and a slow one, so short
-// peaks recover quickly and long passages slowly).
+// the side chain hears the bridge's output, so a slope s gives a ratio of 1 + s, and a loud passage is let go faster while it's
+// still over the threshold. The output's level is the input's less the reduction, so the level is found at the input,
+// where it holds steady over a cycle without the reduction in it (a held output level would overshoot).
 class BridgeControl {
 public:
     void prepare(double sampleRate)
     {
         fSampleRate = sampleRate;
-        fDetector.prepare(sampleRate, 0.3, 30.0);
+        fLevel.setWindow(sampleRate, kLevelMs);
     }
 
     void reset()
     {
-        fDetector.reset();
-        fFast = fSlow = 0.0f;
+        fLevel.reset();
+        fReduction.reset();
     }
 
-    void setTimes(double attackMs, double fastReleaseMs, double slowAttackMs, double slowReleaseMs, float fastWeight)
+    // share: how much of the reduction the slow part takes over (the Auto settings; 0 otherwise). The loop speeds the
+    // attack up by its gain, so the network's own is that much slower: attackMs is what comes out.
+    void setCurve(float thresholdDb, float slope, double attackMs, double fastReleaseMs, double slowAttackMs,
+                  double slowReleaseMs, float share)
     {
-        fAttack = coef(fSampleRate, attackMs);
-        fFastRelease = coef(fSampleRate, fastReleaseMs);
-        fSlowAttack = coef(fSampleRate, slowAttackMs);
-        fSlowRelease = coef(fSampleRate, slowReleaseMs);
-        fFastWeight = fastWeight;
+        fThreshold = thresholdDb;
+        fSlope = slope;
+        fReduction.setTimes(fSampleRate, attackMs * (1.0 + slope), fastReleaseMs, slowAttackMs, slowReleaseMs, share);
     }
 
-    // The reduction (dB) for this sample, from the bridge's last output level (linear, the louder channel)
-    float reduction(float output, float thresholdDb, float slope, float kneeDb)
+    // The reduction (dB) for this sample, from the bridge's input level (linear, the louder channel)
+    float process(float input)
     {
-        const float env = fDetector.process(output);
-        const float target = kneeExcess(levelDb(env) - thresholdDb, kneeDb) * slope;
-        fFast = follow(fFast, target, fAttack, fFastRelease);
-        fSlow = follow(fSlow, target, fSlowAttack, fSlowRelease);
-        return std::max(fFastWeight * fFast + (1.0f - fFastWeight) * fSlow, 0.0f);
+        const float outDb = levelDb(fLevel.process(input)) - fReduction.value();
+        return fReduction.process(kneeExcess(outDb - fThreshold, 6.0f) * fSlope);
     }
 
 private:
     double fSampleRate = 48000.0;
-    EnvelopeFollower fDetector;
-    float fAttack = 0.0f, fFastRelease = 0.0f, fSlowAttack = 0.0f, fSlowRelease = 0.0f;
-    float fFastWeight = 1.0f;
-    float fFast = 0.0f, fSlow = 0.0f;
+    PeakHold fLevel;
+    TwoPartReduction fReduction;
+    float fThreshold = -20.0f, fSlope = 1.0f;
 };
 
-// The diode bridge passes the signal through its diodes, unbalanced a little: an even distortion (mostly the 2nd
-// harmonic) that grows with the gain reduction, about 0.5% at 10 dB. The bridge's output sits near the threshold while
-// it works, so the curve is scaled to the threshold's level (`reference`); bounded, for any level.
-float bridgeColour(float x, float reductionDb, float reference)
+// The bridge's diodes: they shunt the signal, and less of it at its peaks, where they run out of current. The bridge is
+// balanced, which cancels the even harmonics but for a little mismatch, so it's mostly the 3rd, growing with the
+// reduction (about 0.5% at 10 dB). The bridge's output sits near the threshold while it works, so the curve is scaled to
+// the threshold's level (`reference`); bounded, for any level. `gain` is what the bridge leaves of the signal.
+float bridgeColour(float x, float gain, float reference)
 {
     const float u = x / reference;
-    const float even = u * u / (1.0f + u * u);
-    return x + 0.0017f * std::min(reductionDb, 24.0f) * reference * even;
+    const float bend = u * u / (1.0f + u * u);
+    return x + (1.0f - gain) * bend * (0.05f * x + 0.01f * reference);
 }
 
 constexpr float kBridgeRatios[] = { 1.5f, 2.0f, 3.0f, 4.0f, 6.0f };
@@ -265,7 +307,6 @@ protected:
     void resetComp() override
     {
         fControl.reset();
-        fPrev[0] = fPrev[1] = 0.0f;
         fLimit = 0.0f;
     }
 
@@ -279,15 +320,15 @@ protected:
         }
         static constexpr double kRecovery[] = { 100.0, 400.0, 800.0, 1500.0 };
         const int recovery = std::clamp(choice(kBridgeRecovery), 0, 5);
-        if (recovery == 4) // Auto 1: fast peaks 100 ms, long passages 1.5 s
-            fControl.setTimes(4.0, 100.0, 300.0, 1500.0, 0.6f);
-        else if (recovery == 5) // Auto 2: 200 ms and 5 s
-            fControl.setTimes(4.0, 200.0, 600.0, 5000.0, 0.5f);
+        const float threshold = knob(kBridgeThreshold);
+        const float slope = kBridgeRatios[std::clamp(choice(kBridgeRatio), 0, 4)] - 1.0f;
+        if (recovery == 4) // Auto 1: short peaks 100 ms, long passages 2 s (the 33609's figures)
+            fControl.setCurve(threshold, slope, 4.0, 100.0, 300.0, 2000.0, 0.5f);
+        else if (recovery == 5) // Auto 2: 50 ms and 5 s
+            fControl.setCurve(threshold, slope, 4.0, 50.0, 600.0, 5000.0, 0.5f);
         else
-            fControl.setTimes(4.0, kRecovery[recovery], 4.0, kRecovery[recovery], 1.0f);
-        fThreshold = knob(kBridgeThreshold);
-        fReference = dbToGain(fThreshold);
-        fSlope = kBridgeRatios[std::clamp(choice(kBridgeRatio), 0, 4)] - 1.0f;
+            fControl.setCurve(threshold, slope, 4.0, kRecovery[recovery], 4.0, kRecovery[recovery], 0.0f);
+        fReference = dbToGain(threshold);
         fLimitThreshold = knob(kBridgeLimit);
         fGain = dbToGain(knob(kBridgeGain));
         fMix = knob(kBridgeMix) / 100.0f;
@@ -295,8 +336,7 @@ protected:
 
     void frame(float* x, int channels) override
     {
-        const float fed = channels > 1 ? std::max(std::fabs(fPrev[0]), std::fabs(fPrev[1])) : std::fabs(fPrev[0]);
-        const float reduction = fControl.reduction(fed, fThreshold, fSlope, 6.0f);
+        const float reduction = fControl.process(channels > 1 ? std::max(std::fabs(x[0]), std::fabs(x[1])) : std::fabs(x[0]));
         const float gain = reductionGain(reduction);
 
         float wet[2];
@@ -304,8 +344,7 @@ protected:
         for (int ch = 0; ch < channels; ++ch)
         {
             const float in = iron(ch, 0, x[ch], 2.0f, 0.5f);
-            const float bridged = dcBlock(ch, bridgeColour(in * gain, reduction, fReference));
-            fPrev[ch] = bridged;
+            const float bridged = dcBlock(ch, bridgeColour(in * gain, gain, fReference));
             wet[ch] = fFilters[ch][1].process(bridged) * fGain;
             peak = std::max(peak, std::fabs(wet[ch]));
         }
@@ -320,8 +359,7 @@ protected:
 
 private:
     BridgeControl fControl;
-    float fPrev[2] = { 0.0f, 0.0f };
-    float fThreshold = -20.0f, fReference = 0.1f, fSlope = 1.0f, fLimitThreshold = 0.0f, fGain = 1.0f, fMix = 1.0f;
+    float fReference = 0.1f, fLimitThreshold = 0.0f, fGain = 1.0f, fMix = 1.0f;
     float fLimit = 0.0f, fLimitAttack = 0.0f, fLimitRelease = 0.0f;
 };
 
@@ -337,11 +375,7 @@ public:
 protected:
     void prepareComp(double sampleRate) override { fControl.prepare(sampleRate); }
 
-    void resetComp() override
-    {
-        fControl.reset();
-        fPrev[0] = fPrev[1] = 0.0f;
-    }
+    void resetComp() override { fControl.reset(); }
 
     // filters: 0 the input transformer's lows, 1 the output transformer's top
     void design() override
@@ -353,7 +387,9 @@ protected:
         }
         static constexpr double kAttack[] = { 2.0, 8.0, 25.0 };
         const double release = knob(kConsoleRelease);
-        fControl.setTimes(kAttack[std::clamp(choice(kConsoleAttack), 0, 2)], release, 1.0, release, 1.0f);
+        const float threshold = knob(kConsoleThreshold);
+        fControl.setCurve(threshold, kBridgeRatios[std::clamp(choice(kConsoleRatio), 0, 4)] - 1.0f,
+                          kAttack[std::clamp(choice(kConsoleAttack), 0, 2)], release, 1.0, release, 0.0f);
         const float drive = knob(kConsoleDrive) / 100.0f;
         // from 12 dB under to 24 dB over unity into the preamp, scaled back so a quarter of the rise (in dB) shows as
         // level
@@ -361,37 +397,38 @@ protected:
         fDriveBack = dbToGain(12.0f - 27.0f * drive);
         fIronDrive = 2.0f + 6.0f * drive;
         fIronAmount = 0.3f + 0.7f * drive;
-        fThreshold = knob(kConsoleThreshold);
-        fReference = dbToGain(fThreshold);
-        fSlope = kBridgeRatios[std::clamp(choice(kConsoleRatio), 0, 4)] - 1.0f;
+        fReference = dbToGain(threshold);
         fLevel = dbToGain(knob(kConsoleLevel));
         fMix = knob(kConsoleMix) / 100.0f;
     }
 
     void frame(float* x, int channels) override
     {
-        const float fed = channels > 1 ? std::max(std::fabs(fPrev[0]), std::fabs(fPrev[1])) : std::fabs(fPrev[0]);
-        const float reduction = fControl.reduction(fed, fThreshold, fSlope, 6.0f);
+        // the preamp: the class-A stage, its input transformer's iron
+        float pre[2];
+        float peak = 0.0f;
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            const float driven = fOversampler[ch][0].process(x[ch] * fDrive, classA) * fDriveBack;
+            pre[ch] = dcBlock(ch, iron(ch, 0, driven, fIronDrive, fIronAmount));
+            peak = std::max(peak, std::fabs(pre[ch]));
+        }
+        // the compressor's bridge
+        const float reduction = fControl.process(peak);
         const float gain = reductionGain(reduction);
         for (int ch = 0; ch < channels; ++ch)
         {
-            // the preamp: the class-A stage, its input transformer's iron
-            const float driven = fOversampler[ch][0].process(x[ch] * fDrive, classA) * fDriveBack;
-            const float pre = dcBlock(ch, iron(ch, 0, driven, fIronDrive, fIronAmount));
-            // the compressor's bridge
-            const float bridged = bridgeColour(pre * gain, reduction, fReference);
-            fPrev[ch] = bridged;
-            const float wet = fFilters[ch][1].process(bridged) * fLevel;
-            x[ch] += (wet - x[ch]) * fMix;
+            const float wet = fFilters[ch][1].process(bridgeColour(pre[ch] * gain, gain, fReference)) * fLevel;
+            const float dry = dryInPhase(ch, x[ch], fMix);
+            x[ch] = dry + (wet - dry) * fMix;
         }
         fReduction = reduction;
     }
 
 private:
     BridgeControl fControl;
-    float fPrev[2] = { 0.0f, 0.0f };
     float fDrive = 1.0f, fDriveBack = 1.0f, fIronDrive = 2.0f, fIronAmount = 0.3f;
-    float fThreshold = -20.0f, fReference = 0.1f, fSlope = 2.0f, fLevel = 1.0f, fMix = 1.0f;
+    float fReference = 0.1f, fLevel = 1.0f, fMix = 1.0f;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -406,21 +443,20 @@ public:
 protected:
     void prepareComp(double sampleRate) override
     {
-        fDetector.prepare(sampleRate, 0.5, 25.0);
-        fAttack = coef(sampleRate, 10.0);
-        fFastRelease = coef(sampleRate, 60.0);
+        fLevel.setWindow(sampleRate, kLevelMs);
+        fAttack = coef(sampleRate, 28.0); // about 10 ms in the loop, compressing
+        fFastRelease = coef(sampleRate, 15.0);
         fHistoryCoef = coef(sampleRate, 3000.0);
         fSamplesPerMs = static_cast<float>(sampleRate / 1000.0);
     }
 
     void resetComp() override
     {
-        fDetector.reset();
+        fLevel.reset();
         fFast = fSlow = fHistory = 0.0f;
-        fPrev[0] = fPrev[1] = 0.0f;
     }
 
-    // filters: 0 the side chain's emphasis (it listens to the output)
+    // filters: 0 the side chain's emphasis (it listens to the cell's output: the input's level less the reduction)
     void design() override
     {
         const double emphasis = 12.0 * knob(kLevelerEmphasis) / 100.0;
@@ -436,14 +472,13 @@ protected:
 
     void frame(float* x, int channels) override
     {
-        float fed = std::fabs(fFilters[0][0].process(fPrev[0]));
+        float fed = std::fabs(fFilters[0][0].process(x[0]));
         if (channels > 1)
-            fed = std::max(fed, std::fabs(fFilters[1][0].process(fPrev[1])));
-        const float env = fDetector.process(fed);
-        const float target = kneeExcess(levelDb(env) - fThreshold, fKnee) * fSlope;
+            fed = std::max(fed, std::fabs(fFilters[1][0].process(x[1])));
+        const float target = kneeExcess(levelDb(fLevel.process(fed)) - fReduction - fThreshold, fKnee) * fSlope;
 
-        // The cell attacks in about 10 ms. Half of it lets go in about 60 ms, the other half in 0.5 to 5 s: the
-        // longer and harder it has been working (its history), the slower.
+        // The cell attacks in about 10 ms. Half of it lets go within 60 ms of the note's end, the other half in 0.5 to
+        // 5 s: the longer and harder it has been working (its history), the slower.
         fHistory = fReduction + (fHistory - fReduction) * fHistoryCoef;
         const float slowMs = 500.0f + 4500.0f * std::clamp(fHistory / 12.0f, 0.0f, 1.0f);
         const float slowRelease = std::exp(-1.0f / (slowMs * fSamplesPerMs));
@@ -454,20 +489,18 @@ protected:
 
         for (int ch = 0; ch < channels; ++ch)
         {
-            const float cell = x[ch] * gain;
-            fPrev[ch] = cell;
-            // the gain stage into the output tube
-            const float wet = dcBlock(ch, fOversampler[ch][0].process(cell * fGain, tube));
-            x[ch] += (wet - x[ch]) * fMix;
+            // the cell, and the gain stage into the output tube
+            const float wet = dcBlock(ch, fOversampler[ch][0].process(x[ch] * gain * fGain, tube));
+            const float dry = dryInPhase(ch, x[ch], fMix);
+            x[ch] = dry + (wet - dry) * fMix;
         }
         fReduction = reduction;
     }
 
 private:
-    EnvelopeFollower fDetector;
+    PeakHold fLevel;
     float fAttack = 0.0f, fFastRelease = 0.0f, fHistoryCoef = 0.0f, fSamplesPerMs = 48.0f;
     float fFast = 0.0f, fSlow = 0.0f, fHistory = 0.0f;
-    float fPrev[2] = { 0.0f, 0.0f };
     float fThreshold = -22.0f, fSlope = 2.0f, fKnee = 10.0f, fGain = 1.0f, fMix = 1.0f;
 };
 
@@ -542,27 +575,39 @@ private:
 // FET Limiter
 
 constexpr const char* kFetRatioNames[] = { "4:1", "8:1", "12:1", "20:1", "All" };
-constexpr float kFetThreshold = -10.0f; // dBFS, after Input
+constexpr float kFetThreshold = -10.0f; // dBFS, after Input, at 4:1
+constexpr float kFetLevel = 0.316f;     // ... as a level
+
+// The FET, a resistor that bends with the voltage across it (mostly the 2nd harmonic), scaled to the threshold's level, near
+// which it works: `amount` of it
+float fetColour(float v, float amount)
+{
+    const float u = v / kFetLevel;
+    return v + amount * u * u / (1.0f + u * u) * (kFetLevel - 0.6f * v);
+}
 
 class FetLimiterBlock : public CompBase {
 public:
     FetLimiterBlock() : CompBase(kFetLimiterBlockDescriptor) {}
 
 protected:
-    void resetComp() override { fGr = 0.0f; }
+    void resetComp() override { fGr.reset(); }
 
     void design() override
     {
         const int ratio = std::clamp(choice(kFetRatio), 0, 4);
         static constexpr float kRatios[] = { 4.0f, 8.0f, 12.0f, 20.0f };
         static constexpr float kKnees[] = { 4.0f, 3.0f, 2.0f, 1.0f };
-        fAll = ratio == 4;
-        // all buttons in: past the threshold the output falls again (it over-compresses), and it distorts more
-        fSlope = fAll ? 1.1f : 1.0f - 1.0f / kRatios[ratio];
-        fKnee = fAll ? 0.0f : kKnees[ratio];
-        fFetAmount = fAll ? 0.6f : 0.3f;
-        fAttack = coef(fSampleRate, knob(kFetAttack));
-        fRelease = coef(fSampleRate, knob(kFetRelease) * (fAll ? 0.7 : 1.0));
+        const bool all = ratio == 4;
+        // All buttons in: past the threshold the output falls again (it over-compresses), the attack lags, so the start of a note
+        // gets through, and it distorts more. A higher ratio also has a higher threshold.
+        fSlope = all ? 1.1f : 1.0f - 1.0f / kRatios[ratio];
+        fKnee = all ? 0.0f : kKnees[ratio];
+        fThreshold = kFetThreshold + (all ? 0.0f : static_cast<float>(ratio));
+        fFetAmount = all ? 0.16f : 0.04f;
+        // The release is the programme's: a short peak is let go in Release, a long passage in part more slowly
+        const double release = knob(kFetRelease) * (all ? 0.7 : 1.0);
+        fGr.setTimes(fSampleRate, knob(kFetAttack) * (all ? 3.0 : 1.0), release, 400.0, 3.0 * release, all ? 0.0f : 0.35f);
         const float input = knob(kFetInput);
         fInput = dbToGain(input);
         fOutput = dbToGain(knob(kFetOutput) - input); // the level stays put as Input pushes it harder
@@ -572,76 +617,102 @@ protected:
     void frame(float* x, int channels) override
     {
         const float peak = (channels > 1 ? std::max(std::fabs(x[0]), std::fabs(x[1])) : std::fabs(x[0])) * fInput;
-        const float target = kneeExcess(levelDb(peak) - kFetThreshold, fKnee) * fSlope;
-        fGr = std::max(follow(fGr, target, fAttack, fRelease), 0.0f);
-        const float gain = reductionGain(fGr);
-        // the FET (as a variable resistor it adds a 2nd harmonic as it works) and the class-A output amplifier (it
-        // clips about 6 dB over full scale), which grits up when Input pushes it
-        const float fet = std::min(fGr / 20.0f, 1.0f) * fFetAmount;
+        const float reduction = fGr.process(kneeExcess(levelDb(peak) - fThreshold, fKnee) * fSlope);
+        const float gain = reductionGain(reduction);
+        // the FET and the class-A output amplifier (it clips about 6 dB over full scale), which grits up when Input
+        // pushes it
+        const float fet = std::min(reduction / 20.0f, 1.0f) * fFetAmount;
         for (int ch = 0; ch < channels; ++ch)
         {
             const float y = fOversampler[ch][0].process(x[ch] * fInput * gain, [fet](float v) {
-                const float w = v + fet * (shaper::asymmetric(v * 3.0f, 1.0f, 0.75f) / 3.0f - v);
-                return shaper::asymmetric(w, 2.0f, 1.6f);
+                return shaper::asymmetric(fetColour(v, fet), 2.0f, 1.6f);
             });
             const float wet = dcBlock(ch, y) * fOutput;
-            x[ch] += (wet - x[ch]) * fMix;
+            const float dry = dryInPhase(ch, x[ch], fMix);
+            x[ch] = dry + (wet - dry) * fMix;
         }
-        fReduction = fGr;
+        fReduction = reduction;
     }
 
 private:
-    float fGr = 0.0f;
-    float fSlope = 0.75f, fKnee = 4.0f, fFetAmount = 0.3f, fAttack = 0.0f, fRelease = 0.0f;
+    TwoPartReduction fGr;
+    float fSlope = 0.75f, fKnee = 4.0f, fThreshold = kFetThreshold, fFetAmount = 0.04f;
     float fInput = 1.0f, fOutput = 1.0f, fMix = 1.0f;
-    bool fAll = false;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Squash Comp
 
 constexpr const char* kSquashAttackNames[] = { "Fast", "Slow" };
-constexpr float kSquashCeiling = 0.1f; // where loud notes are held (-20 dBFS), before the OTA's make-up
+constexpr float kSquashCeiling = 0.1f; // where notes are held (peaks at -20 dBFS)
+constexpr float kOtaInput = 0.5f;      // the OTA's input: a hot guitar bends it, whatever its gain
+constexpr double kFastDrain = 60.0, kSlowDrain = 15.0; // of the bias a second, for each ceiling's worth over it
+constexpr float kOtaRail = 0.4f;       // what its output stage can put out: a pick before the squeeze stops there
 
 class SquashCompBlock : public CompBase {
 public:
     SquashCompBlock() : CompBase(kSquashCompBlockDescriptor) {}
 
 protected:
-    void resetComp() override { fEnv.reset(); }
+    void prepareComp(double sampleRate) override { fLevel.setWindow(sampleRate, kLevelMs); }
+
+    void resetComp() override
+    {
+        fLevel.reset();
+        fBias = 1.0f;
+    }
 
     // filters: 0 the OTA circuit's darker top
     void design() override
     {
         for (int ch = 0; ch < 2; ++ch)
             fFilters[ch][0].setLowPass(fSampleRate, nyquistSafe(6500.0), 0.7);
-        fEnv.prepare(fSampleRate, choice(kSquashAttack) == 1 ? 12.0 : 1.0, 250.0);
+        // The capacitor refills through its resistor (about 1 s until the gain is back), and a transistor drains it while
+        // the output's peaks are over the ceiling, harder the further over they are: 5 ms for a firm pick, or 20
+        fRefill = static_cast<float>(1.0 / (1.0 * fSampleRate));
+        fDrain = static_cast<float>((choice(kSquashAttack) == 1 ? kSlowDrain : kFastDrain) / fSampleRate);
         fMaxGain = dbToGain(36.0f * knob(kSquashSustain) / 100.0f);
-        fLevel = dbToGain(knob(kSquashLevel));
+        fOutput = dbToGain(knob(kSquashLevel));
         fBlend = knob(kSquashBlend) / 100.0f;
     }
 
     void frame(float* x, int channels) override
     {
-        const float in = channels > 1 ? std::max(std::fabs(x[0]), std::fabs(x[1])) : std::fabs(x[0]);
-        // the OTA's gain falls as the envelope rises: quiet notes come up by up to Sustain, loud ones level off
-        const float squeeze = 1.0f + fMaxGain * fEnv.process(in) / kSquashCeiling;
-        const float gain = fMaxGain / squeeze;
+        // The OTA's gain is its bias current, at most Sustain's: quiet notes come up by up to that. Its output's peaks are
+        // what the detector hears (worked out from the input's, so low notes don't waver), and it takes the bias away until
+        // they're at the ceiling; as the note dies the bias comes back, and the note stays at the same level until there's no
+        // more to give.
+        const float gain = fMaxGain * fBias;
+        const auto ota = [gain](float v) {
+            return kOtaRail * shaper::medium(gain * kOtaInput * shaper::soft(v / kOtaInput) / kOtaRail);
+        };
+        float in = 0.0f;
+        for (int ch = 0; ch < channels; ++ch)
+            in = std::max(in, std::fabs(x[ch]));
+        const float over = std::max(ota(fLevel.process(in)) / kSquashCeiling - 1.0f, 0.0f);
         for (int ch = 0; ch < channels; ++ch)
         {
-            const float ota = fOversampler[ch][0].process(x[ch] * gain * 1.4f, shaper::soft) / 1.4f;
-            const float wet = fFilters[ch][0].process(ota);
-            x[ch] = (x[ch] + (wet - x[ch]) * fBlend) * fLevel;
+            const float wet = fFilters[ch][0].process(fOversampler[ch][0].process(x[ch], ota));
+            const float dry = dryInPhase(ch, x[ch], fBlend);
+            x[ch] = (dry + (wet - dry) * fBlend) * fOutput;
         }
-        fReduction = 20.0f * std::log10(squeeze);
+        // (the drain is a current, whatever's left in the capacitor, so a hard squeeze holds as tightly as a light one)
+        fBias += (1.0f - fBias) * fRefill;
+        fBias *= fBias / (fBias + fDrain * over);
+        fReduction = -20.0f * std::log10(fBias);
     }
 
 private:
-    EnvelopeFollower fEnv;
-    float fMaxGain = 1.0f, fLevel = 1.0f, fBlend = 1.0f;
+    PeakHold fLevel;
+    float fBias = 1.0f; // of the most Sustain allows
+    float fRefill = 0.0f, fDrain = 0.0f;
+    float fMaxGain = 1.0f, fOutput = 1.0f, fBlend = 1.0f;
 };
 
 } // namespace
+
+// The defaults suit a guitar straight into an interface, whose peaks are at -25 to -5 dBFS and mostly near -20: a few dB
+// of reduction on the louder notes, made up for, so switching a pedal on changes the sound and hardly the loudness
 
 const BlockDescriptor kDiodeBridgeBlockDescriptor = {
     "diodebridge",
@@ -649,11 +720,11 @@ const BlockDescriptor kDiodeBridgeBlockDescriptor = {
     Category::Dynamics,
     kBridgeParamCount,
     {
-        ParamSpec { "Threshold", "dB", -40.0f, 0.0f, -20.0f, ParamScale::Linear },
+        ParamSpec { "Threshold", "dB", -40.0f, 0.0f, -30.0f, ParamScale::Linear },
         ParamSpec { "Ratio", "", 0.0f, 4.0f, 1.0f, ParamScale::Choice, kBridgeRatioNames },
         ParamSpec { "Recovery", "", 0.0f, 5.0f, 4.0f, ParamScale::Choice, kRecoveryNames },
         ParamSpec { "Limit", "dB", -24.0f, 0.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Gain", "dB", -6.0f, 24.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Gain", "dB", -6.0f, 24.0f, 2.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new DiodeBridgeBlock()); },
@@ -668,11 +739,11 @@ const BlockDescriptor kConsoleCompBlockDescriptor = {
     kConsoleParamCount,
     {
         ParamSpec { "Drive", "%", 0.0f, 100.0f, 20.0f, ParamScale::Linear },
-        ParamSpec { "Threshold", "dB", -40.0f, 0.0f, -20.0f, ParamScale::Linear },
+        ParamSpec { "Threshold", "dB", -40.0f, 0.0f, -28.0f, ParamScale::Linear },
         ParamSpec { "Ratio", "", 0.0f, 4.0f, 2.0f, ParamScale::Choice, kBridgeRatioNames },
         ParamSpec { "Attack", "", 0.0f, 2.0f, 1.0f, ParamScale::Choice, kConsoleAttackNames },
         ParamSpec { "Release", "ms", 50.0f, 3000.0f, 400.0f, ParamScale::Log },
-        ParamSpec { "Level", "dB", -24.0f, 24.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -24.0f, 24.0f, 1.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new ConsoleCompBlock()); },
@@ -686,8 +757,8 @@ const BlockDescriptor kOptoLevelerBlockDescriptor = {
     Category::Dynamics,
     kLevelerParamCount,
     {
-        ParamSpec { "Peak Reduction", "%", 0.0f, 100.0f, 40.0f, ParamScale::Linear },
-        ParamSpec { "Gain", "dB", -12.0f, 24.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Peak Reduction", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
+        ParamSpec { "Gain", "dB", -12.0f, 24.0f, 3.0f, ParamScale::Linear },
         ParamSpec { "Mode", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kLevelerModeNames },
         ParamSpec { "Emphasis", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
@@ -705,7 +776,7 @@ const BlockDescriptor kOptoStompBlockDescriptor = {
     {
         ParamSpec { "Sustain", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Tone", "dB", -6.0f, 6.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -24.0f, 12.0f, -2.0f, ParamScale::Linear },
         ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new OptoStompBlock()); },
@@ -719,8 +790,8 @@ const BlockDescriptor kFetLimiterBlockDescriptor = {
     Category::Dynamics,
     kFetParamCount,
     {
-        ParamSpec { "Input", "dB", 0.0f, 48.0f, 15.0f, ParamScale::Linear },
-        ParamSpec { "Output", "dB", -24.0f, 24.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Input", "dB", 0.0f, 48.0f, 22.0f, ParamScale::Linear },
+        ParamSpec { "Output", "dB", -24.0f, 24.0f, 4.0f, ParamScale::Linear },
         ParamSpec { "Attack", "ms", 0.02f, 0.8f, 0.3f, ParamScale::Log },
         ParamSpec { "Release", "ms", 50.0f, 1100.0f, 300.0f, ParamScale::Log },
         ParamSpec { "Ratio", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kFetRatioNames },
@@ -739,7 +810,7 @@ const BlockDescriptor kSquashCompBlockDescriptor = {
     {
         ParamSpec { "Sustain", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Attack", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kSquashAttackNames },
-        ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -24.0f, 12.0f, -6.0f, ParamScale::Linear },
         ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new SquashCompBlock()); },

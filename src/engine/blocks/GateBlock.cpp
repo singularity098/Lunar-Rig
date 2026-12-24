@@ -3,6 +3,7 @@
 
 #include "engine/blocks/GateBlock.hpp"
 
+#include "engine/dsp/PeakHold.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,16 +16,15 @@ constexpr const char* kTypeNames[] = { "Gate", "Expander" };
 constexpr const char* kKeyNames[] = { "Block In", "Rig In" };
 
 constexpr float kDbPerLog2 = 6.0205999f; // 20 * log10(2)
-constexpr float kExpanderRatio = 3.0f;   // dB of attenuation per dB below the threshold, minus one
+constexpr float kExpanderRatio = 3.0f;   // dB the output falls per dB the level does, below the threshold
+constexpr double kDetectMs = 20.0;       // the level: the highest peak of the last 20 ms (a low E's half cycle is 6, a low B's 16)
 
 class GateBlock : public Block {
 public:
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        // detector: a peak follower with a fast attack and a release long enough to ride over a low E's cycle
-        fDetectAttack = coef(0.3f);
-        fDetectRelease = coef(30.0f);
+        fLevel.setWindow(sampleRate, kDetectMs);
         updateTimes();
         reset();
     }
@@ -81,8 +81,8 @@ public:
             float peak = std::fabs(key0[i]);
             if (key1)
                 peak = std::max(peak, std::fabs(key1[i]));
-            fLevel = peak + (fLevel - peak) * (peak > fLevel ? fDetectAttack : fDetectRelease);
-            const float levelDb = fLevel > 1e-7f ? kDbPerLog2 * std::log2(fLevel) : -140.0f;
+            const float level = fLevel.process(peak);
+            const float levelDb = level > 1e-7f ? kDbPerLog2 * std::log2(level) : -140.0f;
 
             // open above the threshold; close only once below threshold - hysteresis for the hold time
             if (levelDb >= fThresholdDb)
@@ -102,13 +102,23 @@ public:
             if (fType == GateType::Gate)
                 target = fOpen ? 0.0f : -fReductionDb;
             else if (!fOpen)
-                target = std::max(-fReductionDb, (levelDb - (fThresholdDb - fHysteresisDb)) * (kExpanderRatio - 1.0f));
+                target = std::clamp((levelDb - (fThresholdDb - fHysteresisDb)) * (kExpanderRatio - 1.0f), -fReductionDb, 0.0f);
 
-            // opening: attack; closing: release
-            fGainDb = target + (fGainDb - target) * (target > fGainDb ? fAttackCoef : fReleaseCoef);
+            // Closing (Release), the gain falls evenly in dB. Opening (Attack), it rises evenly in level: from 80 dB
+            // down, a rise in dB is still 30 dB short after the attack time, and the pick is lost.
+            float gain;
+            if (target > fGainDb + 0.001f)
+            {
+                const float open = std::exp2(target / kDbPerLog2);
+                gain = open + (std::exp2(fGainDb / kDbPerLog2) - open) * fAttackCoef;
+                fGainDb = std::min(target, kDbPerLog2 * std::log2(gain));
+            }
+            else
+            {
+                fGainDb = target + (fGainDb - target) * fReleaseCoef;
+                gain = std::exp2(fGainDb / kDbPerLog2);
+            }
             maxReduction = std::max(maxReduction, -fGainDb);
-
-            const float gain = std::exp2(fGainDb / kDbPerLog2);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
                 io[ch][i] *= gain;
         }
@@ -120,7 +130,7 @@ public:
 
     void reset() override
     {
-        fLevel = 0.0f;
+        fLevel.reset();
         fOpen = false;
         fHoldLeft = 0;
         fGainDb = -fReductionDb;
@@ -143,7 +153,7 @@ private:
     double fSampleRate = 48000.0;
     float fThresholdDb = -55.0f;
     float fReductionDb = 80.0f;
-    float fAttackMs = 1.0f;
+    float fAttackMs = 0.3f;
     float fHoldMs = 50.0f;
     float fReleaseMs = 150.0f;
     float fHysteresisDb = 4.0f;
@@ -151,10 +161,9 @@ private:
     GateKey fKey = GateKey::Block;
     const float* fRig[2] = { nullptr, nullptr };
 
-    float fDetectAttack = 0.0f, fDetectRelease = 0.0f;
     float fAttackCoef = 0.0f, fReleaseCoef = 0.0f;
     int fHoldSamples = 0;
-    float fLevel = 0.0f;
+    PeakHold fLevel;
     bool fOpen = false;
     int fHoldLeft = 0;
     float fGainDb = 0.0f;
@@ -171,7 +180,7 @@ const BlockDescriptor kGateBlockDescriptor = {
     {
         ParamSpec { "Threshold", "dB", -90.0f, 0.0f, -55.0f, ParamScale::Linear },
         ParamSpec { "Reduction", "dB", 0.0f, 90.0f, 80.0f, ParamScale::Linear },
-        ParamSpec { "Attack", "ms", 0.1f, 50.0f, 1.0f, ParamScale::Log },
+        ParamSpec { "Attack", "ms", 0.1f, 50.0f, 0.3f, ParamScale::Log },
         ParamSpec { "Hold", "ms", 0.0f, 500.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Release", "ms", 5.0f, 2000.0f, 150.0f, ParamScale::Log },
         ParamSpec { "Hysteresis", "dB", 0.0f, 12.0f, 4.0f, ParamScale::Linear },
