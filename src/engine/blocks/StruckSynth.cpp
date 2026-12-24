@@ -6,6 +6,9 @@
 #include <dr_mp3.h>
 
 #include <atomic>
+#include <cstdio>
+#include <mutex>
+#include <string>
 #include <thread>
 
 namespace lunarrig {
@@ -39,13 +42,25 @@ void decode(const EmbeddedFile& file, StruckSample& sample)
 
 } // namespace
 
-StruckSamples::StruckSamples(int notes, Find find)
-    : fSamples(static_cast<size_t>(notes * StruckNote::kLayers))
+StruckSamples::StruckSamples(const StruckSet* sets, int count, Find find)
 {
-    std::atomic<int> next { 0 };
+    std::vector<std::string> ids;
+    for (int set = 0; set < count; ++set)
+    {
+        fFirst.push_back(static_cast<int>(ids.size()) / StruckNote::kLayers);
+        for (int k = 0; k < sets[set].count; ++k)
+            for (int layer = 0; layer < StruckNote::kLayers; ++layer)
+            {
+                char id[64];
+                std::snprintf(id, sizeof(id), "%s%s%03d-%d", sets[set].id, *sets[set].id ? "-" : "", sets[set].notes[k].midi, layer);
+                ids.emplace_back(id);
+            }
+    }
+    fSamples.resize(ids.size());
+    std::atomic<size_t> next { 0 };
     const auto work = [&] {
-        for (int k = next++; k < static_cast<int>(fSamples.size()); k = next++)
-            decode(find(k / StruckNote::kLayers, k % StruckNote::kLayers), fSamples[static_cast<size_t>(k)]);
+        for (size_t k = next++; k < ids.size(); k = next++)
+            decode(find(ids[k].c_str()), fSamples[k]);
     };
     std::array<std::thread, 3> helpers;
     for (std::thread& helper : helpers)
@@ -53,6 +68,19 @@ StruckSamples::StruckSamples(int notes, Find find)
     work();
     for (std::thread& helper : helpers)
         helper.join();
+}
+
+std::shared_ptr<const StruckSamples> StruckSamples::shared(std::weak_ptr<const StruckSamples>& kept, const StruckSet* sets, int count, Find find)
+{
+    static std::mutex mutex;
+    const std::lock_guard<std::mutex> lock(mutex);
+    std::shared_ptr<const StruckSamples> samples = kept.lock();
+    if (!samples)
+    {
+        samples = std::make_shared<const StruckSamples>(sets, count, find);
+        kept = samples;
+    }
+    return samples;
 }
 
 } // namespace lunarrig

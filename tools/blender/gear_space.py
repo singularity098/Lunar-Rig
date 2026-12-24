@@ -1561,9 +1561,10 @@ AMPS = (
 CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),
         "1x10": (10, 14, 1), "8x10": (6, 11, 12), "1x15": (4, 2, 9), "2x15": (13, 8, 1)}
 FULL = (15, 19, 24, 27)      # the amps with a full stack too: two 4x12s
+TWIN = (29,)      # the amps whose combo has one speaker (`solo`) with a 2x12 combo too (owner, 2026-12-24)
 SMALL = .86      # the heads without a handle, on a cabinet (owner, 2026-12-23: "those styles tend to be a little smaller")
 CHANNELS = {"green": "30e060", "amber": "ff9c1c", "red": "ff2418", "blue": "3a86ff"}
-PX = {"lhead": 1500, "lcombo": 1300, "lstack": 1050, "lfull": 800}      # how wide each is rendered; a cabinet's long side 900
+PX = {"lhead": 1500, "lcombo": 1300, "ltwin": 1300, "lstack": 1050, "lfull": 800}      # how wide each is rendered; a cabinet's long side 900
 CAB_4x12 = 73      # about how high a 4x12 is, its feet too
 SAMPLES, SCALE, THREADS = 24, 1.0, 1
 
@@ -1571,7 +1572,7 @@ SAMPLES, SCALE, THREADS = 24, 1.0, 1
 def ids(drafts=False):
     """Every image; a gone amp's number is never used again (what's left of it here is what its cabinets are covered in)"""
     amps = [n + 1 for n, a in enumerate(AMPS) if not a.get("gone") and bool(a.get("draft")) == drafts]
-    of = [f"{k}-{n}" for k in PX for n in amps if k != "lfull" or n in FULL]
+    of = [f"{k}-{n}" for k in PX for n in amps if n in {"lfull": FULL, "ltwin": TWIN}.get(k, amps)]
     return of if drafts else of + [f"l{s}-{n + 1}" for s, of in CABS.items() for n in range(len(of))]
 
 
@@ -1639,6 +1640,7 @@ def render_cab(mid, tex, out):
 def render_amp(mid, tex, out):
     kind, n = mid.rsplit("-", 1)
     look = AMPS[int(n) - 1]
+    if kind == "ltwin": look = {**look, "solo": False}
     rig = Rig(look["colour"], tex, os.path.join(out, "cache"))
     s, rig.look, z = rig.scene, look, 1.4
     rig.dress(look)
@@ -1648,7 +1650,7 @@ def render_amp(mid, tex, out):
         z += CH + 1.4
         rig.dark = z - 16
     before = set(s.objects)
-    if kind == "lcombo":
+    if kind in ("lcombo", "ltwin"):
         rig.combo(z, look)
         W, D, H = rig.size
     elif "face" in look:
@@ -1860,7 +1862,7 @@ def main():
         s.paste(im, (i % args.cols * cw + (cw - im.width) // 2, i // args.cols * ch + top + (ch - top - im.height) // 2))
         # its ID, as the plugin shows it (ampLabel() in FileLooks.cpp), and the amp's name
         kind, n = m.rsplit("-", 1)
-        label = {"lhead": "H", "lcombo": "C", "lstack": "S", "lfull": "F"}.get(kind)
+        label = {"lhead": "H", "lcombo": "C", "ltwin": "T", "lstack": "S", "lfull": "F"}.get(kind)
         if label: ImageDraw.Draw(s).text((i % args.cols * cw + 14, i // args.cols * ch + 4), f"{label}{n}  {AMPS[int(n) - 1].get('name', '')}",
                                          font=ImageFont.truetype(os.path.join(ROOT, "resources/fonts/Jost[wght].ttf"), max(ch // 16, 12)), fill=(235, 238, 245))
     s.save(path)

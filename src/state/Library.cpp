@@ -445,11 +445,19 @@ std::optional<std::vector<std::string>> listArchiveFiles(const std::string& arch
 
 namespace {
 
-// A built-in model's bytes, by its path; empty if there's none of that name
+// A built-in model's or sound's bytes, by its path; empty if there's none of that name
 std::string_view builtinBytes(std::string_view path)
 {
     if (!isBuiltinPath(path))
         return {};
+    if (path.starts_with(kBuiltinSounds) && path.size() > kBuiltinSounds.size() && path[kBuiltinSounds.size()] == '/')
+    {
+        const std::string_view name = path.substr(kBuiltinSounds.size() + 1);
+        for (const BuiltinNam& sound : builtinSounds())
+            if (name == sound.file)
+                return { reinterpret_cast<const char*>(sound.data), sound.size };
+        return {};
+    }
     const std::string now = builtinPathNow(path);
     const std::string_view file = std::string_view(now).substr(kBuiltinPrefix.size());
     for (const BuiltinNam& model : builtinNams())
@@ -546,7 +554,7 @@ std::optional<std::string> materializeLibraryFile(const std::string& path)
 {
     if (isBuiltinPath(path))
     {
-        // the name is one of ours (builtinBytes() found it), so it's a plain one
+        // the name is one of ours (builtinBytes() found it), so it's a plain one, or one in Sounds/
         const std::string_view bytes = builtinBytes(path);
         if (bytes.empty())
             return std::nullopt;

@@ -52,7 +52,7 @@ CabLook cabLook(std::string_view key);
 
 // The built-in images (BlockImages.hpp): the pedals rendered by tools/blender/decal_pedals.py ("apedal-<n>", each block
 // type's; "pedal-<n>", the generic ones), and the amps and cabinets by gear_space.py (owner, 2026-12-23): amps, each
-// as a head ("lhead-<n>"), a combo ("lcombo-<n>") and on a cabinet ("lstack-<n>"), a few on two ("lfull-<n>"), the same amp under
+// as a head ("lhead-<n>"), a combo ("lcombo-<n>") and on a cabinet ("lstack-<n>"), a few on two ("lfull-<n>") or as a 2x12 combo too ("ltwin-<n>"), the same amp under
 // the same number,
 // and cabinets ("l<size>-<n>").
 
@@ -83,14 +83,15 @@ std::string defaultPedalImage(std::string_view key, const std::vector<std::strin
 // What says which amp a NAM model is of, so that every channel and setting of one amp shows the same amp (owner,
 // 2026-12-23): the model its path names ("JCM800 Red.nam" and "jcm-800/Clean.nam": "jcm800"), in the file name or the
 // nearest folders; else the file's name without what only says which channel or setting it is ("My Amp Green Crunch G7":
-// "my amp"), else its folder's the same way; else `hash`.
+// "my amp"), else its folder's the same way; else `hash`. With "ivory " or "orange " before it when the path says so: those
+// get a white and an orange amp (owner, 2026-12-24).
 std::string ampKeyOf(std::string_view path, std::string_view hash);
 
 // The amp a NAM amp model shows until the user picks another, by its ampKeyOf(): a head, or for a model of an amp with
-// its cab a half stack, or a combo when `fileName` says it's one (comboInName()): always the same amp (number) for the
+// its cab a half stack, or a combo when `fileName` says it's one (comboInName(); its 2x12, "ltwin-<n>", if it has two): always the same amp (number) for the
 // same key. An empty key gets the first. "" if `ids` has none.
 // An amp image's ID as the UI shows it, so amps can be told apart in words (owner, 2026-12-23): "H3" for "lhead-3", a head,
-// "C3" its combo, "S3" its half stack, "F3" its full stack; empty for anything else. A number is never used for another amp
+// "C3" its combo, "S3" its half stack, "F3" its full stack, "T3" its 2x12 combo beside a 1x12 one; empty for anything else. A number is never used for another amp
 std::string ampLabel(std::string_view id);
 std::string defaultAmpImage(std::string_view ampKey, const std::vector<std::string>& ids);
 std::string defaultStackImage(std::string_view ampKey, const std::vector<std::string>& ids, std::string_view fileName = {});

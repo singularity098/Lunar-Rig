@@ -43,6 +43,8 @@
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/MoreSynthBlocks.hpp"
 #include "engine/blocks/NamBlock.hpp"
+#include "engine/blocks/InstrumentBlocks.hpp"
+#include "engine/blocks/OrganBlock.hpp"
 #include "state/ChainExchange.hpp"
 #include "state/ChainMigration.hpp"
 #include "state/ChainState.hpp"
@@ -304,6 +306,7 @@ enum class Hit {
     SamplerStep,    // the arrows beside it: index = position in the chain, `value` -1 the sample before, +1 after
     SampleRow,      // sample browser: index = item in fSampleItems (a folder or archive opens, a sample is picked)
     SampleUp,       // sample browser: up a level
+    SampleBuiltin,  // sample browser: the sounds that come with the plugin
     SampleOpenFile, // sample browser: a sample file, zip or .xpn anywhere (system dialog)
     SampleOpenFolder, // sample browser: a folder anywhere (system folder picker)
     HumProfile,     // the Hum Eliminator's Profile… button: index = position in the chain; opens Hum Profiles
@@ -1939,6 +1942,10 @@ protected:
 
         case Hit::SampleUp:
             setSampleLocation(parentSampleLocation(fSampleLocation));
+            return true;
+
+        case Hit::SampleBuiltin:
+            setSampleLocation(std::string(kBuiltinSounds));
             return true;
 
         case Hit::SampleOpenFile:
@@ -4064,7 +4071,7 @@ private:
     // Where the system dialogs start: the location's folder (the folder holding an archive), else the home folder
     std::string sampleStartDir() const
     {
-        if (fSampleLocation.empty())
+        if (fSampleLocation.empty() || isBuiltinPath(fSampleLocation))
             return {};
         if (const std::optional<ArchivePath> at = splitArchivePath(fSampleLocation))
             return pathToUtf8(pathFromUtf8(at->archive).parent_path());
@@ -4086,6 +4093,8 @@ private:
             setSampleLocation(sampleLocationOf(path));
         if ((path.empty() || !fSampleListed) && !fSampleLastLocation.empty())
             setSampleLocation(fSampleLastLocation);
+        if (!fSampleListed || fSampleLocation.empty())
+            setSampleLocation(std::string(kBuiltinSounds));
     }
 
     // Shows a location in the browser: its folders, archives and samples, the cursor on the block's sample (or on the
@@ -6491,6 +6500,11 @@ private:
             block.config[kNamToneKey] = true;
             block.params[kNamParamNormalize] = fSettings.normalize ? 1.0f : 0.0f;
         }
+        else if (type == &kSamplerBlockDescriptor && !block.config.contains("path"))
+        {
+            // plays something from the start (owner, 2026-12-24: "a meow just like Nyan-Cat")
+            block.config["path"] = std::string(kBuiltinSounds) + "/Nyan.flac";
+        }
         else if (type == &kLooperBlockDescriptor)
         {
             block.config[kLooperCountInKey] = true;
@@ -7608,6 +7622,8 @@ private:
                              "same name." };
         case Hit::SampleUp:
             return { "Up", "Goes up a level: out of a folder, or out of a zip or expansion to the folder it's in." };
+        case Hit::SampleBuiltin:
+            return { "Included", "The sounds that come with Lunar Rig: cats, a dog, a cow, a kazoo and more. All public domain." };
         case Hit::SampleOpenFile:
             return { "Open File",
                      "Opens a sample file, a zip or an Akai MPC expansion (.xpn) from anywhere. A zip or expansion "
@@ -10581,6 +10597,17 @@ private:
             for (int p = 0; p < kDroneParamRoot; ++p)
                 controls.push_back({ Cell::Param, p });
         }
+        else if (type == &kTrumpetBlockDescriptor || type == &kXylophoneBlockDescriptor || type == &kOrganBlockDescriptor)
+        {
+            // Type first, as on the other instruments: it came later than their first slots, which keep their order
+            const int first = type == &kTrumpetBlockDescriptor ? static_cast<int>(kTrumpetParamType)
+                            : type == &kXylophoneBlockDescriptor ? static_cast<int>(kXyloParamType)
+                                                                 : static_cast<int>(kOrganParamType);
+            controls.push_back({ Cell::Param, first });
+            for (int p = 0; p < type->numParams; ++p)
+                if (p != first)
+                    controls.push_back({ Cell::Param, p });
+        }
         else if (type == &kLooperBlockDescriptor)
         {
             // Tap sits next to BPM, which it sets (owner, 2026-10-31); the slots keep their order
@@ -11888,19 +11915,26 @@ private:
         const Rect folderButton { x + w - 20.0f - 124.0f, rowY, 124.0f, rowH };
         const Rect fileButton { folderButton.x - 8.0f - 112.0f, rowY, 112.0f, rowH };
         drawButton(folderButton, "Open Folder…", false, theme::accent, Hit::SampleOpenFolder, 0);
-        drawButton(fileButton, "Open File…", fSampleLocation.empty(), theme::accent, Hit::SampleOpenFile, 0);
+        drawButton(fileButton, "Open File…", false, theme::accent, Hit::SampleOpenFile, 0);
+        const bool builtin = isBuiltinPath(fSampleLocation);
+        const Rect builtinButton { fileButton.x - 8.0f - 96.0f, rowY, 96.0f, rowH };
+        drawButton(builtinButton, "Included", builtin, theme::accent, Hit::SampleBuiltin, 0);
         float titleX = x + 20.0f;
         if (!fSampleLocation.empty())
         {
-            drawIconButton({ x + 20.0f, rowY, rowH, rowH }, Icon::Up, false, Hit::SampleUp, 0);
-            titleX += rowH + 10.0f;
+            if (!builtin)
+            {
+                drawIconButton({ x + 20.0f, rowY, rowH, rowH }, Icon::Up, false, Hit::SampleUp, 0);
+                titleX += rowH + 10.0f;
+            }
             fontSize(14.0f);
-            const std::string title = fitText(sampleLocationTitle(fSampleLocation), fileButton.x - 12.0f - titleX);
+            const std::string title = fitText(sampleLocationTitle(fSampleLocation), builtinButton.x - 12.0f - titleX);
             label(titleX, rowY + rowH / 2, title.c_str(), theme::accent, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             fontSize(11.0f);
             // where it is: the folder, or the zip or expansion (the title says where inside it)
             const std::optional<ArchivePath> archive = splitArchivePath(fSampleLocation);
-            const std::string where = fitText(shortenHomePath(archive ? archive->archive : fSampleLocation), w - 40.0f);
+            const std::string where = fitText(builtin ? std::string("Open a folder, a zip or an MPC expansion (.xpn) to browse your own samples")
+                                                      : shortenHomePath(archive ? archive->archive : fSampleLocation), w - 40.0f);
             label(x + 20.0f, rowY + rowH + 14.0f, where.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         }
 
@@ -12194,11 +12228,18 @@ private:
         std::vector<std::vector<std::string>> sizes;
         if (amp)
         {
+            // the combos, an amp's 2x12 beside its 1x12
+            std::vector<std::string> combos = imagesOfKind(ids, "lcombo");
+            for (const std::string& twin : imagesOfKind(ids, "ltwin"))
+            {
+                const auto at = std::find(combos.begin(), combos.end(), "lcombo" + twin.substr(twin.rfind('-')));
+                combos.insert(at == combos.end() ? at : at + 1, twin);
+            }
             // the heads, and the amps with their speakers first for an amp with its cab
             if (fCabStack)
-                sizes = { imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lfull"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lhead") };
+                sizes = { imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lfull"), combos, imagesOfKind(ids, "lhead") };
             else
-                sizes = { imagesOfKind(ids, "lhead"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lfull") };
+                sizes = { imagesOfKind(ids, "lhead"), combos, imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lfull") };
         }
         else if (pedal)
         {

@@ -75,7 +75,7 @@ const PedalFace* genericPedalFace(const char* id);
 const std::vector<PedalFace>& renderedPedalFaces();
 
 // The amps' faces (resources/amps/, tools/blender/gear_space.py; owner, 2026-12-23), by image id ("lhead-<n>",
-// "lcombo-<n>", "lstack-<n>", "lfull-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
+// "lcombo-<n>", "lstack-<n>", "lfull-<n>", "ltwin-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
 // switch, which turns the block on or off. No LEDs: what lights is the render's (AmpSprites). nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
 const std::vector<PedalFace>& renderedAmpFaces();

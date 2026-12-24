@@ -33,6 +33,7 @@
 #include "engine/blocks/NamBlock.hpp"
 #include "engine/blocks/OctaveBlock.hpp"
 #include "engine/blocks/PhaserBlock.hpp"
+#include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
 #include "engine/blocks/PlayedBlocks.hpp"
 #include "engine/blocks/ResonatorBlocks.hpp"
@@ -186,7 +187,9 @@ const BlockRegistry& BlockRegistry::builtin()
         &kSaxophoneBlockDescriptor,
         &kViolinBlockDescriptor,
         &kPianoBlockDescriptor,
+        &kHarmonicaBlockDescriptor,
         &kXylophoneBlockDescriptor,
+        &kBanjoBlockDescriptor,
         &kFartBlockDescriptor,
         &kSamplerBlockDescriptor,
         &kMidiOutBlockDescriptor,

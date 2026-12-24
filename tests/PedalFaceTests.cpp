@@ -115,7 +115,7 @@ TEST_CASE("every amp image has five knobs for the NAM tone controls, a switch, a
         const bool up = sprites->pointerHalf == 0.0f;
         if (up)
         {
-            CHECK(id.starts_with("lcombo-"));
+            CHECK((id.starts_with("lcombo-") || id.starts_with("ltwin-")));
             CHECK(sprites->dots == 0.0f);
         }
         else

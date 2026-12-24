@@ -88,6 +88,8 @@ struct LibraryEntry {
 // The models built into the plugin (state/BuiltinNams.hpp) are library files too, at "builtin:/<file name>": the same
 // path on every computer. Everything below that takes a path takes these.
 constexpr std::string_view kBuiltinPrefix = "builtin:/";
+// The Sampler's built-in sounds are in this folder of them ("builtin:/Sounds/Nyan.flac"); SampleBrowser lists it
+constexpr std::string_view kBuiltinSounds = "builtin:/Sounds";
 // The folder the NAM library lists them in
 constexpr const char* kBuiltinFolder = "Included with Lunar Rig";
 
