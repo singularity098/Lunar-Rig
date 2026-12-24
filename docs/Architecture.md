@@ -1306,3 +1306,6 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     `resume()`, not the UI, so a footswitch does it with the window closed. What was learned with Learn, or a profile picked by hand, stays
     through off and on until the plugin is opened again; without a default the pedal learns each time it's switched on (45, 80), as before.
     Section 4.11, "A default hum profile".
+84. **The Hum Eliminator's glyph: rings going still** (owner, 2026-12-24: "would a new glyph be possible for this pedal?"; the fifth of
+    twelve shown on the pedal). Rough with hum outside, each ring calmer than the one round it, a true circle and a dot in the middle;
+    was waves with a minus sign in a ring. Only `@art("humeliminator")` and `apedal-27`'s images changed.
