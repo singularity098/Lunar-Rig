@@ -21,7 +21,8 @@ Complex geometric(int from, int to, double angle)
     const int count = to - from;
     if (std::fabs(half) < 1e-9)
         return static_cast<double>(count) * std::polar(1.0, angle * 0.5 * (from + to - 1));
-    return std::polar(std::sin(0.5 * angle * count) / half, angle * 0.5 * (from + to - 1));
+    // (times it, not inside std::polar(): it can be negative, which Apple's library makes a NaN)
+    return std::sin(0.5 * angle * count) / half * std::polar(1.0, angle * 0.5 * (from + to - 1));
 }
 
 // The window n samples ago: half a cosine up over `fall`, half a cosine down over `rise`
