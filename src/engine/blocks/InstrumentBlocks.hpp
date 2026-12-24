@@ -40,7 +40,12 @@ enum FartParam {
 constexpr int kFartTypes = 25;
 const char* fartTypeName(int type);
 
-// Trumpet and Violin (PerformedBlocks.cpp; owner, 2026-12-23: the synthesized ones sounded nothing like it): your notes
+// Families of instruments are one pedal each, named after the family (owner, 2026-12-24: "when a clarinet is hiding
+// behind the saxophone ... it's just not very obvious"; decisions log 78). Their typeIds, and the names here, are from
+// when they were named after its most common instrument: Brass is `trumpet`, Woodwinds `saxophone`, Harmonica &
+// Accordion `harmonica`, Mallets `xylophone`, Plucked Strings `banjo`. The Violin kept its name.
+
+// Brass and Violin (PerformedBlocks.cpp; owner, 2026-12-23: the synthesized ones sounded nothing like it): your notes
 // played with what recordings of real players' notes were measured to be made of (dsp/PerformedTone.hpp,
 // resources/instruments/): each harmonic's level at each pitch and loudness, and how the pitch, the loudness, the
 // breath or bow noise and every harmonic moved in time. A pick is a new breath or bow stroke; a hammer-on or slide
@@ -48,7 +53,7 @@ const char* fartTypeName(int type);
 // small room it's played in. Blocks saved before Room haven't the "room" config key (ChainMigration).
 inline constexpr const char* kPerformedRoomKey = "room";
 
-// Trumpet: Bright and how hard you pick open it up; it scoops into notes, growls (a flutter) and has a delayed vibrato.
+// Brass: Bright and how hard you pick open it up; it scoops into notes, growls (a flutter) and has a delayed vibrato.
 // Mute: open, Harmon or straight, each from recordings of that mute (Straight was Cup until 2026-12-23).
 extern const BlockDescriptor kTrumpetBlockDescriptor;
 
@@ -92,12 +97,11 @@ enum ViolinParam {
     kViolinParamCount
 };
 
-// Saxophone: the woodwinds (owner, 2026-12-23: "a saxophone pedal using the same high level of quality"; 2026-12-24: "I
-// want a flute and clarinet", as modes of one pedal named after the family's most common one), played like the Trumpet
-// and Violin above from recorded players' notes: a tenor's and a saxello's (a soprano's sister), a flute's and a
+// Woodwinds (owner, 2026-12-23: "a saxophone pedal using the same high level of quality"; 2026-12-24: "I want a flute
+// and clarinet", as modes of one pedal), played like the Brass and Violin above from recorded players' notes: a tenor's and a saxello's (a soprano's sister), a flute's and a
 // clarinet's. The other sizes are those made smaller or bigger. Growl is the player singing into the instrument, Breath
 // the air around the note, and Section five players in unison on instruments of different sizes. The knobs are relative:
-// at their defaults each type plays as its player does.
+// at their defaults each type plays as its player does, but without the breath (owner, 2026-12-24).
 extern const BlockDescriptor kSaxophoneBlockDescriptor;
 
 enum WindParam {
@@ -119,7 +123,7 @@ enum WindParam {
     kWindParamCount
 };
 
-// Harmonica: the free reeds (owner, 2026-12-24: "a harmonica pedal?"), one pedal for the family: a blues harp, a chromatic
+// Harmonica & Accordion: the free reeds (owner, 2026-12-24: "a harmonica pedal?"), one pedal for the family: a blues harp, a chromatic
 // harmonica and an accordion, each played from recordings of a real one like the woodwinds above. Hands is the player's, cupped
 // round the harp: a wah as a note starts, a flutter as it's held. Bend starts notes under their pitch, Grit is a
 // microphone in those hands into a small amp, and Musette three reeds a note, a little apart in pitch.
@@ -145,7 +149,7 @@ enum HarmonicaParam {
     kHarpParamCount
 };
 
-// Xylophone (XylophoneBlock.cpp; owner, 2026-12-24): samples of a real one, its bars struck with soft, medium or hard
+// Mallets (XylophoneBlock.cpp; owner, 2026-12-24): samples of a real xylophone and the others of its kind, their bars struck with soft, medium or hard
 // mallets. It rings on when your string stops, as bars do; Roll strikes the bar over and over while your note lasts, the
 // way a player holds a note on one.
 extern const BlockDescriptor kXylophoneBlockDescriptor;
@@ -166,7 +170,7 @@ enum XylophoneParam {
     kXyloParamCount
 };
 
-// Banjo: the plucked strings (owner, 2026-12-24: "can we add other stringed instruments? Like a mandolin, ukulele, banjo?"),
+// Plucked Strings (owner, 2026-12-24: "can we add other stringed instruments? Like a mandolin, ukulele, banjo?"),
 // one pedal for the family: Type. Real ones' samples plucked by your picks (blocks/StruckSynth.hpp), following your bends.
 extern const BlockDescriptor kBanjoBlockDescriptor;
 

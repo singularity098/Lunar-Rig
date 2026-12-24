@@ -94,11 +94,11 @@ subbass	Sub Bass
 laser	Laser
 drone	Drone Keeper
 harmonicpainter	Harmonic Painter
-trumpet	Trumpet
+trumpet	Brass
 violin	Violin
 piano	Piano
-saxophone	Saxophone
-xylophone	Xylophone
+saxophone	Woodwinds
+xylophone	Mallets
 fart	Fart
 midiout	MIDI Out
 filter	Filter
@@ -106,5 +106,5 @@ robotfilter	Robot Filter
 wah	Wah
 autowah	Auto Wah
 talkbox	Talk Box
-banjo	Banjo
-harmonica	Harmonica
+banjo	Plucked Strings
+harmonica	Harmonica & Accordion

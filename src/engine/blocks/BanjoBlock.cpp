@@ -162,7 +162,7 @@ private:
 
 const BlockDescriptor kBanjoBlockDescriptor = {
     "banjo",
-    "Banjo",
+    "Plucked Strings",
     Category::Synth,
     kBanjoParamCount,
     {
@@ -188,7 +188,7 @@ const BlockDescriptor kBanjoBlockDescriptor = {
     true,
     false,
     true, // poly
-    "mandolin ukulele uke harp zither koto plucked strings",
+    "banjo mandolin ukulele harp zither koto",
 };
 
 } // namespace lunarrig

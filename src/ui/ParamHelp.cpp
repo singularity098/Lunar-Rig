@@ -2260,8 +2260,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How bright the instrument is. It gets brighter the harder you pick too; low settings are soft and mellow. The "
       "default is what suits the one you've picked." },
     { "saxophone", "Breath",
-      "The air around the note, and the puff each one starts with. Turn it up for a breathy ballad sax or a folky "
-      "flute, down for a clean, pure tone." },
+      "The air around the note, and the puff each one starts with. 0% (the default) is a clean, pure tone; about 25% "
+      "is a real player's, and further up is a breathy ballad sax or a folky flute." },
     { "saxophone", "Growl",
       "The player singing into the instrument while playing it: a rough, snarling edge, strongest at the start of "
       "hard notes. It's the rock and roll sax, and the rock flute. 0% is a clean tone." },
@@ -2850,25 +2850,25 @@ constexpr TypeHelp kTypeHelp[] = {
       "the robotic hard-tune sound, or higher to just tidy up your intonation. Play single notes; put it early in "
       "the chain." },
     { "trumpet",
-      "A trumpet playing your notes, made from recordings of real players, and the other brass too: pick a "
-      "flugelhorn, a French horn, a trombone or a tuba with Type. Brighter as you dig in, scooping up into notes, with "
-      "a vibrato and mutes, or a whole section. Play single notes." },
+      "Brass playing your notes, made from recordings of real players: pick a trumpet, a flugelhorn, a French horn, a "
+      "trombone or a tuba with Type. Brighter as you dig in, scooping up into notes, with a vibrato and mutes, or a "
+      "whole section. Play single notes." },
     { "saxophone",
-      "A saxophone playing your notes, made from recordings of real players, and the other woodwinds too: pick a "
-      "soprano to baritone sax, a flute or a clarinet with Type. Growl, scoops up into notes and a breath of air, or "
-      "a whole horn section. Play single notes; a tenor sax's range is nearly a guitar's." },
+      "Woodwinds playing your notes, made from recordings of real players: pick a soprano to baritone saxophone, a "
+      "flute or a clarinet with Type. Scoops up into notes, growl and breath if you want them, or a whole section. Play "
+      "single notes; a tenor sax's range is nearly a guitar's." },
     { "xylophone",
-      "A real xylophone, sampled, playing your notes, and the other mallet instruments too: pick a marimba, a "
-      "vibraphone, a glockenspiel, tubular bells or a balafon with Type. Each note you pick strikes a bar, which rings "
-      "on when your string stops. Roll holds long notes the way a player does; set Tracking to Poly for chords." },
+      "Real mallet instruments, sampled, playing your notes: pick a xylophone, a marimba, a vibraphone, a "
+      "glockenspiel, tubular bells or a balafon with Type. Each note you pick strikes a bar, which rings on when your "
+      "string stops. Roll holds long notes the way a player does; set Tracking to Poly for chords." },
     { "banjo",
-      "A real banjo, sampled, playing your notes, and other plucked strings too: pick a mandolin, a ukulele, a harp or "
-      "a zither with Type. Bends and slides carry over, Tremolo picks a held note over and over like a mandolin "
-      "player. Set Tracking to Poly for chords and arpeggios." },
+      "Real plucked strings, sampled, playing your notes: pick a banjo, a mandolin, a ukulele, a harp or a zither "
+      "with Type. Bends and slides carry over, Tremolo picks a held note over and over like a mandolin player. Set "
+      "Tracking to Poly for chords and arpeggios." },
     { "harmonica",
-      "A harmonica playing your notes, made from recordings of real players: a blues harp, a chromatic harmonica or, "
-      "with Type, an accordion. Notes bend up into pitch, hands cup and flutter around it, and Grit plays it through a "
-      "bullet mic and a small amp. Play single notes for the harps; Tracking on Poly for chords." },
+      "A harmonica or an accordion playing your notes, made from recordings of real players: pick a blues harp, a "
+      "chromatic harmonica or an accordion with Type. Notes bend up into pitch, hands cup and flutter around the harp, "
+      "and Grit plays it through a bullet mic and a small amp. Play single notes for the harps; Tracking on Poly for chords." },
     { "violin",
       "A violin, viola or cello playing your notes, made from recordings of real players, or a section with Ensemble. "
       "Each pick is a new bow stroke; hammer-ons and slides stay on the same one. Play single notes, melodies most of "
