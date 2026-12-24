@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <random>
 #include <string>
 #include <vector>
@@ -211,23 +212,28 @@ TEST_CASE("parametric EQ: mid band, cuts off at the ends of their ranges, and cu
 
 namespace {
 
-// The analog model the block follows: a single coil's resonance over a humbucker's, in dB
+// The analog model the block follows, in dB: a single coil's resonance over a humbucker's, the mids' level, the low shelf
 double pickupSwapDb(const PickupPair& pair, double hz)
 {
     auto lowpassDb = [hz](double f0, double q) {
         const double r = hz / f0;
         return -10.0 * std::log10((1.0 - r * r) * (1.0 - r * r) + (r / q) * (r / q));
     };
-    return lowpassDb(pair.singleFreq, pair.singleQ) - lowpassDb(pair.humFreq, pair.humQ);
+    const std::complex<double> s(0.0, hz / pair.lowFreq);
+    const double a = std::pow(10.0, pair.lows / 40.0), damp = std::sqrt(a) / pair.lowQ;
+    const double lows = 20.0 * std::log10(std::abs(a * (s * s + damp * s + a) / (a * s * s + damp * s + 1.0)));
+    return lowpassDb(pair.singleFreq, pair.singleQ) - lowpassDb(pair.humFreq, pair.humQ) + pair.mids + lows;
 }
 
 } // namespace
 
-TEST_CASE("single coil: flat at Amount 0, the humbucker's resonance swapped for a single coil's at 100%")
+TEST_CASE("single coil: flat at Amount 0, a single coil's response over the humbucker's at 100%")
 {
     auto block = make(kPickupSwapBlockDescriptor);
-    // the default Output keeps a single coil's lower level
-    CHECK(sineGainDb(*block, 100.0) == doctest::Approx(-6.0).epsilon(0.02));
+    // as measured, the default Output included: the lows about as loud, the mids 9 dB quieter, the treble 9 dB louder
+    CHECK(std::fabs(sineGainDb(*block, 70.0) - 1.0) < 1.0);
+    CHECK(std::fabs(sineGainDb(*block, 700.0) + 8.7) < 1.0);
+    CHECK(std::fabs(sineGainDb(*block, 7000.0) - 9.0) < 1.5);
     block->setParam(kPickupSwapParamOutput, 0.0f);
     // the bilinear transform runs up to about 0.8 dB hot between the resonances' prewarped frequencies at 48 kHz
     for (const double hz : { 100.0, 1000.0, 3000.0, 6000.0, 9000.0 })
@@ -235,10 +241,6 @@ TEST_CASE("single coil: flat at Amount 0, the humbucker's resonance swapped for 
         CAPTURE(hz);
         CHECK(std::fabs(sineGainDb(*block, hz) - pickupSwapDb(kPickupPairs[0], hz)) < 1.0);
     }
-    // the single coil's treble: well up around its resonance, a little down where the humbucker's was
-    CHECK(sineGainDb(*block, 7000.0) > 8.0);
-    CHECK(sineGainDb(*block, 2500.0) < 0.0);
-
     block->setParam(kPickupSwapParamPickup, 1.0f); // Neck
     CHECK(std::fabs(sineGainDb(*block, 6000.0) - pickupSwapDb(kPickupPairs[1], 6000.0)) < 1.0);
 
@@ -254,6 +256,7 @@ TEST_CASE("single coil: Bite moves the peak, Glass sharpens it, Body works on th
 {
     auto block = make(kPickupSwapBlockDescriptor);
     block->setParam(kPickupSwapParamOutput, 0.0f);
+    const double plain250 = sineGainDb(*block, 250.0);
     const double plain4k = sineGainDb(*block, 4000.0), plain10k = sineGainDb(*block, 10000.0);
     // the treble above the peak goes with it: 12 dB an octave of its move
     block->setParam(kPickupSwapParamBite, -100.0f);
@@ -269,7 +272,7 @@ TEST_CASE("single coil: Bite moves the peak, Glass sharpens it, Body works on th
     CHECK(sineGainDb(*block, 10000.0) == doctest::Approx(plain10k).epsilon(0.01).scale(1.0));
 
     block->setParam(kPickupSwapParamBody, -6.0f);
-    CHECK(sineGainDb(*block, 250.0) == doctest::Approx(-6.0).epsilon(0.03));
+    CHECK(sineGainDb(*block, 250.0) - plain250 == doctest::Approx(-6.0).epsilon(0.03));
     CHECK(std::fabs(sineGainDb(*block, 4000.0) - plain4k) < 0.5);
 }
 

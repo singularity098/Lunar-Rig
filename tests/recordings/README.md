@@ -95,5 +95,15 @@ The owner's Strandberg Boden 7 (Fishman Fluence Abasi pickups), 2026-11-14, for 
 (`docs/Architecture.md` 4.11): the same short phrase on the bridge and the neck pickup, each in its humbucker and its
 single-coil voicing, with a second or two of not playing before and after. 96 kHz 24-bit FLAC, as the owner sent
 them. The single coils hum at about -72 dBFS RMS (60 Hz harmonics, strongest between 2 and 10 kHz), the humbuckers'
-floor is -84 to -97. No note lists: they're not part of the tracking benchmark (`tools/decode_recordings.sh` skips
-the folder).
+floor is -84 to -97.
+
+The same guitar on 2026-12-24, 48 kHz 24-bit, for the Hum Eliminator and the Single Coil pedal:
+
+- `moving-<pickup>.flac`: nothing played, the guitar moved and turned every way, so the hum's level swings by about 15 dB
+  (15 to 48 s). The hum is what the pickup hears there and then: another day's, or room's, is different.
+- `riff-<pickup>.flac`: the same riff on each pickup (8 s), with a moment of not playing before and after. The center pickup
+  has its humbucker voicing only.
+
+Below 50 Hz the clips hold a rumble that's no hum, most of it under 20 Hz: measure from 100 Hz up.
+
+No note lists in this folder: it's not part of the tracking benchmark (`tools/decode_recordings.sh` skips it).

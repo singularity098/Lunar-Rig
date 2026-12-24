@@ -314,7 +314,7 @@ enum class Hit {
     HumProfileStep, // the arrows beside it: index = position in the chain, `value` -1 the profile before, +1 after
     HumProfileRow,  // Hum Profiles: index = profile in fHumProfiles, loaded into the block
     HumProfileDelete, // index = profile in fHumProfiles: the first click asks, the second deletes
-    HumProfileStack,  // index = profile in fHumProfiles: what the block has learned stacked onto it (another pickup)
+    HumProfileStack,  // index = profile in fHumProfiles: what the block has learned stacked onto it (another hum)
     HumProfileSave, // Hum Profiles: saves what the block has learnt under the typed name
     ClearDefaults,  // ... and Clear Default: index = position in the chain
     ImageChoose,    // Images dialog: index = image in fImageList, -1 for the stock image
@@ -3845,7 +3845,7 @@ private:
         return it != config.end() && it->is_string() ? it->get<std::string>() : std::string();
     }
 
-    // The saved profiles, and how many pickups each holds
+    // The saved profiles, and how many hums each holds
     void refreshHumProfiles()
     {
         fHumProfiles = listHumProfiles(humProfilesDir());
@@ -3858,7 +3858,7 @@ private:
         }
     }
 
-    // How many pickups' hums the global Hum Eliminator's profile holds (1 unless stacked), 0 if it has none
+    // How many hums the global Hum Eliminator's profile holds (1 unless stacked), 0 if it has none
     int humLayers() const
     {
         const nlohmann::json& config = fPedalBlocks[kHumPedal].config;
@@ -3890,7 +3890,7 @@ private:
         }
         takeHumLearnt(*learnt, entry.name);
         const int layers = humProfileLayers(*learnt);
-        showToast(layers > 1 ? "Loaded the hum profile " + entry.name + " (" + std::to_string(layers) + " pickups)"
+        showToast(layers > 1 ? "Loaded the hum profile " + entry.name + " (" + std::to_string(layers) + " hums)"
                              : "Loaded the hum profile " + entry.name);
         repaint();
     }
@@ -3955,7 +3955,7 @@ private:
 
     // Stack (owner, 2026-12-21: "train one, and then stack training of another ... then both pickup positions are
     // covered"): asks the DSP for what the Hum Eliminator has learned, and finishHumProfileSave() adds it to the
-    // profile as another pickup's hum (stackHumLearnt(): one layer per pickup, the block using the one it hears)
+    // profile (stackHumLearnt(): joined with one like it, else a layer of its own, the block using the one it hears)
     void requestHumProfileStack(const HumProfileEntry& entry)
     {
         if (fInstanceId == 0)
@@ -3965,8 +3965,8 @@ private:
         }
         if (fParams[slotMeterParam(pedalSlot(kHumPedal))] < 99.5f)
         {
-            showToast("Nothing learned to stack yet: switch to the other pickup, press Learn, don't play until the "
-                      "Learned meter is full, then Stack.");
+            showToast("Nothing learned to stack yet: press Learn, turn the guitar every way with the strings muted "
+                      "until the Learned meter is full, then Stack.");
             return;
         }
         fHumSaveName = entry.name;
@@ -4000,8 +4000,8 @@ private:
         if (!learnt.is_object())
         {
             showToast(fHumSaveStack
-                          ? "No hum learned to stack yet: let it hear the pickup without playing until the Learned meter is full, then stack again."
-                          : "No hum learned to save yet: let it hear the pickup without playing until the Learned meter is full, then save again.");
+                          ? "No hum learned to stack yet: turn the guitar every way, strings muted, until the Learned meter is full, then stack again."
+                          : "No hum learned to save yet: turn the guitar every way, strings muted, until the Learned meter is full, then save again.");
             return;
         }
         if (fHumSaveStack)
@@ -4048,7 +4048,7 @@ private:
             return;
         case HumStack::Error::Full:
             showToast("Couldn't stack onto " + fHumSaveName + ": a profile holds at most "
-                      + std::to_string(kHumMaxLayers) + " pickups");
+                      + std::to_string(kHumMaxLayers) + " different hums");
             return;
         }
         const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fHumSaveName);
@@ -4059,11 +4059,10 @@ private:
         }
         takeHumLearnt(stack.learnt, fHumSaveName);
         refreshHumProfiles();
-        const std::string pickups = std::to_string(stack.layers) + (stack.layers == 1 ? " pickup" : " pickups");
         if (stack.added > 0)
-            showToast("Stacked onto " + fHumSaveName + ": it covers " + pickups + " now");
+            showToast("Stacked onto " + fHumSaveName + ": it holds " + std::to_string(stack.layers) + " different hums now");
         else
-            showToast(fHumSaveName + " already had this pickup's hum: updated it (" + pickups + ")");
+            showToast("Stacked onto " + fHumSaveName + ": much the same hum, so the two were joined into one");
         repaint();
     }
 
@@ -7620,12 +7619,13 @@ private:
             return {};
         case Hit::HumProfile:
             return { "Profile",
-                     "Saves and loads hum profiles: what the Hum Eliminator has learned about one pickup's hum, kept under a "
-                     "name (\"Boden 7 Neck\") in the hum-profiles folder of the settings folder. Load the one for the "
-                     "guitar and pickup you're playing and it takes the hum away at once, with nothing to learn: "
+                     "Saves and loads hum profiles: what the Hum Eliminator has learned about your hum, kept under a "
+                     "name (\"Boden 7\") in the hum-profiles folder of the settings folder. Load the one for the "
+                     "guitar and room you're playing in and it takes the hum away at once, with nothing to learn: "
                      "loading one sets Learning to Hold, so it stays exactly as it was saved. To make or retrain one: "
-                     "press Learn, don't play until the Learned meter is full, then open this and Save under its name. "
-                     "For a guitar with several pickup positions, Stack adds each position's hum to one profile." };
+                     "press Learn, turn the guitar every way with the strings muted until the Learned meter is full, "
+                     "then open this and Save under its name. One profile usually covers all of a guitar's pickups, "
+                     "which hear the same hum; Stack adds another pickup's or another room's to it." };
         case Hit::HumProfileStep:
             return { hit.value < 0.0f ? "Previous profile" : "Next profile",
                      hit.value < 0.0f ? "Loads the hum profile before this one (by name), without opening the list."
@@ -7637,12 +7637,12 @@ private:
                                "what it held." };
         case Hit::HumProfileStack:
             return { "Stack",
-                     "Adds what the Hum Eliminator has learned now to this profile, as another pickup's hum, so one "
-                     "profile covers both (up to six pickups). Save one pickup's "
-                     "profile first; then switch to the next pickup, press Learn, don't play until the Learned meter is "
-                     "full, and click Stack on that profile. Once loaded, it uses the hum of the pickup you've switched "
-                     "to, changing over within about a second of not playing. Learning the same pickup again updates "
-                     "its hum instead of adding it twice." };
+                     "Adds what the Hum Eliminator has learned now to this profile, so one profile covers both: another "
+                     "pickup's hum, or another room's. Save a profile first; then switch to the other pickup, press "
+                     "Learn, turn the guitar every way with the strings muted until the Learned meter is full, and "
+                     "click Stack on that profile. Hums much alike, as one guitar's pickups' usually are, are joined "
+                     "into one. Others are kept side by side, up to six, and it uses the one it hears, changing "
+                     "over within about a second of not playing." };
         case Hit::HumProfileSave:
             return { "Save", "Saves what the Hum Eliminator has learned now under the name typed, replacing a profile with the "
                              "same name." };
@@ -7830,9 +7830,9 @@ private:
         case Hit::PedalPopup:
             return hit.index == kHumPedal
                        ? HelpText { "Hum Eliminator",
-                                    "Opens the whole Hum Eliminator pedal: Amount, Adapt, Mains, Bursts, Learning, Learn, "
+                                    "Opens the whole Hum Eliminator pedal: Amount, Hiss, Mains, Learning, Learn, "
                                     "how much it has learned, and its profiles (Profile…), to save what it learned "
-                                    "about a pickup under a name and load it again later." }
+                                    "about your hum under a name and load it again later." }
                        : HelpText { "Retune",
                                     "Opens the whole Retune pedal: the shift in semitones, Fine (cents), Timbre, "
                                     "which gives back the pick attack retuning softens, and Mode, which shifts "
@@ -7842,9 +7842,11 @@ private:
                        ? HelpText { "Hum Eliminator On/Off",
                                     "Turns the Hum Eliminator on or off. It takes a single coil's mains hum, buzz and "
                                     "whines away before everything else, Retune and the tuner included, whatever the "
-                                    "preset. Each time you switch it on it learns your rig's hum afresh: don't play for "
-                                    "a few seconds while the bar above fills (with Learning on Hold, as a loaded profile "
-                                    "sets it, it keeps what it has instead). Learn, in its popup, makes it learn again." }
+                                    "preset. Each time you switch it on it learns your rig's hum afresh: mute the "
+                                    "strings and turn the guitar every way, like calibrating a phone's compass, until "
+                                    "the bar above is full, about ten seconds. Then it knows the hum whichever way you "
+                                    "point. (With Learning on Hold, as a loaded profile sets it, it keeps what it has "
+                                    "instead.) Learn, in its popup, makes it learn again." }
                        : HelpText { "Retune On/Off",
                                     "Turns Retune on or off: it shifts everything after the Hum Eliminator and the "
                                     "tuner, whatever the preset." };
@@ -12666,7 +12668,7 @@ private:
             const int layers = i < static_cast<int>(fHumProfileLayers.size()) ? fHumProfileLayers[static_cast<size_t>(i)] : 0;
             if (layers > 1)
             {
-                const std::string count = std::to_string(layers) + " pickups";
+                const std::string count = std::to_string(layers) + " hums";
                 label(stack.x - 10.0f, r.y + r.h / 2, count.c_str(), theme::textDim, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
             }
             if (armed || hover)
@@ -12694,7 +12696,7 @@ private:
         const float controlX = x + 90.0f;
         const Rect saveButton { x + w - 24.0f - 96.0f, row, 96.0f, 28.0f };
         drawTextField({ controlX, row, saveButton.x - 10.0f - controlX, 28.0f }, kFieldHumProfileName,
-                      "The guitar and pickup, like Boden 7 Neck", true);
+                      "The guitar or the room, like Boden 7", true);
         const std::optional<std::filesystem::path> path = humProfilePath(humProfilesDir(), fFields[kFieldHumProfileName]);
         if (path)
             drawButton(saveButton, "Save", true, theme::accent, Hit::HumProfileSave, 0);
@@ -12707,7 +12709,7 @@ private:
         std::string status;
         Color statusColor = theme::textDim;
         if (noName)
-            status = "Type a name for what the Hum Eliminator has learned: the guitar and pickup it's for.";
+            status = "Type a name for what the Hum Eliminator has learned: the guitar it's for, or the room.";
         else if (!path)
         {
             status = "Names can't contain < > : \" / \\ | ? * or end with a dot.";
@@ -12716,7 +12718,7 @@ private:
         else if (learnt < 99.5f)
         {
             char text[160];
-            std::snprintf(text, sizeof(text), "Still learning (%d%%): don't play until the Learned meter is full, then Save.",
+            std::snprintf(text, sizeof(text), "Still learning (%d%%): turn the guitar every way, strings muted, until it's full, then Save.",
                           static_cast<int>(learnt));
             status = text;
             statusColor = theme::warn;
@@ -12732,10 +12734,10 @@ private:
         status = fitText(status, w - 48.0f);
         label(x + 24.0f, row, status.c_str(), statusColor, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         label(x + 24.0f, row + 22.0f,
-              fitText("To retrain: close this, press Learn, don't play until the meter is full, and Save again.", w - 48.0f).c_str(),
+              fitText("To retrain: close this, press Learn, turn the guitar every way until the meter is full, and Save again.", w - 48.0f).c_str(),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         label(x + 20.0f, y + h - 20.0f,
-              fitText("Click a profile to load it. Stack adds what it has learned now to that profile: another pickup's hum.",
+              fitText("Click a profile to load it. Stack adds what it has learned now to that profile: another pickup's hum, or another room's.",
                       w - 40.0f).c_str(),
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
@@ -14067,17 +14069,33 @@ private:
                                && now - fHumLearnedAt < kHumLearnedLinger;
         if (!fHumLearning && !lingering)
             return;
-        const float w = 190.0f, h = 40.0f;
+        // (owner, 2026-12-24: it tells you to turn the guitar about, "kind of like how we calibrate a compass")
+        const float w = fHumLearning ? 330.0f : 190.0f, h = fHumLearning ? 74.0f : 40.0f;
         const float x = std::clamp(fHumLearnAnchor.x + fHumLearnAnchor.w / 2 - w / 2, 8.0f, fWidth - w - 8.0f);
         const float y = fHeight - kBottomBarHeight - h - 8.0f;
         surface(x, y, w, h, 8.0f, Surface::Popup);
         const float shown = fHumLearning ? percent : 100.0f;
-        char text[48];
-        if (fHumLearning)
+        if (percent != fHumLearnShown)
+        {
+            fHumLearnShown = percent;
+            fHumLearnMovedAt = now;
+        }
+        const bool waiting = fHumLearning && now - fHumLearnMovedAt > kHumLearnPause; // something's being played
+        char text[64];
+        if (waiting)
+            std::snprintf(text, sizeof(text), "Learning the hum… %.0f%%, waiting for quiet strings", shown);
+        else if (fHumLearning)
             std::snprintf(text, sizeof(text), "Learning the hum… %.0f%%", shown);
         else
             std::snprintf(text, sizeof(text), "Hum learned");
-        label(x + 12.0f, y + 13.0f, text, theme::text, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(x + 12.0f, y + 13.0f, text, waiting ? theme::warn : theme::text, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (fHumLearning)
+        {
+            label(x + 12.0f, y + 45.0f, "Mute the strings and turn the guitar every way,", theme::textDim, 11.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+            label(x + 12.0f, y + 60.0f, "like calibrating a phone's compass", theme::textDim, 11.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+        }
         const Rect bar { x + 12.0f, y + 25.0f, w - 24.0f, 6.0f };
         fillRect(bar.x, bar.y, bar.w, bar.h, Color(1.0f, 1.0f, 1.0f, 0.10f), 3.0f);
         fillRect(bar.x, bar.y, bar.w * shown / 100.0f, bar.h, theme::accent, 3.0f);
@@ -14148,8 +14166,10 @@ private:
             const int layers = humLayers();
             detail = (profile.empty() ? std::string("No profile: Profile… saves what it has learned")
                                       : "Profile: " + profile
-                          + (layers > 1 ? " (" + std::to_string(layers) + " pickups, stacked)" : std::string()))
+                          + (layers > 1 ? " (" + std::to_string(layers) + " hums, stacked)" : std::string()))
                    + "  ·  " + detail;
+            if (!bypassed && fParams[slotMeterParam(slot)] < 99.5f)
+                detail = "Learning: mute the strings and turn the guitar every way, like calibrating a compass";
         }
         fontSize(11.0f);
         detail = fitText(detail, std::max(0.0f, textRight - textX));
@@ -14302,6 +14322,9 @@ private:
     bool fHumLearning = false;
     std::chrono::steady_clock::time_point fHumLearnedAt {};
     static constexpr std::chrono::milliseconds kHumLearnedLinger { 1200 };
+    float fHumLearnShown = -1.0f; // how far it was, and when that last changed: it waits while something's played
+    std::chrono::steady_clock::time_point fHumLearnMovedAt {};
+    static constexpr std::chrono::milliseconds kHumLearnPause { 700 };
     Rect fHumLearnAnchor {}; // the bottom bar's Hum Eliminator button, as last drawn
     // Hum Profiles (owner, 2026-12-20)
     std::vector<HumProfileEntry> fHumProfiles; // the saved profiles, as listed when the dialog opened or changed
@@ -14311,7 +14334,7 @@ private:
     std::string fHumSaveName;
     bool fHumSaveStack = false;               // the export is for Stack: onto the profile fHumStackPath
     std::string fHumStackPath;
-    std::vector<int> fHumProfileLayers;       // how many pickups each of fHumProfiles holds
+    std::vector<int> fHumProfileLayers;       // how many hums each of fHumProfiles holds
     std::chrono::steady_clock::time_point fHumSaveAt {};
     std::string fSampleLocation, fSampleLastLocation;
     std::vector<SampleBrowserItem> fSampleItems;

@@ -14,11 +14,12 @@
 namespace lunarrig {
 
 // The Hum Eliminator's profiles (owner, 2026-12-20: "I save one and call it 'Boden 7 Neck'"): what a block has learnt
-// (Block::learnt(), the hum of one pickup) saved under a name, one file each in hum-profiles/ in the config dir, to
+// (Block::learnt(), the hum of a guitar and room) saved under a name, one file each in hum-profiles/ in the config dir, to
 // be loaded into any Hum Eliminator later. A file is
 //   { "format": "lunar-rig-hum-profile", "version": 1, "name": "Boden 7 Neck", "learnt": { ...Block::learnt()... } }
-// A stacked profile (2026-12-21) holds several pickups' hums: its learnt part has the others under "stack".
-// The learnt part is checked by the block when it takes it (profileFromJson() in HumEliminatorBlock.cpp).
+// A stacked profile (2026-12-21) holds several hums, another guitar's or room's: its learnt part has the others under
+// "stack".
+// The learnt part is checked by the block when it takes it (stackFromJson() in HumEliminatorBlock.cpp).
 
 std::filesystem::path humProfilesDir();
 
@@ -44,7 +45,7 @@ std::optional<nlohmann::json> decodeHumProfile(const std::string& text);
 // The mains frequency (50 or 60) a learnt part was learnt at, or 0 if it doesn't say
 double humProfileMains(const nlohmann::json& learnt);
 
-// How many pickups' hums a learnt part holds: 1, more for a stacked profile (owner, 2026-12-21; its "stack", the
+// How many hums a learnt part holds: 1, more for a stacked profile (owner, 2026-12-21; its "stack", the
 // layers after the first: stackHumLearnt() in HumEliminatorBlock.hpp), 0 if it has no hum. The envelope only, for
 // showing; the block checks the rest.
 int humProfileLayers(const nlohmann::json& learnt);
@@ -56,7 +57,7 @@ bool deleteHumProfile(const std::filesystem::path& dir, const std::string& path)
 // Where the plugin puts what a block has learnt when the UI asks for it to save a profile (Hum Profile Export)
 std::filesystem::path learntExportFile(uint32_t instanceId);
 
-// Profile files bigger than this aren't read (a profile is about 8 KB)
+// Profile files bigger than this aren't read (a hum is about 17 KB, a stereo stack of six about 200)
 constexpr size_t kMaxHumProfileBytes = 256 * 1024;
 
 } // namespace lunarrig

@@ -124,13 +124,27 @@ def main():
         "blockDefaults": {"delay": {"Time": 350.0, "Mix": 30.0}}}))
     put("settings", "empty.json", "{}")
 
-    # the Hum Eliminator's saved hum (a project's "learnt" config): a buzz's template, a burst profile, two whines
+    # the Hum Eliminator's saved hum (a project's "learnt" config), as it was until 2026-12-24 (version 1): a buzz's
+    # template, a burst profile, two whines
     table = b"".join(struct.pack("<h", int(32767 * math.sin(2 * math.pi * 7 * k / 1024) ** 3)) for k in range(1024))
     profile = b"".join(struct.pack("<f", 1e-9 * (1 + 20 * (k in (38, 102)))) for k in range(128))
     channel = {"hz": 60.002, "peak": 0.0004, "template": base64.b64encode(table).decode(),
                "bursts": base64.b64encode(profile).decode(), "tones": [[3846.3, 2.4e-5], [3966.3, 2.6e-5]]}
     put("hum_profile", "one.json", json.dumps({"version": 1, "mains": 60, "channels": [channel]}))
     put("hum_profile", "two.json", json.dumps({"version": 1, "mains": 60, "channels": [channel, dict(channel, tones=[])]}))
+    # ... and since (version 2): a few shapes, each the harmonics' and the whines' parts, and the hiss's sums
+    def shape(harmonics, whines, turn):
+        parts = [math.cos(h * turn) / (1 + h % 5) for h in range(2 * (harmonics + whines))]
+        data = b"".join(struct.pack("<h", int(32767 * v)) for v in parts)
+        return {"spread": 1e-8 / turn, "peak": 0.3, "data": base64.b64encode(data).decode()}
+    def field(harmonics, tones, turns):
+        return {"hz": 60.002, "harmonics": harmonics, "whines": tones, "shapes": [shape(harmonics, len(tones), t) for t in turns],
+                "hiss": [[1e10, 2e9, 1e8, 1e9, 1e7, 1e6, 3e9, 4e8, 1e7]] * 4}
+    three = field(60, [3846.3, 3966.3], [1.0, 2.3, 3.1])
+    put("hum_profile", "field.json", json.dumps({"version": 2, "mains": 60, "channels": [three]}))
+    put("hum_profile", "field-stack.json", json.dumps({"format": "lunar-rig-hum-profile", "version": 1, "name": "Boden 7",
+        "learnt": {"version": 2, "mains": 60, "channels": [three, field(20, [], [1.7])],
+                   "stack": [{"channels": [field(40, [750.0], [0.4, 2.9])]}]}}))
 
     put("update_check", "release.json", json.dumps({"version": "1.2.3", "build": 412, "commit": "0123abc",
                                                     "channel": "release"}))

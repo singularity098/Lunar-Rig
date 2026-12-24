@@ -24,7 +24,7 @@ constexpr Migration kMigrations[] = {
     { &kNamBlockDescriptor, kNamToneKey, kNamParamBass, kNamParamTreble }, // NamBlock.hpp
     { &kAutoWahBlockDescriptor, kAutoWahSourceKey, kAutoWahParamType, kAutoWahParamSync }, // WahBlocks.hpp
     { &kVolumeBlockDescriptor, kVolumeAutoKey, kVolumeParamSource, kVolumeParamDirection }, // VolumeBlocks.hpp
-    { &kHumEliminatorBlockDescriptor, kHumBurstsKey, kHumParamBursts, kHumParamBursts }, // HumEliminatorBlock.hpp
+    { &kHumEliminatorBlockDescriptor, kHumBurstsKey, kHumParamHiss, kHumParamHiss }, // HumEliminatorBlock.hpp
     { &kTrumpetBlockDescriptor, kPerformedRoomKey, kTrumpetParamRoom, kTrumpetParamRoom }, // InstrumentBlocks.hpp
     { &kViolinBlockDescriptor, kPerformedRoomKey, kViolinParamRoom, kViolinParamRoom },
     { &kOrganBlockDescriptor, kOrganKeysKey, kOrganParamType, kOrganParamTrack }, // OrganBlock.hpp
@@ -255,7 +255,7 @@ std::optional<RetiredPedal> retireHumEliminators(ChainState& chain)
             // a block saved before Bursts had 0 in its slot: its default, as the DSP ran it (ChainMigration's rule)
             if (!settings.config.contains(kHumBurstsKey))
             {
-                params[kHumParamBursts] = type.params[kHumParamBursts].toNormalized(type.params[kHumParamBursts].def);
+                params[kHumParamHiss] = type.params[kHumParamHiss].toNormalized(type.params[kHumParamHiss].def);
                 settings.config[kHumBurstsKey] = true;
             }
             params[kHumParamLearn] = 0.0f;

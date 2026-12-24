@@ -52,7 +52,7 @@ const std::vector<FaceParams>& allFaceParams()
         { "hardtune", { "Speed", "Amount", "Mix" } },
         { "harmonizer", { "Level 1", "Level 2", "Dry" } },
         { "hifipreamp", { "Gain", "Comp", "Level" } },
-        { "humeliminator", { "Amount", "Adapt" } },
+        { "humeliminator", { "Amount", "Hiss" } },
         { "jawari", { "Buzz", "Bloom", "Mix" } },
         { "killswitch", { "Time", "Duty" } },
         { "looper", { "Level", "Feedback" } },
