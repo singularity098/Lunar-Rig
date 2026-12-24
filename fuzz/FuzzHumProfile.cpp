@@ -69,6 +69,15 @@ LUNAR_RIG_FUZZ_TARGET(hum_profile)
         other->prepare(rate, kFrames);
         FUZZ_CHECK(other->configure(nlohmann::json { { kLearntKey, again } }));
         FUZZ_CHECK(other->learnt().is_object());
+        // and as the default profile, taken when the pedal is switched on
+        std::unique_ptr<Block> pedal = kHumEliminatorBlockDescriptor.create();
+        pedal->prepare(rate, kFrames);
+        pedal->setDefaultLearnt(learnt, 3);
+        pedal->resume();
+        std::fill(left.begin(), left.end(), 1e-3f);
+        float* io[1] = { left.data() };
+        pedal->process(io, 1, kFrames);
+        FUZZ_CHECK(pedal->defaultInUse() == 3 && pedal->learnt().is_object());
     }
     return 0;
 }

@@ -196,7 +196,11 @@ enum LaterParam : uint32_t {
     kParamPedalMeterBase = kParamPedalEnd,
     kParamPedalMeterEnd = kParamPedalMeterBase + kPedalCount,
 
-    kParamCount = kParamPedalMeterEnd
+    // Output, hidden (owner, 2026-12-24): while the Hum Eliminator holds its default profile, which it took when it was
+    // switched on, the profile's humProfileId(), so the UI can show it; else 0
+    kParamHumDefault = kParamPedalMeterEnd,
+
+    kParamCount
 };
 
 // (a global pedal's slot, isPedalSlot(), gives its parameters after the others)

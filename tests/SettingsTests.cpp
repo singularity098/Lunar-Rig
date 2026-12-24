@@ -27,6 +27,7 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.embedFiles = false;
     settings.recentPresets = { "/a.lunar", "/b.lunar" };
     settings.defaultPreset = "/presets/Clean/Twin.lunar";
+    settings.defaultHumProfile = "Boden 7";
     settings.updateCheck = false;
     settings.updateChannel = "dev";
     settings.touchMode = true;

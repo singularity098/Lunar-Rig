@@ -156,6 +156,15 @@ public:
     // takes it back. The engine never compares it when deciding whether a block can be kept.
     virtual nlohmann::json learnt() const { return nullptr; }
 
+    // Non-RT, any thread, while the audio thread runs the block. What the block is to take whenever it's switched on,
+    // instead of learning afresh (the Hum Eliminator's default profile; owner, 2026-12-24): a learnt(), and an id for
+    // it, 1 or more, which defaultInUse() tells it by. null (or one that doesn't check out) and 0: none. The engine
+    // gives it to a new block before the block runs, then again whenever it changes.
+    virtual void setDefaultLearnt(const nlohmann::json& /*learnt*/, int /*id*/) {}
+
+    // RT. The id of the default the block has taken and holds; 0 when what it has is something else
+    virtual int defaultInUse() const { return 0; }
+
     // RT. The rig's input (after the input level, before the chain), called before every process() with the same
     // frame count; for blocks that listen to it, like a noise gate keyed from the guitar. numChannels is 1 or 2.
     virtual void setRigInput(const float* const* /*input*/, uint32_t /*numChannels*/) {}
@@ -187,6 +196,10 @@ constexpr const char* kLearntKey = "learnt";
 // changes kProfileStampKey too, which it does compare, so the block is made again and takes the profile's learnt.
 constexpr const char* kProfileKey = "profile";
 constexpr const char* kProfileStampKey = "profileStamp";
+// The instance (kParamInstanceId) a profile was picked by hand in: while that instance lives, switching the pedal on
+// keeps the profile instead of taking the default one (owner, 2026-12-24). Another instance's means nothing: the
+// engine leaves it out of what it gives the block.
+constexpr const char* kProfileSessionKey = "profileSession";
 
 struct BlockDescriptor {
     const char* typeId;      // stored in presets and plugin state; never rename

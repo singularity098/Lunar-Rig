@@ -39,6 +39,9 @@ struct Settings {
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)
     bool embedFiles = true;      // exported presets carry the files they use (saved ones never do)
     std::string defaultPreset;   // loaded into new plugin instances; empty for none
+    // The hum profile (its name in hum-profiles/) the Hum Eliminator takes whenever it's switched on, in every
+    // project, instead of learning the hum afresh (owner, 2026-12-24); empty for none
+    std::string defaultHumProfile;
     std::vector<std::string> recentPresets; // most recent first
     // The daily update check (src/state/UpdateCheck.hpp): on or off, unset until the user picks (then on, except in a
     // local build), and its channel, "release" or "dev", empty to follow the build's own

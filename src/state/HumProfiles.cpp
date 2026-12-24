@@ -122,6 +122,33 @@ int humProfileLayers(const nlohmann::json& learnt)
     return it != learnt.end() && it->is_array() ? 1 + static_cast<int>(std::min<size_t>(it->size(), 1000)) : 1;
 }
 
+int humProfileId(const std::string& name)
+{
+    uint32_t hash = 2166136261u; // FNV-1a
+    for (const char c : trimmed(name))
+        hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+    return 1 + static_cast<int>(hash % 16777215u);
+}
+
+std::string humProfileWithId(const fs::path& dir, int id)
+{
+    if (id > 0)
+        for (const HumProfileEntry& entry : listHumProfiles(dir))
+            if (humProfileId(entry.name) == id)
+                return entry.name;
+    return {};
+}
+
+std::optional<nlohmann::json> readHumProfile(const fs::path& dir, const std::string& name)
+{
+    const std::optional<fs::path> file = humProfilePath(dir, name);
+    std::error_code ec;
+    if (!file || !fs::is_regular_file(*file, ec) || fs::file_size(*file, ec) > kMaxHumProfileBytes || ec)
+        return std::nullopt;
+    const std::optional<std::string> text = readFile(*file);
+    return text ? decodeHumProfile(*text) : std::nullopt;
+}
+
 bool saveHumProfile(const fs::path& file, const std::string& name, const nlohmann::json& learnt)
 {
     if (!learnt.is_object())

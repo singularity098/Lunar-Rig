@@ -38,6 +38,7 @@ std::string Settings::toJson() const
         { "favorites", favorites },
         { "embedFiles", embedFiles },
         { "defaultPreset", defaultPreset },
+        { "defaultHumProfile", defaultHumProfile },
         { "recentPresets", recentPresets },
         { "updateChannel", updateChannel },
         { "touchMode", touchMode },
@@ -96,6 +97,7 @@ Settings Settings::fromJson(std::string_view text)
         get("favorites", settings.favorites);
         get("embedFiles", settings.embedFiles);
         get("defaultPreset", settings.defaultPreset);
+        get("defaultHumProfile", settings.defaultHumProfile);
         get("recentPresets", settings.recentPresets);
         if (const auto it = root.find("updateCheck"); it != root.end() && it->is_boolean())
             settings.updateCheck = it->get<bool>();

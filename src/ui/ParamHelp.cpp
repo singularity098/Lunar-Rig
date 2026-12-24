@@ -516,13 +516,15 @@ constexpr BlockHelp kBlockHelp[] = {
       "playing. Hold keeps what it has learned: nothing you do between notes, nor switching it off and on, can "
       "change it. Either way it follows the hum as you move and turn, since it knows what the hum is like in every "
       "direction. What it learned is saved with your project, so it knows the hum the moment you open it again. "
-      "Loading a profile (Profile…) sets Hold, so the profile stays exactly as it was saved." },
+      "Loading a profile (Profile…) sets Hold, so the profile stays exactly as it was saved. With a default profile "
+      "it never learns by itself: switching it on loads the default, and Learn is the way to teach it anew." },
     { "humeliminator", "Learn",
       "Forgets the hum and learns it afresh. Press it, mute the strings, and turn the guitar every way, slowly, like "
       "calibrating a phone's compass, until the Learned meter is at 100%: about ten seconds. The hum changes with "
       "the way the pickup points, and this shows it all of it. Do it again in another room, or after moving a power "
       "supply or a computer near you. To retrain a saved profile, press Learn, wait for the meter, and Save it again "
-      "under its name (Profile…)." },
+      "under its name (Profile…). What you teach it stays when you switch it off and on, but if you have a default "
+      "profile, that's what it loads the next time you open the plugin, unless you save this." },
 
     // Volume
     { "volume", "Volume",
@@ -2542,7 +2544,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "between notes. When it's switched on, mute the strings and turn the guitar every way for about ten seconds, "
       "like calibrating a phone's compass, until the Learned meter is full. Learn makes it learn again, and Hold "
       "keeps it from changing. Profile… saves what it learned under a name, like your guitar's (\"Boden 7\"), to load "
-      "later: then it knows the hum at once, on every pickup." },
+      "later: then it knows the hum at once, on every pickup. Make one the default there and it loads whenever the "
+      "pedal is switched on, with nothing to learn." },
     { "volume",
       "A volume pedal. Map Volume to an expression pedal with MIDI learn (right-click the knob) to fade in, swell or "
       "turn down. Before drive blocks it changes how hard they're hit; after them it only changes the level. Audio "

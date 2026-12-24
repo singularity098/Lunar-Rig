@@ -269,6 +269,15 @@ void Engine::setNormalizeLevels(NormalizeLevels levels)
     fIrLevel.store(std::clamp(ir, NormalizeLevels::kIrMinDb, NormalizeLevels::kIrMaxDb), std::memory_order_relaxed);
 }
 
+void Engine::setHumDefault(const nlohmann::json& learnt, int id)
+{
+    const std::lock_guard<std::mutex> lock(fMutex);
+    fHumDefault = learnt;
+    fHumDefaultId = id;
+    if (const std::shared_ptr<Block>& block = fPedalCache[kHumPedal].block)
+        block->setDefaultLearnt(fHumDefault, fHumDefaultId);
+}
+
 nlohmann::json Engine::learntOf(int slot) const
 {
     if (slot < 0 || slot >= kMaxBlocks + kPedalCount)
@@ -282,7 +291,7 @@ nlohmann::json Engine::learntOf(int slot) const
 Engine::Node Engine::pedalNode(int pedal, const nlohmann::json& config)
 {
     // as for the chain's blocks: what it learnt and the profile's name are taken only by a new block
-    const nlohmann::json object = config.is_object() ? config : nlohmann::json::object();
+    nlohmann::json object = config.is_object() ? config : nlohmann::json::object();
     nlohmann::json bare = object;
     bare.erase(kLearntKey);
     bare.erase(kProfileKey);
@@ -291,6 +300,9 @@ Engine::Node Engine::pedalNode(int pedal, const nlohmann::json& config)
     CachedBlock& cached = fPedalCache[static_cast<size_t>(pedal)];
     if (!cached.block || cached.config != key)
     {
+        // a profile picked in another instance (a saved project's) isn't one picked in this one
+        if (jsonInt<int64_t>(object, kProfileSessionKey, 0) != static_cast<int64_t>(param(kParamInstanceId)))
+            object.erase(kProfileSessionKey);
         std::shared_ptr<Block> block = type.create();
         block->prepare(fSampleRate, fMaxFrames);
         if (!block->configure(object))
@@ -298,6 +310,8 @@ Engine::Node Engine::pedalNode(int pedal, const nlohmann::json& config)
             block = type.create(); // a config it won't take (from outside): it starts afresh
             block->prepare(fSampleRate, fMaxFrames);
         }
+        if (pedal == kHumPedal)
+            block->setDefaultLearnt(fHumDefault, fHumDefaultId);
         cached = { std::move(block), type.typeId, key };
     }
     return Node { cached.block, &type, pedalSlot(pedal), AlignmentDelay {}, 0, -1 };
@@ -312,6 +326,8 @@ void Engine::processPedal(int pedal, uint32_t numChannels, uint32_t frames)
     float* scratch[2] = { fScratch[0].data(), fScratch[1].data() };
     processNodes(nodes, work, scratch, numChannels, frames, fMidiOut[0], nullptr);
     fParams[slotMeterParam(nodes.front().slot)].store(nodes.front().block->meter(), std::memory_order_relaxed);
+    if (pedal == kHumPedal)
+        fParams[kParamHumDefault].store(static_cast<float>(nodes.front().block->defaultInUse()), std::memory_order_relaxed);
 }
 
 void Engine::forgetBlocks()

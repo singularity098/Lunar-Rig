@@ -5,6 +5,7 @@
 
 #include "engine/Engine.hpp"
 #include "engine/BlockRegistry.hpp"
+#include "engine/blocks/HumEliminatorBlock.hpp"
 #include "state/AudioFile.hpp"
 #include "state/ChainExchange.hpp"
 #include "state/ChainMigration.hpp"
@@ -51,6 +52,7 @@ public:
         std::random_device random;
         fInstanceId = 1 + random() % kMaxExchangeValue;
         fEngine.setParameter(kParamInstanceId, static_cast<float>(fInstanceId));
+        followSettings(); // before the host switches anything on: the Hum Eliminator's default profile
         fExchangeThread = std::thread([this] { watchExchange(); });
         fTunerThread = std::thread([this] { runTuner(); });
     }
@@ -372,6 +374,9 @@ private:
                 if (!config.is_object())
                     config = nlohmann::json::object();
                 config[kLearntKey] = std::move(learnt);
+                // its default profile, taken when it was switched on: under its name
+                if (const std::string name = pedal == kHumPedal ? heldHumDefault() : std::string(); !name.empty())
+                    config[kProfileKey] = name;
             }
         }
         return chain->toJson();
@@ -486,6 +491,66 @@ private:
         fEngine.setParameter(kParamPresetProgram, static_cast<float>(fPresetLoads * 128 + static_cast<uint32_t>(program)));
     }
 
+    // Non-RT. What of the settings the engine follows: Settings > Normalized levels, and the Hum Eliminator's default
+    // profile. The files are shared by every instance, so this follows changes made in any of them, with this one's
+    // window closed too.
+    void followSettings()
+    {
+        std::error_code error;
+        const auto time = std::filesystem::last_write_time(Settings::defaultPath(), error);
+        if (!fSettingsRead || (!error && time != fSettingsTime))
+        {
+            fSettingsRead = true;
+            fSettingsTime = error ? std::filesystem::file_time_type {} : time;
+            const Settings settings = Settings::load();
+            fEngine.setNormalizeLevels({ settings.namLevel, settings.irLevel });
+            fHumDefaultName = settings.defaultHumProfile;
+        }
+
+        // the default profile: another one, or its file saved again
+        std::filesystem::file_time_type fileTime {};
+        if (const std::optional<std::filesystem::path> file = humProfilePath(humProfilesDir(), fHumDefaultName))
+        {
+            fileTime = std::filesystem::last_write_time(*file, error);
+            if (error)
+                fileTime = {}; // (deleted: there's no default, until it's back)
+        }
+        if (fHumDefaultName == fHumDefaultGiven && fileTime == fHumDefaultTime)
+            return;
+        fHumDefaultGiven = fHumDefaultName;
+        fHumDefaultTime = fileTime;
+        const std::optional<nlohmann::json> learnt = readHumProfile(humProfilesDir(), fHumDefaultName);
+        fEngine.setHumDefault(learnt ? *learnt : nlohmann::json(nullptr), learnt ? humProfileId(fHumDefaultName) : 0);
+    }
+
+    // The default profile's name while the Hum Eliminator holds it, else ""
+    std::string heldHumDefault() const
+    {
+        return humProfileWithId(humProfilesDir(), static_cast<int>(fEngine.getParameter(kParamHumDefault)));
+    }
+
+    // Non-RT. The Hum Eliminator took its default profile: its Mains and Learning (Hold) controls follow, as when a
+    // profile is loaded by hand. (The UI does this too, for LV2 hosts, which take no values from the plugin.)
+    void followHumDefault()
+    {
+        const int held = static_cast<int>(fEngine.getParameter(kParamHumDefault));
+        if (held == std::exchange(fHumDefaultHeld, held) || held == 0)
+            return;
+        const std::optional<nlohmann::json> learnt = readHumProfile(humProfilesDir(), heldHumDefault());
+        if (!learnt)
+            return;
+        const int slot = pedalSlot(kHumPedal);
+        const double mains = humProfileMains(*learnt);
+        const HostValue values[] = { { slotParam(slot, kHumParamMains), mains == 50.0 ? 1.0f : 0.0f },
+                                     { slotParam(slot, kHumParamLearning), 1.0f } };
+        for (const HostValue& value : values)
+            if (fEngine.getParameter(value.param) != value.value)
+            {
+                setLoadedValue(value.param, value.value);
+                fNotifyPending.store(true, std::memory_order_release);
+            }
+    }
+
     // Picks up chains the UI sent through the exchange file (see state/ChainExchange.hpp), and rebuilds the chain
     // when a block broke
     void watchExchange()
@@ -495,26 +560,15 @@ private:
         uint32_t seenLearntExport = 0;
         auto lastRebuild = std::chrono::steady_clock::now() - std::chrono::seconds(10);
         auto settingsCheckedAt = lastRebuild;
-        std::filesystem::file_time_type settingsTime {};
-        bool settingsRead = false;
         while (!fStopExchange)
         {
-            // Settings > Normalized levels: the file is shared by every instance, so this follows changes made in
-            // any of them, with this one's window closed too
             if (const auto checked = std::chrono::steady_clock::now(); checked - settingsCheckedAt >= std::chrono::seconds(1))
             {
                 settingsCheckedAt = checked;
-                std::error_code error;
-                const auto time = std::filesystem::last_write_time(Settings::defaultPath(), error);
-                if (!settingsRead || (!error && time != settingsTime))
-                {
-                    settingsRead = true;
-                    settingsTime = error ? std::filesystem::file_time_type {} : time;
-                    const Settings settings = Settings::load();
-                    fEngine.setNormalizeLevels({ settings.namLevel, settings.irLevel });
-                }
+                followSettings();
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            followHumDefault();
             // the looper's memory, the first time it's wanted (not reserved in instances that never use it)
             fEngine.serviceLooper();
             // the UI asks to save the loop: it goes to a file the UI then encodes as the user chose
@@ -590,6 +644,13 @@ private:
     static constexpr int kMaxNotifyPerRun = 64; // hosts' queues of parameter changes are finite
     std::array<std::atomic<bool>, kParamCount> fNotifyHost {};
     std::atomic<bool> fNotifyPending { false };
+
+    // followSettings() and followHumDefault() (the exchange thread's, but for the constructor's first look)
+    bool fSettingsRead = false;
+    std::filesystem::file_time_type fSettingsTime {};
+    std::string fHumDefaultName, fHumDefaultGiven; // the setting's, and the one the engine has
+    std::filesystem::file_time_type fHumDefaultTime {}; // when the engine's was written
+    int fHumDefaultHeld = 0; // kParamHumDefault, as last seen
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LunarRigPlugin)
 };
