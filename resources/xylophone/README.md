@@ -1,4 +1,4 @@
-# The Xylophone pedal's samples
+# The Mallets pedal's samples
 
 A xylophone, eight bars from G4 to C8 (as they sound), struck with soft (0), medium (1) and hard (2) mallets, softly
 (`<mallet>-<midi>-0.mp3`) and hard (`<mallet>-<midi>-1.mp3`), stereo. Made by `tools/prepare_xylophone_samples.py`, which

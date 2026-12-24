@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// The Trumpet, the Violin, the woodwinds, the Piano and the Xylophone made from recordings (2026-12-23): what they play from, how they play it, and
+// The Brass, the Violin, the Woodwinds, the Piano and the Mallets made from recordings (2026-12-23): what they play from, how they play it, and
 // blocks saved before them. (ThirdSetTests.cpp has the pedals' first tests: they play the note you play.)
 
 #include "GuitarSignals.hpp"
@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -32,7 +33,7 @@ constexpr const char* kIds[] = { "violin", "viola", "cello", "bass", "trumpet", 
                                   "tenor", "tenorvib", "alto", "baritone", "soprano", "sopranovib", "flute", "flutevib", "piccolo",
                                   "altoflute", "bassflute", "clarinet", "clarinetplay", "altoclarinet", "bassclarinet", "harmonica", "harmonicavib", "chromatic", "chromaticvib", "accordion", "piccolotrumpet", "flugelhorn",
                                   "horn", "hornmute", "trombone", "basstrombone", "tuba", "harmonlow", "straightlow", "straighttuba" };
-constexpr int kTenorSax = 2, kPiccolo = 4, kFlute = 5, kClarinet = 8; // of the Saxophone's types
+constexpr int kTenorSax = 2, kPiccolo = 4, kFlute = 5, kClarinet = 8; // of the Woodwinds' types
 
 using Signal = std::vector<std::vector<float>>;
 
@@ -292,7 +293,7 @@ TEST_CASE("piano in Poly: with Sustain a chord rings on after the strings are da
     CHECK(damped < 0.1 * held);
 }
 
-TEST_CASE("saxophone plays the note you play as every woodwind, the flute and piccolo an octave above it")
+TEST_CASE("woodwinds play the note you play, the flute and piccolo an octave above it")
 {
     const ParamSpec& type = kSaxophoneBlockDescriptor.params[kWindParamType];
     CHECK(std::string(type.choices[kTenorSax]) == "Tenor Sax");
@@ -343,6 +344,8 @@ TEST_CASE("a pick over a note still sounding starts the next one with a breath, 
                 v = 0.6f * std::tanh(40.0f * v);
             auto block = testing::createWithDefaults(*c.type, kRate);
             block->setParam(c.param, static_cast<float>(c.kind));
+            if (c.type == &kSaxophoneBlockDescriptor)
+                block->setParam(kWindParamBreath, 25.0f); // (off by default)
             for (size_t i = 0; i + 128 <= x[0].size(); i += 128)
             {
                 float* io[1] = { x[0].data() + i };
@@ -374,7 +377,7 @@ TEST_CASE("a pick over a note still sounding starts the next one with a breath, 
     }
 }
 
-TEST_CASE("saxophone's types sound different, are as loud, and can be changed while a note plays")
+TEST_CASE("woodwinds sound different from each other, are as loud, and can be changed while a note plays")
 {
     const auto run = [](int kind, bool change) {
         auto block = testing::createWithDefaults(kSaxophoneBlockDescriptor, kRate);
@@ -532,7 +535,7 @@ double inTune(const std::vector<float>& x, double hz, size_t from, size_t to)
 
 } // namespace
 
-TEST_CASE("trumpet's types: every horn plays your note, in its own octave, about as loudly")
+TEST_CASE("brass: every horn plays your note, in its own octave, about as loudly")
 {
     REQUIRE(choicesOf(kTrumpetBlockDescriptor, kTrumpetParamType) == 7);
     const int octave[] = { 0, 1, 0, 0, -1, -1, -1 };
@@ -561,7 +564,7 @@ TEST_CASE("trumpet's types: every horn plays your note, in its own octave, about
         }
 }
 
-TEST_CASE("xylophone's types: every instrument strikes your note; the vibraphone's Motor throbs, its bars ring longest")
+TEST_CASE("mallets: every instrument strikes your note; the vibraphone's Motor throbs, its bars ring longest")
 {
     REQUIRE(choicesOf(kXylophoneBlockDescriptor, kXyloParamType) == 6);
     const int octave[] = { 1, 0, 0, 2, 0, 1 }; // each in its own range with Octave at its default
@@ -586,7 +589,7 @@ TEST_CASE("xylophone's types: every instrument strikes your note; the vibraphone
     CHECK(ring(2) > 3.0 * ring(0));
 }
 
-TEST_CASE("banjo's types: every instrument plucks your note; Tremolo keeps picking, and Ring lets it ring on")
+TEST_CASE("plucked strings: every instrument plucks your note; Tremolo keeps picking, and Ring lets it ring on")
 {
     REQUIRE(choicesOf(kBanjoBlockDescriptor, kBanjoParamType) == 5);
     const int octave[] = { 0, 1, 1, 0, 0 }; // each in its own range
@@ -607,7 +610,7 @@ TEST_CASE("banjo's types: every instrument plucks your note; Tremolo keeps picki
     CHECK(late({ { kBanjoParamRing, 1.0f } }, 0.3, 700, 1000) > 2.0 * late({}, 0.3, 700, 1000));
 }
 
-TEST_CASE("harmonica's types: each plays your note; Hands close over it, Grit and Musette change it, none clips")
+TEST_CASE("harmonica and accordion: each plays your note; Hands close over it, Grit and Musette change it, none clips")
 {
     REQUIRE(choicesOf(kHarmonicaBlockDescriptor, kHarpParamType) == 3);
     const int octave[] = { 0, 1, 0 };
@@ -655,4 +658,68 @@ TEST_CASE("a Drum Trigger (removed) goes, with its MIDI mappings, and the rest o
     REQUIRE(chain->midi.size() == 1);
     CHECK(chain->midi[0].param == slotParam(1, 0));
     CHECK_FALSE(retireDrumTriggers(*chain));
+}
+
+TEST_CASE("the instrument families are named after the family, and Add Block's search finds each instrument in them")
+{
+    struct Family {
+        const BlockDescriptor* type;
+        const char* name;
+        int choice;
+    };
+    for (const Family& family : { Family { &kTrumpetBlockDescriptor, "Brass", kTrumpetParamType },
+                                  Family { &kSaxophoneBlockDescriptor, "Woodwinds", kWindParamType },
+                                  Family { &kHarmonicaBlockDescriptor, "Harmonica & Accordion", kHarpParamType },
+                                  Family { &kViolinBlockDescriptor, "Violin", kViolinParamBody },
+                                  Family { &kBanjoBlockDescriptor, "Plucked Strings", kBanjoParamType },
+                                  Family { &kXylophoneBlockDescriptor, "Mallets", kXyloParamType } })
+    {
+        CHECK(std::string(family.type->displayName) == family.name);
+        const auto lower = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        };
+        const std::string words = lower(std::string(family.type->displayName) + " " + family.type->alsoFoundBy);
+        const ParamSpec& spec = family.type->params[static_cast<size_t>(family.choice)];
+        for (int kind = 0; kind <= static_cast<int>(spec.max); ++kind)
+        {
+            const std::string name = lower(spec.choices[kind]);
+            CAPTURE(name);
+            for (size_t at = 0; at < name.size();)
+            {
+                const size_t end = std::min(name.find(' ', at), name.size());
+                CHECK(words.find(name.substr(at, end - at)) != std::string::npos);
+                at = end + 1;
+            }
+        }
+    }
+}
+
+TEST_CASE("woodwinds: Breath is off by default, and a block saved with it at 25% keeps the air it had")
+{
+    CHECK(kSaxophoneBlockDescriptor.params[kWindParamBreath].def == 0.0f);
+    // the noise between a long note's harmonics
+    for (const int kind : { kTenorSax, kFlute, kClarinet })
+    {
+        CAPTURE(kind);
+        const auto air = [&](float breath) {
+            auto block = testing::createWithDefaults(kSaxophoneBlockDescriptor, kRate);
+            block->setParam(kWindParamType, static_cast<float>(kind));
+            block->setParam(kWindParamVibrato, 0.0f);
+            block->setParam(kWindParamRoom, 0.0f);
+            if (breath >= 0.0f)
+                block->setParam(kWindParamBreath, breath);
+            Signal x = played({ pick(64.0, 0.05, 1.8) }, 2.0);
+            testing::runBlock(*block, x);
+            CHECK(std::isfinite(peakOf(x)));
+            CHECK(testing::rms(x[0], ms(600), ms(1600)) > 0.01);
+            double sum = 0.0;
+            for (int h = 2; h < 10; ++h)
+                sum += toneAt(x[0], midiHz(kind == kFlute ? 76.0 : 64.0) * (h + 0.5), ms(600), ms(1600));
+            return sum;
+        };
+        const double off = air(0.0f), player = air(25.0f);
+        CHECK(air(-1.0f) == off);
+        CHECK(player > 2.0 * off);
+    }
 }

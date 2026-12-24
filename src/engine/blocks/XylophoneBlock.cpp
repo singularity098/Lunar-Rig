@@ -227,7 +227,7 @@ private:
 
 const BlockDescriptor kXylophoneBlockDescriptor = {
     "xylophone",
-    "Xylophone",
+    "Mallets",
     Category::Synth,
     kXyloParamCount,
     {
@@ -254,7 +254,7 @@ const BlockDescriptor kXylophoneBlockDescriptor = {
     true,
     false,
     true, // poly
-    "marimba vibraphone vibes glockenspiel tubular bells chimes balafon mallet percussion",
+    "xylophone marimba vibraphone vibes glockenspiel tubular bells chimes balafon mallet percussion",
 };
 
 } // namespace lunarrig

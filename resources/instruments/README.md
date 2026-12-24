@@ -1,4 +1,4 @@
-# What the Trumpet (with the other brass), the Violin, the Saxophone (with the other woodwinds) and the Harmonica play from
+# What the Brass, the Violin, the Woodwinds and the Harmonica & Accordion play from
 
 Measurements of real players' notes, not audio: for each recorded note the level of each of its harmonics and of the
 noise around them, and for some notes how the pitch, the loudness, the noise and every harmonic moved, 100 times a

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// The Trumpet, the Violin, the Saxophone and the Harmonica, each with its family (InstrumentBlocks.hpp): your notes played with
+// The Brass, the Violin, the Woodwinds and the Harmonica & Accordion (InstrumentBlocks.hpp): your notes played with
 // what real players' notes are made of (dsp/PerformedTone.hpp).
 
 #include "engine/blocks/InstrumentBlocks.hpp"
@@ -247,7 +247,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Trumpet
+// Brass
 
 constexpr const char* kMuteNames[] = { "Open", "Harmon", "Straight" };
 
@@ -479,7 +479,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The woodwinds, all in the Saxophone pedal: saxophones, flutes and clarinets. One player, three families: they differ
+// The woodwinds, all in the Woodwinds pedal: saxophones, flutes and clarinets. One player, three families: they differ
 // in what they play from and in how much of each habit is a player's own.
 
 struct Wind {
@@ -489,7 +489,8 @@ struct Wind {
     float breath;        // the recorded breath's level at 100 %
     float chiff;         // how much more of it a note starts with
     float opening;       // how much of the tone comes with the note's swell
-    // what the knobs' defaults stand for (natural()), so a type sounds right as soon as it's picked, %
+    // what the knobs' defaults stand for (natural()), so a type sounds right as soon as it's picked, % (Breath's is
+    // kWindBreath, no longer its default)
     float bright, breathy, scooped, vibrating, room;
 };
 
@@ -524,7 +525,8 @@ constexpr int kTenor = 2;
 constexpr const char* kWindNames[] = { "Soprano Sax", "Alto Sax", "Tenor Sax", "Baritone Sax", "Piccolo", "Flute",
                                        "Alto Flute", "Bass Flute", "Clarinet", "Alto Clarinet", "Bass Clarinet" };
 static_assert(std::size(kWindNames) == std::size(kWindTypes));
-// the knobs' defaults, %: the tenor's
+// the knobs' defaults, %: the tenor's. (Breath's is 0 since 2026-12-24, the owner's call: "it actually just doesn't sound
+// very good"; kWindBreath is where the player's own is, so blocks saved before sound as they did)
 constexpr float kWindBright = 65.0f, kWindBreath = 25.0f, kWindScoop = 15.0f, kWindVibrato = 45.0f;
 constexpr float kScoopCents = 200.0f; // at 100 %
 
@@ -661,14 +663,14 @@ private:
 
     int fType = kTenor;
     const Wind* fWind = &kSaxophone;
-    std::array<float, kWindParamCount> fKnobs { 0.0f, kWindBright, kWindBreath, 0.0f, kWindScoop, kWindVibrato, 0.0f, 0.0f,
+    std::array<float, kWindParamCount> fKnobs { 0.0f, kWindBright, 0.0f, 0.0f, kWindScoop, kWindVibrato, 0.0f, 0.0f,
                                                 0.0f, 2.0f, 0.0f, kDefaultRoom }; // as set (WindParam)
-    float fBright = 0.5f, fBreath = 1.0f, fGrowl = 0.0f, fScoop = 0.0f, fVibrato = 0.4f;
+    float fBright = 0.5f, fBreath = 0.0f, fGrowl = 0.0f, fScoop = 0.0f, fVibrato = 0.4f;
     float fRasp = 0.0f, fVoice = 0.0f, fVoiceStep = 0.0f, fWander = 0.0f, fPulse = 0.0f;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The free reeds, all in the Harmonica pedal: a blues harp, a chromatic harmonica and an accordion
+// The free reeds, all in the Harmonica & Accordion pedal: a blues harp, a chromatic harmonica and an accordion
 
 struct Reeds {
     const char* name;
@@ -857,7 +859,7 @@ private:
 
 const BlockDescriptor kTrumpetBlockDescriptor = {
     "trumpet",
-    "Trumpet",
+    "Brass",
     Category::Synth,
     kTrumpetParamCount,
     {
@@ -887,7 +889,7 @@ const BlockDescriptor kTrumpetBlockDescriptor = {
     true,
     false,
     true, // poly
-    "horn brass french horn trombone tuba flugelhorn piccolo cornet",
+    "trumpet piccolo french horn bass trombone tuba flugelhorn cornet",
 };
 
 const BlockDescriptor kViolinBlockDescriptor = {
@@ -925,13 +927,13 @@ const BlockDescriptor kViolinBlockDescriptor = {
 
 const BlockDescriptor kSaxophoneBlockDescriptor = {
     "saxophone",
-    "Saxophone",
+    "Woodwinds",
     Category::Synth,
     kWindParamCount,
     {
         ParamSpec { "Type", "", 0.0f, kWindTypeCount - 1.0f, kTenor, ParamScale::Choice, kWindNames },
         ParamSpec { "Bright", "%", 0.0f, 100.0f, kWindBright, ParamScale::Linear },
-        ParamSpec { "Breath", "%", 0.0f, 100.0f, kWindBreath, ParamScale::Linear },
+        ParamSpec { "Breath", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Growl", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Scoop", "%", 0.0f, 100.0f, kWindScoop, ParamScale::Linear },
         ParamSpec { "Vibrato", "%", 0.0f, 100.0f, kWindVibrato, ParamScale::Linear },
@@ -955,12 +957,12 @@ const BlockDescriptor kSaxophoneBlockDescriptor = {
     true,
     false,
     true, // poly
-    "flute piccolo clarinet soprano alto tenor baritone bass sax woodwind",
+    "saxophone flute piccolo clarinet soprano alto tenor baritone bass",
 };
 
 const BlockDescriptor kHarmonicaBlockDescriptor = {
     "harmonica",
-    "Harmonica",
+    "Harmonica & Accordion",
     Category::Synth,
     kHarpParamCount,
     {
@@ -991,7 +993,7 @@ const BlockDescriptor kHarmonicaBlockDescriptor = {
     true,
     false,
     true, // poly
-    "blues harp mouth organ chromatic accordion squeezebox reed",
+    "blues harp mouth organ chromatic squeezebox reeds",
 };
 
 } // namespace lunarrig

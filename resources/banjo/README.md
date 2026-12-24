@@ -1,4 +1,4 @@
-# The Banjo pedal's samples
+# The Plucked Strings pedal's samples
 
 A banjo and the other plucked strings of the pedal, `<instrument>-<midi>-<layer>.mp3` (midi as it sounds; layer 0 soft,
 1 hard; an instrument with one layer uses it for both), stereo. Made by `tools/prepare_struck_samples.py`, which also prints
