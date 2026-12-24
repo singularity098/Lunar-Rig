@@ -113,6 +113,45 @@ TEST_CASE("gate holds, then releases after the signal drops")
     CHECK(testing::rms(x[0], 24000, 48000) < open * 0.003 * 0.01);
 }
 
+TEST_CASE("gate lets the pick through as it opens, and shuts as soon after a loud note as after a soft one")
+{
+    auto block = make(kGateBlockDescriptor);
+    auto x = sine(1000.0, 0.1f, 48000);
+    std::fill(x[0].begin(), x[0].begin() + 24000, 0.0f);
+    const auto in = x[0];
+    testing::runBlock(*block, x);
+    // the first 5 ms of a note, from 80 dB down
+    CHECK(testing::rms(x[0], 24000, 24240) > testing::rms(in, 24000, 24240) * 0.8);
+
+    // the tightest settings: shut within 40 ms of a chug's end, on noise 10 dB under the threshold
+    block->setParam(kGateParamHold, 0.0f);
+    block->setParam(kGateParamRelease, 5.0f);
+    for (const float loud : { 0.03f, 0.9f })
+    {
+        CAPTURE(loud);
+        auto y = sine(110.0, loud, 24000);
+        for (size_t i = 12000; i < y[0].size(); ++i)
+            y[0][i] = i % 2 ? 0.0005f : -0.0005f;
+        testing::runBlock(*block, y);
+        CHECK(testing::rms(y[0], 12000 + 1920, 24000) < 0.0005 * 0.01);
+    }
+}
+
+TEST_CASE("expander never turns anything up")
+{
+    auto block = make(kGateBlockDescriptor);
+    block->setParam(kGateParamType, static_cast<float>(GateType::Expander));
+    block->setParam(kGateParamThreshold, -40.0f);
+    block->setParam(kGateParamHysteresis, 12.0f);
+    // from silence up into the hysteresis: under the threshold, over where it closes (it was 2 dB up for every one of those)
+    for (const float db : { -51.0f, -46.0f, -41.0f })
+    {
+        CAPTURE(db);
+        block->reset();
+        CHECK(sineGainDb(*block, 200.0, std::pow(10.0f, db / 20.0f)) == doctest::Approx(0.0).epsilon(0.05));
+    }
+}
+
 TEST_CASE("gate can listen to the rig input instead of its own")
 {
     auto block = make(kGateBlockDescriptor);
@@ -798,6 +837,22 @@ TEST_CASE("volume pedal: Envelope and LFO move the treadle themselves")
     }
 }
 
+TEST_CASE("volume pedal: Envelope opens for a guitar straight into an interface, and takes Attack to")
+{
+    auto block = make(kVolumeBlockDescriptor);
+    block->setParam(kVolumeParamSource, 1.0f);
+    // -20 dBFS peaks open it all the way; notes dying away 10 dB under Sensitivity's level are still heard
+    CHECK(sineGainDb(*block, 220.0, 0.1f) == doctest::Approx(0.0).epsilon(0.1));
+    CHECK(sineGainDb(*block, 220.0, 0.018f) > -16.0);
+    CHECK(sineGainDb(*block, 220.0, 0.0003f) < -50.0); // and noise isn't
+
+    block->setParam(kVolumeParamAttack, 300.0f);
+    block->reset();
+    auto x = sine(220.0, 0.1f, 14400);
+    testing::runBlock(*block, x);
+    CHECK(block->meter() == doctest::Approx(1.0 - std::exp(-1.0)).epsilon(0.02)); // 300 ms in: 63% of the way
+}
+
 TEST_CASE("volume pedal: old blocks get the auto controls at their defaults")
 {
     ChainState chain;
@@ -829,6 +884,26 @@ TEST_CASE("auto swell fades each new note in")
     CHECK(testing::rms(x[0], 16800, 24000) > 0.95 * full);   // after the swell: full level
     CHECK(testing::rms(x[0], 36000, 38400) < 0.1 * full);    // the next note swells again
     CHECK(testing::rms(x[0], 52800, 60000) > 0.95 * full);
+}
+
+TEST_CASE("auto swell starts over when a ringing note is picked again as loud as it was")
+{
+    auto block = make(kSwellBlockDescriptor);
+    block->setParam(kSwellParamAttack, 100.0f);
+    // a ringing note, damped as the pick lands on the string, then picked: its click and highs, no louder
+    auto x = sine(110.0, 0.1f, 48000);
+    for (size_t i = 23040; i < 24720; ++i)
+        x[0][i] *= i < 24000 ? static_cast<float>(1.0 - 0.9 * static_cast<double>(i - 23040) / 960.0) : 0.1f;
+    for (size_t i = 24720; i < x[0].size(); ++i)
+    {
+        const double t = static_cast<double>(i - 24720) / kRate;
+        x[0][i] += static_cast<float>(0.05 * std::exp(-t / 0.02) * std::sin(2.0 * M_PI * 4400.0 * t));
+    }
+    const auto in = x[0];
+    testing::runBlock(*block, x);
+    CHECK(testing::rms(x[0], 19200, 23000) > 0.95 * testing::rms(in, 19200, 23000)); // swelled in
+    CHECK(testing::rms(x[0], 24720 + 240, 24720 + 960) < 0.1 * testing::rms(in, 24720 + 240, 24720 + 960)); // starts over
+    CHECK(testing::rms(x[0], 36000, 48000) > 0.95 * testing::rms(in, 36000, 48000));
 }
 
 TEST_CASE("ring mod makes sum and difference tones")

@@ -351,7 +351,8 @@ constexpr BlockHelp kBlockHelp[] = {
     // Compressor pedals: Diode Bridge
     { "diodebridge", "Threshold",
       "The level where the compressor starts working. Lower it to compress more of your playing; watch the "
-      "Reduction meter. Around -20 dB gives a few dB of gentle levelling for most guitar parts." },
+      "Reduction meter. Around -30 dB gives a few dB of gentle levelling for most guitars plugged straight in; louder "
+      "sounds, like the end of a chain, need it higher." },
     { "diodebridge", "Ratio",
       "How firmly it squeezes the parts over the Threshold, in steps like the original's switch: 1.5:1 and 2:1 are "
       "gentle glue, 3:1 and 4:1 a firm, even sound, 6:1 close to limiting." },
@@ -431,10 +432,12 @@ constexpr BlockHelp kBlockHelp[] = {
       "the snap through). All of it is very fast; this is what the FET is famous for." },
     { "fetlimiter", "Release",
       "How fast it lets go. Short releases (50-100 ms) are aggressive and bring up the room and the sustain, and can "
-      "distort on low notes; long ones (500 ms and up) are smoother." },
+      "distort on low notes; long ones (500 ms and up) are smoother. After a long loud passage it lets go more slowly "
+      "by itself." },
     { "fetlimiter", "Ratio",
-      "4:1 is a firm compressor, 8:1 and 12:1 heavier, 20:1 a limiter. All is all the buttons pushed in at once: it "
-      "over-compresses loud notes and distorts, for that aggressive, exploding sound." },
+      "4:1 is a firm compressor, 8:1 and 12:1 heavier, 20:1 a limiter. All is all the buttons pushed in at once: the "
+      "start of each note jumps out before it's grabbed, then loud notes are over-compressed and distorted, for that "
+      "aggressive, exploding sound." },
     { "fetlimiter", "Mix",
       MIX_HELP("compressed sound") " Parallel compression is great with All: the smash under your clean attack." },
 
@@ -443,8 +446,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How much quiet notes are brought up while loud ones are held back: more sustain and a flatter, squashier "
       "sound as you turn it up. The classic chicken-picking country sound sits around the middle." },
     { "squashcomp", "Attack",
-      "Fast clamps down on the pick at once, for the smoothest squash. Slow lets the pick click through before it "
-      "squeezes, for more snap and that bouncy, pumping feel." },
+      "Fast lets only the click of the pick through before it clamps down, for the smoothest squash. Slow takes four "
+      "times as long, for more snap and that bouncy, pumping feel." },
     { "squashcomp", "Level",
       "The output volume. Set it so the block is as loud as bypass, or a little louder for a solo boost." },
     { "squashcomp", "Blend",
@@ -454,7 +457,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "compressor", "Threshold",
       "The level where the compressor starts turning things down. Anything louder than this gets squeezed. The "
       "lower you set it, the more of your playing is compressed; watch the Reduction meter to see how much it's "
-      "working." },
+      "working. A guitar plugged straight in often peaks near -20 dB, so -30 to -25 dB is a good start." },
     { "compressor", "Ratio",
       "How strongly it squeezes the parts above the Threshold. 2:1 is gentle, 4:1 is a firm, even sound, and 10:1 "
       "or more is close to a limiter. Higher ratios give more sustain and a more squashed sound." },
@@ -482,7 +485,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How much the sound is turned down when the gate is closed. 80-90 dB is near silence; 10-20 dB just lowers "
       "the noise, which sounds more natural." },
     { "gate", "Attack",
-      "How fast the gate opens when you start playing. Keep it short (around 1 ms) so the pick attack isn't lost." },
+      "How fast the gate opens when you start playing. Keep it short (under 1 ms) so the pick attack "
+      "isn't lost; longer times soften the start of each note." },
     { "gate", "Hold",
       "How long the gate stays open after the level drops below the Threshold, before it starts closing. A little "
       "hold stops it from chattering on and off during short gaps." },
@@ -544,7 +548,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "settings keep some level at the heel, for a gentler swell or tremolo." },
     { "volume", "Sensitivity",
       "With Envelope: how strongly your playing pushes the pedal down. Raise it until soft playing opens it fully; "
-      "lower it so only harder picking does." },
+      "lower it so only harder picking does. At 25 dB, notes that peak at -25 dB push it all the way down." },
     { "volume", "Attack",
       "With Envelope: how long the pedal takes to go down when you play. Short follows every pick; long (500 ms "
       "and more) fades each phrase in, like a swell with your foot." },
@@ -567,7 +571,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "How loud a note has to be to start a new swell. Set it above the noise but below your softest notes. If "
       "swells don't start, lower it; if noise triggers them, raise it." },
     { "swell", "Retrigger",
-      "When on, a fresh pick attack starts a new swell even while the last note is still ringing. Turn it off so "
+      "When on, a fresh pick starts a new swell even while the last note is still ringing. Turn it off so "
       "only notes played after a pause swell." },
 
     // Graphic EQ

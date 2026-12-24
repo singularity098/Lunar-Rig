@@ -109,7 +109,7 @@ TEST_CASE("the compressor pedals are dynamics blocks, near unity at their defaul
     }
 }
 
-TEST_CASE("the compressor pedals don't allocate, and Mix or Blend at 0 is the dry signal")
+TEST_CASE("the compressor pedals don't allocate, Mix or Blend at 0 is the dry signal, and half way doesn't cut the highs")
 {
     struct Case {
         const BlockDescriptor* type;
@@ -122,16 +122,32 @@ TEST_CASE("the compressor pedals don't allocate, and Mix or Blend at 0 is the dr
         CAPTURE(std::string(c.type->typeId));
         auto block = make(*c.type);
         block->setParam(c.mix, 0.0f);
+        for (int i = 0; i < c.type->numParams; ++i) // the stomps' Level comes after the blend
+            if (std::string(c.type->params[static_cast<size_t>(i)].name) == "Level" && c.type != &kConsoleCompBlockDescriptor)
+                block->setParam(i, 0.0f);
         std::vector<std::vector<float>> x = { sine(220.0, 0.5f)[0], sine(330.0, 0.4f)[0] };
         const auto dry = x;
         int allocations = 0;
         testing::runBlock(*block, x, 128, &allocations);
         CHECK(allocations == 0);
-        double worst = 0.0;
-        for (size_t ch = 0; ch < 2; ++ch)
-            for (size_t i = 0; i < kLength; ++i)
-                worst = std::max(worst, static_cast<double>(std::fabs(x[ch][i] - dry[ch][i])));
-        CHECK(worst < 1e-5);
+        // its phase may turn (it goes through the wet side's filters), not its level, and nothing's added
+        CHECK(toneAt(x[0], 220.0) == doctest::Approx(0.5).epsilon(0.001));
+        CHECK(toneAt(x[1], 330.0) == doctest::Approx(0.4).epsilon(0.001));
+        CHECK(toneAt(x[0], 660.0) < 1e-5);
+        CHECK(respond(*block, 6000.0, 0.1f).gainDb == doctest::Approx(0.0).epsilon(0.01));
+
+        // Half and half, too quiet to compress: the wet highs mustn't be out of phase with the dry (they were cut 15 dB at
+        // 6 kHz). The Squash's wet side is darker by itself.
+        block->setParam(c.mix, 50.0f);
+        if (c.type != &kSquashCompBlockDescriptor)
+        {
+            const double low = respond(*block, 300.0, 0.0003f).gainDb;
+            for (const double hz : { 3000.0, 6000.0, 9000.0, 12000.0 })
+            {
+                CAPTURE(hz);
+                CHECK(respond(*block, hz, 0.0003f).gainDb > low - 1.0);
+            }
+        }
     }
 }
 
@@ -147,9 +163,13 @@ TEST_CASE("diode bridge: the ratio steps, distortion that grows with the reducti
     // 20 dB over a -30 dB threshold: about 6.7 dB down at 1.5:1, 16.7 at 6:1 (less with the knee and the peaks)
     CHECK(gentle.gainDb < -3.0);
     CHECK(firm.gainDb < gentle.gainDb - 6.0);
-    CHECK(firm.secondDb > -50.0); // the bridge colours as it works
+    // the bridge colours as it works, mostly with the 3rd (it's balanced); at 1 kHz, above the transformers' iron
+    const Response worked = respond(*bridge, 1000.0, 0.316f);
+    CHECK(worked.thirdDb > -55.0);
+    CHECK(worked.thirdDb < -35.0);
+    CHECK(worked.secondDb < worked.thirdDb - 5.0);
     bridge->setParam(kBridgeThreshold, 0.0f);
-    CHECK(respond(*bridge, 220.0, 0.1f).secondDb < firm.secondDb - 10.0);
+    CHECK(respond(*bridge, 1000.0, 0.1f).thirdDb < worked.thirdDb - 20.0);
 
     // the limiter holds the peaks under Limit whatever the Gain
     bridge->setParam(kBridgeGain, 24.0f);
@@ -177,11 +197,16 @@ TEST_CASE("diode bridge: Auto recovery lets go of short peaks faster than of lon
     const float fixedShort = reductionAfter(*bridge, 60.0, 300.0);
     const float fixedLong = reductionAfter(*bridge, 3000.0, 300.0);
     CHECK(fixedLong < fixedShort * 1.3f);
+    // and a short peak is turned down as far with Auto as with a fixed time
+    const float fixedPeak = reductionAfter(*bridge, 60.0, 1.0);
+    bridge->setParam(kBridgeRecovery, 4.0f);
+    CHECK(reductionAfter(*bridge, 60.0, 1.0) == doctest::Approx(fixedPeak).epsilon(0.05));
 }
 
 TEST_CASE("console comp: Drive colours the preamp and keeps about its level; Attack lets the pick through")
 {
     auto console = make(kConsoleCompBlockDescriptor);
+    console->setParam(kConsoleLevel, 0.0f);
     console->setParam(kConsoleThreshold, 0.0f); // the compressor idle
     console->setParam(kConsoleDrive, 0.0f);
     const Response clean = respond(*console, 220.0, 0.2f);
@@ -232,6 +257,7 @@ TEST_CASE("opto leveler: Limit holds harder, Emphasis listens to the treble, and
     const float shortStop = reductionAfter(*opto, 100.0, 0.0);
     const float longStop = reductionAfter(*opto, 5000.0, 0.0);
     CHECK(reductionAfter(*opto, 5000.0, 150.0) < longStop * 0.65f);
+    CHECK(reductionAfter(*opto, 1000.0, 80.0) < reductionAfter(*opto, 1000.0, 0.0) * 0.55f); // half of it in 60 ms or so
     const float shortLeft = reductionAfter(*opto, 100.0, 1000.0) / shortStop;
     const float longLeft = reductionAfter(*opto, 5000.0, 1000.0) / longStop;
     CHECK(longLeft > shortLeft * 1.3f);
@@ -260,6 +286,7 @@ TEST_CASE("opto stomp: the pick gets through the slow cell, and the ratio stays 
 TEST_CASE("FET limiter: Input pushes it into the threshold with the level compensated; All over-compresses")
 {
     auto fet = make(kFetLimiterBlockDescriptor);
+    fet->setParam(kFetOutput, 0.0f);
     fet->setParam(kFetInput, 0.0f);
     CHECK(std::fabs(respond(*fet, 220.0, 0.1f).gainDb) < 0.5); // under the threshold: unity
     CHECK(fet->meter() < 0.1f);
@@ -280,11 +307,19 @@ TEST_CASE("FET limiter: Input pushes it into the threshold with the level compen
     const double c = respond(*fet, 220.0, 0.1f).gainDb;
     const double d = respond(*fet, 220.0, 0.316f).gainDb;
     CHECK(10.0 + d - c < 0.0);
+
+    // the release is the programme's: a long passage is let go more slowly than a short peak
+    fet->setParam(kFetRatio, 0.0f);
+    fet->setParam(kFetRelease, 100.0f);
+    const float shortLeft = reductionAfter(*fet, 40.0, 250.0) / reductionAfter(*fet, 40.0, 0.0);
+    const float longLeft = reductionAfter(*fet, 3000.0, 250.0) / reductionAfter(*fet, 3000.0, 0.0);
+    CHECK(longLeft > shortLeft * 1.5f);
 }
 
 TEST_CASE("squash comp brings quiet notes up and holds loud ones")
 {
     auto squash = make(kSquashCompBlockDescriptor);
+    squash->setParam(kSquashLevel, 0.0f);
     squash->setParam(kSquashSustain, 70.0f);
     const double quiet = respond(*squash, 330.0, 0.003f).gainDb;
     const double loud = respond(*squash, 330.0, 0.3f).gainDb;
@@ -294,6 +329,35 @@ TEST_CASE("squash comp brings quiet notes up and holds loud ones")
     CHECK(40.0 + loud - quiet < 15.0);
     squash->setParam(kSquashSustain, 0.0f);
     CHECK(std::fabs(respond(*squash, 330.0, 0.003f).gainDb) < 1.0);
+}
+
+TEST_CASE("squash comp: a dying note stays level until the sustain runs out, and the pick gets through")
+{
+    auto squash = make(kSquashCompBlockDescriptor);
+    squash->setParam(kSquashSustain, 100.0f); // up to 36 dB
+    squash->setParam(kSquashLevel, 0.0f);
+    // a note that falls 12 dB a second, from -12 dBFS
+    auto x = sine(220.0, 0.25f, 3 * kLength);
+    for (size_t i = 0; i < x[0].size(); ++i)
+        x[0][i] *= static_cast<float>(std::pow(10.0, -12.0 / 20.0 * static_cast<double>(i) / kRate));
+    squash->reset();
+    testing::runBlock(*squash, x);
+    const auto level = [&](double from, double to) {
+        return 20.0 * std::log10(testing::rms(x[0], static_cast<size_t>(from * kRate), static_cast<size_t>(to * kRate)));
+    };
+    CHECK(level(2.5, 2.9) > level(0.5, 0.9) - 1.0); // 24 dB down at the input
+    // the first milliseconds, before the squeeze: the click of the pick
+    CHECK(level(0.0, 0.004) > level(0.5, 0.9) + 5.0);
+
+    // Slow lets more of it through
+    const auto pick = [&](float attack) {
+        squash->setParam(kSquashAttack, attack);
+        auto y = sine(1000.0, 0.1f, 4800);
+        squash->reset();
+        testing::runBlock(*squash, y);
+        return testing::rms(y[0], 240, 960); // 5-20 ms in
+    };
+    CHECK(pick(1.0f) > pick(0.0f) * 1.3);
 }
 
 // The pedals' levels, harmonics and reduction at their defaults: LUNAR_RIG_COMP_LEVELS=1 ./build/lunar-rig-tests -tc="compressor pedal levels*"

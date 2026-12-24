@@ -10,11 +10,12 @@ namespace lunarrig {
 // Compressor pedals (owner, 2026-10-29: "half a dozen compressor pedals", Neve-based circuits and optical compressors
 // among them). Each is the way its circuit compresses (the topology, the detector, the gain cell's release) and the
 // colour of its stages (transformers, a class-A preamp, the diode bridge, the FET, the tube, the OTA), not a capture.
-// The clipping stages run at 4x (zero-latency IIR oversampling). Detection is stereo-linked. meter() is the gain
-// reduction in dB. No config. Each one's parameter order is fixed from its release (automation follows it).
+// The clipping stages run at 4x (zero-latency IIR oversampling), the dry side of Mix and Blend through the same filters.
+// Detection is stereo-linked, on peaks held over a low note's cycle where the circuit's own detector is slow. meter() is
+// the gain reduction in dB. No config. Each one's parameter order is fixed from its release (automation follows it).
 
-// Diode Bridge: a Neve 33609-style bus compressor: a feedback diode-bridge compressor (its distortion grows with the
-// gain reduction) between transformers, a stepped Ratio, a Recovery switch with two program-dependent Auto settings,
+// Diode Bridge: a Neve 33609-style bus compressor: a feedback diode-bridge compressor (its distortion, mostly the 3rd
+// harmonic, grows with the gain reduction) between transformers, a stepped Ratio, a Recovery switch with two program-dependent Auto settings,
 // and a limiter after it (Limit: its threshold).
 extern const BlockDescriptor kDiodeBridgeBlockDescriptor;
 enum DiodeBridgeParam {
@@ -31,7 +32,7 @@ enum ConsoleCompParam {
 
 // Opto Leveler: an LA-2A-style optical levelling amp: Peak Reduction, Gain, Compress/Limit, Emphasis (the side
 // chain's treble), Mix. A feedback design whose electro-optical cell attacks in about 10 ms and releases in two
-// stages, the second slower the longer it has been working; a tube output stage.
+// stages, half of it within 60 ms or so, the rest slower the longer it has been working; a tube output stage.
 extern const BlockDescriptor kOptoLevelerBlockDescriptor;
 enum OptoLevelerParam {
     kLevelerPeakReduction, kLevelerGain, kLevelerMode, kLevelerEmphasis, kLevelerMix, kLevelerParamCount
@@ -44,15 +45,17 @@ extern const BlockDescriptor kOptoStompBlockDescriptor;
 enum OptoStompParam { kOptoStompSustain, kOptoStompTone, kOptoStompLevel, kOptoStompBlend, kOptoStompParamCount };
 
 // FET Limiter: an 1176-style FET compressor: Input drives it into a fixed threshold (the level is compensated, so
-// Output is the make-up), very fast Attack (0.02-0.8 ms), Release, Ratio buttons including All (all buttons in: it
-// over-compresses, and distorts), a class-A output stage that grits up when pushed.
+// Output is the make-up), very fast Attack (0.02-0.8 ms), a Release that's slower after long loud passages, Ratio buttons
+// (a higher one a little higher a threshold) including All (all buttons in: its attack lags, it over-compresses, and
+// distorts), a class-A output stage that grits up when pushed.
 extern const BlockDescriptor kFetLimiterBlockDescriptor;
 enum FetLimiterParam {
     kFetInput, kFetOutput, kFetAttack, kFetRelease, kFetRatio, kFetMix, kFetParamCount
 };
 
 // Squash Comp: an OTA stompbox compressor (the classic country squash): quiet notes come up by up to Sustain, loud
-// ones are held near a ceiling; a fast or slow Attack, the OTA's soft clipping and its darker top; Level, Blend.
+// ones are held at a ceiling by a capacitor drained in 5 ms (Fast) or 20 (Slow) and filled again in a second, so a dying
+// note stays level; the OTA's soft clipping and its darker top; Level, Blend.
 extern const BlockDescriptor kSquashCompBlockDescriptor;
 enum SquashCompParam { kSquashSustain, kSquashAttack, kSquashLevel, kSquashBlend, kSquashParamCount };
 

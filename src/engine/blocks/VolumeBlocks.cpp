@@ -5,11 +5,14 @@
 
 #include "engine/TempoSync.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/PeakHold.hpp"
+#include "engine/dsp/PickDetector.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace lunarrig {
 
@@ -18,6 +21,9 @@ namespace {
 constexpr const char* kTaperNames[] = { "Audio", "Linear" };
 constexpr const char* kVolumeSourceNames[] = { "Pedal", "Envelope", "LFO" };
 constexpr const char* kVolumeDirectionNames[] = { "Up", "Down" };
+constexpr float kDbPerLog2 = 6.0205999f; // 20 * log10(2)
+// Envelope: the treadle reaches the toe at -Sensitivity dBFS, and the heel this far below it
+constexpr float kEnvelopeRangeDb = 40.0f;
 
 class VolumeBlock : public Block {
 public:
@@ -50,7 +56,7 @@ public:
             fDepth = std::clamp(value / 100.0f, 0.0f, 1.0f);
             break;
         case kVolumeParamSensitivity:
-            fSensitivity = dbToGain(value);
+            fSensitivityDb = value;
             break;
         case kVolumeParamAttack:
             fAttackMs = value;
@@ -110,13 +116,16 @@ public:
             if (numChannels > 1)
                 in = std::max(in, std::fabs(io[1][i]));
             // the envelope and LFO keep running whatever the source, so switching to one doesn't start from nothing
-            const float env = fEnvelope.process(in);
+            const float level = fLevel.process(in);
+            const float levelDb = level > 1e-6f ? kDbPerLog2 * std::log2(level) : -120.0f;
+            const float pushed = std::clamp(1.0f + (levelDb + fSensitivityDb) / kEnvelopeRangeDb, 0.0f, 1.0f);
+            fPushed = pushed + (fPushed - pushed) * (pushed > fPushed ? fAttackCoef : fDecayCoef);
             const double lfoPhase = fLfo.advance();
             if (!pedal)
             {
                 float moved = fSource == VolumeSource::Lfo
                                   ? static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * lfoPhase))
-                                  : std::min(1.0f, env * fSensitivity);
+                                  : fPushed;
                 if (fDown)
                     moved = 1.0f - moved;
                 fPosition = 1.0f - fDepth * (1.0f - moved);
@@ -138,7 +147,8 @@ public:
     void reset() override
     {
         fSnap = true;
-        fEnvelope.reset();
+        fLevel.reset();
+        fPushed = 0.0f;
         fLfo.reset();
         if (fSource != VolumeSource::Pedal)
         {
@@ -155,7 +165,9 @@ private:
 
     void updateEnvelope()
     {
-        fEnvelope.prepare(fSampleRate, std::max(0.1f, fAttackMs), std::max(1.0f, fDecayMs));
+        fLevel.setWindow(fSampleRate, 20.0);
+        fAttackCoef = EnvelopeFollower::coef(fSampleRate, std::max(0.1f, fAttackMs));
+        fDecayCoef = EnvelopeFollower::coef(fSampleRate, std::max(1.0f, fDecayMs));
     }
 
     void updateRate()
@@ -169,7 +181,7 @@ private:
     bool fLinear = false;
     VolumeSource fSource = VolumeSource::Pedal;
     float fDepth = 1.0f;
-    float fSensitivity = 10.0f;
+    float fSensitivityDb = 25.0f;
     float fAttackMs = 50.0f, fDecayMs = 300.0f;
     float fRateHz = 1.0f;
     bool fSync = false;
@@ -177,17 +189,25 @@ private:
     bool fDown = false;
     float fPosition = 1.0f;
     float fShown = 1.0f;
-    EnvelopeFollower fEnvelope;
+    PeakHold fLevel;
+    float fPushed = 0.0f; // how far the playing has pushed the treadle, 0 heel .. 1 toe
+    float fAttackCoef = 0.0f, fDecayCoef = 0.0f;
     Lfo fLfo;
     Smoother fGain;
     bool fSnap = true;
 };
 
-constexpr float kDbPerLog2 = 6.0205999f;
 constexpr double kPauseMs = 40.0;   // this long under the threshold re-arms the swell
+constexpr float kQuietUnder = 0.7f; // ... 3 dB under it, so a note dying away around the threshold doesn't flutter
 constexpr double kFadeMs = 150.0;   // once armed, what's left of the last note fades out over this
 constexpr double kDuckMs = 1.5;     // a new note cuts any remainder this fast before swelling (the pick masks it)
-constexpr float kRetriggerJump = 2.0f; // a pick attack: the fast envelope jumps above twice the slow one
+// A new note over a ringing one: a pick, heard in the highs (dsp/PickDetector.hpp), that brings the level up to where
+// it was kPickBackMs before it, or nearly, within kPickWaitMs (a squeak on the strings or a finger landing on them doesn't); or,
+// for a soft or a muffled one, the fast envelope jumping to kRetriggerJump times the slow one
+constexpr double kPickBackMs = 5.0;
+constexpr double kPickWaitMs = 14.0;
+constexpr float kPickLevel = 1.0f;
+constexpr float kRetriggerJump = 2.5f;
 
 class SwellBlock : public Block {
 public:
@@ -196,6 +216,10 @@ public:
         fSampleRate = sampleRate;
         fFast.prepare(sampleRate, 0.5, 20.0);
         fSlow.prepare(sampleRate, 30.0, 300.0);
+        fPick.prepare(sampleRate);
+        fLevel.setWindow(sampleRate, 10.0);
+        fPickWait = static_cast<int>(kPickWaitMs / 1000.0 * sampleRate);
+        fBack.assign(static_cast<size_t>(std::max(1.0, kPickBackMs / 1000.0 * sampleRate)), 0.0f);
         fPauseSamples = static_cast<int>(kPauseMs / 1000.0 * sampleRate);
         fDuckStep = static_cast<float>(1.0 / (kDuckMs / 1000.0 * sampleRate));
         fFadeStep = static_cast<float>(1.0 / (kFadeMs / 1000.0 * sampleRate));
@@ -229,19 +253,20 @@ public:
                 in = std::max(in, std::fabs(io[1][i]));
             const float fast = fFast.process(in);
             const float slow = fSlow.process(in);
+            const bool loud = fast > 2.0f * fThreshold;
+            const bool newNote = pickOver(io[0][i], in, loud) || (loud && fast > kRetriggerJump * slow);
 
-            if (fast < fThreshold)
+            if (fast < kQuietUnder * fThreshold)
             {
                 if (++fQuiet >= fPauseSamples)
                     fState = State::Armed;
             }
-            else
+            else if (fast >= fThreshold)
             {
                 fQuiet = 0;
                 if (fState == State::Armed)
                     fState = fGain > 0.0f ? State::Ducking : State::Swelling;
-                else if (fRetrigger && fState != State::Ducking && fast > kRetriggerJump * slow
-                         && fast > 2.0f * fThreshold && fGain > 0.5f)
+                else if (fRetrigger && fState != State::Ducking && newNote && fGain > 0.5f)
                     fState = State::Ducking;
             }
 
@@ -276,6 +301,12 @@ public:
     {
         fFast.reset();
         fSlow.reset();
+        fPick.reset();
+        fLevel.reset();
+        std::fill(fBack.begin(), fBack.end(), 0.0f);
+        fBackAt = 0;
+        fPickLeft = 0;
+        fBefore = 0.0f;
         fState = State::Armed;
         fGain = 0.0f;
         fQuiet = 0;
@@ -284,6 +315,27 @@ public:
 private:
     enum class State { Armed, Ducking, Swelling, Open };
 
+    // Whether a pick has just been heard and the note it starts is there
+    bool pickOver(float x, float in, bool loud)
+    {
+        const float level = fLevel.process(in);
+        const float back = fBack[fBackAt];
+        fBack[fBackAt] = level;
+        fBackAt = (fBackAt + 1) % fBack.size();
+        if (fPick.process(x))
+        {
+            fPickLeft = fPickWait;
+            fBefore = back;
+        }
+        if (fPickLeft == 0)
+            return false;
+        --fPickLeft;
+        if (!loud || in <= kPickLevel * fBefore)
+            return false;
+        fPickLeft = 0;
+        return true;
+    }
+
     void updateAttack() { fAttackStep = static_cast<float>(1.0 / (std::max(1.0f, fAttackMs) / 1000.0 * fSampleRate)); }
 
     double fSampleRate = 48000.0;
@@ -291,6 +343,12 @@ private:
     float fThreshold = 0.01f;
     bool fRetrigger = true;
     EnvelopeFollower fFast, fSlow;
+    PickDetector fPick;
+    PeakHold fLevel;
+    std::vector<float> fBack; // fLevel's last kPickBackMs
+    size_t fBackAt = 0;
+    int fPickWait = 0, fPickLeft = 0;
+    float fBefore = 0.0f;
     int fPauseSamples = 0;
     float fDuckStep = 0.0f;
     float fFadeStep = 0.0f;
@@ -323,7 +381,7 @@ const BlockDescriptor kVolumeBlockDescriptor = {
         ParamSpec { "Taper", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kTaperNames },
         ParamSpec { "Source", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kVolumeSourceNames },
         ParamSpec { "Depth", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 20.0f, ParamScale::Linear },
+        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 25.0f, ParamScale::Linear },
         ParamSpec { "Attack", "ms", 1.0f, 2000.0f, 50.0f, ParamScale::Log },
         ParamSpec { "Decay", "ms", 20.0f, 3000.0f, 300.0f, ParamScale::Log },
         ParamSpec { "Rate", "Hz", 0.05f, 10.0f, 1.0f, ParamScale::Log },

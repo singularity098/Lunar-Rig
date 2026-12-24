@@ -3,6 +3,7 @@
 
 #include "engine/blocks/CompressorBlock.hpp"
 
+#include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/Smoother.hpp"
 
 #include <algorithm>
@@ -76,6 +77,8 @@ public:
             if (numChannels > 1)
                 peak = std::max(peak, std::fabs(io[1][i]));
 
+            peak = fLevel.process(peak);
+
             const float inDb = peak > 1e-6f ? kDbPerLog2 * std::log2(peak) : -120.0f;
             const float target = compressorCurve(inDb, fThresholdDb, fRatio, fKneeDb) - inDb; // <= 0
 
@@ -99,6 +102,7 @@ public:
 
     void reset() override
     {
+        fLevel.reset();
         fGainDb = 0.0f;
         fMeter = 0.0f;
         fSnap = true;
@@ -109,6 +113,8 @@ private:
     {
         fAttackCoef = static_cast<float>(std::exp(-1.0 / (std::max(0.01f, fAttackMs) / 1000.0 * fSampleRate)));
         fReleaseCoef = static_cast<float>(std::exp(-1.0 / (std::max(1.0f, fReleaseMs) / 1000.0 * fSampleRate)));
+        // the level is held over a low note's cycle, so the gain doesn't waver with the wave; less for a quick release
+        fLevel.setWindow(fSampleRate, std::clamp(0.2 * fReleaseMs, 2.0, 20.0));
     }
 
     double fSampleRate = 48000.0;
@@ -120,6 +126,7 @@ private:
     float fMakeupDb = 0.0f;
     float fMixValue = 1.0f;
 
+    PeakHold fLevel;
     float fAttackCoef = 0.0f;
     float fReleaseCoef = 0.0f;
     float fGainDb = 0.0f; // smoothed gain change, <= 0
@@ -143,18 +150,19 @@ float compressorCurve(float x, float threshold, float ratio, float knee)
     return threshold + over / ratio;
 }
 
+// The default Threshold and Makeup suit a guitar straight into an interface (blocks/CompBlocks.cpp)
 const BlockDescriptor kCompressorBlockDescriptor = {
     "compressor",
     "Compressor",
     Category::Dynamics,
     kCompParamCount,
     {
-        ParamSpec { "Threshold", "dB", -60.0f, 0.0f, -20.0f, ParamScale::Linear },
+        ParamSpec { "Threshold", "dB", -60.0f, 0.0f, -28.0f, ParamScale::Linear },
         ParamSpec { "Ratio", ":1", 1.0f, 20.0f, 4.0f, ParamScale::Log },
         ParamSpec { "Attack", "ms", 0.1f, 100.0f, 10.0f, ParamScale::Log },
         ParamSpec { "Release", "ms", 10.0f, 2000.0f, 150.0f, ParamScale::Log },
         ParamSpec { "Knee", "dB", 0.0f, 24.0f, 6.0f, ParamScale::Linear },
-        ParamSpec { "Makeup", "dB", 0.0f, 24.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Makeup", "dB", 0.0f, 24.0f, 2.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new CompressorBlock()); },

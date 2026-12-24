@@ -213,7 +213,7 @@ TEST_CASE("kill switch mutes while held, latches, and inverts")
     auto x = sine(440.0, 0.5f, ms(400));
     runWith(*block, x, [&](size_t t) { block->setParam(kKillParamKill, t >= ms(100) && t < ms(200) ? 1.0f : 0.0f); });
     CHECK(testing::rms(x[0], ms(20), ms(100)) > 0.3);
-    CHECK(testing::rms(x[0], ms(120), ms(200)) < 1e-4);
+    CHECK(testing::rms(x[0], ms(104), ms(200)) == 0.0); // true silence once the fade (2 ms) is over
     CHECK(testing::rms(x[0], ms(220), ms(400)) > 0.3);
 
     // latched: a press mutes until the next press

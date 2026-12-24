@@ -21,7 +21,7 @@ enum VolumeParam {
     kVolumeParamTaper,       // choice: Audio, Linear
     kVolumeParamSource,      // choice: VolumeSource
     kVolumeParamDepth,       // %, how far the auto sources move the treadle back from the toe
-    kVolumeParamSensitivity, // dB of gain into the envelope
+    kVolumeParamSensitivity, // dB of gain into the envelope: peaks at 0 dBFS after it are the toe, 40 dB lower the heel
     kVolumeParamAttack,      // ms, the envelope's rise
     kVolumeParamDecay,       // ms, its fall
     kVolumeParamRate,        // Hz, LFO
@@ -35,7 +35,8 @@ enum class VolumeSource { Pedal, Envelope, Lfo };
 inline constexpr const char* kVolumeAutoKey = "auto";
 
 // Auto swell ("slow gear"): each new note fades in over Attack, like a volume-knob swell. A note is new when the
-// playing comes up through Threshold after a pause, or (with Retrigger) on a fresh pick attack while still ringing.
+// playing comes up through Threshold after a pause, or (with Retrigger) on a fresh pick while still ringing, told by the
+// burst of highs a pick makes (dsp/PickDetector.hpp) or a jump in the level.
 // No config.
 extern const BlockDescriptor kSwellBlockDescriptor;
 
