@@ -1365,7 +1365,7 @@ class Rig(gs.Bench):
         frame = self.grain("frame", (.0135, .0138, .0150), .42, .06)
         gs.bridge("frame", [[(x, q, cz + z) for x, z in outline(w / 2 - a, h / 2 - a, max(.4 - a * .3, .1), False)] for a, q in ((0, y + 1), (0, y + .05), (.10, y - .1), (rim - .1, y - .1), (rim, y), (rim, y + 2.6))], frame, False, False, auto=30)
         self.behind(box, y + 2.65, .26, lambda X, Z: np.exp(-((X + 4) / 21) ** 2) * np.exp(-(Z / 6.5) ** 2))
-        self.plaque("HONEYCOMB", box, up=.35, y=y - .1)
+        self.plaque("MAGNETAR", box, up=.35, y=y - .1)
 
     def front_anechoic(self, z0, look):
         """The wall of a chamber satellites are tested in: black foam pyramids, a trace of light in the valleys"""
@@ -1535,29 +1535,27 @@ AMPS = (
     dict(gone=True, colour="4fe0b4", front="", cab=("graphite", "day"), r=1.8, skin="charcoal", cloth="jute", knob="flat", trim=True, ring=True),
     dict(name="Regolith", colour="c566ff", front="regolith", plate=True, cab=("wire", "steel"), r=1.2, skin="paint", cloth="wire", knob="collar"),
     dict(gone=True, colour="4fd2ec", front="", cab=("punched", "steel"), r=1.2, skin="coat", cloth="punched", knob="knurl", metal=True),
-    # drafts, for the owner to look at. A combo with one speaker is `solo`; a plate's height can be given
-    dict(draft=True, name="Airlock", colour="ff4a36", front="airlock", solo=True, up=True, plate=8.8, cab=(None, "sheet"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl"),
-    dict(draft=True, name="Avionics", colour="ffc26a", front="avionics", plate=11.6, cab=("punched", "steel"), r=1.2, skin="paint", cloth="punched", knob="knurl"),
-    dict(draft=True, name="Apogee", colour="ffc98a", front="apogee", solo=True, cab=("ash", "dusk"), r=1.8, skin="levant", cloth="ash", value=0.55, knob="gold", panel="gold", piping="gold"),
-    dict(draft=True, name="Facet", colour="5fd0ff", front="facet", plate=True, cab=("jute", "night"), r=2.6, cut=True, skin="coat", cloth="jute", knob="flat"),
-    dict(draft=True, name="Reentry", colour="ff6a22", front="reentry", plate=True, cab=("jute", "dusk"), r=2.6, skin="white", cloth="jute", knob="flat", panel="white"),
-    dict(draft=True, name="Radiator", colour="5fe3a0", front="radiator", solo=True, plate=6.6, cab=("wire", "steel"), r=1.2, skin="coat", cloth="wire", knob="knurl", metal=True, deep=6),
-    dict(draft=True, name="Array", colour="4a7dff", front="array", up=True, plate=True, cab=("stripe", "night"), r=1.2, skin="paint", cloth="stripe", knob="flat"),
-    dict(draft=True, name="Telemetry", colour="9fe8ff", front="telemetry", solo=True, up=True, plate=8.8, cab=("basket", "night"), r=3.4, skin="white", cloth="jute", knob="flat"),
-    dict(draft=True, name="Carbon", colour="ffb03a", front="carbon", solo=True, plate=6.6, cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="dome"),
-    dict(draft=True, name="Lagrange", colour="ae4dff", front="lagrange", plate=True, cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="flat"),
-    dict(draft=True, name="Rover", colour="b8a4ff", front="rover", up=True, plate=True, cab=("wire", "steel"), r=1.8, skin="charcoal", cloth="wire", knob="knurl", deep=6),
+    # a combo with one speaker is `solo`; a plate's height can be given
+    dict(name="Airlock", colour="ff4a36", front="airlock", solo=True, up=True, plate=8.8, cab=(None, "sheet"), r=2.6, cut=True, skin="paint", cloth="punched", knob="knurl"),
+    dict(name="Avionics", colour="ffc26a", front="avionics", plate=11.6, cab=("punched", "steel"), r=1.2, skin="paint", cloth="punched", knob="knurl"),
+    dict(name="Apogee", colour="ffc98a", front="apogee", solo=True, cab=("ash", "dusk"), r=1.8, skin="levant", cloth="ash", value=0.55, knob="gold", panel="gold", piping="gold"),
+    dict(name="Facet", colour="5fd0ff", front="facet", plate=True, cab=("jute", "night"), r=2.6, cut=True, skin="coat", cloth="jute", knob="flat"),
+    dict(name="Reentry", colour="ff6a22", front="reentry", plate=True, cab=("jute", "dusk"), r=2.6, skin="white", cloth="jute", knob="flat", panel="white"),
+    dict(name="Radiator", colour="5fe3a0", front="radiator", solo=True, plate=6.6, cab=("wire", "steel"), r=1.2, skin="coat", cloth="wire", knob="knurl", metal=True, deep=6),
+    dict(name="Array", colour="4a7dff", front="array", up=True, plate=True, cab=("stripe", "night"), r=1.2, skin="paint", cloth="stripe", knob="flat"),
+    dict(name="Telemetry", colour="9fe8ff", front="telemetry", solo=True, up=True, plate=8.8, cab=("basket", "night"), r=3.4, skin="white", cloth="jute", knob="flat"),
+    dict(name="Carbon", colour="ffb03a", front="carbon", solo=True, plate=6.6, cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="dome"),
+    dict(name="Lagrange", colour="ae4dff", front="lagrange", plate=True, cab=("graphite", "dusk"), r=1.8, skin="levant", cloth="jute", knob="flat"),
+    dict(name="Rover", colour="b8a4ff", front="rover", up=True, plate=True, cab=("wire", "steel"), r=1.8, skin="charcoal", cloth="wire", knob="knurl", deep=6),
     dict(gone=True, colour="ff8a3a", front="", cab=("basket", "dusk"), r=1.8, skin="orange"),
-    dict(draft=True, name="Ignition", colour="ffa040", front="ignition", plate=True, cab=("basket", "dusk"), r=1.8, skin="orange", cloth="basket", knob="dome", piping="white", signs=True),
-    dict(draft=True, name="Gibeon", colour="5ff0b8", front="gibeon", plate=True, cab=("wire", "steel"), r=1.2, skin="levant", cloth="wire", knob="knurl"),
-    dict(draft=True, name="Honeycomb", colour="3fd0ff", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
-    dict(draft=True, name="Anechoic", colour="c08cff", front="anechoic", solo=True, up=True, plate=8.8, cab=("jute", "night"), r=1.8, skin="paint", cloth="jute", knob="dome", deep=6),
-    dict(draft=True, name="Isogrid", colour="ffe0a0", front="isogrid", plate=True, cab=("jute", "night"), r=1.8, skin="levant", cloth="jute", knob="gold", panel="gold", piping="white", deep=5),
-    dict(draft=True, name="Redshift", colour="ff2a44", front="redshift", plate=True, cab=("stripe", "night"), r=1.2, skin="coat", cloth="stripe", knob="flat", deep=6),
-    dict(draft=True, name="Hull", colour="35c8ff", front="hull", solo=True, up=True, plate=8.8, cab=("jute", "silver"), r=3.4, skin="white", cloth="jute", knob="flat", panel="white"),
-    dict(draft=True, name="Ion", colour="6f8cff", front="ion", solo=True, plate=6.6, cab=("punched", "steel"), r=2.6, cut=True, skin="levant", cloth="punched", knob="collar"),
-    # the built-in NAM models' own: the Honeycomb (29), all its light in the channel's colour. White here, for the plugin to tint
-    dict(draft=True, name="Honeycomb", colour="ffffff", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
+    dict(name="Ignition", colour="ffa040", front="ignition", plate=True, cab=("basket", "dusk"), r=1.8, skin="orange", cloth="basket", knob="dome", piping="white", signs=True),
+    dict(name="Gibeon", colour="5ff0b8", front="gibeon", plate=True, cab=("wire", "steel"), r=1.2, skin="levant", cloth="wire", knob="knurl"),
+    dict(name="Magnetar", colour="3fd0ff", front="honeycomb", solo=True, up=True, plate=8.8, cab=("punched", "steel"), r=2.6, skin="coat", cloth="punched", knob="flat", deep=6),
+    dict(name="Anechoic", colour="c08cff", front="anechoic", solo=True, up=True, plate=8.8, cab=("jute", "night"), r=1.8, skin="paint", cloth="jute", knob="dome", deep=6),
+    dict(name="Isogrid", colour="ffe0a0", front="isogrid", plate=True, cab=("jute", "night"), r=1.8, skin="levant", cloth="jute", knob="gold", panel="gold", piping="white", deep=5),
+    dict(name="Redshift", colour="ff2a44", front="redshift", plate=True, cab=("stripe", "night"), r=1.2, skin="coat", cloth="stripe", knob="flat", deep=6),
+    dict(name="Hull", colour="35c8ff", front="hull", solo=True, up=True, plate=8.8, cab=("jute", "silver"), r=3.4, skin="white", cloth="jute", knob="flat", panel="white"),
+    dict(name="Ion", colour="6f8cff", front="ion", solo=True, plate=6.6, cab=("punched", "steel"), r=2.6, cut=True, skin="levant", cloth="punched", knob="collar"),
 )
 # The cabinets of each size: whose (an amp's number) each is like. Never reorder; new ones at the end
 CABS = {"4x12": range(1, 15), "2x12": (8, 7, 6, 13, 3, 4, 14), "1x12": (8, 5, 1, 2, 10, 12), "4x10": (9, 11, 4, 7), "2x10": (3, 13, 8, 2),
@@ -1763,8 +1761,7 @@ def shown(mid, out, channel="green"):
         q0, r0, q1, r1 = max(0, x), max(0, y), min(W, x + b.shape[1]), min(H, y + b.shape[0])
         a[r0:r1, q0:q1] += b[r0 - y:r1 - y, q0 - x:q1 - x]
     rgb = lambda c: [int(c[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-    own = CHANNELS[channel] if info["colour"] == "ffffff" else info["colour"]      # white: it's all lit in the channel's
-    add(part("lights"), 0, 0, rgb(own) if info["colour"] == "ffffff" else (1, 1, 1))
+    add(part("lights"), 0, 0)
     add(part("glow"), round(info["on"][0] * W), round(info["on"][1] * H), rgb(CHANNELS[channel]))
     yy, xx = np.mgrid[0:H, 0:W]
     ptr = part("pointer", "RGBA") if info["half"] else None
@@ -1778,7 +1775,7 @@ def shown(mid, out, channel="green"):
             t = math.radians(-135 + 27 * j)
             if j <= v * 10 + .01:
                 d = np.hypot(xx - x - info["dots"] * W * math.sin(t), yy - y + info["dots"] * W * math.cos(t))
-                a += np.clip(info["dots"] * W * .045 - d + .5, 0, 1)[..., None] * np.array(rgb(own))
+                a += np.clip(info["dots"] * W * .045 - d + .5, 0, 1)[..., None] * np.array(rgb(info["colour"]))
     return Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
 
 

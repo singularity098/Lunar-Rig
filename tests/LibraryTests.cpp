@@ -340,26 +340,27 @@ TEST_CASE("the built-in NAM models are library files, under our own names")
     const std::vector<LibraryEntry>& entries = builtinNamEntries();
     // shipped: projects and presets point at these by name, so never remove one, and one renamed must be found by its old name
     const std::vector<std::string> shipped = {
-        "Honeycomb 3844 Combo Green I", "Honeycomb 3844 Combo Green II", "Honeycomb 3844 Combo Green III",
-        "Honeycomb 3844 Combo Red I",   "Honeycomb 3844 Combo Red II",   "Honeycomb 3844 Combo Red III",
+        "Magnetar 3844 Combo Green I", "Magnetar 3844 Combo Green II", "Magnetar 3844 Combo Green III",
+        "Magnetar 3844 Combo Red I",   "Magnetar 3844 Combo Red II",   "Magnetar 3844 Combo Red III",
     };
     for (const std::string& name : shipped)
         CHECK(std::count_if(entries.begin(), entries.end(), [&](const LibraryEntry& e) { return e.name == name; }) == 1);
 
-    const std::vector<std::string> combos = { "lcombo-1", "lcombo-11", "lcombo-13", "lcombo-14" };
+    const std::vector<std::string> combos = { "lcombo-1", "lcombo-13", "lcombo-29", "lcombo-30" };
     for (const LibraryEntry& entry : entries)
     {
         CAPTURE(entry.name);
         CHECK(entry.path == "builtin:/" + entry.name + ".nam");
         CHECK(entry.folder == kBuiltinFolder);
-        CHECK(entry.info == "Honeycomb 3844");
+        CHECK(entry.info == "Magnetar 3844");
         CHECK(entry.arch == "A2");
         CHECK(entry.sampleRate == 48000);
         CHECK(entry.hasLoudness);
         CHECK(namGear(entry.gearType, entry.path) == NamGear::AmpCab);
-        // their amp, its lamp in the channel's colour
-        CHECK(defaultStackImage(ampKeyOf(entry.path, entry.hash), combos, entry.name) == "lcombo-13");
+        // their amp, its lamp and its face in the channel's colour
+        CHECK(defaultStackImage(ampKeyOf(entry.path, entry.hash), combos, entry.name) == "lcombo-29");
         CHECK(ampChannelColour(entry.path) == (entry.name.find("Red") != std::string::npos ? 0xff2418u : 0x30e060u));
+        CHECK(ampFaceColour({}, entry.path, 0x3fd0ff) == ampChannelColour(entry.path));
 
         CHECK(libraryFileExists(entry.path));
         CHECK(hashLibraryFile(entry.path) == entry.hash);
@@ -370,10 +371,11 @@ TEST_CASE("the built-in NAM models are library files, under our own names")
         CHECK(readFile(pathFromUtf8(*file)) == readLibraryFile(entry.path));
     }
 
-    // their names of the first hours still find them, and a chain saved then gets today's
-    for (const LibraryEntry& entry : entries)
+    // their names of the first day still find them, and a chain saved then gets today's
+    for (size_t i = 0; i < 2 * entries.size(); ++i)
     {
-        const std::string old = "builtin:/Regolith 3844" + entry.name.substr(std::string("Honeycomb 3844").size()) + ".nam";
+        const LibraryEntry& entry = entries[i / 2];
+        const std::string old = std::string("builtin:/") + (i % 2 == 0 ? "Regolith" : "Honeycomb") + entry.name.substr(std::string("Magnetar").size()) + ".nam";
         CAPTURE(old);
         CHECK(builtinPathNow(old) == entry.path);
         CHECK(readLibraryFile(old) == readLibraryFile(entry.path));

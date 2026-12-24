@@ -31,7 +31,7 @@ BuiltinImage builtinPedalThumb(const char* id);
 const std::vector<std::string>& builtinPedalIds();
 
 // The built-in amp images, which NAM amp models show (FileLooks.hpp, defaultAmpImage(), defaultStackImage()), by image id:
-// "lhead-<n>", "lcombo-<n>", "lstack-<n>". AmpImages.cpp is generated the same way, from resources/amps/
+// "lhead-<n>", "lcombo-<n>", "lstack-<n>", "lfull-<n>". AmpImages.cpp is generated the same way, from resources/amps/
 // (tools/blender/gear_space.py).
 BuiltinImage builtinAmpImage(const char* id);
 BuiltinImage builtinAmpThumb(const char* id);

@@ -21,6 +21,7 @@
 #include "OpenUrl.hpp"
 #include "ParamHelp.hpp"
 #include "LedFlare.hpp"
+#include "AmpLight.hpp"
 #include "PedalFaces.hpp"
 #include "TextEdit.hpp"
 #include "Tone3000Logos.hpp"
@@ -342,6 +343,7 @@ enum class Hit {
                     // moves; drag up or down to rock it, click a rocker's toe to turn it on or off
     CabSection,     // Cab Image dialog: index = section (a size in cabSizes()): show or hide its images
     CabChoose,      // Cab Image dialog: index = image in builtinCabIds(), -1 for the default
+    AmpColourPick,  // Amp Image dialog: the colour its face lights in: -2 automatic, -1 its own, else one of kAmpColours
 };
 
 // What a context or preset menu item does
@@ -1760,6 +1762,20 @@ protected:
                 fCabOpen[hit->index] = !fCabOpen[hit->index];
             repaint();
             return true;
+
+        case Hit::AmpColourPick: {
+            // for every channel and setting of the amp, whichever image it shows (owner, 2026-12-24)
+            const std::string pick = hit->index >= 0 && hit->index < static_cast<int>(kAmpColours.size()) ? kAmpColours[hit->index].name
+                                   : hit->index == -1 ? kAmpColourOwn : "";
+            updateSettings([amp = ampKey(fCabHash, fCabPath), &pick](Settings& settings) {
+                if (pick.empty())
+                    settings.ampColours.erase(amp);
+                else
+                    settings.ampColours[amp] = pick;
+            });
+            repaint();
+            return true;
+        }
 
         case Hit::CabChoose: {
             // kept in the settings by the IR's (or NAM pedal's) content, so it follows the file into every chain and
@@ -5308,6 +5324,15 @@ private:
         return path.empty() ? hash : ampKeyOf(shortenHomePath(path), cabKey(hash, path));
     }
 
+    // The colour the user picked for its face's light (Settings::ampColours); "": automatic (ampFaceColour())
+    std::string ampColourPick(const std::string& hash, const std::string& path) const
+    {
+        if (fSettings.ampColours.empty())
+            return {};
+        const auto pick = fSettings.ampColours.find(ampKey(hash, path));
+        return pick != fSettings.ampColours.end() ? pick->second : std::string();
+    }
+
     // The amp a NAM amp shows: the one the user picked for that amp (Settings::ampImages), else the one its path or hash gives
     // (ampKeyOf(): the same for every channel of one amp), as a head, or for an amp with its cab (`stack`,
     // showsHalfStack()) a half stack or combo
@@ -5435,7 +5460,30 @@ private:
         // createImageFromMemory(), whose bundled 2016 stb_image a crafted JPEG can make write out of bounds
         RgbaImage decoded;
         if (isWebp(data, size) ? decodeWebp(data, size, decoded) : decodeRaster(data, size, decoded))
-            img = createImageFromRGBA(decoded.width, decoded.height, decoded.pixels.data(), IMAGE_GENERATE_MIPMAPS);
+            loadImage(img, decoded);
+    }
+
+    void loadImage(NanoImage& img, const RgbaImage& decoded)
+    {
+        img = createImageFromRGBA(decoded.width, decoded.height, decoded.pixels.data(), IMAGE_GENERATE_MIPMAPS);
+    }
+
+    // The built-in image of a cache key (builtinData()); of kTintKey and kWhiteKey its part of the amp's light
+    void loadBuiltin(NanoImage& img, const std::string& key, bool thumb)
+    {
+        const bool tint = key.starts_with(kTintKey), white = key.starts_with(kWhiteKey);
+        const std::string id = tint || white ? key.substr(key.find(':') + 1) : std::string();
+        const BuiltinImage data = builtinData(tint || white ? std::string(kLightsKey) + id : key, thumb);
+        if (data.data == nullptr)
+            return;
+        if (!tint && !white)
+            return loadImage(img, data.data, data.size);
+        const AmpSprites* sprites = ampSprites(id.c_str());
+        RgbaImage lights;
+        if (sprites == nullptr || !decodeWebp(data.data, data.size, lights))
+            return;
+        const AmpLightParts parts = splitAmpLight(lights, sprites->accent);
+        loadImage(img, tint ? parts.colour : parts.white);
     }
 
     // The window background behind the panels: the owner's image (BackgroundImage.cpp), scaled to cover the window and
@@ -5499,6 +5547,8 @@ private:
     static constexpr std::string_view kPedalKey = "pedal:";
     static constexpr std::string_view kAmpKey = "amp:";
     static constexpr std::string_view kLightsKey = "lights:"; // a pedal's or amp's "-lights" part
+    static constexpr std::string_view kTintKey = "tint:";     // of an amp's, what's of its colour, in white (AmpLight.hpp)
+    static constexpr std::string_view kWhiteKey = "white:";   // ... and what's white in it
 
     static BuiltinImage builtinData(const std::string& key, bool thumb)
     {
@@ -5525,7 +5575,7 @@ private:
         return { nullptr, 0 };
     }
 
-    // A built-in image by its cache key (kCabKey, kPedalKey, kAmpKey or kLightsKey and its id). Decoded when first
+    // A built-in image by its cache key (one of the above and its id). Decoded when first
     // drawn; the least recently drawn ones beyond kMaxFullImages are freed (never one drawn this frame: NanoVG renders
     // at the frame's end).
     NanoImage* builtinImage(const std::string& typeId)
@@ -5533,10 +5583,8 @@ private:
         auto it = fBuiltinImages.find(typeId);
         if (it == fBuiltinImages.end())
         {
-            const BuiltinImage builtin = builtinData(typeId, false);
             it = fBuiltinImages.emplace(typeId, CachedImage { std::make_unique<NanoImage>(), 0 }).first;
-            if (builtin.data != nullptr)
-                loadImage(*it->second.image, builtin.data, builtin.size);
+            loadBuiltin(*it->second.image, typeId, false);
             if (!it->second.image->isValid())
                 return nullptr; // stays in the map, empty, so it isn't looked up again
             evictBuiltinImages(typeId);
@@ -5573,9 +5621,7 @@ private:
         if (it == fBuiltinThumbs.end())
         {
             it = fBuiltinThumbs.emplace(typeId, std::make_unique<NanoImage>()).first;
-            const BuiltinImage builtin = builtinData(typeId, true);
-            if (builtin.data != nullptr)
-                loadImage(*it->second, builtin.data, builtin.size);
+            loadBuiltin(*it->second, typeId, true);
         }
         return it->second->isValid() ? it->second.get() : nullptr;
     }
@@ -5839,12 +5885,13 @@ private:
     // (genericFaceParams()), and their names and `title` (the block's name) are printed on it in its ink.
     //
     // An amp's channel LED lights in the colour its file's path names (ampChannelColour(); owner, 2026-12-23): the
-    // block's, or `file` where there's no block (the lists). So does the whole face of one that's kChannelLit.
+    // block's, or `file` (its content hash `fileHash`) where there's no block (the lists). Its face lights in its own colour, in
+    // that one if the path names it, or in the user's pick (ampFaceColour(); owner, 2026-12-24).
     //
     // A treadle rocks to where its block has it (`block` given): in the panel (interactive) and on the chain's tiles.
     void drawBlockImage(NanoImage& img, const BlockDescriptor* type, int slot, float x, float y, float w, float h,
                         float radius, bool interactive, Led led = Led::None, int block = -1,
-                        const std::string& title = {}, const std::string& file = {})
+                        const std::string& title = {}, const std::string& file = {}, const std::string& fileHash = {})
     {
         // a treadle with its rocking frames (owner, 2026-12-10; on the tiles too, 2026-12-11): drawn where the block
         // has it, or for the auto pedals where they've moved it
@@ -5877,11 +5924,18 @@ private:
         }
         NanoImage* pointer = sprites != nullptr ? ampPart(std::string(sprites->id) + "-pointer") : nullptr;
         const bool ampLit = sprites != nullptr && sprites->accent != 0; // an amp's lights have their own colours
-        const Color channel = ampLit ? rgbColor(ampChannelColour(shortenHomePath(
-                                           block >= 0 ? fChain.blocks[block].config.value("path", std::string()) : file)))
-                                     : Color(0, 0, 0);
-        const bool channelLit = ampLit && sprites->accent == kChannelLit; // all in the channel's colour
-        const Color accent = channelLit ? channel : rgbColor(sprites == nullptr ? 0u : ampLit ? sprites->accent : sprites->led);
+        Color channel(0, 0, 0);
+        unsigned lit = sprites == nullptr ? 0u : ampLit ? sprites->accent : sprites->led;
+        if (ampLit)
+        {
+            const auto* const config = block >= 0 ? &fChain.blocks[block].config : nullptr;
+            const std::string path = config != nullptr ? config->value("path", std::string()) : file;
+            const std::string shown = shortenHomePath(path);
+            channel = rgbColor(ampChannelColour(shown));
+            if (!ampKeepsColour(sprites->id))
+                lit = ampFaceColour(ampColourPick(config != nullptr ? config->value("hash", std::string()) : fileHash, path), shown, lit);
+        }
+        const Color accent = rgbColor(lit);
         const auto addLight = [&](NanoImage& img, float x, float y, float w, float h, const Color& tint) {
             Paint paint = imagePattern(x, y, w, h, 0.0f, img, 1.0f);
             paint.innerColor = paint.outerColor = tint;
@@ -5900,9 +5954,19 @@ private:
             const float ox = r.x + sprites->onX * r.w, oy = r.y + sprites->onY * r.h;
             const float ow = sprites->onW * r.w, oh = sprites->onH * r.h;
             addLight(*glow, ox, oy, ow, oh, colour);
-            const std::string key = std::string(kLightsKey) + sprites->id;
-            if (NanoImage* lights = interactive ? builtinImage(key) : builtinThumb(key))
-                addLight(*lights, r.x, r.y, r.w, r.h, ampLit && !channelLit ? Color(1.0f, 1.0f, 1.0f) : accent);
+            const auto addLights = [&](std::string_view kind, const Color& tint) {
+                const std::string key = std::string(kind) + sprites->id;
+                if (NanoImage* lights = interactive ? builtinImage(key) : builtinThumb(key))
+                    addLight(*lights, r.x, r.y, r.w, r.h, tint);
+            };
+            const Color white(1.0f, 1.0f, 1.0f);
+            if (ampLit && lit != sprites->accent) // in another colour than it's rendered in
+            {
+                addLights(kTintKey, accent);
+                addLights(kWhiteKey, white);
+            }
+            else
+                addLights(kLightsKey, ampLit ? white : accent);
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
                 drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), colour);
         }
@@ -7437,7 +7501,7 @@ private:
                 return { "Amp Image",
                          "The amp shown for this NAM model, picked from its file's name: the captures of one amp's channels "
                          "all show the same amp, as a head, or as a half stack or combo for a model that includes its cab. "
-                         "Its channel light takes the colour in the file's name (green, red, amber, blue...), or else suits "
+                         "Its channel light takes the color in the file's name (green, red, amber, blue...), or else suits "
                          "the sound the name gives: clean green, crunch amber, lead red. The amp's knobs turn the block's "
                          "Input, Bass, Middle, Treble and Output, and its power button turns the block on or off. Right-click "
                          "it (or use Image…) to pick another amp, or one of your own images: a built-in pick is for every "
@@ -7465,6 +7529,16 @@ private:
                          "instead." };
             return { "Block Image",
                      "This block's image. Right-click it (or use Image…) to show one of your own images instead." };
+        case Hit::AmpColourPick:
+            if (hit.index == -2)
+                return { "Auto",
+                         "The amp's face lights in its own color, or in its channel's when the file's name says one: red "
+                         "for \"Red\", green for \"Green\"." };
+            if (hit.index == -1)
+                return { "Original", "The amp's face always lights in its own color, whatever channel the file names." };
+            return { "Light Color",
+                     "Lights the amp's face in this color, for this model and the others of the same amp, whichever "
+                     "image they show, except an orange one, which keeps its own. The small channel light keeps the channel's color." };
         case Hit::CabChoose:
             if (hit.index < 0)
                 return { "Reset to Default",
@@ -11508,7 +11582,8 @@ private:
                 drawBlockImage(*img, row.type, -1, r.x + 8.0f, r.y + 4.0f, thumbW, r.h - 8.0f, 3.0f, false, listLed(*img),
                                -1, row.entry != nullptr ? fileStem(row.entry->path)
                                    : row.type != nullptr ? std::string(row.type->displayName) : std::string(),
-                               row.entry != nullptr ? row.entry->path : std::string());
+                               row.entry != nullptr ? row.entry->path : std::string(),
+                               row.entry != nullptr ? row.entry->hash : std::string());
             else
                 drawBlockArt(row.type, r.x + 8.0f, r.y + 6.0f, thumbW, r.h - 12.0f, false,
                              row.entry ? row.entry->path : std::string());
@@ -12119,9 +12194,9 @@ private:
         {
             // the heads, and the amps with their speakers first for an amp with its cab
             if (fCabStack)
-                sizes = { imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lhead") };
+                sizes = { imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lfull"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lhead") };
             else
-                sizes = { imagesOfKind(ids, "lhead"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lstack") };
+                sizes = { imagesOfKind(ids, "lhead"), imagesOfKind(ids, "lcombo"), imagesOfKind(ids, "lstack"), imagesOfKind(ids, "lfull") };
         }
         else if (pedal)
         {
@@ -12154,15 +12229,17 @@ private:
         const float tileH = amp ? tile * 0.62f : tile;
         // a section's built-in tiles: the half stacks are tall
         const auto sectionKind = [&](size_t i) { return sizes[i].empty() ? std::string_view() : imageKind(sizes[i][0]); };
-        const auto isStacks = [&](size_t i) {
-            return amp && sectionKind(i) == "lstack";
-        };
+        const auto isStacks = [&](size_t i) { return amp && sectionKind(i) == "lstack"; };
+        const auto isFulls = [&](size_t i) { return amp && sectionKind(i) == "lfull"; };
         const auto isCombos = [&](size_t i) { return amp && sectionKind(i) == "lcombo"; };
-        const auto tileWOf = [&](size_t i) { return isStacks(i) ? 104.0f : tile; };
+        const auto tileWOf = [&](size_t i) { return isStacks(i) || isFulls(i) ? 104.0f : tile; };
         const auto tileHOf = [&](size_t i) {
-            return isStacks(i) ? 104.0f * 1.555f : isCombos(i) ? tile * 0.82f : amp ? tile * 0.62f : tile;
+            return isFulls(i) ? 104.0f * 2.4f : isStacks(i) ? 104.0f * 1.555f : isCombos(i) ? tile * 0.82f : amp ? tile * 0.62f : tile;
         };
-        const float listX = x + 16.0f, listY = y + 66.0f, listH = h - 66.0f - 64.0f;
+        const float listTop = amp ? 104.0f : 66.0f; // the amps' colours are above their list
+        if (amp)
+            drawAmpColours(x + 20.0f, y + 64.0f, w - 40.0f, ampKeepsColour(current));
+        const float listX = x + 16.0f, listY = y + listTop, listH = h - listTop - 64.0f;
         float listW = w - 32.0f;
         const auto columnsFor = [&](float width, float tileW) {
             return std::max(1, static_cast<int>((width + gap) / (tileW + gap)));
@@ -12298,7 +12375,7 @@ private:
             {
                 if (visible(ry, groupH))
                     label(listX + 4.0f, ry + groupH - 10.0f,
-                          isCombos(i) ? "Combos" : isStacks(i) ? "Half stacks" : "Heads",
+                          isCombos(i) ? "Combos" : isStacks(i) ? "Half stacks" : isFulls(i) ? "Full stacks" : "Heads",
                           theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 ry += groupH;
             }
@@ -12365,7 +12442,7 @@ private:
                                        : pedal                       ? &kNamBlockDescriptor
                                                                      : &kIrBlockDescriptor,
                                        -1, r.x + 6.0f,
-                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false, listLed(*img), -1, {}, fCabPath);
+                                       r.y + 6.0f, r.w - 12.0f, r.h - 12.0f, 3.0f, false, listLed(*img), -1, {}, fCabPath, fCabHash);
                     if (id == current && !own && !showsSidecar)
                     {
                         beginPath();
@@ -12421,6 +12498,44 @@ private:
               : pedal ? "Click a pedal to show it for this capture from now on."
                     : "Click a cab to show it for this IR from now on.",
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+    }
+
+    // The Amp Image dialog's row of colours the amp's face can light in (owner, 2026-12-24)
+    void drawAmpColours(float x, float y, float w, bool keepsOwn)
+    {
+        constexpr float rowH = 28.0f;
+        const std::string pick = ampColourPick(fCabHash, fCabPath);
+        const auto picked = std::find_if(kAmpColours.begin(), kAmpColours.end(), [&](const AmpColour& c) { return pick == c.name; });
+        const bool own = pick == kAmpColourOwn;
+        label(x, y + rowH / 2, "Light", theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        if (keepsOwn)
+        {
+            label(x + 44.0f, y + rowH / 2, "Orange amps always keep their own light color.", theme::textDim, 11.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+            return;
+        }
+        drawButton({ x + 44.0f, y, 64.0f, rowH }, "Auto", !own && picked == kAmpColours.end(), theme::accent, Hit::AmpColourPick, -2);
+        drawButton({ x + 116.0f, y, 84.0f, rowH }, "Original", own, theme::accent, Hit::AmpColourPick, -1);
+        const float left = x + 212.0f, cell = std::min(36.0f, (x + w - left) / kAmpColours.size());
+        for (size_t i = 0; i < kAmpColours.size(); ++i)
+        {
+            const Rect r { left + i * cell, y, cell, rowH };
+            const float cx = r.x + cell / 2, cy = y + rowH / 2;
+            const bool current = picked == kAmpColours.begin() + i;
+            beginPath();
+            circle(cx, cy, 8.0f);
+            fillColor(rgbColor(kAmpColours[i].rgb));
+            fill();
+            if (current || r.contains(fMouseX, fMouseY))
+            {
+                beginPath();
+                circle(cx, cy, 11.5f);
+                strokeColor(current ? theme::accent : theme::textDim);
+                strokeWidth(current ? 2.0f : 1.0f);
+                stroke();
+            }
+            fHits.push_back({ r, Hit::AmpColourPick, static_cast<int>(i) });
+        }
     }
 
     // Hum Profiles: the saved profiles (click one to load it into the block; Delete asks again), and a name to save
@@ -14175,7 +14290,7 @@ private:
         std::unique_ptr<NanoImage> image;
         uint64_t lastFrame = 0; // the frame it was last drawn in
     };
-    static constexpr size_t kMaxFullImages = 6; // the pedals' lights among them
+    static constexpr size_t kMaxFullImages = 7; // the pedals' and amps' lights among them (a recoloured amp's are two)
     std::map<std::string, CachedImage> fBuiltinImages;
     std::map<std::string, std::unique_ptr<NanoImage>> fBuiltinThumbs;
     std::map<std::string, std::unique_ptr<NanoImage>> fAmpParts; // the rendered heads' pointers and lit lamps (small)

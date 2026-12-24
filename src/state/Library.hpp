@@ -93,8 +93,8 @@ constexpr const char* kBuiltinFolder = "Included with Lunar Rig";
 
 bool isBuiltinPath(std::string_view path);
 
-// A built-in model's path under today's name: they were "Regolith 3844 ..." for their first hours (owner, 2026-12-23), and what
-// was saved then still finds them. Other paths as they are
+// A built-in model's path under today's name: they were "Regolith 3844 ...", then "Honeycomb 3844 ...", for their first day (owner,
+// 2026-12-23), and what was saved then still finds them. Other paths as they are
 std::string builtinPathNow(std::string_view path);
 
 // The built-in models as library entries, in kBuiltinFolder. Described once, when first asked for (some 10 ms).

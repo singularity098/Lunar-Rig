@@ -254,12 +254,15 @@ std::vector<std::string> ampIds()
 
 } // namespace
 
-TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered alike")
+TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered alike; a few a full stack")
 {
     const std::vector<std::string> ids = ampIds();
     const size_t amps = imagesOfKind(ids, "lhead").size();
-    CHECK(amps >= 5);
-    CHECK(ids.size() == 3 * amps); // and nothing else
+    CHECK(amps >= 24);
+    const std::vector<std::string> fulls = imagesOfKind(ids, "lfull");
+    for (const std::string& full : fulls)
+        CHECK(std::find(ids.begin(), ids.end(), "lhead" + full.substr(full.find('-'))) != ids.end());
+    CHECK(ids.size() == 3 * amps + fulls.size()); // and nothing else
     for (const char* kind : { "lhead", "lcombo", "lstack" })
     {
         const std::vector<std::string> some = imagesOfKind(ids, kind);
@@ -269,7 +272,7 @@ TEST_CASE("the amp images: every amp a head, a combo and a half stack, numbered 
         for (size_t i = 0; i < amps; ++i)
             CHECK(some[i] == kind + heads[i].substr(heads[i].find('-')));
     }
-    for (const char* gone : { "lhead-2", "lhead-5", "lhead-6", "lhead-7", "lhead-8", "lhead-10", "lhead-11", "lhead-12", "lhead-14" }) // (owner, 2026-12-23)
+    for (const char* gone : { "lhead-2", "lhead-5", "lhead-6", "lhead-7", "lhead-8", "lhead-10", "lhead-11", "lhead-12", "lhead-14", "lhead-26" }) // (owner, 2026-12-23)
         CHECK(std::find(ids.begin(), ids.end(), gone) == ids.end());
 }
 
@@ -278,6 +281,7 @@ TEST_CASE("an amp image's ID: a letter for what it is and the amp's number")
     CHECK(ampLabel("lhead-3") == "H3");
     CHECK(ampLabel("lcombo-14") == "C14");
     CHECK(ampLabel("lstack-1") == "S1");
+    CHECK(ampLabel("lfull-24") == "F24");
     CHECK(ampLabel("l4x12-3").empty());
     CHECK(ampLabel("pedal-3").empty());
     CHECK(ampLabel("").empty());
@@ -347,16 +351,37 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
         CHECK(n > 4000 / static_cast<int>(amps) / 2);
 }
 
-TEST_CASE("the built-in models show their own Honeycomb, a combo, and no other file does; the Regolith while there's none")
+TEST_CASE("the built-in models show the Magnetar, a combo")
 {
-    const std::string path = "builtin:/Honeycomb 3844 Combo Red II.nam", name = "Honeycomb 3844 Combo Red II";
-    const std::string key = ampKeyOf(path, "h");
-    CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lcombo-29", "lcombo-35", "lstack-35" }, name) == "lcombo-35");
-    CHECK(defaultStackImage(key, { "lcombo-1", "lcombo-13", "lstack-13" }, name) == "lcombo-13");
-    const std::string now = defaultStackImage(key, ampIds(), name);
-    CHECK((now == "lcombo-35" || now == "lcombo-13"));
-    for (int i = 0; i < 200; ++i)
-        CHECK(defaultAmpImage("amp " + std::to_string(i), { "lhead-1", "lhead-29", "lhead-35" }) != "lhead-35");
+    const std::string path = "builtin:/Magnetar 3844 Combo Red II.nam", name = "Magnetar 3844 Combo Red II";
+    CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), name) == "lcombo-29");
+}
+
+TEST_CASE("an amp's face lights in its own colour, in the one its file names, or in the user's pick")
+{
+    constexpr unsigned own = 0x123456;
+    CHECK(ampFaceColour("", "~/NAM/Kraken.nam", own) == own);
+    CHECK(ampFaceColour("", "~/NAM/Kraken Clean.nam", own) == own); // the sound names no colour: only the channel light tells
+    CHECK(ampFaceColour("", "~/NAM/Orange OR120.nam", own) == own); // a maker
+    for (const char* path : { "~/NAM/Kraken Red G7.nam", "~/NAM/Kraken Green.nam", "~/NAM/KrakenBlue.nam", "~/NAM/Kraken Red/Crunch.nam",
+                              "~/NAM/Kraken Purple Channel.nam" })
+    {
+        CAPTURE(std::string(path));
+        REQUIRE(ampNamedColour(path));
+        CHECK(ampFaceColour("", path, own) == ampChannelColour(path));
+        CHECK(ampFaceColour("gone since", path, own) == ampChannelColour(path));
+        CHECK(ampFaceColour(kAmpColourOwn, path, own) == own);
+        for (const AmpColour& colour : kAmpColours)
+            CHECK(ampFaceColour(colour.name, path, own) == colour.rgb);
+    }
+}
+
+TEST_CASE("the orange amps keep their own light")
+{
+    for (const char* id : { "lhead-27", "lcombo-27", "lstack-27", "lfull-27" })
+        CHECK(ampKeepsColour(id));
+    for (const char* id : { "lhead-2", "lhead-7", "lhead-29", "l4x12-27", "pedal-27", "" })
+        CHECK_FALSE(ampKeepsColour(id));
 }
 
 TEST_CASE("an amp image the user picks is every channel's and setting's of that amp")

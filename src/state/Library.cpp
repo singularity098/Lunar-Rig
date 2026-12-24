@@ -467,10 +467,11 @@ bool isBuiltinPath(std::string_view path)
 
 std::string builtinPathNow(std::string_view path)
 {
-    constexpr std::string_view before = "Regolith 3844 ", now = "Honeycomb 3844 ";
     std::string result(path);
-    if (isBuiltinPath(path) && path.substr(kBuiltinPrefix.size()).starts_with(before))
-        result.replace(kBuiltinPrefix.size(), before.size(), now);
+    if (isBuiltinPath(path))
+        for (const std::string_view before : { "Regolith 3844 ", "Honeycomb 3844 " })
+            if (path.substr(kBuiltinPrefix.size()).starts_with(before))
+                result.replace(kBuiltinPrefix.size(), before.size(), "Magnetar 3844 ");
     return result;
 }
 
