@@ -4,15 +4,12 @@
 #include "engine/blocks/PitchBlocks.hpp"
 
 #include "engine/TempoSync.hpp"
+#include "engine/blocks/PitchVoices.hpp"
 #include "engine/blocks/TrackedInput.hpp"
-#include "engine/dsp/Biquad.hpp"
-#include "engine/dsp/CapoShifter.hpp"
+#include "engine/dsp/ChordShifter.hpp"
 #include "engine/dsp/DelayLine.hpp" // dryGainForMix()
 #include "engine/dsp/Lfo.hpp"
-#include "engine/dsp/OnsetDetector.hpp"
-#include "engine/dsp/PitchShifter.hpp" // semitonesToRatio()
 #include "engine/dsp/Smoother.hpp"
-#include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,109 +19,6 @@
 namespace lunarrig {
 
 namespace {
-
-// The capo's shifter as N voices (every pitch block here; owner, 2026-12-20: the delay-line voices warbled, the
-// capo's didn't). Each voice is a CapoShifter run over a copy of the block's input a chunk at a
-// time, both channels together (its splices are found from their mix, so they stay together). A voice turned off
-// (its level at zero) costs nothing and starts afresh when turned up.
-template <int N>
-class CapoVoices {
-public:
-    static constexpr uint32_t kChunk = 32;
-
-    // Non-RT
-    void prepare(double sampleRate)
-    {
-        for (CapoShifter& shifter : fShifters)
-            shifter.prepare(sampleRate);
-        reset();
-    }
-
-    // RT
-    void reset()
-    {
-        for (int v = 0; v < N; ++v)
-        {
-            fShifters[v].reset();
-            fIdle[v] = false;
-            for (auto& channel : fOut[v])
-                std::fill(std::begin(channel), std::end(channel), 0.0f);
-        }
-    }
-
-    // RT: voice v over io[..][start, start + n) (n <= kChunk) at `ratio`; out() has the result. Inactive: silence.
-    // io may be the block's buffer or a chunk of its own (the Sustainer's held note).
-    void run(int v, float* const* io, uint32_t numChannels, uint32_t start, uint32_t n, double ratio, bool active)
-    {
-        numChannels = std::min<uint32_t>(numChannels, 2);
-        if (!active)
-        {
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
-                std::fill(fOut[v][ch], fOut[v][ch] + n, 0.0f);
-            fIdle[v] = true;
-            return;
-        }
-        if (fIdle[v])
-        {
-            fShifters[v].reset();
-            fIdle[v] = false;
-        }
-        float* out[2] = { fOut[v][0], fOut[v][1] };
-        for (uint32_t ch = 0; ch < numChannels; ++ch)
-            std::copy(io[ch] + start, io[ch] + start + n, out[ch]);
-        fShifters[v].setRatio(ratio);
-        fShifters[v].process(out, numChannels, n);
-    }
-
-    // RT: voice v's output for the chunk run() last did, sample k of it
-    float out(int v, uint32_t ch, uint32_t k) const { return fOut[v][ch][k]; }
-
-private:
-    CapoShifter fShifters[N];
-    float fOut[N][2][kChunk] {};
-    bool fIdle[N] {};
-};
-
-// A low-pass on shifted voices, off at the top of its range
-class VoiceTone {
-public:
-    void prepare(double sampleRate)
-    {
-        fSampleRate = sampleRate;
-        update();
-    }
-    void setHz(float hz)
-    {
-        fHz = hz;
-        update();
-    }
-    void reset()
-    {
-        for (Biquad& filter : fFilter)
-            filter.reset();
-    }
-    float process(uint32_t ch, float x) { return fOn ? fFilter[ch].process(x) : x; }
-
-private:
-    void update()
-    {
-        fOn = fHz < 19900.0f;
-        for (Biquad& filter : fFilter)
-            filter.setLowPass(fSampleRate, std::min<double>(fHz, 0.45 * fSampleRate));
-    }
-
-    double fSampleRate = 48000.0;
-    float fHz = 20000.0f;
-    bool fOn = false;
-    Biquad fFilter[2];
-};
-
-// A voice whose level is at zero (and staying there) needn't run
-inline bool voiceAudible(const Smoother& level) { return level.target() > 0.0f || level.value() > 1e-4f; }
-
-// The ratio for a shift that moves along a pedal or a glide: within half a cent of none it's none, so a voice at rest
-// passes the guitar straight through
-inline double movingRatio(double semitones) { return std::fabs(semitones) < 0.005 ? 1.0 : semitonesToRatio(semitones); }
 
 class PitchShifterBlock : public Block {
 public:
@@ -172,7 +66,8 @@ public:
         {
             const uint32_t n = std::min(kChunk, frames - start);
             for (int v = 0; v < 2; ++v)
-                fVoices.run(v, io, numChannels, start, n, ratios[v], voiceAudible(fLevel[v]));
+                fVoices.set(v, ratios[v], voiceAudible(fLevel[v]));
+            fVoices.run(io, numChannels, start, n);
             for (uint32_t k = 0; k < n; ++k)
             {
                 const float levels[2] = { fLevel[0].next(), fLevel[1].next() };
@@ -194,12 +89,12 @@ public:
     }
 
 private:
-    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
+    static constexpr uint32_t kChunk = ChordShifter<2>::kChunk;
 
     float fShift[2] = { 12.0f, 7.0f };
     float fDetune = 0.0f;
     Smoother fLevel[2], fDry;
-    CapoVoices<2> fVoices;
+    ChordShifter<2> fVoices;
     VoiceTone fTone;
     bool fSnap = true;
 };
@@ -251,7 +146,8 @@ public:
             for (uint32_t k = 0; k < n; ++k)
                 position = fPosition.next();
             const double semitones = fInterval * position;
-            fVoices.run(0, io, numChannels, start, n, movingRatio(semitones), true);
+            fVoices.set(0, movingRatio(semitones));
+            fVoices.run(io, numChannels, start, n);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
                 for (uint32_t k = 0; k < n; ++k)
                 {
@@ -268,253 +164,16 @@ public:
     }
 
 private:
-    static constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
+    static constexpr uint32_t kChunk = ChordShifter<1>::kChunk;
 
     double fInterval = 12.0;
     bool fHarmony = false;
     Smoother fPosition;
-    CapoVoices<1> fVoices;
+    ChordShifter<1> fVoices;
     bool fSnap = true;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
-
-// The Laser Whammy's modes: never reorder, remove or add one once released (a Choice; add a new block type instead)
-constexpr LaserMode kLaserModes[] = {
-    //  name           pitch heel, toe  ring heel, toe (Hz)  ring  detune dry
-    { "Laser",          0.0f,  12.0f,   1200.0f, 4800.0f,    0.5f, 12.0f, false },
-    { "Pew Pew",        0.0f,  24.0f,   2000.0f, 8000.0f,    0.35f, 0.0f, false },
-    { "Ray Gun",        0.0f,   0.0f,     80.0f, 2400.0f,    1.0f,  0.0f, false },
-    { "Tractor Beam", -12.0f,   0.0f,     30.0f,   90.0f,    0.6f,  0.0f, false },
-    { "Sci-Fi",       -12.0f,  24.0f,    300.0f, 2400.0f,    0.5f,  0.0f, false },
-    { "Zap",            0.0f,  36.0f,   1000.0f, 6000.0f,    0.6f, 20.0f, false },
-    { "Warp",          12.0f, -12.0f,    500.0f,   50.0f,    0.4f, 25.0f, false },
-    { "Robot",        -12.0f, -12.0f,    100.0f,  200.0f,    0.7f,  0.0f, false },
-    { "Ring Low",       0.0f,   0.0f,     20.0f,  300.0f,    1.0f,  0.0f, false },
-    { "Ring High",      0.0f,   0.0f,    400.0f, 4000.0f,    1.0f,  0.0f, false },
-    { "Scream",         0.0f,  24.0f,      0.0f,    0.0f,    0.0f,  0.0f, false },
-    { "Dive Bomb",      0.0f, -36.0f,      0.0f,    0.0f,    0.0f,  0.0f, false },
-    { "Octave Up",      0.0f,  12.0f,      0.0f,    0.0f,    0.0f,  0.0f, true },
-    { "Octave Down",    0.0f, -12.0f,      0.0f,    0.0f,    0.0f,  0.0f, true },
-    { "Fifth Up",       0.0f,   7.0f,      0.0f,    0.0f,    0.0f,  0.0f, true },
-    { "Doubler",        0.0f,  -0.3f,      0.0f,    0.0f,    0.0f, 15.0f, true },
-};
-constexpr int kLaserModeCount = sizeof(kLaserModes) / sizeof(kLaserModes[0]);
-constexpr const char* kLaserModeNames[] = { "Laser",     "Pew Pew",   "Ray Gun",   "Tractor Beam", "Sci-Fi", "Zap",
-                                            "Warp",      "Robot",     "Ring Low",  "Ring High",    "Scream", "Dive Bomb",
-                                            "Octave Up", "Octave Down", "Fifth Up", "Doubler" };
-static_assert(sizeof(kLaserModeNames) / sizeof(kLaserModeNames[0]) == kLaserModeCount);
-// Scream is the default mode (owner, 2026-12-11; was Laser)
-constexpr float kLaserDefaultMode = 10.0f;
-constexpr const char* kLaserSourceNames[] = { "Envelope", "LFO", "Pedal" };
-constexpr const char* kLaserDirectionNames[] = { "Up", "Down" };
-constexpr const char* kLaserShapeNames[] = { "Sine", "Triangle", "Ramp Up", "Ramp Down", "Square" };
-constexpr LfoShape kLaserShapes[] = { LfoShape::Sine, LfoShape::Triangle, LfoShape::SawUp, LfoShape::SawDown,
-                                      LfoShape::Square };
-// The envelope opens the pedal over this many dB, up to Sensitivity below full scale
-constexpr float kLaserEnvelopeRangeDb = 30.0f;
-
-class LaserWhammyBlock : public Block {
-public:
-    LaserWhammyBlock()
-    {
-        fPosition.snap(0.0f);
-        fMix.snap(1.0f);
-        fLevel.snap(1.0f);
-    }
-
-    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
-    {
-        fSampleRate = sampleRate;
-        fPosition.prepare(sampleRate, 0.005); // a glide, so steps (the square, the pedal) don't click
-        fMix.prepare(sampleRate);
-        fLevel.prepare(sampleRate);
-        fLfo.prepare(sampleRate);
-        fVoices.prepare(sampleRate);
-        updateRate();
-        updateEnvelope();
-        reset();
-    }
-
-    void setParam(int index, float value) override
-    {
-        switch (index)
-        {
-        case kLaserWhammyParamMode:        fMode = std::clamp(static_cast<int>(value), 0, kLaserModeCount - 1); break;
-        case kLaserWhammyParamPosition:    fRest = std::clamp(value / 100.0f, 0.0f, 1.0f); break;
-        case kLaserWhammyParamSource:      fSource = std::clamp(static_cast<int>(value), 0, 2); break;
-        case kLaserWhammyParamSensitivity: fSensitivityDb = value; break;
-        case kLaserWhammyParamAttack:
-            fAttackMs = value;
-            updateEnvelope();
-            break;
-        case kLaserWhammyParamDecay:
-            fDecayMs = value;
-            updateEnvelope();
-            break;
-        case kLaserWhammyParamDirection: fDown = value >= 0.5f; break;
-        case kLaserWhammyParamRate:
-            fRateHz = value;
-            updateRate();
-            break;
-        case kLaserWhammyParamSync:
-            fSync = value >= 0.5f;
-            updateRate();
-            break;
-        case kLaserWhammyParamShape: fShape = kLaserShapes[std::clamp(static_cast<int>(value), 0, 4)]; break;
-        case kLaserWhammyParamMix:   fMix.setTarget(value / 100.0f); break;
-        case kLaserWhammyParamLevel: fLevel.setTarget(dbToGain(value)); break;
-        }
-    }
-
-    void setTempo(double bpm) override
-    {
-        if (bpm != fBpm)
-        {
-            fBpm = bpm;
-            updateRate();
-        }
-    }
-
-    void setSongPosition(double beats) override
-    {
-        // synced: lock the LFO to the song, so each cycle starts on the beat
-        if (fSync)
-        {
-            const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamRate];
-            fLfo.syncTo(songPhase(beats, rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz)))));
-        }
-    }
-
-    void process(float* const* io, uint32_t numChannels, uint32_t frames) override
-    {
-        if (fSnap)
-        {
-            fSnap = false;
-            fPosition.snap(fSource == 2 ? fRest : laserPedalPosition(fRest, 0.0f, fDown));
-            fMix.snap(fMix.target());
-            fLevel.snap(fLevel.target());
-        }
-        const LaserMode& mode = kLaserModes[fMode];
-        const bool shifts = mode.pitchHeel != 0.0f || mode.pitchToe != 0.0f;
-        const bool detuned = mode.detune != 0.0f;
-        const bool rings = mode.ring > 0.0f;
-        const float ringLogRatio = rings ? std::log2(mode.ringToe / mode.ringHeel) : 0.0f;
-        for (uint32_t start = 0; start < frames; start += kChunk)
-        {
-            const uint32_t n = std::min(kChunk, frames - start);
-            // the pedal, the ring modulator and the levels move every sample; the shift a chunk (0.7 ms) at a time,
-            // from where the pedal is at the chunk's end
-            float position = 0.0f;
-            for (uint32_t k = 0; k < n; ++k)
-            {
-                const uint32_t i = start + k;
-                const float in = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
-                fPosition.setTarget(target(in));
-                position = fPosition.next();
-                fMixes[k] = fMix.next();
-                fLevels[k] = fLevel.next();
-                float ringGain = 1.0f;
-                if (rings)
-                {
-                    const double hz = mode.ringHeel * std::exp2(ringLogRatio * position);
-                    fRingPhase += hz / fSampleRate;
-                    fRingPhase -= std::floor(fRingPhase);
-                    // the carrier at sqrt 2, so the ring modulated sound is about as loud as what goes in
-                    const float carrier = static_cast<float>(M_SQRT2) * Lfo::shape(LfoShape::Sine, fRingPhase);
-                    ringGain = 1.0f - mode.ring + mode.ring * carrier;
-                }
-                fRings[k] = ringGain;
-            }
-            fShown = position;
-
-            const double semitones = mode.pitchHeel + (mode.pitchToe - mode.pitchHeel) * position;
-            fVoices.run(0, io, numChannels, start, n, movingRatio(semitones), shifts || detuned);
-            fVoices.run(1, io, numChannels, start, n, semitonesToRatio(semitones + mode.detune / 100.0), detuned);
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
-                for (uint32_t k = 0; k < n; ++k)
-                {
-                    const float x = io[ch][start + k];
-                    float shifted = x;
-                    if (shifts || detuned)
-                    {
-                        shifted = fVoices.out(0, ch, k);
-                        if (detuned)
-                            shifted = 0.7071f * (shifted + fVoices.out(1, ch, k));
-                    }
-                    float wet = shifted * fRings[k];
-                    if (mode.dry)
-                        wet = 0.7071f * (x + wet);
-                    io[ch][start + k] = (x + (wet - x) * fMixes[k]) * fLevels[k];
-                }
-        }
-    }
-
-    void reset() override
-    {
-        fVoices.reset();
-        fEnvelope.reset();
-        fLfo.reset();
-        fRingPhase = 0.0;
-        fSnap = true;
-    }
-
-    // Where the treadle is (0 heel .. 1 toe), whatever moves it: the UI rocks the pedal's treadle with it
-    float meter() const override { return fShown; }
-
-private:
-    // The pedal position the source asks for now; the envelope follows the input whatever the source, so switching
-    // to it doesn't start from silence
-    float target(float in)
-    {
-        const float env = fEnvelope.process(in);
-        const double phase = fLfo.advance();
-        switch (fSource)
-        {
-        case 1: // LFO
-            return laserPedalPosition(fRest, 0.5f + 0.5f * Lfo::shape(fShape, phase), fDown);
-        case 2: // Pedal
-            return fRest;
-        default: {
-            const float envDb = env > 1e-7f ? 20.0f * std::log10(env) : -140.0f;
-            const float amount = std::clamp((envDb + fSensitivityDb + kLaserEnvelopeRangeDb) / kLaserEnvelopeRangeDb,
-                                            0.0f, 1.0f);
-            return laserPedalPosition(fRest, amount, fDown);
-        }
-        }
-    }
-
-    void updateEnvelope() { fEnvelope.prepare(fSampleRate, fAttackMs, fDecayMs); }
-
-    void updateRate()
-    {
-        const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamRate];
-        fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
-    }
-
-    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
-
-    double fSampleRate = 48000.0;
-    CapoVoices<2> fVoices;
-    float fMixes[kChunk] {}, fLevels[kChunk] {}, fRings[kChunk] {};
-    int fMode = static_cast<int>(kLaserDefaultMode);
-    float fRest = 0.0f;
-    int fSource = 0;
-    float fSensitivityDb = 15.0f;
-    float fAttackMs = 10.0f;
-    float fDecayMs = 300.0f;
-    bool fDown = false;
-    float fRateHz = 1.0f;
-    bool fSync = false;
-    LfoShape fShape = LfoShape::Sine;
-    double fBpm = 120.0;
-    double fRingPhase = 0.0;
-    EnvelopeFollower fEnvelope;
-    Lfo fLfo;
-    Smoother fPosition, fMix, fLevel;
-    float fShown = 0.0f;
-    bool fSnap = true;
-};
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -567,7 +226,8 @@ public:
         {
             const uint32_t n = std::min(kChunk, frames - start);
             for (int v = 0; v < 4; ++v)
-                fVoices.run(v, io, numChannels, start, n, kPolyRatios[v], voiceAudible(fLevel[v]));
+                fVoices.set(v, kPolyRatios[v], voiceAudible(fLevel[v]));
+            fVoices.run(io, numChannels, start, n);
             for (uint32_t k = 0; k < n; ++k)
             {
                 float levels[4];
@@ -593,10 +253,10 @@ public:
     }
 
 private:
-    static constexpr uint32_t kChunk = CapoVoices<4>::kChunk;
+    static constexpr uint32_t kChunk = ChordShifter<4>::kChunk;
 
     Smoother fLevel[4], fDry;
-    CapoVoices<4> fVoices;
+    ChordShifter<4> fVoices;
     VoiceTone fTone;
     bool fSnap = true;
 };
@@ -693,7 +353,8 @@ public:
             }
             // then the voices, each shifted over the chunk by where its glide to the harmony has got to
             for (int v = 0; v < 2; ++v)
-                fVoices.run(v, io, numChannels, start, n, semitonesToRatio(shifts[v]), voiceAudible(fLevel[v]));
+                fVoices.set(v, movingRatio(shifts[v]), voiceAudible(fLevel[v]));
+            fVoices.run(io, numChannels, start, n);
             for (uint32_t k = 0; k < n; ++k)
             {
                 const float levels[2] = { fLevel[0].next(), fLevel[1].next() };
@@ -715,10 +376,10 @@ public:
     }
 
 private:
-    static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
+    static constexpr uint32_t kChunk = ChordShifter<2>::kChunk;
 
     TrackedInput fInput;
-    CapoVoices<2> fVoices;
+    ChordShifter<2> fVoices;
     int fKey = 0;
     int fScale = 0;
     int fSteps[2] = { 2, 4 };
@@ -992,150 +653,6 @@ private:
     bool fSnap = true;
 };
 
-// ---------------------------------------------------------------------------------------------------------------------
-
-constexpr const char* kSustainHarmonicNames[] = { "Octave", "Oct+5th", "2 Oct", "5th" };
-constexpr double kSustainHarmonicRatios[] = { 2.0, 2.9966, 4.0, 1.4983 };
-constexpr float kSustainMaxGainDb = 36.0f;
-constexpr float kSustainFloor = 0.001f; // -60 dB: quieter than this, the note is let go
-
-class SustainerBlock : public Block {
-public:
-    SustainerBlock() { fMix.snap(1.0f); }
-
-    void prepare(double sampleRate, uint32_t /*maxFrames*/) override
-    {
-        fMix.prepare(sampleRate);
-        fEnvelope.prepare(sampleRate, 2.0, 50.0);
-        fOnset.prepare(sampleRate);
-        fGainDown = EnvelopeFollower::coef(sampleRate, 1.0);
-        fGainUp = EnvelopeFollower::coef(sampleRate, 30.0);
-        fBloomSmooth = EnvelopeFollower::coef(sampleRate, 20.0);
-        fSampleRate = sampleRate;
-        fVoices.prepare(sampleRate);
-        fTone.prepare(sampleRate);
-        updateSustain();
-        updateBloom();
-        reset();
-    }
-
-    void setParam(int index, float value) override
-    {
-        switch (index)
-        {
-        case kSustainParamSustain:
-            fSustain = value / 100.0f;
-            updateSustain();
-            break;
-        case kSustainParamBloom:
-            fBloomMs = value;
-            updateBloom();
-            break;
-        case kSustainParamHarmonic:
-            fRatio = kSustainHarmonicRatios[std::clamp(static_cast<int>(value), 0, 3)];
-            break;
-        case kSustainParamFeedback: fFeedback = value / 100.0f; break;
-        case kSustainParamTone:     fTone.setHz(value); break;
-        case kSustainParamMix:      fMix.setTarget(value / 100.0f); break;
-        }
-    }
-
-    void process(float* const* io, uint32_t numChannels, uint32_t frames) override
-    {
-        if (fSnap)
-        {
-            fSnap = false;
-            fMix.snap(fMix.target());
-        }
-        const uint32_t channels = std::min<uint32_t>(numChannels, 2);
-        for (uint32_t start = 0; start < frames; start += kChunk)
-        {
-            const uint32_t n = std::min(kChunk, frames - start);
-            for (uint32_t k = 0; k < n; ++k)
-            {
-                const uint32_t i = start + k;
-                const float mono = channels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
-                const float level = std::fabs(mono);
-                const bool onset = fOnset.process(level);
-                const float env = fEnvelope.process(level);
-
-                // hold the level the note was picked at (it lets go slowly, over the Sustain time); a new pick starts
-                // again
-                fTarget = std::max(env, onset ? 0.0f : fTarget * fTargetDecay);
-                const float wanted = env > kSustainFloor ? std::min(fTarget / env, fMaxGain) : 1.0f;
-                fGain = wanted + (fGain - wanted) * (wanted < fGain ? fGainDown : fGainUp);
-
-                // the harmonic grows while the note is held
-                if (onset)
-                    fBloom = 0.0f;
-                else if (env > kSustainFloor)
-                    fBloom = std::min(1.0f, fBloom + fBloomStep);
-                fBloomLevel = fBloom + (fBloomLevel - fBloom) * fBloomSmooth;
-                fHarmonic[k] = fBloomLevel * fFeedback;
-
-                const float mix = fMix.next();
-                fDryGains[k] = dryGainForMix(mix);
-                fWetGains[k] = wetGainForMix(mix);
-                for (uint32_t ch = 0; ch < channels; ++ch)
-                    fHeld[ch][k] = io[ch][i] * fGain;
-            }
-            // the harmonic is the held note shifted
-            float* held[2] = { fHeld[0], fHeld[1] };
-            fVoices.run(0, held, channels, 0, n, fRatio, fFeedback > 0.0f);
-            for (uint32_t ch = 0; ch < channels; ++ch)
-                for (uint32_t k = 0; k < n; ++k)
-                {
-                    const float harmonic = fHarmonic[k];
-                    const float y = fTone.process(ch, fHeld[ch][k] * (1.0f - 0.6f * harmonic)
-                                                          + fVoices.out(0, ch, k) * harmonic);
-                    io[ch][start + k] = io[ch][start + k] * fDryGains[k] + y * fWetGains[k];
-                }
-        }
-    }
-
-    void reset() override
-    {
-        fVoices.reset();
-        fTone.reset();
-        fEnvelope.reset();
-        fOnset.reset();
-        fTarget = 0.0f;
-        fGain = 1.0f;
-        fBloom = fBloomLevel = 0.0f;
-        fSnap = true;
-    }
-
-private:
-    void updateSustain()
-    {
-        fMaxGain = dbToGain(kSustainMaxGainDb * fSustain);
-        // how long the held level takes to let go: half a second at 0%, about 20 s at 100%
-        const double seconds = 0.5 + 20.0 * fSustain * fSustain;
-        fTargetDecay = static_cast<float>(std::exp(-1.0 / (seconds * fSampleRate)));
-    }
-
-    void updateBloom() { fBloomStep = static_cast<float>(1.0 / (std::max(1.0f, fBloomMs) / 1000.0 * fSampleRate)); }
-
-    static constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
-
-    double fSampleRate = 48000.0;
-    CapoVoices<1> fVoices;
-    VoiceTone fTone;
-    float fHeld[2][kChunk] {};
-    float fHarmonic[kChunk] {}, fDryGains[kChunk] {}, fWetGains[kChunk] {};
-    float fSustain = 0.6f;
-    float fBloomMs = 2000.0f;
-    double fRatio = 2.0;
-    float fFeedback = 0.7f;
-    EnvelopeFollower fEnvelope;
-    OnsetDetector fOnset;
-    float fTarget = 0.0f, fTargetDecay = 1.0f, fMaxGain = 1.0f;
-    float fGain = 1.0f, fGainDown = 0.0f, fGainUp = 0.0f;
-    float fBloom = 0.0f, fBloomLevel = 0.0f, fBloomStep = 0.0f, fBloomSmooth = 0.0f;
-    Smoother fMix;
-    bool fSnap = true;
-};
-
 } // namespace
 
 int harmonySemitones(int note, int key, int scale, int steps)
@@ -1194,22 +711,6 @@ double whammyIntervalSemitones(int index)
     return kIntervals[std::clamp(index, 0, kIntervalCount - 1)];
 }
 
-int laserModeCount()
-{
-    return kLaserModeCount;
-}
-
-const LaserMode& laserMode(int index)
-{
-    return kLaserModes[std::clamp(index, 0, kLaserModeCount - 1)];
-}
-
-float laserPedalPosition(float rest, float amount, bool down)
-{
-    const float a = std::clamp(down ? 1.0f - amount : amount, 0.0f, 1.0f);
-    return rest + (1.0f - rest) * a;
-}
-
 const BlockDescriptor kPitchShifterBlockDescriptor = {
     "pitch",
     "Pitch Shifter",
@@ -1258,37 +759,6 @@ const BlockDescriptor kWhammyBlockDescriptor = {
     false,
 };
 
-const BlockDescriptor kLaserWhammyBlockDescriptor = {
-    "laserwhammy",
-    "Laser Whammy",
-    Category::Pitch,
-    kLaserWhammyParamCount,
-    {
-        ParamSpec { "Mode", "", 0.0f, static_cast<float>(kLaserModeCount - 1), kLaserDefaultMode, ParamScale::Choice,
-                    kLaserModeNames },
-        ParamSpec { "Position", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Source", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kLaserSourceNames },
-        ParamSpec { "Sensitivity", "dB", 0.0f, 40.0f, 15.0f, ParamScale::Linear },
-        ParamSpec { "Attack", "ms", 1.0f, 500.0f, 10.0f, ParamScale::Log },
-        ParamSpec { "Decay", "ms", 20.0f, 2000.0f, 300.0f, ParamScale::Log },
-        ParamSpec { "Direction", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kLaserDirectionNames },
-        ParamSpec { "Rate", "Hz", 0.05f, 10.0f, 1.0f, ParamScale::Log },
-        ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
-        ParamSpec { "Shape", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kLaserShapeNames },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Level", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
-    },
-    [] { return std::unique_ptr<Block>(new LaserWhammyBlock()); },
-    kLaserWhammyParamSync,
-    kLaserWhammyParamRate,
-    true, // syncedIsRate
-    nullptr,
-    24.0f,
-    MeterStyle::Reduction,
-    false,
-    false,
-};
-
 const BlockDescriptor kPolyOctaveBlockDescriptor = {
     "polyoctave",
     "Poly Octave",
@@ -1312,10 +782,6 @@ const BlockDescriptor kPolyOctaveBlockDescriptor = {
     false,
     false,
 };
-
-} // namespace lunarrig
-
-namespace lunarrig {
 
 const BlockDescriptor kHarmonizerBlockDescriptor = {
     "harmonizer",
@@ -1344,10 +810,6 @@ const BlockDescriptor kHarmonizerBlockDescriptor = {
     false,
     true, // poly
 };
-
-} // namespace lunarrig
-
-namespace lunarrig {
 
 const BlockDescriptor kDetuneBlockDescriptor = {
     "detune",
@@ -1390,22 +852,6 @@ const BlockDescriptor kArpeggiatorBlockDescriptor = {
     kArpParamSync,
     kArpParamRate,
     true,
-};
-
-const BlockDescriptor kSustainerBlockDescriptor = {
-    "sustainer",
-    "Sustainer",
-    Category::Pitch,
-    kSustainParamCount,
-    {
-        ParamSpec { "Sustain", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
-        ParamSpec { "Bloom", "ms", 100.0f, 10000.0f, 2000.0f, ParamScale::Log },
-        ParamSpec { "Harmonic", "", 0.0f, 3.0f, 0.0f, ParamScale::Choice, kSustainHarmonicNames },
-        ParamSpec { "Feedback", "%", 0.0f, 100.0f, 70.0f, ParamScale::Linear },
-        ParamSpec { "Tone", "Hz", 1000.0f, 20000.0f, 8000.0f, ParamScale::Log },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-    },
-    [] { return std::unique_ptr<Block>(new SustainerBlock()); },
 };
 
 } // namespace lunarrig

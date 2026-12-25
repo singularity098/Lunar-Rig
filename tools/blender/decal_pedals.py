@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The pedals (owner, 2026-12-22): dark enclosures in ten finishes (pedal_finishes.py), each with a glyph of its own in
+"""The pedals (owner, 2026-12-22): dark enclosures in nine finishes (pedal_finishes.py), each with a glyph of its own in
 a colour of its own (pedal_art.py, palette()), the glyph, the knobs' pointers and the dots round them lit while the block
 is on. Stompboxes, square DI boxes, treadles, slider EQs and a rack unit; the enclosures, knobs, footswitches, LEDs and
 jacks and where they sit are pedal_hardware.py's, mixed so that no two near each other are alike.
@@ -111,6 +111,9 @@ LOOKS = {"compressor": dict(finish="burst", shade=1.0, tint=0), "gate": dict(fin
 for _art, _finish in (p.split(":") for p in """tubepreamp:brushed overdrive:flake chorus:halftone reverb.spring:brushed duckdelay:flake
 hardtune:halftone pdsynth:brushed laser:flake singlecoil:stage pedal-12:scratches pedal-20:stage pedal-31:brushed pedal-44:flake""".split()):
     LOOKS[_art] = dict(finish=_finish, smooth=True)
+# Nor does any wear crinkle (owner, 2026-12-25, of the Sustainer, now Feedback: "it's kinda ugly. Can we do stage worn
+# instead?"): it's still dealt too, and those pedals are stage worn, smooth, each in the shade it had.
+NO_LONGER = {"crinkle": dict(finish="stage", smooth=True)}
 # The EQs brushed charcoal, each its own shade (owner, 2026-12-23: near-black, as first asked, was "too dark"; "slightly
 # different shades, so they're not all the same"; then halfway back to it)
 EQS = {"eq.graphic": .98, "eq.parametric": 1.35, "eq.graphic10": 1.15, "eq.graphic15": .80}
@@ -190,10 +193,10 @@ def pedal_specs():
                     shade=rnd.choice(SHADES), tint=rnd.choice([0, 0, 0, .14, .20, .27]), seed=rnd.randrange(1 << 30),
                     fs_side=rnd.choice([1, -1]), toggles=rnd.choice([1, 2, 2, 3]),
                     sliders=SLIDERS.get(art, 0))
-        spec.update(LOOKS.get(art, {}))
+        spec.update(LOOKS.get(art, NO_LONGER.get(finish, {})))
         if art not in EQS: spec["shade"] = min(spec["shade"], LIGHTEST.get(spec["finish"], 9))
         out[mid] = spec
-    assert not any(s["finish"] == "hammertone" for s in out.values()), "give it a finish in LOOKS"
+    assert not any(s["finish"] in ("hammertone", *NO_LONGER) for s in out.values()), "give it another finish in LOOKS"
     pedal_hardware.outfit(out, SHAPES, TREADLES)
     return {m: s for m, s in out.items() if s["type"] not in GONE}
 

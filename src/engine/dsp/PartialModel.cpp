@@ -49,8 +49,9 @@ Complex windowSum(int fall, int rise, double angle)
 PartialModel::PartialModel() = default;
 PartialModel::~PartialModel() = default;
 
-void PartialModel::prepare(double sampleRate)
+void PartialModel::prepare(double sampleRate, int voices)
 {
+    fNumVoices = std::clamp(voices, 1, kMaxVoices);
     fSampleRate = sampleRate;
     auto samples = [sampleRate](double ms) { return static_cast<int>(std::lround(ms * 0.001 * sampleRate)); };
     fHop = std::max(8, samples(kHopMs));
@@ -101,7 +102,8 @@ void PartialModel::prepare(double sampleRate)
         v->assign(bins, 0.0f);
     fRestRe.assign(bins + 2 * kReach + 2, 0.0f);
     fRestIm.assign(bins + 2 * kReach + 2, 0.0f);
-    fOut.assign(segment, 0.0f);
+    for (int v = 0; v < fNumVoices; ++v)
+        fVoices[static_cast<size_t>(v)].out.assign(segment, 0.0f);
     fSound.assign(segment, 0.0f);
     fLanes.assign(segment * kLanes, 0.0f);
     fFade.resize(segment);
@@ -115,7 +117,11 @@ void PartialModel::prepare(double sampleRate)
 void PartialModel::reset()
 {
     std::fill(fRing.begin(), fRing.end(), 0.0f);
-    std::fill(fOut.begin(), fOut.end(), 0.0f);
+    for (Voice& voice : fVoices)
+    {
+        std::fill(voice.out.begin(), voice.out.end(), 0.0f);
+        voice.now = 0.0f;
+    }
     fWrite = 0;
     fCount = 0;
     fHopDone = false;
@@ -133,28 +139,37 @@ void PartialModel::struck(int since)
     fSince = since;
     fHops = 0;
     fError = fEnergy = fErrorDb = 0.0;
-    stop();
+    for (int v = 0; v < fNumVoices; ++v)
+        stop(v);
 }
 
 void PartialModel::hop()
 {
     fCount = 0;
-    std::copy(fOut.begin() + fHop, fOut.end(), fOut.begin());
-    std::fill(fOut.begin() + fHop, fOut.end(), 0.0f);
+    for (int v = 0; v < fNumVoices; ++v)
+    {
+        std::vector<float>& out = fVoices[static_cast<size_t>(v)].out;
+        std::copy(out.begin() + fHop, out.end(), out.begin());
+        std::fill(out.begin() + fHop, out.end(), 0.0f);
+    }
     // not wanted, or too soon after an attack to tell anything (it takes about ten hops to be ready)
     if (!fListening || fSince < fReadyAfter - 12 * fHop)
         return;
     analyze();
-    if (fAlign)
+    for (int v = 0; v < fNumVoices; ++v)
     {
-        // a tap `delay` late when the read point plays has each partial at the phase it had then
-        for (Partial& p : fTracks)
-            p.turn = std::remainder(fBinStep * p.bin * (latency() - fAlignDelay), 2.0 * M_PI);
-        fAlign = false;
-        fSounding = true;
+        Voice& voice = fVoices[static_cast<size_t>(v)];
+        if (voice.align)
+        {
+            // a tap `delay` late when the read point plays has each partial at the phase it had then
+            for (Partial& p : fTracks)
+                p.turn[static_cast<size_t>(v)] = std::remainder(fBinStep * p.bin * (latency() - voice.alignDelay), 2.0 * M_PI);
+            voice.align = false;
+            voice.sounding = true;
+        }
+        if (voice.sounding)
+            synthesize(v);
     }
-    if (fSounding)
-        synthesize();
 }
 
 void PartialModel::analyze()
@@ -215,7 +230,11 @@ void PartialModel::analyze()
     for (Partial& p : fTracks)
     {
         p.decay = std::clamp(p.drift().real(), -3.0, 3.0) * fBinStep;
-        p.turn = std::remainder(p.turn + fBinStep * (fRatio - 1.0) * p.bin * fHop, 2.0 * M_PI);
+        for (int v = 0; v < fNumVoices; ++v)
+        {
+            double& turn = p.turn[static_cast<size_t>(v)];
+            turn = std::remainder(turn + fBinStep * (fVoices[static_cast<size_t>(v)].ratio - 1.0) * p.bin * fHop, 2.0 * M_PI);
+        }
     }
     judge();
 }
@@ -329,7 +348,8 @@ void PartialModel::find(double floor)
         const auto around = fPower.begin();
         if (here < stands * *std::max_element(around + std::max(0, k - 12), around + k + 13))
             continue;
-        double nearest = 1e9, turn = 0.0;
+        double nearest = 1e9;
+        std::array<double, kMaxVoices> turn {};
         for (size_t i = 0; i < known; ++i)
         {
             const double off = std::fabs(fTracks[i].bin - k);
@@ -402,8 +422,11 @@ void PartialModel::sortByLevel()
     });
 }
 
-void PartialModel::sound(double ratio, bool turned, int first, int count)
+void PartialModel::sound(int voice, int first, int count)
 {
+    const bool turned = voice >= 0;
+    const size_t v = turned ? static_cast<size_t>(voice) : 0;
+    const double ratio = turned ? fVoices[v].ratio : 1.0;
     // each partial a phasor turning (and decaying) sample by sample, eight at a time
     int n = 0;
     for (const Partial& p : fTracks)
@@ -413,7 +436,7 @@ void PartialModel::sound(double ratio, bool turned, int first, int count)
             continue;
         // (ahead of the read point a level that grows would run away)
         const double decay = turned ? p.decay : std::min(p.decay, 0.0);
-        const Complex at = 2.0 * p.level * std::polar(std::exp(decay * first), step * first + (turned ? p.turn : 0.0));
+        const Complex at = 2.0 * p.level * std::polar(std::exp(decay * first), step * first + (turned ? p.turn[v] : 0.0));
         const Complex by = std::polar(std::exp(decay), step);
         const auto i = static_cast<size_t>(n++);
         fSpinRe[i] = static_cast<float>(at.real());
@@ -459,7 +482,7 @@ void PartialModel::sound(double ratio, bool turned, int first, int count)
 void PartialModel::judge()
 {
     const int count = std::min(2 * fHop, fRead + 1);
-    sound(1.0, false, fOrigin - (count - 1), count);
+    sound(-1, fOrigin - (count - 1), count);
     const size_t mask = fRing.size() - 1;
     double error = 0.0, energy = 0.0;
     for (int i = 0; i < count; ++i)
@@ -475,10 +498,12 @@ void PartialModel::judge()
 }
 
 // The shifted sound about the read point, faded into the last hop's
-void PartialModel::synthesize()
+void PartialModel::synthesize(int voice)
 {
+    const auto v = static_cast<size_t>(voice);
+    const double ratio = fVoices[v].ratio;
     const int segment = 2 * fHop, first = 1 - fHop, bins = fSize / 2 + 1;
-    sound(fRatio, true, first, segment);
+    sound(voice, first, segment);
 
     // the rest, each stretch moved and turned with its partial
     std::fill(fShiftRe.begin(), fShiftRe.end(), 0.0f);
@@ -488,8 +513,8 @@ void PartialModel::synthesize()
     {
         const Partial& p = fTracks[i];
         const int high = i + 1 < fTracks.size() ? static_cast<int>(std::lround(0.5 * (p.bin + fTracks[i + 1].bin))) : bins;
-        const auto move = static_cast<int>(std::lround((fRatio - 1.0) * p.bin));
-        const auto re = static_cast<float>(std::cos(p.turn)), im = static_cast<float>(std::sin(p.turn));
+        const auto move = static_cast<int>(std::lround((ratio - 1.0) * p.bin));
+        const auto re = static_cast<float>(std::cos(p.turn[v])), im = static_cast<float>(std::sin(p.turn[v]));
         const int from = std::max(low, -move), to = std::min(high, bins - std::max(0, move));
         const float* const restRe = fRestRe.data() + kReach;
         const float* const restIm = fRestIm.data() + kReach;
@@ -510,7 +535,7 @@ void PartialModel::synthesize()
         const int t = first + i;
         const float window = std::max(fWindow->shape[static_cast<size_t>(length - 1 - fOrigin + t)], 0.05f);
         const float rest = fTime[static_cast<size_t>(t < 0 ? t + fSize : t)] / window;
-        fOut[static_cast<size_t>(i)] += (fSound[static_cast<size_t>(i)] + rest) * fFade[static_cast<size_t>(i)];
+        fVoices[v].out[static_cast<size_t>(i)] += (fSound[static_cast<size_t>(i)] + rest) * fFade[static_cast<size_t>(i)];
     }
 }
 

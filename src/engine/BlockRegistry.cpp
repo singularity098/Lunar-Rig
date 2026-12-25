@@ -20,6 +20,7 @@
 #include "engine/blocks/EchoBlocks.hpp"
 #include "engine/blocks/EqBlocks.hpp"
 #include "engine/blocks/PickupSwapBlock.hpp"
+#include "engine/blocks/FeedbackBlock.hpp"
 #include "engine/blocks/FilterBlock.hpp"
 #include "engine/blocks/FlangerBlock.hpp"
 #include "engine/blocks/GateBlock.hpp"
@@ -27,6 +28,7 @@
 #include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/SamplerBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
+#include "engine/blocks/LaserWhammyBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/MidiOutBlock.hpp"
 #include "engine/blocks/ModSweeperBlock.hpp"
@@ -166,7 +168,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kHardTuneBlockDescriptor,
         &kDetuneBlockDescriptor,
         &kRetuneBlockDescriptor,
-        &kSustainerBlockDescriptor,
+        &kFeedbackBlockDescriptor,
         &kArpeggiatorBlockDescriptor,
         &kOrganBlockDescriptor,
         &kSynthBlockDescriptor,

@@ -196,6 +196,7 @@ public:
             return processPoly(io, numChannels, i, in, rig);
         const NoteTracker::Note& note = fNotes.process(in);
         delay(io, numChannels, i, in, fNotes.latency());
+        fHeard = in;
         if (!rig)
         {
             fNote = note;
@@ -213,6 +214,8 @@ public:
     }
 
     const NoteTracker::Note& note() const { return fNote; }
+    // What it tracks (the rig's input or the block's), as late as the note: for what listens for picks too (NoteStarts.hpp)
+    float heard() const { return fHeard; }
 
     // Poly: a new frame of notes came at this sample (with lookahead: the one that many hops behind)
     bool frameReady() const { return fFrameReady; }
@@ -254,6 +257,7 @@ private:
         fFrameReady = fPoly->process(in);
         float rigNow = in;
         delay(io, numChannels, i, rigNow, fPoly->latency());
+        fHeard = rigNow;
         const float own = fLevel.process(numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i], fNote.hz);
         if (rig)
         {
@@ -299,6 +303,7 @@ private:
     LevelFollower fLevel, fRigLevel;
     NoteTracker::Note fNote;
     float fVelocityScale = 1.0f;
+    float fHeard = 0.0f;
     float fGain = 1.0f, fGainCoef = 1.0f;
     bool fWasOn = false;
     Frame fFrame;

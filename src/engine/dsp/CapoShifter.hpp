@@ -36,8 +36,8 @@ namespace lunarrig {
 // owner's recordings against themselves at another tape speed; docs/Architecture.md, decisions log 41, 66, 75.
 class CapoShifter {
 public:
-    static constexpr double kMinRatio = 0.125;     // three octaves down (the Whammy's Dive, the Laser Whammy's Dive Bomb)
-    static constexpr double kMaxRatio = 8.0;       // three octaves up (the Laser Whammy's Zap)
+    static constexpr double kMinRatio = 0.125;     // three octaves down (the Whammy's Dive, the Auto Whammy's Dive Bomb)
+    static constexpr double kMaxRatio = 8.0;       // three octaves up (the Auto Whammy's Zap)
     static constexpr double kCrossfadeMs = 10.0;   // of a splice
     static constexpr double kUpCrossfadeMs = 3.0;  // ... shifting up, where the tap runs out of room meanwhile
 

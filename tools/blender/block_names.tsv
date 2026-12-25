@@ -70,13 +70,13 @@ octave	Octave
 polyoctave	Poly Octave
 pitch	Pitch Shifter
 whammy	Whammy
-laserwhammy	Laser Whammy
+laserwhammy	Auto Whammy
 harmonizer	Harmonizer
 strum	Strum Machine
 hardtune	Hard Tune
 detune	Detune
 capo	Capo
-sustainer	Sustainer
+sustainer	Feedback
 arpeggiator	Arpeggiator
 organ	Organ
 synth	Synth

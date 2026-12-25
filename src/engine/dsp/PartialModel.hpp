@@ -29,6 +29,8 @@ namespace lunarrig {
 // - A partial then sounds at its frequency times the ratio, its phase running on. What no partial explains (the pick, a
 //   string's noise) moves along with the partial nearest to it, so at a ratio of 1 it all adds up to the input.
 // - After an attack the window only reaches back to it: 12.5, 25, 50, then 100 ms.
+// - The one analysis serves several voices (a Poly Octave's four): each has a ratio of its own, starts and stops when it
+//   likes, and costs only its own sound.
 // - error() is how badly it foretells the newest 2.7 ms, which its window hardly shows it: a new note, a mute or a fast
 //   bend shows there at once.
 class PartialModel {
@@ -45,22 +47,27 @@ public:
     static constexpr double kTopHz = 12000.0;
     static constexpr double kErrorMs = 10.0;     // error() is an average over this
     static constexpr double kReadyMs = 25.0;     // after an attack, before it can be ready
+    static constexpr int kMaxVoices = 4;
 
     PartialModel();
     ~PartialModel();
 
     // Non-RT
-    void prepare(double sampleRate);
+    void prepare(double sampleRate, int voices = 1);
 
     // RT from here on
     void reset();
-    void setRatio(double ratio) { fRatio = ratio; }
+    void setRatio(double ratio, int voice = 0) { fVoices[static_cast<size_t>(voice)].ratio = ratio; }
 
-    // One input sample; returns the shifted sound, latency() samples late. It's only there after align(), from two hops
-    // later on
+    // One input sample; returns the first voice's shifted sound, latency() samples late (out() has every voice's). It's
+    // only there after align(), from two hops later on
     float process(float in)
     {
-        const float out = fOut[static_cast<size_t>(fCount)];
+        for (int v = 0; v < fNumVoices; ++v)
+        {
+            Voice& voice = fVoices[static_cast<size_t>(v)];
+            voice.now = voice.out[static_cast<size_t>(fCount)];
+        }
         // (a bad sample would stay in the window for 100 ms)
         fRing[fWrite] = in > -1e4f && in < 1e4f ? in : 0.0f;
         fWrite = (fWrite + 1) & (fRing.size() - 1);
@@ -69,8 +76,9 @@ public:
         fHopDone = ++fCount == fHop;
         if (fHopDone)
             hop();
-        return out;
+        return fVoices[0].now;
     }
+    float out(int voice) const { return fVoices[static_cast<size_t>(voice)].now; }
 
     // An attack (or a break: a note it didn't see coming) `since` samples ago: what it knows is about the sound before it
     void struck(int since = 0);
@@ -91,15 +99,19 @@ public:
     double error() const { return fErrorDb; }
     bool ready(double errorDb) const { return fSince > fReadyAfter && fHops > 6 && fErrorDb < errorDb; }
 
-    // From the next hop on it sounds, every partial in the phase that a tap reading the input `delay` samples late would
+    // From the next hop on the voice sounds, every partial in the phase that a tap reading the input `delay` samples late would
     // have it in when that hop's middle plays (2 hops from now)
-    void align(double delay)
+    void align(double delay, int voice = 0)
     {
-        fAlign = true;
-        fAlignDelay = delay;
+        Voice& v = fVoices[static_cast<size_t>(voice)];
+        v.align = true;
+        v.alignDelay = delay;
     }
-    bool aligning() const { return fAlign; }
-    void stop() { fSounding = fAlign = false; }
+    void stop(int voice)
+    {
+        Voice& v = fVoices[static_cast<size_t>(voice)];
+        v.sounding = v.align = false;
+    }
 
     int partials() const { return static_cast<int>(fTracks.size()); } // for tests
 
@@ -123,7 +135,7 @@ private:
         std::complex<double> level;     // and phase, at the read point
         std::complex<double> slope;     // of the level, per 1 / fBinStep samples
         double decay = 0.0;             // log of the level's change a sample
-        double turn = 0.0;              // how far it has been turned: radians
+        std::array<double, kMaxVoices> turn {}; // how far each voice has turned it: radians
         int age = 0;                    // hops
         bool gone = false;
 
@@ -135,10 +147,18 @@ private:
         }
     };
 
+    struct Voice {
+        double ratio = 1.0;
+        bool align = false, sounding = false;
+        double alignDelay = 0.0;
+        std::vector<float> out;
+        float now = 0.0f;
+    };
+
     int topBin() const; // partials are looked for under it
     void hop();
     void analyze();
-    void synthesize();
+    void synthesize(int voice);
     void row(double bin);
     void subtract(int bin, std::complex<double> level, std::complex<double> slope);
     void fit(Partial& p);
@@ -151,25 +171,27 @@ private:
         const auto i = static_cast<size_t>(k + kReach);
         return fRestRe[i] * fRestRe[i] + fRestIm[i] * fRestIm[i];
     }
-    // The partials' sum, at `ratio` times their frequencies, over `count` samples from `first` (about the read point)
-    void sound(double ratio, bool turned, int first, int count);
+    // The partials' sum over `count` samples from `first` (about the read point), as a voice has them, or (-1) as they are
+    void sound(int voice, int first, int count);
 
-    double fSampleRate = 48000.0, fRatio = 1.0;
+    double fSampleRate = 48000.0;
+    std::array<Voice, kMaxVoices> fVoices;
+    int fNumVoices = 1;
     std::unique_ptr<audiofft::AudioFFT> fFft;
     int fSize = 8192, fHop = 64, fRead = 192, fOrigin = 256; // the read point: samples from the newest
     double fBinStep = 0.0; // radians a sample a bin
     std::array<Window, kWindows> fWindows;
     const Window* fWindow = nullptr;
     double fSeparation = kSeparation;
-    std::vector<float> fRing, fTime, fRe, fIm, fPower, fRestRe, fRestIm, fShiftRe, fShiftIm, fOut, fFade, fSound, fLanes;
+    std::vector<float> fRing, fTime, fRe, fIm, fPower, fRestRe, fRestIm, fShiftRe, fShiftIm, fFade, fSound, fLanes;
     std::array<float, kRow> fLevelRe {}, fLevelIm {}, fSlopeRe {}, fSlopeIm {};
     std::array<float, kMaxPartials + kLanes> fSpinRe {}, fSpinIm {}, fStepRe {}, fStepIm {};
     std::vector<Partial> fTracks;
     std::vector<int> fOrder;
     size_t fWrite = 0;
     int fCount = 0, fSince = kLongAgo, fHops = 0, fReadyAfter = 1200;
-    bool fHopDone = false, fAlign = false, fSounding = false, fListening = false;
-    double fAlignDelay = 0.0, fError = 0.0, fEnergy = 0.0, fErrorDb = 0.0, fErrorCoeff = 0.1;
+    bool fHopDone = false, fListening = false;
+    double fError = 0.0, fEnergy = 0.0, fErrorDb = 0.0, fErrorCoeff = 0.1;
 };
 
 } // namespace lunarrig
