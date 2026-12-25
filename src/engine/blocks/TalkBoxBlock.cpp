@@ -4,6 +4,7 @@
 #include "engine/blocks/TalkBoxBlock.hpp"
 
 #include "engine/dsp/OnsetDetector.hpp"
+#include "engine/dsp/Oversampler.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -40,7 +41,16 @@ constexpr int kFormants = 5;
 constexpr float kUpper[2] = { 3400.0f, 4450.0f };                              // the fourth and fifth hardly move
 constexpr float kBandwidths[kFormants] = { 75.0f, 95.0f, 140.0f, 220.0f, 300.0f }; // Hz, at Resonance 50 %
 constexpr int kBlock = 16;                                                    // samples between control updates
-constexpr float kMouthLevel = 0.28f;                                           // the voice's level against the guitar's
+constexpr float kAirFrom = 700.0f, kAirTo = 3000.0f;                           // Hz: the lips' 6 dB an octave, between
+constexpr float kAir = kAirTo / kAirFrom - 1.0f;
+constexpr float kMouthLevel = 0.215f;                                          // the voice's level against the guitar's
+
+// tanh, to a ten-thousandth, without its cost: it runs at 4x the sample rate
+float saturate(float x)
+{
+    const float v = std::clamp(x, -4.95f, 4.95f), v2 = v * v;
+    return v * (135135.0f + v2 * (17325.0f + v2 * (378.0f + v2))) / (135135.0f + v2 * (62370.0f + v2 * (3150.0f + 28.0f * v2)));
+}
 
 float lerpLog(float a, float b, float t)
 {
@@ -49,7 +59,8 @@ float lerpLog(float a, float b, float t)
 
 // What a talk box is: the guitar through a small horn driver, turned up until it's gritty and hardly gets any louder; up a tube
 // into the player's mouth; and what the mouth makes of it, into a microphone. A mouth is a tube with resonances one after
-// another (a cascade, so each vowel has its natural balance and loudness, like speech), and the lips close it.
+// another (a cascade, so each vowel has its natural balance and loudness, like speech), and the lips close it. What leaves
+// so small an opening is louder the higher it is, 6 dB an octave: without that, "ee" is a dull "oo".
 class TalkBoxBlock : public Block {
 public:
     TalkBoxBlock()
@@ -70,6 +81,8 @@ public:
         {
             c.tubeLow.set(sampleRate, 160.0, 0.7);
             c.tubeHigh.set(sampleRate, 5200.0, 0.8);
+            c.air.setLowPass(sampleRate, kAirTo);
+            c.driver.prepare();
         }
         reset();
     }
@@ -124,10 +137,11 @@ public:
             {
                 const float x = io[ch][i];
                 Channel& c = fChannels[ch];
-                float y = std::tanh(x / held * push) * even * loud;
+                float y = c.driver.process(x / held * push, saturate) * even * loud;
                 y = c.tubeHigh.process(c.tubeLow.process(y).high).low;
                 for (Svf& formant : c.formants)
                     y = formant.process(y).low;
+                y += c.air.highPass(y) * kAir;
                 y = c.lips.lowPass(y) * fGain;
                 io[ch][i] = (x + (y - x) * mix) * gain;
             }
@@ -147,6 +161,8 @@ public:
             for (Svf& formant : c.formants)
                 formant.reset();
             c.lips.reset();
+            c.air.reset();
+            c.driver.reset();
         }
         fEnvelope.reset();
         fDriver.reset();
@@ -163,7 +179,8 @@ private:
     struct Channel {
         Svf tubeLow, tubeHigh;
         std::array<Svf, kFormants> formants;
-        OnePole lips;
+        OnePole lips, air;
+        Oversampler4x driver;
     };
 
     // Moves the mouth: where along the vowels it's going, and how far the lips are closed

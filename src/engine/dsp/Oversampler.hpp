@@ -150,4 +150,39 @@ private:
     halfband::Chains<kLight> fUp2, fDown2;
 };
 
+// The same at 2x, with the steep stage alone: for gentle nonlinearities in what has few highs left (the wah's)
+class Oversampler2x {
+public:
+    // Non-RT
+    void prepare()
+    {
+        const auto steep = halfband::design<kSteep>(0.05);
+        fUp.setCoefs(steep);
+        fDown.setCoefs(steep);
+        reset();
+    }
+
+    void reset()
+    {
+        fUp.reset();
+        fDown.reset();
+    }
+
+    // RT. `f` maps one sample at the 2x rate.
+    template <typename F>
+    float process(float x, F&& f)
+    {
+        float a = x, b = x;
+        fUp.process(a, b);
+        float q = f(a);
+        float p = f(b);
+        fDown.process(p, q);
+        return 0.5f * (p + q);
+    }
+
+private:
+    static constexpr int kSteep = 8;
+    halfband::Chains<kSteep> fUp, fDown;
+};
+
 } // namespace lunarrig
