@@ -1657,3 +1657,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     so saved values are translated (`kChipChannelsKey`). Section 4.11, "The Chip Synth's new channels".
 104. **The Synth page in two sections**, Synthetic and Sampled, with a divider (owner, 2026-12-25): `BlockDescriptor::sampled`. The
     Arpeggiator and MIDI Out are neither, and are listed as Synthetic; the Bass is both, and is under Sampled. Section 7, "Sections".
+105. **Retune and the Hum Eliminator: one symbol each, on the pedal and in the bottom bar** (owner, 2026-12-25). Retune's pedal had a tuning
+    fork, which is the tuner's icon, and its button steps going down: both are now two arrows, one up and one down (number 19 of twenty shown;
+    "make sure it doesn't look too similar to our tuner icon"). The Hum Eliminator's pedal has its button's wave and dashed inverse, in place of
+    the rings (84). `@art("retune")`, `@art("humeliminator")`, `Icon::Retune`; `apedal-75`'s and `apedal-27`'s images.
