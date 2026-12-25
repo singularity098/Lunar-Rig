@@ -226,11 +226,12 @@ def _(a):   # hiss on one side, silence on the other
     hbar(a, 0, 2.2, 7, .62)
 
 @art("humeliminator")
-def _(a):   # rough with hum outside, still in the middle (owner's pick of twelve, 2026-12-24)
-    for r, k, w, c in ((6.6, .62, .42, S), (5.2, .4, .49, S), (3.85, .18, .56, B), (2.55, 0, .63, B)):
-        a.line(shut(pol(lambda t: r + k * sin(math.radians(t * 18)), 720)), w, c)
-    a.dot(0, 0, 1.05, B)
-
+def _(a):   # the hum and, dashed, its inverse that cancels it: its icon in the bottom bar (owner, 2026-12-25)
+    wave = lambda k, x0=-7.2, x1=7.2, n=360: fn(lambda x: k * 3.6 * sin((x + 7.2) / 14.4 * 3 * pi), x0, x1, n)
+    for i in range(3):   # three dashes in every half wave, evenly along it, clear of the solid one
+        half = LineString(wave(-1, -7.2 + 4.8 * i, -2.4 + 4.8 * i, 120))
+        for t in (.25, .5, .75): m = half.length * t; a.fill(ln([half.interpolate(m + d).coords[0] for d in span(-.6, .6, 9)], .72), S)
+    a.line(wave(1), .85, B)
 
 @art("swell")
 def _(a):   # opening out of nothing
@@ -505,10 +506,9 @@ def _(a):   # two of the same, a hair apart
     for x in span(-6, 6, 9): a.inside(g, ln(turn([(x, -8), (x, 8)], -7), .5), B)
 
 @art("retune")
-def _(a):   # a tuning fork ringing
-    a.line([(-1.7, 6.0), (-1.7, 0)] + arc(0, 0, 1.7, 180, 360, 24) + [(1.7, 6.0)], .85, B); a.line([(0, -1.7), (0, -6.4)], .85, B)
-    for s in (1, -1):
-        for i, r in enumerate((1.8, 3.2, 4.6)): a.line([(s * x, y) for x, y in arc(1.7, 3.8, r, -42, 42, 24)], .5 - i * .06, B if i < 2 else S)
+def _(a):   # higher, lower: its icon in the bottom bar (owner, 2026-12-25, number 19 of twenty; was a tuning fork, the tuner's)
+    for x, k, c in ((-3.2, 1, S), (3.2, -1, B)):
+        a.line([(x, -5.2 * k), (x, 6.4 * k)], .86, c); a.line([(x - 2.5, 3.9 * k), (x, 6.4 * k), (x + 2.5, 3.9 * k)], .86, c)
 
 @art("sustainer")
 def _(a):   # a note that won't end
