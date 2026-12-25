@@ -4,7 +4,9 @@
 #include "engine/blocks/BitcrusherBlock.hpp"
 
 #include "engine/dsp/Biquad.hpp"
+#include "engine/dsp/Oversampler.hpp"
 #include "engine/dsp/Smoother.hpp"
+#include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +14,13 @@
 namespace lunarrig {
 
 namespace {
+
+// How many times the host's rate the steps are drawn at
+constexpr int kOversampling = 4;
+
+// The slowly fading peak the bits are spread over never gets under this (-46 dBFS), so what's left when nobody plays
+// isn't blown up into steps of its own
+constexpr float kQuietest = 0.005f;
 
 class BitcrusherBlock : public Block {
 public:
@@ -21,6 +30,10 @@ public:
     {
         fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
+        for (Oversampler4x& os : fOversampler)
+            os.prepare();
+        // 6 dB in 4 s
+        fPeakRelease = static_cast<float>(std::exp2(-1.0 / (4.0 * sampleRate)));
         updateTone();
         reset();
     }
@@ -52,45 +65,75 @@ public:
             fSnap = false;
             fMix.snap(fMix.target());
         }
-        const double step = std::min(1.0, fRate / fSampleRate);
+        // all the way up, it only takes bits away
+        const double rate = fRate > 47900.0f ? 1.0 : std::min(1.0, fRate / (kOversampling * fSampleRate));
         for (uint32_t i = 0; i < frames; ++i)
         {
-            // sample-and-hold at the reduced rate
-            fHoldPhase += step;
-            const bool take = fHoldPhase >= 1.0;
-            if (take)
-                fHoldPhase -= 1.0;
+            // the bits cover what you play, whatever the input's level: the loudest peaks lately
+            float loudest = std::fabs(io[0][i]);
+            if (numChannels > 1)
+                loudest = std::max(loudest, std::fabs(io[1][i]));
+            fPeak = std::max({ loudest, fPeak * fPeakRelease, kQuietest });
+            const float perVolt = fSteps / fPeak, step = fPeak / fSteps;
+
             const float mix = fMix.next();
+            const double phase = fPhase;
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                const float x = io[ch][i];
-                if (take)
-                    fHeld[ch] = std::round(std::clamp(x, -1.0f, 1.0f) * fSteps) / fSteps;
-                float y = fHeld[ch];
-                if (fToneOn)
-                    y = fToneFilter[ch].process(y);
-                io[ch][i] = x + (y - x) * mix;
+                Crusher& c = fCrusher[ch];
+                fPhase = phase;
+                io[ch][i] = fOversampler[ch].process(io[ch][i], [&](float x) {
+                    // sample and hold at the reduced rate. The samples are taken when they're due, between ours, and
+                    // each step is drawn there too (PolyBLEP): what folds back is the crusher's own aliasing, not the
+                    // host's sample rate on top of it.
+                    float out = c.drawn;
+                    fPhase += rate;
+                    float next = c.held;
+                    if (fPhase >= 1.0)
+                    {
+                        fPhase -= 1.0;
+                        const float ago = static_cast<float>(fPhase / rate); // 0..1 of our samples
+                        const float due = x + (c.last - x) * ago;
+                        const float taken = std::round(due * perVolt) * step;
+                        const float jump = taken - c.held;
+                        c.held = next = taken;
+                        out += 0.5f * jump * ago * ago;
+                        next -= 0.5f * jump * (1.0f - ago) * (1.0f - ago);
+                    }
+                    c.last = x;
+                    c.drawn = next;
+                    const float wet = fToneOn ? fToneFilter[ch].process(out) : out;
+                    return x + (wet - x) * mix;
+                });
             }
         }
     }
 
     void reset() override
     {
-        fHoldPhase = 1.0;
+        fPhase = 1.0;
+        fPeak = kQuietest;
         for (int ch = 0; ch < 2; ++ch)
         {
-            fHeld[ch] = 0.0f;
+            fCrusher[ch] = {};
+            fOversampler[ch].reset();
             fToneFilter[ch].reset();
         }
         fSnap = true;
     }
 
 private:
+    struct Crusher {
+        float held = 0.0f;  // the sample it's holding
+        float drawn = 0.0f; // the last output, a sample late so a step can be drawn round where it falls
+        float last = 0.0f;  // the input before
+    };
+
     void updateTone()
     {
         fToneOn = fTone < 19900.0f;
         for (Biquad& filter : fToneFilter)
-            filter.setLowPass(fSampleRate, std::min<double>(fTone, 0.45 * fSampleRate));
+            filter.setLowPass(kOversampling * fSampleRate, fTone);
     }
 
     double fSampleRate = 48000.0;
@@ -98,8 +141,10 @@ private:
     float fRate = 12000.0f;
     float fTone = 8000.0f;
     bool fToneOn = true;
-    double fHoldPhase = 1.0;
-    float fHeld[2] {};
+    double fPhase = 1.0;
+    float fPeak = kQuietest, fPeakRelease = 1.0f;
+    Crusher fCrusher[2];
+    Oversampler4x fOversampler[2];
     Biquad fToneFilter[2];
     Smoother fMix;
     bool fSnap = true;

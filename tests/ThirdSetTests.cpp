@@ -173,6 +173,40 @@ TEST_CASE("jawari buzzes: harmonics grow with Buzz, and Bloom makes the buzz gro
     // Bloom: more buzz late in the note than early
     CHECK(buzz(60.0f, 0.0f, 1000, 1400) == doctest::Approx(buzz(60.0f, 0.0f, 100, 300)).epsilon(0.1));
     CHECK(buzz(60.0f, 100.0f, 1000, 1400) > 1.3 * buzz(60.0f, 100.0f, 100, 300));
+
+    // folding one side of the wave leaves no DC
+    auto block = make(kJawariBlockDescriptor);
+    auto held = sine(110.0, 0.2f, ms(2000));
+    testing::runBlock(*block, held);
+    double mean = 0.0;
+    for (size_t i = ms(1000); i < ms(2000); ++i)
+        mean += held[0][i] / static_cast<double>(ms(1000));
+    CHECK(std::fabs(mean) < 0.002);
+
+    // with no buzz the highs come through as they are (the oversampler's phase shift used to add some of its own)
+    auto clear = make(kJawariBlockDescriptor);
+    clear->setParam(kJawariParamBuzz, 0.0f);
+    auto high = sine(5400.0, 0.2f, ms(2000));
+    testing::runBlock(*clear, high);
+    CHECK(testing::rms(high[0], ms(1000), ms(2000)) == doctest::Approx(0.2 / std::sqrt(2.0)).epsilon(0.05));
+}
+
+TEST_CASE("jawari's buzz slides down as the note fades, with Bloom")
+{
+    auto ring = [](float bloom, double from, double to) {
+        auto block = make(kJawariBlockDescriptor);
+        block->setParam(kJawariParamBloom, bloom);
+        std::vector<std::vector<float>> x(1, std::vector<float>(ms(1500)));
+        for (size_t i = 0; i < x[0].size(); ++i)
+        {
+            const double t = static_cast<double>(i) / kRate;
+            x[0][i] = static_cast<float>(0.4 * std::exp(-t / 0.4) * std::sin(2.0 * M_PI * 110.0 * t));
+        }
+        testing::runBlock(*block, x);
+        return highShare(x[0], 3000.0, ms(from), ms(to)) / highShare(x[0], 1000.0, ms(from), ms(to));
+    };
+    CHECK(ring(100.0f, 1000, 1400) < 0.8 * ring(100.0f, 50, 250));
+    CHECK(ring(0.0f, 1000, 1400) == doctest::Approx(ring(0.0f, 50, 250)).epsilon(0.1));
 }
 
 TEST_CASE("grain cloud plays on after the input stops, and Pitch shifts the grains")

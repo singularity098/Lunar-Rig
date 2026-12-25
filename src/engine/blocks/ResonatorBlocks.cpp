@@ -271,7 +271,8 @@ public:
             fEnvelope[ch].prepare(sampleRate, 1.0, 150.0);
         }
         fPeakRelease = EnvelopeFollower::coef(sampleRate, 1500.0);
-        updateColor();
+        for (OnePole& filter : fCoupling)
+            filter.setLowPass(sampleRate, 20.0);
         reset();
     }
 
@@ -281,10 +282,7 @@ public:
         {
         case kJawariParamBuzz:  fBuzz = value / 100.0f; break;
         case kJawariParamBloom: fBloom = value / 100.0f; break;
-        case kJawariParamColor:
-            fColor = value;
-            updateColor();
-            break;
+        case kJawariParamColor: fColor = value; break;
         case kJawariParamMix:   fMix.setTarget(value / 100.0f); break;
         case kJawariParamLevel: fLevel.setTarget(dbToGain(value)); break;
         }
@@ -301,6 +299,7 @@ public:
         for (uint32_t i = 0; i < frames; ++i)
         {
             const float mix = fMix.next(), level = fLevel.next();
+            fGlide = (fGlide + 1) % kGlideInterval;
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 const float x = io[ch][i];
@@ -312,12 +311,16 @@ public:
                 // note fades with Bloom
                 const float contact = std::clamp(1.0f - fBuzz * (0.45f + 0.5f * fBloom * faded), 0.08f, 1.0f);
                 const float bridge = std::max(1e-5f, env * contact);
-                const float shaped = fOversampler[ch].process(x, [bridge](float v) {
-                    // past the bridge the string folds back off its curve
-                    return v <= bridge ? v : bridge - 0.7f * (v - bridge);
+                const float folded = fOversampler[ch].process(x, [bridge](float v) {
+                    // past the bridge the string folds back off its curve: this is only what the fold changes (taken
+                    // from x out here instead, the oversampler's own phase shift would count as buzz)
+                    return v <= bridge ? 0.0f : -1.7f * (v - bridge);
                 });
                 // with Bloom the buzz also grows louder as the note fades
-                const float buzz = (shaped - x) * (1.0f + 1.5f * fBloom * faded);
+                const float buzz = fCoupling[ch].highPass(folded * (1.0f + 1.5f * fBloom * faded));
+                // and the pitch it rings at slides down, as the string comes to rest further along the bridge
+                if (fGlide == 0)
+                    tuneResonance(ch, faded);
                 const float wet = x + 1.6f * buzz + 2.5f * fResonance[ch].process(buzz).band;
                 io[ch][i] = (x + (wet - x) * mix) * level;
             }
@@ -331,16 +334,21 @@ public:
             fOversampler[ch].reset();
             fEnvelope[ch].reset();
             fResonance[ch].reset();
+            fCoupling[ch].reset();
             fPeak[ch] = 0.0f;
+            tuneResonance(ch, 0.0f);
         }
         fSnap = true;
     }
 
 private:
-    void updateColor()
+    static constexpr int kGlideInterval = 32;
+
+    // Color is where a note half faded rings; at 100% Bloom it starts most of an octave above and ends as far below
+    void tuneResonance(uint32_t ch, float faded)
     {
-        for (Svf& filter : fResonance)
-            filter.set(fSampleRate, std::min<double>(fColor, 0.45 * fSampleRate), 2.5);
+        const double hz = fColor * std::exp2(fBloom * (0.8 - 1.6 * faded));
+        fResonance[ch].set(fSampleRate, std::min(hz, 0.45 * fSampleRate), 2.5);
     }
 
     double fSampleRate = 48000.0;
@@ -350,6 +358,8 @@ private:
     Oversampler4x fOversampler[2];
     EnvelopeFollower fEnvelope[2];
     Svf fResonance[2];
+    OnePole fCoupling[2]; // folding one side of the wave leaves DC
+    int fGlide = 0;
     float fPeak[2] = { 0.0f, 0.0f };
     bool fSnap = true;
 };

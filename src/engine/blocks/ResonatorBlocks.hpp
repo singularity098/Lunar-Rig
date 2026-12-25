@@ -25,8 +25,8 @@ enum SympatheticParam {
 };
 
 // Jawari: the buzzing bridge of a sitar. The string grazes a curved bridge, folding the top of each swing back (at
-// 4x oversampling); Bloom makes the buzz grow as the note fades, as the contact point moves on a real bridge, and
-// Color sets the resonance the buzz rings through. No config.
+// 4x oversampling); Bloom makes the buzz grow and slide down in pitch as the note fades, as the contact point moves on a
+// real bridge, and Color sets the resonance the buzz rings through (halfway down that slide). No config.
 extern const BlockDescriptor kJawariBlockDescriptor;
 
 enum JawariParam {

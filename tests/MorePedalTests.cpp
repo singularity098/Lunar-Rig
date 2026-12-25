@@ -168,6 +168,38 @@ TEST_CASE("envelope drive gets dirtier as you dig in, and cleaner with a negativ
     }
 }
 
+TEST_CASE("envelope drive: a low note's own wave doesn't wobble the gain")
+{
+    // the same note at the shortest Release and at the longest: a follower that falls between its peaks distorts it
+    auto play = [](float release) {
+        auto block = make(kEnvDriveBlockDescriptor);
+        block->setParam(kEnvDriveParamDrive, 100.0f);
+        block->setParam(kEnvDriveParamRange, 0.0f);
+        block->setParam(kEnvDriveParamRelease, release);
+        auto x = sine(41.2, 0.05f, 48000);
+        testing::runBlock(*block, x);
+        return x[0];
+    };
+    const auto quick = play(20.0f), slow = play(1000.0f);
+    double difference = 0.0;
+    for (size_t i = 24000; i < 48000; ++i)
+        difference += (quick[i] - slow[i]) * (quick[i] - slow[i]);
+    CHECK(std::sqrt(difference / 24000.0) < 1e-3 * testing::rms(slow, 24000, 48000));
+}
+
+TEST_CASE("gated fuzz: turning Drive with nothing playing doesn't thump")
+{
+    auto block = make(kGatedFuzzBlockDescriptor);
+    for (const float drive : { 0.0f, 100.0f, 30.0f, 70.0f })
+    {
+        block->setParam(kGatedFuzzParamDrive, drive);
+        std::vector<std::vector<float>> x(1, std::vector<float>(9600, 0.0f));
+        testing::runBlock(*block, x);
+        for (const float v : x[0])
+            REQUIRE(std::fabs(v) < 0.003f);
+    }
+}
+
 TEST_CASE("gated fuzz: the gate cuts quiet playing, low Stab squeals and dies away")
 {
     {

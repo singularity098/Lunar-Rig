@@ -7,11 +7,10 @@
 
 namespace lunarrig {
 
-// The drive pedals. Each runs its clipping at 4x the sample rate (zero-latency IIR oversampling) to keep aliasing
-// down; filters around it run at the normal rate. No config.
+// The drive pedals. Most run the pedal's circuit, solved sample by sample from its schematic (DriveCircuits.hpp), at 4x
+// the sample rate (zero-latency IIR oversampling) to keep aliasing down. No config.
 
-// Overdrive: Screamer (mid hump, clipping added on top of the clean signal), Blues (flatter, more open) and
-// Transparent (a clean blend that gives way to a mid-boosted drive as Drive goes up).
+// Overdrive: Screamer (Tube Screamer), Blues (Bluesbreaker) and Transparent (Klon).
 extern const BlockDescriptor kOverdriveBlockDescriptor;
 
 enum OverdriveParam {
@@ -25,8 +24,7 @@ enum OverdriveParam {
 
 enum class OverdriveType { Screamer, Blues, Transparent };
 
-// Distortion: RAT (op-amp gain that loses highs as it goes up, hard clipping, a Filter that sweeps down), DS-1
-// (asymmetric clipping, scooped tone) and Metal (two gain stages, tight lows, scooped mids).
+// Distortion: RAT, DS-1 and Metal (after the Metal Zone's plan: a mid hump, two clipping stages, scooped mids).
 extern const BlockDescriptor kDistortionBlockDescriptor;
 
 enum DistortionParam {
@@ -39,8 +37,9 @@ enum DistortionParam {
 
 enum class DistortionType { Rat, Ds1, Metal };
 
-// Fuzz: Face (germanium, asymmetric; Bias below 50% starves it into a gated sputter), Muff (two cascaded
-// clipping stages, scooped tone) and Octave (full-wave rectified: an octave up, like an Octavia).
+// Fuzz: Face (Fuzz Face, germanium; Bias below 50% starves it into a gated sputter), Muff (Big Muff) and Octave (after
+// the Octavia's plan: a fuzz folded in half by two diodes, an octave up). Tone on Face and Octave, which have none, is a
+// low-pass that's open all the way up.
 extern const BlockDescriptor kFuzzBlockDescriptor;
 
 enum FuzzParam {
@@ -48,13 +47,13 @@ enum FuzzParam {
     kFuzzParamTone,  // %
     kFuzzParamLevel, // dB
     kFuzzParamType,  // choice: FuzzType
-    kFuzzParamBias,  // %, 50 is normal
+    kFuzzParamBias,  // %, 50 is normal (the Face only)
     kFuzzParamCount
 };
 
 enum class FuzzType { Face, Muff, Octave };
 
-// Boost: Clean (flat, with a pedal's soft headroom), Treble (a Rangemaster-style treble booster) and Mid.
+// Boost: Clean (flat, with a pedal's soft headroom), Treble (the Rangemaster) and Mid.
 extern const BlockDescriptor kBoostBlockDescriptor;
 
 enum BoostParam {
@@ -67,7 +66,7 @@ enum BoostParam {
 enum class BoostType { Clean, Treble, Mid };
 
 // Envelope Drive: the drive follows your picking. Range sets how much harder playing adds (or, below 0, takes away),
-// so it can be clean when you play softly and dirty when you dig in, or the other way round.
+// so it can be clean when you play softly and dirty when you dig in, or the other way round. Not a real pedal's circuit.
 extern const BlockDescriptor kEnvDriveBlockDescriptor;
 
 enum EnvDriveParam {
@@ -80,7 +79,7 @@ enum EnvDriveParam {
     kEnvDriveParamCount
 };
 
-// Gated Fuzz (Fuzz Factory style): Comp starves the fuzz into a sputter, Gate cuts it off under a level, and Stab
+// Gated Fuzz (after the Fuzz Factory's plan): Comp starves the fuzz into a sputter, Gate cuts it off under a level, Stab
 // below 100% lets it feed back into squeals and oscillation that ride your notes (and die away when you stop).
 extern const BlockDescriptor kGatedFuzzBlockDescriptor;
 
