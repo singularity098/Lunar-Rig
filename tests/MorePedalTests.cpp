@@ -738,7 +738,7 @@ TEST_CASE("sustainer holds a fading note, and blooms into its harmonic")
 
 TEST_CASE("robot filter: Loop 8 repeats every eight steps, Random doesn't")
 {
-    // the level of each 50 ms step of a low-passed sawtooth follows the cutoff
+    // the highs of each 50 ms step of a low-passed sawtooth (its 20th harmonic) follow the cutoff
     auto steps = [](float source) {
         auto block = make(kRobotFilterBlockDescriptor);
         block->setParam(kRobotParamSource, source);
@@ -748,7 +748,7 @@ TEST_CASE("robot filter: Loop 8 repeats every eight steps, Random doesn't")
         testing::runBlock(*block, x);
         std::vector<double> levels;
         for (int s = 1; s <= 32; ++s)
-            levels.push_back(rmsDb(x[0], ms(50.0 * s + 15), ms(50.0 * s + 45)));
+            levels.push_back(20.0 * std::log10(toneAt(x[0], 2200.0, ms(50.0 * s + 13), ms(50.0 * s + 49))));
         return levels;
     };
     const auto loop = steps(1.0f);
@@ -761,8 +761,8 @@ TEST_CASE("robot filter: Loop 8 repeats every eight steps, Random doesn't")
         loopSpread = std::max(loopSpread, std::fabs(loop[s] - loop[0]));
     }
     CHECK(loopDiff < 0.5);
-    CHECK(loopSpread > 3.0); // it does move
-    CHECK(randomDiff > 3.0);
+    CHECK(loopSpread > 12.0); // it does move
+    CHECK(randomDiff > 12.0);
 }
 
 TEST_CASE("robot filter's envelope source opens with louder playing")
@@ -775,6 +775,90 @@ TEST_CASE("robot filter's envelope source opens with louder playing")
         return toneAt(x[0], 2200.0, 24000, 48000) / toneAt(x[0], 110.0, 24000, 48000);
     };
     CHECK(brightness(0.3f) > 3.0 * brightness(0.005f));
+}
+
+TEST_CASE("robot filter's envelope source: a quiet guitar's hard picks reach High too")
+{
+    // hard and soft notes in turn, from a hot pickup and from a quiet one 12 dB under it. A tone at High's frequency
+    // tells how far the filter opens.
+    for (const float hard : { 0.2f, 0.05f })
+    {
+        CAPTURE(hard);
+        auto block = make(kRobotFilterBlockDescriptor);
+        block->setParam(kRobotParamSource, 2.0f);
+        block->setParam(kRobotParamGlide, 0.0f);
+        const size_t note = ms(500);
+        auto x = saw(110.0, 1.0f, 16 * note);
+        for (size_t i = 0; i < x[0].size(); ++i)
+            x[0][i] *= (i / note) % 2 == 0 ? hard : hard * 0.1f;
+        const auto dry = x;
+        testing::runBlock(*block, x);
+        auto openDb = [&](int n) { // the 27th harmonic, 2970 Hz, through the filter
+            const size_t from = n * note + ms(300), to = (n + 1) * note;
+            return 20.0 * std::log10(toneAt(x[0], 2970.0, from, to) / toneAt(dry[0], 2970.0, from, to));
+        };
+        CHECK(openDb(14) > 3.0);   // hard: open to High, its resonance on the harmonic
+        CHECK(openDb(15) < -20.0); // 20 dB softer: nearly shut
+    }
+}
+
+TEST_CASE("robot filter synced: Loop 8 is on the song's step at once, wherever it starts or jumps to")
+{
+    const ParamSpec& rate = kRobotFilterBlockDescriptor.params[kRobotParamRate];
+    const double cycle = rateNoteBeats(rateNoteIndex(rate.toNormalized(4.0f)));
+    constexpr double kBeatsPerBuffer = 128 / kRate * 2.0; // 120 BPM
+    // the level of a 1 kHz tone through the band-pass, a buffer at a time, tells the steps apart
+    auto play = [&](std::vector<double> beats) {
+        auto block = make(kRobotFilterBlockDescriptor);
+        block->setParam(kRobotParamType, 1.0f);
+        block->setParam(kRobotParamSource, 1.0f);
+        block->setParam(kRobotParamRate, 4.0f);
+        block->setParam(kRobotParamSync, 1.0f);
+        block->setParam(kRobotParamGlide, 0.0f);
+        block->setParam(kRobotParamResonance, 1.0f);
+        const auto tone = sine(1000.0, 0.01f, beats.size() * 128);
+        std::vector<double> levels;
+        for (size_t b = 0; b < beats.size(); ++b)
+        {
+            float buffer[128];
+            std::copy_n(tone[0].begin() + static_cast<long>(b * 128), 128, buffer);
+            float* io[1] = { buffer };
+            block->setTempo(120.0);
+            block->setSongPosition(beats[b]);
+            block->process(io, 1, 128);
+            double sum = 0.0;
+            for (const float v : buffer)
+                sum += static_cast<double>(v) * v;
+            levels.push_back(10.0 * std::log10(sum / 128));
+        }
+        return levels;
+    };
+    auto from = [&](double beat, double seconds) {
+        std::vector<double> beats;
+        for (double t = 0.0; t < seconds; t += 128 / kRate)
+            beats.push_back(beat + t * 2.0);
+        return beats;
+    };
+    const auto song = play(from(0.0, 8.0 * cycle)); // sixteen steps
+    for (const double start : { 0.0, 2.1, 5.35 })
+    {
+        CAPTURE(start);
+        const size_t at = static_cast<size_t>(std::lround(start / kBeatsPerBuffer));
+        std::vector<double> looped = from(0.0, 1.27); // plays from the top, then the DAW jumps
+        const size_t jump = looped.size();
+        for (const double beat : from(static_cast<double>(at) * kBeatsPerBuffer, 0.5))
+            looped.push_back(beat);
+        const auto started = play(from(static_cast<double>(at) * kBeatsPerBuffer, 0.5));
+        const auto jumped = play(looped);
+        int startedWrong = 0, jumpedWrong = 0;
+        for (size_t b = 4; b < started.size(); ++b) // the filter settles for 10 ms
+        {
+            startedWrong += std::fabs(started[b] - song[at + b]) > 1.0 ? 1 : 0;
+            jumpedWrong += std::fabs(jumped[jump + b] - song[at + b]) > 1.0 ? 1 : 0;
+        }
+        CHECK(startedWrong <= 4);
+        CHECK(jumpedWrong <= 4);
+    }
 }
 
 TEST_CASE("talk box vowels")

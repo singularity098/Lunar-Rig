@@ -1243,11 +1243,14 @@ constexpr BlockHelp kBlockHelp[] = {
     // Filter
     { "filter", "Type",
       "The kind of filter. Low-pass keeps the lows (a 'wah' sweep), Band-pass keeps a narrow band (vocal), "
-      "High-pass keeps the highs (thin) and Notch removes a narrow band (phaser-like)." },
+      "High-pass keeps the highs (thin) and Notch removes a narrow band (phaser-like; a low Resonance makes it "
+      "wider and easier to hear)." },
     { "filter", "Cutoff",
       "Where the filter sits: the middle of the sweep. Low settings sound dark and muffled, high settings "
       "bright and thin. The LFO moves the filter up and down around this point." },
-    { "filter", "Resonance", "Adds a ringing peak at the cutoff. High values make the sweep more vocal and squelchy." },
+    { "filter", "Resonance",
+      "Adds a ringing peak at the cutoff. High values make the sweep more vocal and squelchy. The loudness stays "
+      "about the same, and hard picks ring a little less than quiet notes, like an analog filter." },
     { "filter", "Shape",
       "How the filter moves: smooth Sine or Triangle waves, ramping Saw Up or Saw Down, jumping Square, or random "
       "Steps for a sample-and-hold sound." },
@@ -1642,8 +1645,8 @@ constexpr BlockHelp kBlockHelp[] = {
     { "robotfilter", "Type",
       "Low-pass keeps the lows and moves the top end; Band-pass keeps only a narrow, vocal-sounding band." },
     { "robotfilter", "Source",
-      "Where each new cutoff comes from: Random, a random pattern that repeats every eight steps (Loop 8), or "
-      "how hard you're playing at each step (Envelope)." },
+      "Where each new cutoff comes from: Random, a set pattern of eight steps that repeats (Loop 8), or how hard "
+      "you're playing at each step (Envelope): your hardest picks reach High, quiet notes stay near Low." },
     { "robotfilter", "Low",
       "The lowest cutoff a step can land on. Together with High it sets the range the filter jumps around in." },
     { "robotfilter", "High",

@@ -7,8 +7,9 @@
 
 namespace lunarrig {
 
-// Filter: a resonant low-pass, band-pass, high-pass or notch, swept by an LFO (sine, triangle, saws, square, or
-// random steps for a sample-and-hold "step filter"). Tempo sync. No config.
+// Filter: a resonant low-pass, band-pass, high-pass or notch (dsp/ResonantFilter.hpp, 12 dB an octave, as an analog
+// state-variable filter pedal's), swept by an LFO (sine, triangle, saws, square, or random steps for a
+// sample-and-hold "step filter"). Tempo sync. No config.
 extern const BlockDescriptor kFilterBlockDescriptor;
 
 enum FilterParam {
@@ -23,9 +24,10 @@ enum FilterParam {
     kFilterParamCount
 };
 
-// Robot filter (sample and hold): a resonant filter that jumps to a new cutoff on every clock tick, between Low and
-// High. The new cutoff is random, from a random pattern that repeats every eight steps, or your playing level at the
-// tick. Glide slides between the steps. Tempo sync locks the steps to the beat. No config.
+// Robot filter (sample and hold): the same filter, jumping to a new cutoff on every clock tick, between Low and High.
+// The new cutoff is random, from a pattern of eight steps, or how hard you're playing at the tick (against your hard
+// picks lately, which reach High). Glide slides between the steps. Tempo sync locks the steps to the beat, and the
+// pattern to the song. No config.
 extern const BlockDescriptor kRobotFilterBlockDescriptor;
 
 enum RobotFilterParam {
