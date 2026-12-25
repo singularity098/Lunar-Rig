@@ -570,10 +570,10 @@ TEST_CASE("the modulation pedals are dry at Mix 0")
         { &kRingModBlockDescriptor, kRingParamMix },          { &kWarbleBlockDescriptor, kWarbleParamMix },
         { &kSwarmBlockDescriptor, kSwarmParamMix },           { &kChaosModBlockDescriptor, kChaosParamMix },
     };
-    for (const auto& [type, mix] : pedals)
+    for (const auto& pedal : pedals)
     {
-        CAPTURE(type->typeId);
-        auto block = make(*type, { { mix, 0.0f } });
+        CAPTURE(pedal.first->typeId);
+        auto block = make(*pedal.first, { { pedal.second, 0.0f } });
         auto x = noise(0.3f, 0.5, 2);
         const auto in = x;
         testing::runBlock(*block, x);
