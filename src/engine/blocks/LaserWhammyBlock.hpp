@@ -11,7 +11,7 @@
 
 namespace lunarrig {
 
-// Laser Whammy (owner, 2026-12-08; after the hybrid ring-mod and pitch-shift "laser" pedals): a whammy that moves by
+// Auto Whammy (the Laser Whammy until 2026-12-25; owner, 2026-12-08; after the hybrid ring-mod and pitch-shift "laser" pedals): a whammy that moves by
 // itself. Each Mode is a pair of settings at heel and toe: a pitch shift (with a second voice a few cents off in some,
 // for a chorused beam), a ring modulator's frequency and how much of it, and whether the dry note stays under it. What
 // moves the pedal between them is the Source:
@@ -65,6 +65,7 @@ enum class LaserMove {
     Dips,   // at the heel, with a short visit to the toe at Rate
     Cycle,  // back and forth at Rate (Shape), coming in over Time
     Wobble, // ... about the middle, where the pitch is the note's
+    Flutter, // once: about the middle too, the bar flicked and left to shake at Rate until it's still (Time)
     Steps,  // somewhere else at each step of Rate
     Hold,   // at the toe
 };

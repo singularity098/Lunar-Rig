@@ -14,7 +14,7 @@ namespace lunarrig {
 // No pitch detection for the shifting, zero reported latency. Their Window controls went (the Pitch Shifter's and the
 // Harmonizer's are kept as retired slots, so the controls after them keep their host parameters). An HQ mode, spectral
 // shifting with 25 to 150 ms of latency, was removed on 2026-12-20: too much latency to play live; a saved "hq" config
-// is ignored. The Capo, a block until 2026-12-20, is the global Retune. The Laser Whammy and the Feedback (once the
+// is ignored. The Capo, a block until 2026-12-20, is the global Retune. The Auto Whammy and the Feedback (once the
 // Sustainer) have files of their own.
 
 // Pitch Shifter / harmonizer: two voices at fixed intervals (whole semitones) plus a shared detune, and the dry

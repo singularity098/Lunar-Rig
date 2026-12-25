@@ -2756,7 +2756,7 @@ private:
                 if (const BlockDescriptor* type = BlockRegistry::builtin().find(fChain.blocks[block].typeId);
                     type && param < type->numParams)
                 {
-                    // a Laser Whammy's: the ones its mode comes with
+                    // an Auto Whammy's: the ones its mode comes with
                     const int slot = fChain.blocks[block].slot;
                     if (type == &kLaserWhammyBlockDescriptor && !hasUserDefault(*type, param)
                         && laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick)
@@ -2869,7 +2869,7 @@ private:
         if (!block || block->typeId != kLaserWhammyBlockDescriptor.typeId
             || (param != kLaserWhammyParamMode && param != kLaserWhammyParamSource) || laserChoice(slot, kLaserWhammyParamSource) != kLaserSourcePick)
             return;
-        // a Laser Whammy's mode comes with the settings it's made for, where your picks play it: with the mode, or with
+        // an Auto Whammy's mode comes with the settings it's made for, where your picks play it: with the mode, or with
         // Source if they've never been set (a block from before them)
         if (param == kLaserWhammyParamSource)
             for (const int p : { kLaserWhammyParamWait, kLaserWhammyParamTime, kLaserWhammyParamDepth, kLaserWhammyParamRandom })
@@ -2880,7 +2880,7 @@ private:
             setNormalized(slotParam(slot, p), kLaserWhammyBlockDescriptor.params[p].toNormalized(value), true);
     }
 
-    // A Laser Whammy's Mode or Source
+    // An Auto Whammy's Mode or Source
     int laserChoice(int slot, int param) const
     {
         return static_cast<int>(kLaserWhammyBlockDescriptor.params[param].toValue(fParams[slotParam(slot, param)]));
@@ -3091,7 +3091,7 @@ private:
                 && laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick
                 && laserMode(laserChoice(slot, kLaserWhammyParamMode)).move == LaserMove::Dips)
             {
-                std::snprintf(buf, sizeof(buf), "every %.1f s", 1.0f / v); // the time between dips says more than Hz
+                std::snprintf(buf, sizeof(buf), v > 2.0f ? "every %.2f s" : "every %.1f s", 1.0f / v); // the time between dips says more than Hz
                 return buf;
             }
             if (spec->scale == ParamScale::Stepped)

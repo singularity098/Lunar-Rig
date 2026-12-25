@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 singularity098
 
-// The Pitch pedals as reworked on 2026-12-25: the Laser Whammy's moves, the Feedback (once the Sustainer), the chord
+// The Pitch pedals as reworked on 2026-12-25: the Auto Whammy's moves, the Feedback (once the Sustainer), the chord
 // shifter's voices, the note starts they go by, and the Strum Machine's strings. (Their older tests are in
 // PedalTests.cpp, MorePedalTests.cpp and ThirdSetTests.cpp.)
 
@@ -89,7 +89,7 @@ int modeIndex(const char* name)
     return 0;
 }
 
-// A Laser Whammy as the UI makes one: the mode picked, with the settings it comes with
+// An Auto Whammy as the UI makes one: the mode picked, with the settings it comes with
 std::unique_ptr<Block> laser(const char* mode)
 {
     auto block = make(kLaserWhammyBlockDescriptor);
@@ -113,7 +113,7 @@ constexpr double kE4 = 329.63;
 
 } // namespace
 
-TEST_CASE("laser whammy: Dive Bomb starts on the note played and dives from there, Liftoff comes up to it")
+TEST_CASE("auto whammy: Dive Bomb starts on the note played and dives from there, Liftoff comes up to it")
 {
     const std::vector<float> x = plucks({ { 0.1, kE4 }, { 3.0, kE4 * 1.5 } }, 4.0);
     auto dive = laser("Dive Bomb");
@@ -136,7 +136,7 @@ TEST_CASE("laser whammy: Dive Bomb starts on the note played and dives from ther
     CHECK(levelAt(turned, kE4, ms(2200), ms(2700)) > 0.7 * levelAt(x, kE4, ms(2200), ms(2700)));
 }
 
-TEST_CASE("laser whammy: Dips waits, then dips below the note at intervals and comes back to it")
+TEST_CASE("auto whammy: Dips waits, then dips below the note at intervals and comes back to it")
 {
     const std::vector<float> x = plucks({ { 0.1, kE4 } }, 5.0);
     auto block = laser("Dips");
@@ -189,10 +189,81 @@ TEST_CASE("laser whammy: Dips waits, then dips below the note at intervals and c
     CHECK(*std::max_element(gaps.begin(), gaps.end()) - *std::min_element(gaps.begin(), gaps.end()) >= 10); // 0.1 s
 }
 
-TEST_CASE("laser whammy: every mode's shot, rise and vibrato end on the note, and Mix 0 is the guitar")
+TEST_CASE("auto whammy: Flutter shakes about the note at Rate, first down, and settles on it")
 {
     const std::vector<float> x = plucks({ { 0.1, kE4 } }, 3.0);
-    for (const char* mode : { "Laser", "Zap", "Scoop", "Vibrato", "Tractor Beam", "Liftoff" })
+    auto block = laser("Flutter");
+    block->setParam(kLaserWhammyParamRandom, 0.0f);
+    std::vector<float> pedal; // every millisecond: 0.5 on the note, 0 and 1 the ends of Depth
+    std::vector<float> y = x;
+    for (size_t t = 0; t + 48 <= y.size(); t += 48)
+    {
+        float* io[1] = { y.data() + t };
+        block->process(io, 1, 48);
+        pedal.push_back(block->meter());
+    }
+    // still until the bar is flicked, 120 ms after the pick
+    for (size_t k = 50; k < 215; ++k)
+        CHECK(std::fabs(pedal[k] - 0.5f) < 0.02f);
+    const auto lowest = std::min_element(pedal.begin(), pedal.end()), highest = std::max_element(pedal.begin(), pedal.end());
+    CHECK(*lowest < 0.1f);
+    CHECK(*highest > 0.85f);
+    CHECK(lowest < highest); // down first
+    // 22 times a second: through the middle, going down, that often in the half second from the flick
+    int turns = 0;
+    for (size_t k = 221; k < 721; ++k)
+        turns += pedal[k - 1] >= 0.5f && pedal[k] < 0.5f;
+    CHECK(turns >= 10);
+    CHECK(turns <= 12);
+    // it dies away, and then the note is as it was
+    CHECK(*std::max_element(pedal.begin() + 620, pedal.begin() + 700) < 0.62f);
+    for (size_t k = 960; k < 1500; ++k)
+        CHECK(std::fabs(pedal[k] - 0.5f) < 0.005f);
+    CHECK(levelAt(y, kE4, ms(1100), ms(1600)) > 0.9 * levelAt(x, kE4, ms(1100), ms(1600)));
+    // Rate is how fast it shakes, whatever Sync says
+    CHECK_FALSE(laserUses(kLaserWhammyParamSync, modeIndex("Flutter"), kLaserSourcePick));
+    CHECK(laserUses(kLaserWhammyParamRate, modeIndex("Flutter"), kLaserSourcePick));
+}
+
+TEST_CASE("auto whammy: a move that comes after a wait bends the ringing note without a splice")
+{
+    // The voice gets on its tap in the pick. Getting there at the first movement was a jump of 1.5 ms in the middle of the
+    // note: half a turn of an E4. Here its phase against the guitar's must never move faster than the bend itself does.
+    const std::vector<float> x = plucks({ { 0.1, kE4 } }, 2.0);
+    for (const char* mode : { "Dips", "Flutter", "Vibrato", "Scream" })
+    {
+        CAPTURE(mode);
+        auto block = laser(mode);
+        const std::vector<float> y = through(*block, x);
+        const size_t window = static_cast<size_t>(4.0 * kRate / kE4), hop = 96;
+        const auto phase = [&](const std::vector<float>& v, size_t from) {
+            double re = 0.0, im = 0.0;
+            for (size_t i = from; i < from + window; ++i)
+            {
+                const double w = 0.5 - 0.5 * std::cos(2.0 * M_PI * static_cast<double>(i - from) / static_cast<double>(window));
+                re += w * v[i] * std::cos(2.0 * M_PI * kE4 * static_cast<double>(i) / kRate);
+                im -= w * v[i] * std::sin(2.0 * M_PI * kE4 * static_cast<double>(i) / kRate);
+            }
+            return std::atan2(im, re) / (2.0 * M_PI);
+        };
+        // from 60 ms into the note until the move has begun
+        const double wait = laserModeSettings(modeIndex(mode))[0].second;
+        double fastest = 0.0, last = phase(y, ms(160)) - phase(x, ms(160));
+        for (size_t from = ms(160) + hop; from < ms(100 + 1000.0 * wait + 40); from += hop)
+        {
+            const double now = phase(y, from) - phase(x, from);
+            fastest = std::max(fastest, std::fabs(now - last - std::round(now - last)));
+            last = now;
+        }
+        // (a semitone is 19 Hz here: 0.04 turns in 2 ms)
+        CHECK(fastest < 0.05);
+    }
+}
+
+TEST_CASE("auto whammy: every mode's shot, rise and vibrato end on the note, and Mix 0 is the guitar")
+{
+    const std::vector<float> x = plucks({ { 0.1, kE4 } }, 3.0);
+    for (const char* mode : { "Laser", "Zap", "Scoop", "Flutter", "Vibrato", "Tractor Beam", "Liftoff" })
     {
         CAPTURE(mode);
         auto block = laser(mode);
@@ -205,7 +276,7 @@ TEST_CASE("laser whammy: every mode's shot, rise and vibrato end on the note, an
     CHECK(through(*off, x) == x);
 }
 
-TEST_CASE("laser whammy: a block saved before the moves keeps its mode and its source")
+TEST_CASE("auto whammy: a block saved before the moves keeps its mode and its source")
 {
     ChainState chain;
     BlockState old;
@@ -231,6 +302,19 @@ TEST_CASE("laser whammy: a block saved before the moves keeps its mode and its s
     CHECK(static_cast<int>(value(now, kLaserWhammyParamSource)) == kLaserSourceEnvelope);
     CHECK(value(now, kLaserWhammyParamDepth) == doctest::Approx(100.0f));
     CHECK(now.params[kLaserWhammyParamMix] == 0.7f);
+    // Rate's range went from 10 to 40 Hz: it keeps its speed, or, synced, its note value (its place among them)
+    for (const bool synced : { false, true })
+    {
+        ChainState one;
+        old.params[kLaserWhammyParamRate] = std::log(4.0f / 0.05f) / std::log(10.0f / 0.05f); // it was 4 Hz
+        old.params[kLaserWhammyParamSync] = synced ? 1.0f : 0.0f;
+        one.blocks.push_back(old);
+        migrateBlocks(one);
+        if (synced)
+            CHECK(one.blocks[0].params[kLaserWhammyParamRate] == old.params[kLaserWhammyParamRate]);
+        else
+            CHECK(value(one.blocks[0], kLaserWhammyParamRate) == doctest::Approx(4.0f).epsilon(0.001));
+    }
     CHECK(now.config.contains(kLaserMovesKey));
     CHECK(chain.blocks[1].params == fresh.params);
     CHECK(migrateBlocks(chain).empty());
@@ -275,7 +359,7 @@ TEST_CASE("laser whammy: a block saved before the moves keeps its mode and its s
     }
 }
 
-TEST_CASE("laser whammy: the controls shown are the ones that do something")
+TEST_CASE("auto whammy: the controls shown are the ones that do something")
 {
     CHECK(kLaserWhammyParamCount <= kParamsPerSlot);
     const int dips = modeIndex("Dips"), hold = modeIndex("Octave Up"), dive = modeIndex("Dive Bomb");
