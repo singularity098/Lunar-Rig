@@ -490,6 +490,23 @@ TEST_CASE("the built-in presets load with their models, and can't be changed")
     CHECK_FALSE(isBuiltinPreset(pathToUtf8(presetsDir() / "Defaults" / "Mine.lunar")));
 }
 
+TEST_CASE("the next and previous preset are the ones beside it in its folder")
+{
+    const std::vector<PresetEntry> mine { { "/p/A.lunar", "", "A" }, { "/p/B.lunar", "", "B" }, { "/p/C.lunar", "", "C" },
+                                          { "/p/Metal/One.lunar", "Metal", "One" } };
+    CHECK(neighbourPreset(mine, "/p/A.lunar", 1) == "/p/B.lunar");
+    CHECK(neighbourPreset(mine, "/p/C.lunar", 1) == "/p/A.lunar"); // round at the ends
+    CHECK(neighbourPreset(mine, "/p/A.lunar", -1) == "/p/C.lunar");
+    CHECK(neighbourPreset(mine, "/p/Metal/One.lunar", 1).empty()); // alone in its folder
+    // the built-in ones: within Synth, never into the amps
+    CHECK(neighbourPreset(mine, "builtin:/Presets/Theremin.lunar", 1) == "builtin:/Presets/Arpeggi-Organ.lunar");
+    CHECK(neighbourPreset(mine, "builtin:/Presets/Arpeggi-Organ.lunar", -1) == "builtin:/Presets/Theremin.lunar");
+    // a preset in no folder
+    CHECK(neighbourPreset(mine, "", 1) == "/p/A.lunar");
+    CHECK(neighbourPreset(mine, "/elsewhere/X.lunar", -1) == "/p/Metal/One.lunar");
+    CHECK(neighbourPreset({}, "", 1) == kFirstPreset);
+}
+
 TEST_CASE("a new instance starts with the user's default preset, else the first built-in one")
 {
     PresetFixture fixture;

@@ -291,6 +291,8 @@ enum class Hit {
     UpdateOpen,     // the update banner: open the release page
     UpdateDismiss,  // the update banner's ×: hide it for this version
     PresetMenu,
+    PresetStep,     // the arrows beside the preset's name: value = -1 (the one before in its folder) or 1 (after)
+    PresetAction,   // the preset menu's row of icons: index = position in kPresetActions
     Undo,
     Redo,
     MenuItem,       // index = position in fMenu
@@ -380,6 +382,22 @@ enum class MenuAction {
 // The block copied with the right-click menu's Copy: its type, settings, values, bypass and image (not its MIDI
 // mappings). Shared by the instances in the host's process, so a block can be pasted into another one.
 std::optional<BlockState> gBlockClipboard;
+
+// The preset menu's row of icons (owner, 2026-12-25), left to right, and their help (shown in touch mode)
+struct PresetActionInfo {
+    MenuAction action;
+    const char* name;
+    const char* help;
+};
+constexpr PresetActionInfo kPresetActions[] = {
+    { MenuAction::PresetNew, "New", "Starts an empty chain." },
+    { MenuAction::PresetSave, "Save", "Saves your changes to this preset. One of the Defaults is saved as a new preset." },
+    { MenuAction::PresetSaveAs, "Save As…", "Saves the sound as a new preset, under a name and in a folder you pick." },
+    { MenuAction::PresetOpen, "Open File…", "Opens a preset file from anywhere on your computer." },
+    { MenuAction::PresetExport, "Export…", "Saves a copy of the preset anywhere on your computer, to share or keep." },
+    { MenuAction::PresetBrowse, "Manage Presets…",
+      "Rename or delete presets, pick the one new instances start with, or give one a footswitch." },
+};
 
 struct MenuEntry {
     std::string label;
@@ -1903,6 +1921,17 @@ protected:
         case Hit::PresetMenu:
             openPresetMenu();
             return true;
+
+        case Hit::PresetStep:
+            stepPreset(static_cast<int>(hit->value));
+            return true;
+
+        case Hit::PresetAction: {
+            const MenuAction action = kPresetActions[hit->index].action;
+            closeDialog();
+            runMenuAction(action, 0);
+            return true;
+        }
 
         case Hit::Undo:
             undo();
@@ -4799,20 +4828,24 @@ private:
         openMenu(button.x, button.y + button.h + 4.0f, std::move(entries), 160.0f);
     }
 
+    // The arrows beside the preset's name (owner, 2026-12-25): the next or previous preset in the same folder
+    void stepPreset(int delta)
+    {
+        const std::string path = neighbourPreset(listPresets(presetsDir()), fChain.preset, delta);
+        if (path.empty())
+            showToast("No other presets in this folder");
+        else
+            openPreset(path, false); // the name beside the arrows says which
+    }
+
+    // The preset menu: its commands are a row of icons at the top (owner, 2026-12-25: kPresetActions, drawPresetActions();
+    // they were seven rows), then the presets
     void openPresetMenu()
     {
         fMenuParam = kNoParam;
-        std::vector<MenuEntry> entries {
-            { "New", MenuAction::PresetNew },
-            { "Save", MenuAction::PresetSave },
-            { "Save As…", MenuAction::PresetSaveAs },
-            { "Manage Presets…", MenuAction::PresetBrowse },
-            { "Files", MenuAction::None },
-            { "Open File…", MenuAction::PresetOpen },
-            { "Export…", MenuAction::PresetExport },
-        };
+        std::vector<MenuEntry> entries;
 
-        // the built-in presets first (owner, 2026-12-25), all in one folder, Defaults, between two lines
+        // the built-in presets first (owner, 2026-12-25), all in one folder, Defaults, with a line under it
         fMenuPresets.clear();
         const std::string startup = startupPreset(fSettings.defaultPreset);
         const auto presetItem = [&](const PresetEntry& preset) {
@@ -4825,7 +4858,6 @@ private:
         // (the submenus' keys are no user folder's)
         MenuEntry defaults { kDefaultsTitle, MenuAction::None };
         defaults.submenu = kBuiltinPresets;
-        defaults.divider = true;
         entries.push_back(std::move(defaults));
         std::set<std::string> shownBuiltinFolders;
         for (const PresetEntry& preset : builtinPresets())
@@ -4847,8 +4879,9 @@ private:
         // the preset folder as it is on disk: top-level presets, then a folder entry per folder that opens a submenu
         // of its presets and subfolders when hovered
         const std::vector<PresetEntry> presets = listPresets(presetsDir());
-        entries.push_back({ presets.empty() ? "Presets (none saved yet)" : "Presets", MenuAction::None });
-        entries.back().divider = true;
+        const size_t firstOwn = entries.size();
+        if (presets.empty())
+            entries.push_back({ "No saved presets yet", MenuAction::None });
         std::set<std::string> shownFolders;
         for (const PresetEntry& preset : presets)
         {
@@ -4877,6 +4910,7 @@ private:
             item.parent = parent;
             entries.push_back(std::move(item));
         }
+        entries[firstOwn].divider = true;
         openMenu(fPresetButtonX, kTopBarHeight - 6.0f, std::move(entries));
         fPresetMenu = true;
     }
@@ -4887,7 +4921,12 @@ private:
             return;
         const MenuEntry entry = fMenu[index];
         closeDialog();
-        switch (entry.action)
+        runMenuAction(entry.action, entry.arg);
+    }
+
+    void runMenuAction(MenuAction action, int arg)
+    {
+        switch (action)
         {
         case MenuAction::None:
             break;
@@ -4971,8 +5010,8 @@ private:
             break;
         }
         case MenuAction::PresetLoad:
-            if (entry.arg < static_cast<int>(fMenuPresets.size()))
-                openPreset(fMenuPresets[entry.arg]);
+            if (arg < static_cast<int>(fMenuPresets.size()))
+                openPreset(fMenuPresets[arg]);
             break;
         case MenuAction::CabImage:
             openImagesDialog(fMenuTile);
@@ -4981,13 +5020,13 @@ private:
             if (fMenuTile >= 0 && fMenuTile < static_cast<int>(fChain.blocks.size()))
             {
                 beginEdit();
-                fChain.blocks[fMenuTile].config["lookahead"] = kLookaheads[entry.arg];
+                fChain.blocks[fMenuTile].config["lookahead"] = kLookaheads[arg];
                 sendChain();
             }
             break;
         case MenuAction::SetChoice:
             if (const ParamSpec* spec = slotSpec(fMenuParam))
-                pickChoice(fMenuParam, *spec, entry.arg);
+                pickChoice(fMenuParam, *spec, arg);
             break;
         }
     }
@@ -7426,7 +7465,8 @@ private:
         fHits.push_back({ r, kind, index });
     }
 
-    enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Rescan, Hum, Retune };
+    enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Rescan, Hum, Retune,
+                      New, Save, SaveAs, Export, List };
 
     // A square button with an icon instead of a label
     void drawIconButton(const Rect& r, Icon icon, bool on, Hit kind, int index)
@@ -7502,6 +7542,22 @@ private:
         stroke();
         lineCap(BUTT);
         lineJoin(MITER);
+    }
+
+    // A line through points around (cx, cy), in the current stroke
+    void drawIconLines(float cx, float cy, std::initializer_list<std::pair<float, float>> points)
+    {
+        beginPath();
+        bool first = true;
+        for (const auto& [px, py] : points)
+        {
+            if (first)
+                moveTo(cx + px, cy + py);
+            else
+                lineTo(cx + px, cy + py);
+            first = false;
+        }
+        stroke();
     }
 
     // An icon about 18 px across, centred on (cx, cy)
@@ -7696,6 +7752,44 @@ private:
         case Icon::Folder:
             // a folder: browse for another library folder
             drawFolderIcon(cx - 10.0f, cy - 9.0f, 20.0f, 18.0f, color);
+            break;
+
+        case Icon::New:
+            // a sheet with a folded corner and a plus
+            drawIconLines(cx, cy, { { -5, -7.5f }, { 2, -7.5f }, { 5.5f, -4 }, { 5.5f, 7.5f }, { -5, 7.5f }, { -5, -7.5f } });
+            drawIconLines(cx, cy, { { 2, -7.5f }, { 2, -4 }, { 5.5f, -4 } });
+            drawIconLines(cx, cy, { { 0.2f, -1 }, { 0.2f, 4 } });
+            drawIconLines(cx, cy, { { -2.3f, 1.5f }, { 2.7f, 1.5f } });
+            break;
+
+        case Icon::Save:
+            // a floppy disk
+            drawIconLines(cx, cy, { { -7, -7 }, { 4.5f, -7 }, { 7, -4.5f }, { 7, 7 }, { -7, 7 }, { -7, -7 } });
+            drawIconLines(cx, cy, { { -4, -7 }, { -4, -2.5f }, { 3, -2.5f }, { 3, -7 } });
+            drawIconLines(cx, cy, { { -4, 7 }, { -4, 1 }, { 4, 1 }, { 4, 7 } });
+            break;
+
+        case Icon::SaveAs:
+            // the disk with a pencil over its corner
+            drawIconLines(cx, cy, { { -1, 7 }, { -7, 7 }, { -7, -7 }, { 4.5f, -7 }, { 7, -4.5f }, { 7, -2 } });
+            drawIconLines(cx, cy, { { -4, -7 }, { -4, -2.5f }, { 3, -2.5f }, { 3, -7 } });
+            drawIconLines(cx, cy, { { 1.4f, 7.5f }, { 2, 4.9f }, { 7, 0 }, { 9, 2 }, { 4, 6.9f }, { 1.4f, 7.5f } });
+            break;
+
+        case Icon::Export:
+            // an arrow up out of a tray
+            drawIconLines(cx, cy, { { 0, 2.5f }, { 0, -7.5f } });
+            drawIconLines(cx, cy, { { -3.5f, -4 }, { 0, -7.5f }, { 3.5f, -4 } });
+            drawIconLines(cx, cy, { { -6.5f, 1 }, { -6.5f, 7 }, { 6.5f, 7 }, { 6.5f, 1 } });
+            break;
+
+        case Icon::List:
+            // three lines with their bullets
+            for (const float row : { -5.0f, 0.0f, 5.0f })
+            {
+                drawIconLines(cx, cy, { { -3, row }, { 7.5f, row } });
+                drawIconLines(cx, cy, { { -7, row }, { -6, row } });
+            }
             break;
         }
         lineCap(BUTT);
@@ -8122,6 +8216,14 @@ private:
             return { "Update Channel",
                      "Release tells you about finished releases. Dev tells you about every new development build, "
                      "which is newer and less tested. It starts as whichever your copy is." };
+        case Hit::PresetStep:
+            return { hit.value > 0.0f ? "Next Preset" : "Previous Preset",
+                     "Opens the next or previous preset in the same folder, going round at the end. Changes you haven't "
+                     "saved are replaced; Undo brings them back." };
+        case Hit::PresetAction: // with a mouse, the name alone shows at once (drawPresetActions())
+            if (fSettings.touchMode)
+                return { kPresetActions[hit.index].name, kPresetActions[hit.index].help };
+            return {};
         case Hit::LibraryUp:
             return { "Up", "Goes up one folder in your library." };
         case Hit::LibraryHome:
@@ -9032,6 +9134,46 @@ private:
     // ---------------------------------------------------------------------------------------------------------------
     // Sections
 
+    // The preset's name, which opens the preset menu, between arrows to the previous and next preset (owner, 2026-12-25)
+    void drawPresetButton(const Rect& r, const std::string& name, bool open)
+    {
+        const float endW = r.w < 240.0f ? 25.0f : 32.0f;
+        const Rect middle { r.x + endW, r.y, r.w - 2 * endW, r.h };
+        if (open)
+            onSurface(r, theme::accent, 6.0f);
+        else
+            surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Button, middle.contains(fMouseX, fMouseY));
+        for (const float side : { -1.0f, 1.0f })
+        {
+            const Rect end { side < 0.0f ? r.x : r.x + r.w - endW, r.y, endW, r.h };
+            if (!open && end.contains(fMouseX, fMouseY))
+                fillRect(end.x + 1.0f, end.y + 1.0f, end.w - 2.0f, end.h - 2.0f, theme::tileHover, 5.0f);
+            const float dx = std::round(side < 0.0f ? end.x + end.w : end.x) + 0.5f;
+            beginPath();
+            moveTo(dx, r.y + 5.0f);
+            lineTo(dx, r.y + r.h - 5.0f);
+            strokeColor(open ? theme::accent.withAlpha(0.5f) : Color(1.0f, 1.0f, 1.0f, 0.16f));
+            strokeWidth(1.0f);
+            stroke();
+            lineCap(ROUND);
+            lineJoin(ROUND);
+            strokeColor(open ? theme::accent : theme::text);
+            strokeWidth(1.2f);
+            drawIconLines(end.x + end.w / 2, end.y + end.h / 2,
+                          { { -2.2f * side, -4.5f }, { 2.2f * side, 0.0f }, { -2.2f * side, 4.5f } });
+            lineCap(BUTT);
+            lineJoin(MITER);
+            fHits.push_back({ end, Hit::PresetStep, 0, side });
+        }
+        constexpr float chevronW = 24.0f;
+        fontSize(13.0f);
+        label(middle.x + (middle.w - chevronW) / 2 + 4.0f, r.y + r.h / 2,
+              fitText(name, middle.w - chevronW - 8.0f).c_str(), open ? theme::accent : theme::text, 13.0f,
+              ALIGN_CENTER | ALIGN_MIDDLE);
+        drawChevron(middle.x + middle.w - 15.0f, r.y + r.h / 2, open ? theme::accent : theme::textDim);
+        fHits.push_back({ middle, Hit::PresetMenu, 0 });
+    }
+
     void drawTopBar()
     {
         surface(0, 0, fWidth, kTopBarHeight, 0.0f, Surface::Bar);
@@ -9042,16 +9184,16 @@ private:
         constexpr float bh = 36.0f, by = (kTopBarHeight - bh) / 2;
         const std::string preset = presetName() + (presetModified() ? " •" : "");
         // narrower on a small window, so the icon buttons on the right (224 px) still fit
-        const float presetWidth = std::clamp(fWidth - 224.0f - 12.0f - (logoRight + 28.0f) - 8.0f - 158.0f, 160.0f,
-                                             280.0f);
+        // (Undo and Redo give the preset's name some of their room there)
+        const float room = fWidth - 224.0f - 12.0f - (logoRight + 28.0f) - 8.0f;
+        const float undoW = std::clamp((room - 6.0f - 230.0f) / 2, 58.0f, 76.0f);
+        const float presetWidth = std::clamp(room - 6.0f - 2 * undoW, 160.0f, 280.0f);
         const Rect presetButton { logoRight + 28.0f, by, presetWidth, bh };
         fPresetButtonX = presetButton.x;
         const bool presetMenuOpen = fDialog == Dialog::Menu && fPresetMenu;
-        drawButton(presetButton, preset.c_str(), presetMenuOpen, theme::accent, Hit::PresetMenu, 0);
-        drawChevron(presetButton.x + presetButton.w - 20.0f, presetButton.y + presetButton.h / 2,
-                    presetMenuOpen ? theme::accent : theme::textDim);
-        const Rect undo { presetButton.x + presetButton.w + 8.0f, by, 76.0f, bh };
-        const Rect redo { undo.x + undo.w + 6.0f, by, 76.0f, bh };
+        drawPresetButton(presetButton, preset, presetMenuOpen);
+        const Rect undo { presetButton.x + presetButton.w + 8.0f, by, undoW, bh };
+        const Rect redo { undo.x + undo.w + 6.0f, by, undoW, bh };
         drawButton(undo, "Undo", false, theme::accent, Hit::Undo, 0);
         drawButton(redo, "Redo", false, theme::accent, Hit::Redo, 0);
         if (!fUndo.canUndo())
@@ -11974,6 +12116,7 @@ private:
     {
         fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
         fMenuPanels.clear();
+        fMenuTip = -1;
         Rect panel = drawMenuPanel(0, std::string(), fMenuX, fMenuY, -1.0f);
         // the open submenus, each beside the row of the folder that opened it (fMenuOpen can grow while drawing:
         // hovering a folder opens its submenu)
@@ -11981,6 +12124,38 @@ private:
         {
             const auto [path, rowY] = fMenuOpen[level];
             panel = drawMenuPanel(static_cast<int>(level) + 1, path, panel.x + panel.w - 4.0f, rowY - 4.0f, panel.x);
+        }
+        // the name of the icon under the mouse, over everything
+        if (fMenuTip >= 0)
+        {
+            const char* name = kPresetActions[fMenuTip].name;
+            fontSize(13.0f);
+            Rectangle<float> bounds;
+            const float w = textBounds(0, 0, name, nullptr, bounds) + 20.0f;
+            const Rect r { std::clamp(fMenuTipX - w / 2, 8.0f, fWidth - w - 8.0f), fMenuTipY, w, 28.0f };
+            surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Popup);
+            label(r.x + w / 2, r.y + r.h / 2, name, theme::text, 13.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        }
+    }
+
+    // The preset menu's commands, a row of icons across `r`
+    void drawPresetActions(const Rect& r)
+    {
+        constexpr int n = static_cast<int>(std::size(kPresetActions));
+        static constexpr Icon icons[n] = { Icon::New, Icon::Save, Icon::SaveAs, Icon::Folder, Icon::Export, Icon::List };
+        constexpr float gap = 6.0f;
+        const float w = (r.w - gap * (n - 1)) / n;
+        for (int i = 0; i < n; ++i)
+        {
+            const Rect button { r.x + i * (w + gap), r.y, w, r.h };
+            drawIconButton(button, icons[i], false, Hit::PresetAction, i);
+            if (button.contains(fMouseX, fMouseY))
+            {
+                fMenuTip = i;
+                fMenuTipX = button.x + button.w / 2;
+                fMenuTipY = button.y + button.h + 5.0f;
+                fMenuOpen.clear(); // the mouse has left the folder that was open
+            }
         }
     }
 
@@ -11994,7 +12169,9 @@ private:
             if (fMenu[i].parent == parent)
                 items.push_back(i);
         const float menuW = level == 0 ? fMenuW : std::min(fMenuW, 240.0f); // submenus narrower, so a few fit side by side
-        const float contentH = items.size() * itemH + 8.0f;
+        // the preset menu's icons stay at the top while the list under them scrolls
+        const float barH = level == 0 && fPresetMenu ? 49.0f : 0.0f;
+        const float contentH = items.size() * itemH + 8.0f + barH;
         const float h = std::min(contentH, fHeight - 16.0f); // a long list scrolls
         if (leftOf >= 0.0f && x + menuW > fWidth - 8.0f)
             x = leftOf - menuW + 4.0f;
@@ -12013,18 +12190,25 @@ private:
         {
             // the list scroll bar drives fListScroll: the menu itself's
             if (level == 0)
-                drawListScrollBar(x + itemsW - 2.0f, y + 6.0f, h - 12.0f, contentH - 12.0f);
+                drawListScrollBar(x + itemsW - 2.0f, y + barH + 6.0f, h - barH - 12.0f, contentH - barH - 12.0f);
         }
 
-        const bool inside = bounds.contains(fMouseX, fMouseY);
+        if (barH > 0.0f)
+        {
+            drawPresetActions({ x + 8.0f, y + 8.0f, menuW - 16.0f, 34.0f });
+            drawDivider(x + 10.0f, y + barH, menuW - 20.0f);
+        }
+
+        const float listTop = y + barH;
+        const bool inside = bounds.contains(fMouseX, fMouseY) && fMouseY >= listTop;
         save();
-        scissor(x, y + 2.0f, menuW, h - 4.0f);
+        scissor(x, listTop + 2.0f, menuW, h - barH - 4.0f);
         for (size_t k = 0; k < items.size(); ++k)
         {
             const size_t i = items[k];
             const MenuEntry& entry = fMenu[i];
-            const Rect r { x + 4.0f, y + 4.0f + k * itemH - scroll, itemsW - 8.0f, itemH };
-            if (r.y + r.h < y || r.y > y + h)
+            const Rect r { x + 4.0f, listTop + 4.0f + k * itemH - scroll, itemsW - 8.0f, itemH };
+            if (r.y + r.h < listTop || r.y > y + h)
                 continue;
             if (entry.divider)
                 drawDivider(r.x + 6.0f, r.y, r.w - 12.0f);
@@ -12072,7 +12256,7 @@ private:
             }
             if (!heading)
             {
-                const float top = std::max(r.y, y), bottom = std::min(r.y + r.h, y + h);
+                const float top = std::max(r.y, listTop), bottom = std::min(r.y + r.h, y + h);
                 if (bottom > top)
                     fHits.push_back({ { r.x, top, r.w, bottom - top }, folder ? Hit::MenuFolder : Hit::MenuItem,
                                       static_cast<int>(i) });
@@ -14637,6 +14821,8 @@ private:
     std::vector<float> fMenuScrolls;                      // each submenu's scroll (the menu itself uses fListScroll)
     std::vector<Rect> fMenuPanels;                        // the menu's panels, as last drawn
     bool fPresetMenu = false; // the open menu is the preset menu
+    int fMenuTip = -1;        // the icon under the mouse in it (kPresetActions), or -1, and where its name goes
+    float fMenuTipX = 0.0f, fMenuTipY = 0.0f;
     uint32_t fMenuParam = kNoParam; // the parameter a context menu is for
     int fMenuTile = -1;
 

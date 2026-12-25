@@ -87,6 +87,11 @@ struct PresetEntry {
 // The built-in presets, folder by folder: their amp's name (kBuiltinPresetAmps), then kBuiltinSynthFolder
 const std::vector<PresetEntry>& builtinPresets();
 
+// The preset after (delta > 0) or before `current` in its own folder, going round at the ends, in the order the preset
+// menu lists them (`mine` is listPresets()'). From a preset that's in no folder (none, or a file opened from elsewhere):
+// the user's first or last one, or a built-in one if they have none. "" when there's no other in the folder.
+std::string neighbourPreset(const std::vector<PresetEntry>& mine, const std::string& current, int delta);
+
 // Every preset under `dir`, sorted by folder and then name (ignoring case)
 std::vector<PresetEntry> listPresets(const std::filesystem::path& dir);
 
