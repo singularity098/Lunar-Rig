@@ -607,9 +607,10 @@ TEST_CASE("flanger without sweep is a comb filter at the Manual delay")
     block->setParam(kFlangerParamManual, 1.0f);
     block->setParam(kFlangerParamFeedback, 0.0f);
     block->setParam(kFlangerParamMix, 50.0f);
-    // 1 ms: notches at 500 Hz, 1500 Hz...; peaks at 1 kHz, 2 kHz... (3 dB up: the 50% mix's makeup gain)
+    // 1 ms: notches at 500 Hz, 1500 Hz...; peaks at 1 kHz, 2 kHz... (3 dB up, what the notches take, and 0.7 more for a
+    // guitar)
     CHECK(sineGainDb(*block, 500.0) < -30.0);
-    CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(3.0).epsilon(0.02));
+    CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(3.7).epsilon(0.02));
 }
 
 TEST_CASE("phaser without sweep notches where its stages reach 180 degrees")
@@ -622,7 +623,7 @@ TEST_CASE("phaser without sweep notches where its stages reach 180 degrees")
     // four first-order allpasses at 1 kHz: -180 degrees total at 1000 * tan(22.5 deg) and 1000 * tan(67.5 deg)
     CHECK(sineGainDb(*block, 1000.0 * std::tan(M_PI / 8.0)) < -30.0);
     CHECK(sineGainDb(*block, 1000.0 * std::tan(3.0 * M_PI / 8.0)) < -30.0);
-    CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(3.0).epsilon(0.02)); // with the 50% mix's makeup
+    CHECK(sineGainDb(*block, 1000.0) == doctest::Approx(3.7).epsilon(0.02)); // as the flanger's peaks
 }
 
 TEST_CASE("doubler pans a delayed take out to one side")
@@ -1096,8 +1097,9 @@ TEST_CASE("ring mod makes sum and difference tones")
     block->setParam(kRingParamFrequency, 300.0f);
     auto x = sine(1000.0, 0.5f, 48000);
     testing::runBlock(*block, x);
-    CHECK(toneAt(x[0], 700.0, 24000, 48000) == doctest::Approx(0.25).epsilon(0.02));
-    CHECK(toneAt(x[0], 1300.0, 24000, 48000) == doctest::Approx(0.25).epsilon(0.02));
+    // 3 dB under the input each, so together as loud as it
+    CHECK(toneAt(x[0], 700.0, 24000, 48000) == doctest::Approx(0.5 * std::sqrt(0.5)).epsilon(0.02));
+    CHECK(toneAt(x[0], 1300.0, 24000, 48000) == doctest::Approx(0.5 * std::sqrt(0.5)).epsilon(0.02));
     CHECK(toneAt(x[0], 1000.0, 24000, 48000) < 0.005);
 }
 
@@ -1168,15 +1170,22 @@ TEST_CASE("rotary speeds up gradually and its mix at zero is dry")
     // count the horn's level swings per second, early and late
     auto swings = [&](size_t from) {
         const auto env = envelope(std::vector<float>(x[0].begin() + from, x[0].begin() + from + 48000), 240);
-        double mean = 0.0;
+        const double low = *std::min_element(env.begin(), env.end());
+        const double range = *std::max_element(env.begin(), env.end()) - low;
+        // (from under a third of its range to over two thirds: what the walls send back ripples it in between)
+        int count = 0;
+        bool quiet = false;
         for (double e : env)
-            mean += e;
-        mean /= static_cast<double>(env.size());
-        int crossings = 0;
-        for (size_t w = 1; w < env.size(); ++w)
-            if (env[w - 1] < mean && env[w] >= mean)
-                ++crossings;
-        return crossings;
+        {
+            if (e < low + range / 3.0)
+                quiet = true;
+            else if (quiet && e > low + range * 2.0 / 3.0)
+            {
+                quiet = false;
+                ++count;
+            }
+        }
+        return count;
     };
     const int early = swings(0);
     const int late = swings(48000 * 5);

@@ -10,8 +10,8 @@ namespace lunarrig {
 // Tape Stop: hold Stop and the sound slows to a halt like a turntable losing power (pitch and speed dropping
 // together over Stop Time); let go and it spins back up over Start Time and lands back in time with your playing.
 // The playback reads a buffer at the falling speed; for the spin-up it jumps back by exactly the distance the
-// rising speed will make up, so it arrives at the live signal as it reaches full speed. Latch makes Stop switch on
-// and off with each press. No config.
+// rising speed will make up (quick at first, then settling), so it arrives at the live signal as it reaches full
+// speed. Latch makes Stop switch on and off with each press. No config.
 extern const BlockDescriptor kTapeStopBlockDescriptor;
 
 enum TapeStopParam {
@@ -25,7 +25,8 @@ enum TapeStopParam {
 
 // Bouncing Ball Delay: echoes that speed up (Fall) or slow down (Rise) like a ball bouncing to rest: each gap is
 // Gravity shorter than the last, each bounce Bounce times as loud and a little darker (Tone), alternating across the
-// stereo field (Spread). Time is the first (Fall) or last (Rise) gap. No config.
+// stereo field (Spread). Time is the first (Fall) or last (Rise) gap. They all come within 10 s: bounces that don't fit
+// are left off at the quiet end. No config.
 extern const BlockDescriptor kBounceDelayBlockDescriptor;
 
 enum BounceDelayParam {
@@ -42,8 +43,8 @@ enum BounceDelayParam {
 };
 
 // Pattern Delay: eight echoes on a grid of Time (a 16th note at 120 BPM by default), each at its own level, so the
-// echoes play a rhythm; Feedback repeats the whole pattern. Pitch sends every other echo through a pitch shifter,
-// Spread alternates them left and right, Tone darkens them. No config.
+// echoes play a rhythm; Feedback repeats the whole pattern. Pitch plays every other echo from a recording shifted on
+// its way in (a CapoShifter per interval), Spread alternates them left and right, Tone darkens them. No config.
 extern const BlockDescriptor kPatternDelayBlockDescriptor;
 
 enum PatternDelayParam {
