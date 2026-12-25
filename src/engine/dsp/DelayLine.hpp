@@ -36,10 +36,11 @@ public:
     float read(size_t delay) const { return fBuffer[(fWrite - delay) & fMask]; }
 
     // Cubic (Hermite) interpolated read, for modulated and smoothly changing delays; delay >= 1
-    float readFractional(float delay) const
+    // (a double: seconds back, a float has steps of a sixty-fourth of a sample, heard as noise while the delay moves)
+    float readFractional(double delay) const
     {
-        const float whole = std::floor(delay);
-        const float t = delay - whole;
+        const double whole = std::floor(delay);
+        const float t = static_cast<float>(delay - whole);
         const size_t i = static_cast<size_t>(whole);
         const float y0 = i > 1 ? read(i - 1) : read(i);
         const float y1 = read(i);
@@ -49,6 +50,18 @@ public:
         const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
         const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
         return ((c3 * t + c2) * t + c1) * t + y1;
+    }
+
+    // The same through a windowed sinc (dsp/SincReader.hpp), for sound played slower than it was recorded; delay >= 16
+    template <typename Reader>
+    float readWith(const Reader& reader, double delay) const
+    {
+        const double whole = std::ceil(delay);
+        float around[Reader::kTaps];
+        size_t at = fWrite - static_cast<size_t>(whole) - (Reader::kHalf - 1);
+        for (float& x : around)
+            x = fBuffer[at++ & fMask];
+        return reader.read(around, static_cast<float>(whole - delay));
     }
 
     size_t capacity() const { return fBuffer.size() - 4; }

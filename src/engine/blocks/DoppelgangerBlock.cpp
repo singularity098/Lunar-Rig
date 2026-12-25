@@ -4,8 +4,8 @@
 #include "engine/blocks/DoppelgangerBlock.hpp"
 
 #include "engine/blocks/DelayBlock.hpp"
-#include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/EchoParts.hpp"
 #include "engine/dsp/Smoother.hpp"
 
 #include <algorithm>
@@ -20,7 +20,7 @@ constexpr const char* kVoiceNames[] = { "1 Voice", "2 Voices", "3 Voices" };
 
 constexpr float kMinTimeMs = 1.0f;
 constexpr float kMaxTimeMs = 2000.0f;
-constexpr double kTimeSmoothingSeconds = 0.12;
+constexpr double kLowCutHz = 20.0;
 
 constexpr double kFlangeMinMs = 0.25;   // the closest the flanger gets
 constexpr double kFlangeSweepMs = 5.0;  // sweep at 100% depth
@@ -28,29 +28,21 @@ constexpr double kChorusBaseMs = 10.0;
 constexpr double kChorusSweepMs = 8.0;
 constexpr int kMaxVoices = 3;
 
-// Keeps runaway feedback bounded (below 1.0): linear up to 0.5, then a smooth tanh knee
-float saturate(float x)
-{
-    const float a = std::fabs(x);
-    if (a <= 0.5f)
-        return x;
-    return std::copysign(0.5f + 0.5f * std::tanh(2.0f * (a - 0.5f)), x);
-}
-
 // How the echoes are made, for feedback g and delay T:
 //
-//   s(t) = x(t) + g² F² s(t - 2T)        one clean line repeating at 2T
-//   A(t) = g F s(t - T)                  = g F x(t-T) + g³ F³ x(t-3T) + ...   (odd echoes)
-//   B(t) = g² F² s(t - 2T)               = g² F² x(t-2T) + g⁴ F⁴ x(t-4T) + ... (even echoes)
+//   s(t) = x(t) + g F B(t)               one clean line repeating at 2T
+//   A(t) = s(t - T)                      = x(t-T) + g² F² x(t-3T) + ...        (odd echoes)
+//   B(t) = g F s(t - 2T)                 = g F x(t-2T) + g³ F³ x(t-4T) + ...   (even echoes)
 //
-// F is the tone filter, once per repeat. The two streams are the echoes of an ordinary delay with feedback g,
-// split by parity, so each stream goes through its own effect outside the loop: every echo gets exactly one.
+// F is the tone filter, once per repeat. The two streams are the Delay block's echoes (the first at full level, each
+// one after it g times the last), split by parity, so each stream goes through its own effect outside the loop: every
+// echo gets exactly one. (Until 2026-12-25 the first came out at g already: 7 dB down at the default Feedback.)
 class DoppelgangerBlock : public Block {
 public:
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        const size_t maxDelay = static_cast<size_t>(std::ceil((2.0 * kDelayMaxSeconds + 0.06) * sampleRate));
+        const size_t maxDelay = static_cast<size_t>(std::ceil((2.0 * kDelayMaxSeconds * 1.002 + 0.06) * sampleRate));
         const size_t flangeMax =
             static_cast<size_t>(std::ceil((kFlangeMinMs + kFlangeSweepMs + 2.0) / 1000.0 * sampleRate));
         const size_t chorusMax =
@@ -60,15 +52,19 @@ public:
             c.line.prepare(maxDelay);
             c.flanger.prepare(flangeMax);
             c.chorus.prepare(chorusMax);
+            for (RepeatTone& tone : c.tone)
+                tone.prepare(sampleRate, kLowCutHz);
         }
-        fTime.prepare(sampleRate, kTimeSmoothingSeconds);
+        fTime.prepare(sampleRate, 2.0);
+        fOrder.prepare(sampleRate);
+        fVoices.prepare(sampleRate);
+        fWidth.prepare(sampleRate, 0.05);
         for (Smoother* s : { &fMix, &fFeedback, &fFlangeDepth, &fFlangeRegen, &fFlangeMix, &fChorusDepth, &fChorusMix,
                              &fBounce })
             s->prepare(sampleRate);
         fFlangeLfo.prepare(sampleRate, fFlangeRate);
         fChorusLfo.prepare(sampleRate, fChorusRate);
         updateOffsets();
-        updateFilters();
         updateTargets();
         fSnap = true;
     }
@@ -90,11 +86,12 @@ public:
             fMixValue = value / 100.0f;
             break;
         case kDoppelParamTone:
-            fTone = value;
-            updateFilters();
+            for (Channel& c : fChannels)
+                for (RepeatTone& tone : c.tone)
+                    tone.setTone(value);
             break;
         case kDoppelParamOrder:
-            fChorusFirst = static_cast<int>(value) == static_cast<int>(DoppelgangerOrder::ChorusFirst);
+            fOrder.setTarget(static_cast<int>(value) == static_cast<int>(DoppelgangerOrder::ChorusFirst) ? 1.0f : 0.0f);
             break;
         case kDoppelParamFlangeRate:
             fFlangeRate = value;
@@ -117,15 +114,13 @@ public:
             fChorusDepthValue = value / 100.0f;
             break;
         case kDoppelParamChorusVoices:
-            fVoices = std::clamp(static_cast<int>(value), 1, kMaxVoices);
-            updateOffsets();
+            fVoices.want(std::clamp(static_cast<int>(value), 1, kMaxVoices));
             break;
         case kDoppelParamChorusMix:
             fChorusMixValue = value / 100.0f;
             break;
         case kDoppelParamWidth:
-            fWidth = value / 100.0f;
-            updateOffsets();
+            fWidth.setTarget(value / 100.0f);
             break;
         case kDoppelParamBounce:
             fBounceValue = value / 100.0f;
@@ -149,17 +144,23 @@ public:
         {
             // first buffer after prepare()/reset(): start at the parameter values instead of gliding to them
             fSnap = false;
-            for (Smoother* s : { &fTime, &fMix, &fFeedback, &fFlangeDepth, &fFlangeRegen, &fFlangeMix, &fChorusDepth,
+            fTime.snap();
+            fVoices.snap();
+            fWidth.snap(fWidth.target());
+            updateOffsets();
+            for (Channel& c : fChannels)
+                for (RepeatTone& tone : c.tone)
+                    tone.snap();
+            for (Smoother* s : { &fOrder, &fMix, &fFeedback, &fFlangeDepth, &fFlangeRegen, &fFlangeMix, &fChorusDepth,
                                  &fChorusMix, &fBounce })
                 s->snap(s->target());
         }
 
-        const float maxDelay = static_cast<float>(fChannels[0].line.capacity() - 4);
+        const double maxDelay = static_cast<double>(fChannels[0].line.capacity() - 4);
         const float flangeMin = static_cast<float>(kFlangeMinMs / 1000.0 * fSampleRate);
         const float flangeSweep = static_cast<float>(kFlangeSweepMs / 1000.0 * fSampleRate);
         const float chorusBase = static_cast<float>(kChorusBaseMs / 1000.0 * fSampleRate);
         const float chorusSweep = static_cast<float>(kChorusSweepMs / 1000.0 * fSampleRate);
-        const float voiceGain = 1.0f / static_cast<float>(fVoices);
         const uint32_t channels = std::min<uint32_t>(numChannels, 2);
 
         for (uint32_t i = 0; i < frames; ++i)
@@ -168,7 +169,7 @@ public:
             const float g = fFeedback.next();
             const float dryGain = dryGainForMix(mix);
             const float wetGain = wetGainForMix(mix);
-            const float time = std::clamp(fTime.next(), 1.0f, maxDelay * 0.5f);
+            fTime.advance();
             const float flangeDepth = fFlangeDepth.next();
             const float regen = fFlangeRegen.next();
             const float flangeMix = fFlangeMix.next();
@@ -177,6 +178,17 @@ public:
             const float bounce = channels == 2 ? fBounce.next() : 0.0f;
             fFlangeLfo.next();
             fChorusLfo.next();
+            const float chorusFirst = fOrder.next();
+            const int before = fVoices.value();
+            const float voicesUp = fVoices.next();
+            const int voiceCount = fVoices.value();
+            if (fWidth.advance() || voiceCount != before)
+                updateOffsets();
+            // what brings each effect's sound back to the level of a plain echo: a comb with regeneration r adds up to
+            // (2 - r^2) / (1 - r^2) of the power that goes in, N voices and the echo itself to 1 + 1/N
+            const float flangeLevel = std::sqrt((1.0f - regen * regen) / (2.0f - regen * regen));
+            const float voiceGain = 1.0f / static_cast<float>(voiceCount);
+            const float chorusLevel = std::sqrt(1.0f / (1.0f + voiceGain));
 
             for (uint32_t ch = 0; ch < channels; ++ch)
             {
@@ -184,30 +196,30 @@ public:
                 const float x = io[ch][i];
 
                 // the two echo streams
-                const float odd = g * filter(c, 0, c.line.readFractional(time));
-                const float even = saturate(g * g * filter(c, 2, filter(c, 1, c.line.readFractional(2.0f * time))));
-                c.line.write(x + even);
+                const float odd = fTime.read([&](double at) { return c.line.readFractional(std::min(at, maxDelay)); });
+                const float second = fTime.read([&](double at) { return c.line.readFractional(std::min(2.0 * at, maxDelay)); });
+                const float even = g * c.tone[0].process(second);
+                c.line.write(x + limitFeedback(g * c.tone[1].process(even)));
 
                 // flanger
-                const float flangeIn = fChorusFirst ? even : odd;
+                const float flangeIn = odd + chorusFirst * (even - odd);
                 const float flangeLfo = fFlangeLfo.shifted(fFlangeOffset[ch][0], fFlangeOffset[ch][1]);
                 const float flangeDelay = flangeMin + (1.0f + flangeLfo) * 0.5f * flangeDepth * flangeSweep;
                 const float flangeTap = c.flanger.readFractional(std::max(flangeDelay, 1.0f));
-                c.flanger.write(flangeIn + saturate(regen * flangeTap));
-                // regen boosts the comb's peaks; pull the level back so more regen isn't much louder
-                const float flanged = 0.5f * (flangeIn + flangeTap) * (1.0f - 0.45f * std::fabs(regen));
+                c.flanger.write(flangeIn + limitFeedback(regen * flangeTap));
+                const float flanged = flangeLevel * (flangeIn + flangeTap);
                 const float flangeOut = flangeIn + flangeMix * (flanged - flangeIn);
 
                 // chorus
-                const float chorusIn = fChorusFirst ? odd : even;
+                const float chorusIn = even + chorusFirst * (odd - even);
                 float voices = 0.0f;
-                for (int v = 0; v < fVoices; ++v)
+                for (int v = 0; v < voiceCount; ++v)
                 {
                     const float lfo = fChorusLfo.shifted(fChorusOffset[ch][v][0], fChorusOffset[ch][v][1]);
                     voices += c.chorus.readFractional(chorusBase + (1.0f + lfo) * 0.5f * chorusDepth * chorusSweep);
                 }
                 c.chorus.write(chorusIn);
-                const float chorused = 0.7f * (chorusIn + voices * voiceGain);
+                const float chorused = chorusLevel * (chorusIn + voices * voiceGain * voicesUp);
                 const float chorusOut = chorusIn + chorusMix * (chorused - chorusIn);
 
                 // Bounce: flanged echoes lean left and chorused ones right
@@ -226,11 +238,8 @@ public:
             c.line.reset();
             c.flanger.reset();
             c.chorus.reset();
-            for (int k = 0; k < 3; ++k)
-            {
-                c.tone[k].reset();
-                c.lowCut[k].reset();
-            }
+            for (RepeatTone& tone : c.tone)
+                tone.reset();
         }
         fSnap = true;
     }
@@ -238,29 +247,8 @@ public:
 private:
     struct Channel {
         DelayLine line, flanger, chorus;
-        // one tone filter per repeat: [0] on the odd stream, [1] and [2] in the loop
-        Biquad tone[3], lowCut[3];
+        RepeatTone tone[2]; // one per repeat: to the even echoes, and from them round again
     };
-
-    float filter(Channel& c, int k, float x) const
-    {
-        x = c.lowCut[k].process(x);
-        return fToneOn ? c.tone[k].process(x) : x;
-    }
-
-    void updateFilters()
-    {
-        fToneOn = fTone < 19900.0f;
-        const double nyquistSafe = 0.45 * fSampleRate;
-        for (Channel& c : fChannels)
-        {
-            for (int k = 0; k < 3; ++k)
-            {
-                c.tone[k].setLowPass(fSampleRate, std::min<double>(fTone, nyquistSafe));
-                c.lowCut[k].setHighPass(fSampleRate, 40.0);
-            }
-        }
-    }
 
     // LFO phase offsets: the right side is shifted by Width (up to 180° for the flanger, 90° for the chorus);
     // chorus voices are spread evenly around the cycle
@@ -268,13 +256,13 @@ private:
     {
         for (int ch = 0; ch < 2; ++ch)
         {
-            const double side = ch == 1 ? fWidth : 0.0;
+            const double side = ch == 1 ? fWidth.value() : 0.0;
             const double flange = side * M_PI;
             fFlangeOffset[ch][0] = static_cast<float>(std::cos(flange));
             fFlangeOffset[ch][1] = static_cast<float>(std::sin(flange));
             for (int v = 0; v < kMaxVoices; ++v)
             {
-                const double phase = 2.0 * M_PI * v / fVoices + side * M_PI / 2.0;
+                const double phase = 2.0 * M_PI * v / std::max(1, fVoices.value()) + side * M_PI / 2.0;
                 fChorusOffset[ch][v][0] = static_cast<float>(std::cos(phase));
                 fChorusOffset[ch][v][1] = static_cast<float>(std::sin(phase));
             }
@@ -283,13 +271,7 @@ private:
 
     void updateTargets()
     {
-        double ms = fTimeMs;
-        if (fSync)
-        {
-            const ParamSpec& spec = kDoppelgangerBlockDescriptor.params[kDoppelParamTime];
-            ms = delayNoteBeats(delayNoteIndex(spec.toNormalized(fTimeMs))) * 60000.0 / fBpm;
-        }
-        fTime.setTarget(static_cast<float>(std::min(ms, kDelayMaxSeconds * 1000.0) / 1000.0 * fSampleRate));
+        fTime.setMs(echoMs(kDoppelgangerBlockDescriptor.params[kDoppelParamTime], fTimeMs, fSync, fBpm, kDelayMaxSeconds * 1000.0));
         fMix.setTarget(fMixValue);
         fFeedback.setTarget(fFeedbackValue);
         fFlangeDepth.setTarget(fFlangeDepthValue);
@@ -303,7 +285,9 @@ private:
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
     Channel fChannels[2];
-    Smoother fTime, fMix, fFeedback, fFlangeDepth, fFlangeRegen, fFlangeMix, fChorusDepth, fChorusMix, fBounce;
+    DelayTime fTime;
+    Switchover fVoices;
+    Smoother fWidth, fOrder, fMix, fFeedback, fFlangeDepth, fFlangeRegen, fFlangeMix, fChorusDepth, fChorusMix, fBounce;
     SineLfo fFlangeLfo, fChorusLfo;
     float fFlangeOffset[2][2] = { { 1.0f, 0.0f }, { 1.0f, 0.0f } };
     float fChorusOffset[2][kMaxVoices][2] {};
@@ -312,18 +296,13 @@ private:
     bool fSync = false;
     float fFeedbackValue = 0.45f;
     float fMixValue = 0.35f;
-    float fTone = 7000.0f;
-    bool fToneOn = true;
-    bool fChorusFirst = false;
     float fFlangeRate = 0.25f;
     float fFlangeDepthValue = 0.7f;
     float fFlangeRegenValue = 0.7f;
     float fFlangeMixValue = 1.0f;
     float fChorusRate = 0.8f;
     float fChorusDepthValue = 0.6f;
-    int fVoices = 3;
     float fChorusMixValue = 1.0f;
-    float fWidth = 0.5f;
     float fBounceValue = 0.0f;
     bool fSnap = true;
 };
@@ -339,7 +318,7 @@ const BlockDescriptor kDoppelgangerBlockDescriptor = {
         ParamSpec { "Time", "ms", kMinTimeMs, kMaxTimeMs, 450.0f, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Feedback", "%", 0.0f, 100.0f, 45.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 27.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 8.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 7000.0f, ParamScale::Log },
         ParamSpec { "Order", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kOrderNames },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },

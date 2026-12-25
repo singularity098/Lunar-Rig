@@ -4,6 +4,7 @@
 #include "engine/blocks/CloudBlocks.hpp"
 
 #include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/EchoParts.hpp"
 #include "engine/dsp/Lfo.hpp"
 #include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
@@ -38,6 +39,9 @@ private:
 constexpr const char* kGrainPitchNames[] = { "0", "+12", "-12", "+/-12", "+7", "Oct + 5th", "Random" };
 constexpr double kGrainBufferSeconds = 2.5;
 constexpr int kMaxGrains = 32;
+constexpr double kGrainEdgeMs = 3.0;     // the fade of a grain that would run into the newest sound, or off the oldest
+constexpr double kGrainFreezeMs = 5.0;   // the recording fades out and in over this at a Freeze
+constexpr double kGrainTogetherMs = 5.0; // grains scattered over less than this mostly add up in step
 
 class GrainCloudBlock : public Block {
 public:
@@ -47,8 +51,16 @@ public:
     {
         fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(kGrainBufferSeconds * sampleRate));
+        fFeedback.prepare(sampleRate);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            fLines[ch].prepare(static_cast<size_t>(kGrainBufferSeconds * sampleRate));
+            // round and round, shifted down it would pile up as rumble, shifted up as hiss
+            fLoop[ch].prepare(sampleRate, 40.0);
+            fLoop[ch].setTone(12000.0f);
+        }
+        fEdge = kGrainEdgeMs / 1000.0 * sampleRate;
+        fFreezeStep = static_cast<float>(1000.0 / (kGrainFreezeMs * sampleRate));
         reset();
     }
 
@@ -57,12 +69,16 @@ public:
         switch (index)
         {
         case kGrainParamSize:     fSizeMs = value; break;
-        case kGrainParamDensity:  fDensity = value; break;
+        case kGrainParamDensity:
+            fDensity = value;
+            // (turned up from a few a second, the next one was still seconds away)
+            fUntilNext = std::min(fUntilNext, static_cast<int>(1.5 * interval()));
+            break;
         case kGrainParamDelay:    fDelayMs = value; break;
         case kGrainParamSpray:    fSprayMs = value; break;
         case kGrainParamPitch:    fPitch = std::clamp(static_cast<int>(value), 0, 6); break;
         case kGrainParamReverse:  fReverse = value / 100.0f; break;
-        case kGrainParamFeedback: fFeedback = std::min(0.9f, value / 100.0f); break;
+        case kGrainParamFeedback: fFeedback.setTarget(std::min(0.9f, value / 100.0f)); break;
         case kGrainParamWidth:    fWidth = value / 100.0f; break;
         case kGrainParamFreeze:   fFreeze = value >= 0.5f; break;
         case kGrainParamMix:      fMix.setTarget(value / 100.0f); break;
@@ -75,45 +91,36 @@ public:
         {
             fSnap = false;
             fMix.snap(fMix.target());
+            fFeedback.snap(fFeedback.target());
+            fRecording = fFreeze ? 0.0f : 1.0f;
         }
-        // grains overlap about density x size at once; keep the cloud near the input's level
-        const float overlap = std::max(1.0f, fDensity * fSizeMs / 1000.0f);
-        const float norm = 1.0f / std::sqrt(overlap);
-        const float advance = fFreeze ? 0.0f : 1.0f;
         for (uint32_t i = 0; i < frames; ++i)
         {
+            // Freeze: the recording fades out, then stands still; it fades in again after (cut off, the seam it left
+            // clicked in every grain that crossed it)
+            fRecording = std::clamp(fRecording + (fFreeze ? -fFreezeStep : fFreezeStep), 0.0f, 1.0f);
+            const bool records = fRecording > 0.0f;
             if (--fUntilNext <= 0)
             {
-                spawn();
+                spawn(records);
                 // the next grain: on average 1/density away, give or take half of that
-                const double interval = fSampleRate / std::max(0.5f, fDensity);
-                fUntilNext = static_cast<int>(interval * (0.5 + fRandom.next()));
+                fUntilNext = static_cast<int>(interval() * (0.5 + fRandom.next()));
             }
             float out[2] = { 0.0f, 0.0f };
+            const double moves = records ? 1.0 : 0.0;
             for (Grain& grain : fGrains)
-            {
-                if (grain.left <= 0)
-                    continue;
-                const float p = static_cast<float>(grain.age) / static_cast<float>(grain.length);
-                const float s = std::sin(static_cast<float>(M_PI) * p);
-                const float w = s * s * norm;
-                for (int ch = 0; ch < 2; ++ch)
-                {
-                    const DelayLine& line = fLines[numChannels > 1 ? ch : 0];
-                    out[ch] += line.readFractional(std::max(1.0f, grain.delay)) * w * grain.gain[ch];
-                }
-                grain.delay += advance - grain.step;
-                ++grain.age;
-                --grain.left;
-            }
+                if (grain.left > 0)
+                    play(grain, moves, numChannels, out);
             const float mix = fMix.next();
+            const float feedback = fFeedback.next();
             const float dry = dryGainForMix(mix), wet = wetGainForMix(mix);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 const float x = io[ch][i];
                 const float cloud = numChannels > 1 ? out[ch] : 0.5f * (out[0] + out[1]);
-                if (!fFreeze)
-                    fLines[ch].write(x + std::tanh(cloud * fFeedback));
+                const float again = limitFeedback(fLoop[ch].process(cloud * feedback));
+                if (records)
+                    fLines[ch].write((x + again) * fRecording);
                 io[ch][i] = x * dry + cloud * wet;
             }
         }
@@ -123,6 +130,8 @@ public:
     {
         for (DelayLine& line : fLines)
             line.reset();
+        for (RepeatTone& loop : fLoop)
+            loop.reset();
         for (Grain& grain : fGrains)
             grain.left = 0;
         fUntilNext = 0;
@@ -131,11 +140,34 @@ public:
 
 private:
     struct Grain {
-        float delay = 1.0f; // samples behind the write head
-        float step = 1.0f;  // how far the read moves per sample (negative: backwards)
-        int length = 1, age = 0, left = 0;
+        double delay = 1.0; // samples behind the write head
+        double step = 1.0;  // how far the read moves per sample (negative: backwards)
+        int left = 0;
+        double turn = 0.0, cosine = 1.0, before = 1.0; // the Hann window's cosine, by recurrence
         float gain[2] = { 0.7f, 0.7f };
     };
+
+    double interval() const { return fSampleRate / std::max(0.5f, fDensity); }
+
+    void play(Grain& grain, double moves, uint32_t numChannels, float* out)
+    {
+        float w = static_cast<float>(0.5 - 0.5 * grain.cosine);
+        const double next = grain.turn * grain.cosine - grain.before;
+        grain.before = grain.cosine;
+        grain.cosine = next;
+        // a Freeze (or its end) changes how fast it nears the newest sound, or the oldest: it fades out before it's there
+        const double nears = grain.step - moves;
+        const double room = nears > 0.0 ? grain.delay - 2.0 : static_cast<double>(fLines[0].capacity()) - 4.0 - grain.delay;
+        const double speed = std::fabs(nears);
+        if (room < speed * std::min<double>(fEdge, grain.left))
+            w *= static_cast<float>(std::max(0.0, room / (speed * fEdge)));
+        for (int ch = 0; ch < 2; ++ch)
+            out[ch] += fLines[numChannels > 1 ? ch : 0].readFractional(std::max(1.0, grain.delay)) * w * grain.gain[ch];
+        grain.delay -= nears;
+        --grain.left;
+        if (room <= 0.0 && speed > 0.0)
+            grain.left = 0;
+    }
 
     double pitchRatio()
     {
@@ -155,7 +187,18 @@ private:
         return std::exp2(semitones / 12.0);
     }
 
-    void spawn()
+    // What keeps the cloud about as loud as the input. About density x size grains sound at once, unrelated to each other
+    // when they're scattered: their powers add up (a Hann window's is 3/8). Unshifted grains from nearly the same
+    // moment add up in step instead. Few and far between, each is a little over the input's level at most.
+    float level() const
+    {
+        const float overlap = std::min<float>(fDensity * fSizeMs / 1000.0f, kMaxGrains);
+        const float together = fPitch == 0 ? (1.0f - fReverse) * std::max(0.0f, 1.0f - fSprayMs / static_cast<float>(kGrainTogetherMs)) : 0.0f;
+        const float apart = std::sqrt(0.375f * overlap);
+        return 1.0f / std::max(0.84f, apart + (0.5f * overlap - apart) * together);
+    }
+
+    void spawn(bool records)
     {
         Grain* grain = nullptr;
         for (Grain& g : fGrains)
@@ -168,31 +211,38 @@ private:
             return;
         const auto length = std::max(16, static_cast<int>(fSizeMs / 1000.0f * fSampleRate));
         const bool reverse = fRandom.next() < fReverse;
-        const auto ratio = static_cast<float>(pitchRatio());
+        const double ratio = pitchRatio();
         grain->step = reverse ? -ratio : ratio;
-        grain->length = grain->left = length;
-        grain->age = 0;
+        grain->left = length;
+        const double turn = 2.0 * M_PI / length;
+        grain->turn = 2.0 * std::cos(turn);
+        grain->cosine = 1.0;
+        grain->before = std::cos(turn);
         // far enough back that a faster read never catches the write head (frozen: nothing new is written)
-        const float advance = fFreeze ? 0.0f : 1.0f;
-        const float travel = (grain->step - advance) * static_cast<float>(length);
-        const float sprayed = (fDelayMs + fSprayMs * fRandom.next()) / 1000.0f * static_cast<float>(fSampleRate);
-        const float capacity = static_cast<float>(fLines[0].capacity()) - 4.0f;
-        float start = sprayed + std::max(0.0f, travel) + 2.0f;
+        const double travel = (grain->step - (records ? 1.0 : 0.0)) * length;
+        const double sprayed = (fDelayMs + fSprayMs * fRandom.next()) / 1000.0 * fSampleRate;
+        const double capacity = static_cast<double>(fLines[0].capacity()) - 4.0;
+        double start = sprayed + std::max(0.0, travel) + 2.0;
         // backwards grains read further back as they go: keep them inside the buffer
-        start = std::clamp(start, 2.0f, capacity - std::max(0.0f, -travel));
-        grain->delay = std::max(2.0f, start);
+        start = std::max(2.0, std::min(start, capacity - std::max(0.0, -travel)));
+        // (unshifted, a grain on whole samples is an exact copy)
+        grain->delay = ratio == 1.0 ? std::ceil(start) : start;
         const float pan = (fRandom.next() * 2.0f - 1.0f) * fWidth;
-        grain->gain[0] = std::sqrt(0.5f * (1.0f - pan));
-        grain->gain[1] = std::sqrt(0.5f * (1.0f + pan));
+        const float gain = level();
+        grain->gain[0] = gain * std::sqrt(1.0f - pan);
+        grain->gain[1] = gain * std::sqrt(1.0f + pan);
     }
 
     double fSampleRate = 48000.0;
     float fSizeMs = 80.0f, fDensity = 15.0f, fDelayMs = 50.0f, fSprayMs = 300.0f;
     int fPitch = 0;
-    float fReverse = 0.2f, fFeedback = 0.0f, fWidth = 0.8f;
+    float fReverse = 0.2f, fWidth = 0.8f;
     bool fFreeze = false;
-    Smoother fMix;
+    float fRecording = 1.0f, fFreezeStep = 0.004f;
+    double fEdge = 144.0;
+    Smoother fMix, fFeedback;
     DelayLine fLines[2];
+    RepeatTone fLoop[2];
     std::array<Grain, kMaxGrains> fGrains;
     int fUntilNext = 0;
     Random fRandom { 0x9e3779b9u };
@@ -416,7 +466,7 @@ const BlockDescriptor kGrainCloudBlockDescriptor = {
         ParamSpec { "Feedback", "%", 0.0f, 90.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Freeze", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 20.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 11.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new GrainCloudBlock()); },
 };
