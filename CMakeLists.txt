@@ -510,6 +510,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/AmpLightTests.cpp
     tests/PhaseCheckTests.cpp
     tests/PedalTests.cpp
+    tests/WahTests.cpp
     tests/PolyTrackingTests.cpp
     tests/PresetTests.cpp
     tests/RealTrackingTests.cpp
