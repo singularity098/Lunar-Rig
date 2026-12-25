@@ -205,6 +205,23 @@ TEST_CASE("Retune's Classic mode is the CapoShifter, and 0 passes straight throu
     capo.setRatio(std::exp2(-3.0 / 12.0));
     CHECK(shifted(classic, chord.samples) == shifted(capo, chord.samples));
     CHECK(classic.takeovers() == 0);
+    // ... also when a pick is found while a crossfade runs (one that ended within a chunk of 32 lost it, until 2026-12-25)
+    std::vector<float> picked = chord.samples;
+    for (int n = 1; n < 30; ++n)
+    {
+        const Chord next = strum({ 45 + n % 7 }, 0.6, 48000.0, 0.05 + 0.0137 * n);
+        for (size_t i = 0; i < picked.size(); ++i)
+            picked[i] += next.samples[i];
+    }
+    for (const int semitones : { -5, -2, 2 })
+    {
+        CAPTURE(semitones);
+        classic.reset();
+        capo.reset();
+        classic.setRatio(std::exp2(semitones / 12.0));
+        capo.setRatio(std::exp2(semitones / 12.0));
+        CHECK(shifted(classic, picked) == shifted(capo, picked));
+    }
 
     RetuneShifter through;
     through.prepare(48000.0);

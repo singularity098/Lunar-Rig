@@ -271,6 +271,17 @@ private:
             }
             else if (fDelay == 0.0)
                 splice(fStart);
+            else if (!fading())
+            {
+                // Classic, as CapoShifter::process(): a pick found while a crossfade ran is still to be played
+                if (onset)
+                    strike();
+                else if (step > 0.0)
+                    spliceDown();
+                else
+                    spliceUp();
+                return;
+            }
             fPick = -1;
             return;
         }

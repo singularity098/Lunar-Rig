@@ -48,6 +48,9 @@ public:
     static constexpr double kRampMs = 30.0;        // the delay over which what it takes falls from the first to the second:
     static constexpr float kMatchHigh = 0.95f, kMatchLow = 0.8f;    // the match over kSegmentMs
     static constexpr float kVerifyHigh = 0.9f, kVerifyLow = 0.85f;  // ... and over kVerifyMs
+    // ... and on to these by the end of its range, shifting down: a splice is forced there, however bad, so a fair one on
+    // the way is better, and sooner (fast picking: 35 ms always reach back over the last pick, and nothing matched)
+    static constexpr float kMatchLast = 0.4f, kVerifyLast = 0.1f;
 
     // Which spot it takes
     static constexpr double kSegmentMs = 10.0;     // how much recent waveform is compared
@@ -66,7 +69,7 @@ public:
 
     // Picks
     static constexpr double kStartMs = 1.5;        // the delay one starts from (it's a millisecond old when found)
-    static constexpr double kStartFadeMs = 3.0;    // ... and the crossfade to it
+    static constexpr double kStartFadeMs = 2.5;    // ... and the crossfade to it
     static constexpr double kLowFadeMs = 6.0;      // ... for what was ringing below kLowFadeHz
     static constexpr double kLowFadeHz = 400.0;
     static constexpr double kNearMs = 3.0;         // a tap this close behind it already stays where it is
@@ -77,6 +80,7 @@ public:
     static constexpr double kUpFreeMs = 20.0;
     static constexpr double kUpRoomMs = 10.0;
     static constexpr double kPickMs = 2.0;
+    static constexpr float kLeastRise = 1.0f, kUpLeastRise = 1.2f; // PickDetector::setLeastRise()
 
     // Non-RT
     void prepare(double sampleRate)
@@ -113,7 +117,7 @@ public:
             fSparse[k].assign(size / static_cast<size_t>(fStride) + 4, 0.0f);
         }
         fMask = size - 1;
-        fPicks.prepare(sampleRate);
+        fPicks.prepare(sampleRate, true);
         fReader.prepare();
         updateRange();
         reset();
@@ -230,6 +234,7 @@ protected: // (dsp/RetuneShifter.hpp builds on it)
     void updateRange()
     {
         fReader.setRatio(fRatio);
+        fPicks.setLeastRise(fRatio > 1.0 ? kUpLeastRise : kLeastRise);
         fCrossfade = crossfadeFor(fSampleRate, fRatio);
         if (fFade > 0 && fFadeLength > fCrossfade)
         {
@@ -358,8 +363,10 @@ protected: // (dsp/RetuneShifter.hpp builds on it)
 
     bool goodMatch(float match, float frac) const
     {
-        return match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac
-               && fVerified >= kVerifyHigh - (kVerifyHigh - kVerifyLow) * frac;
+        const float late = fRatio < 1.0 ? static_cast<float>(std::clamp((fDelay - fLow - fRamp) / (fStart + fMaxLag - fLow - fRamp), 0.0, 1.0))
+                                        : 0.0f;
+        return match >= kMatchHigh - (kMatchHigh - kMatchLow) * frac - (kMatchLow - kMatchLast) * late
+               && fVerified >= kVerifyHigh - (kVerifyHigh - kVerifyLow) * frac - (kVerifyLow - kVerifyLast) * late;
     }
 
     // Shifting down the delay grows; a splice jumps back to newer input, dropping a period
