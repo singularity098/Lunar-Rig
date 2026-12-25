@@ -134,6 +134,12 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        const double ms = kBaseMs + kWowMs * fDepth.target() + kFlutterMs * fFlutter.target(); // the tape's middle
+        return before + (fMix.target() > 0.5f ? ms * 0.001 * fSampleRate : 0.0);
+    }
+
     void reset() override
     {
         for (int ch = 0; ch < 2; ++ch)

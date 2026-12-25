@@ -143,6 +143,17 @@ public:
     // Latency in samples this block adds. May only change across a configure()/prepare() call.
     virtual uint32_t latency() const { return 0; }
 
+    // RT, after process(). How late the guitar sounds after this block, in samples, when it's `before` late going in: a
+    // delay in the sound itself, which latency() doesn't have and nothing makes up for in the plugin (a pitch shifter
+    // reads its input a few milliseconds back, a synth must hear a note before it plays it). The engine adds it to what
+    // it reports to the host, as it changes with the controls. It's a typical pick's, not each one's, so it holds still
+    // while you play; and it's 0 while the guitar itself, on time, is as loud as what comes late (leads()). Not for
+    // echoes and other delays that are the effect.
+    virtual double lateness(double before) const { return before; }
+
+    // Whether what comes late is louder than the guitar that doesn't
+    static bool leads(float late, float dry) { return late > dry && late > 0.0f; }
+
     // RT. Clears internal state (delay lines, tails).
     virtual void reset() {}
 

@@ -15,6 +15,7 @@ namespace lunarrig {
 namespace {
 
 constexpr uint32_t kDefaultMaxFrames = 2048;
+constexpr double kLatencySettleSeconds = 0.25;
 constexpr float kMaxMergeAlignMs = 5.0f; // the Merge Align parameter's range
 
 float clampDb(float db)
@@ -108,7 +109,6 @@ void Engine::prepare(double sampleRate, uint32_t maxFrames)
 
     // block latencies may depend on the sample rate
     updateLatency(*fActive);
-    fLatency.store(fActive->latency, std::memory_order_relaxed);
     for (SlotState& slot : fSlots)
         slot = SlotState {};
     auto start = [this](const Node& node) {
@@ -121,6 +121,16 @@ void Engine::prepare(double sampleRate, uint32_t maxFrames)
     for (const std::vector<Node>& nodes : fActive->pedals)
         for (const Node& node : nodes)
             start(node);
+    // the controls too, so the host, which asks about now, hears the latency they make from the start (a render)
+    auto applyControls = [this](const Node& node) {
+        for (int p = 0; p < node.type->numParams; ++p)
+            node.block->setParam(p, node.type->params[p].toValue(param(slotParam(node.slot, p))));
+    };
+    fActive->forEachNode(applyControls);
+    for (const std::vector<Node>& nodes : fActive->pedals)
+        for (const Node& node : nodes)
+            applyControls(node);
+    publishLatency(currentLatency());
 
     fFadeStep = static_cast<float>(1.0 / (kSwapFadeSeconds * fSampleRate));
     fRampStep = static_cast<float>(1.0 / (kBypassRampSeconds * fSampleRate));
@@ -444,6 +454,8 @@ void Engine::process(const float* const* inputs, float* const* outputs, uint32_t
         fTime += n;
         done += n;
     }
+    if (frames > 0)
+        followLatency(frames);
     // a footswitch control a Program Change pressed has been seen held for a buffer: let it go
     if (fPressed >= 0 && frames > 0)
     {
@@ -908,6 +920,63 @@ void Engine::updateLatency(Graph& graph)
     delays(graph.pre, post + (graph.split ? branches : 0));
 }
 
+uint32_t Engine::currentLatency() const
+{
+    if (param(kParamBypass) >= 0.5f)
+        return 0; // the untouched input
+    auto through = [this](const std::vector<Node>& nodes, double late) {
+        for (const Node& node : nodes)
+            if (param(slotBypassParam(node.slot)) < 0.5f)
+                late = node.block->lateness(late);
+        return late;
+    };
+    double before = 0.0;
+    for (const std::vector<Node>& nodes : fActive->pedals)
+        before = through(nodes, before);
+    // from the rig's input on, which the pedals that track it hear as late as the global pedals leave it
+    double late = through(fActive->pre, 0.0);
+    if (fActive->split)
+    {
+        // the guitar is as late as the branch that has it first, of those that are heard
+        const double align = mergeAlignSamples();
+        const double a = through(fActive->branchA, late) + std::max(0.0, -align);
+        const double b = through(fActive->branchB, late) + std::max(0.0, align);
+        auto heard = [this](int branch) {
+            return std::max(std::fabs(mergeGain(branch, 0)), std::fabs(mergeGain(branch, 1))) > 1e-3f;
+        };
+        const bool hearA = heard(kBranchA), hearB = heard(kBranchB);
+        late = hearA == hearB ? std::min(a, b) : hearA ? a : b;
+    }
+    late = before + through(fActive->post, late);
+    return fActive->latency + static_cast<uint32_t>(std::lround(std::clamp(late, 0.0, fSampleRate)));
+}
+
+void Engine::publishLatency(uint32_t samples)
+{
+    fLatencySeen = samples;
+    fLatencyHeld = 0;
+    fLatencyOfBlocks = fActive->latency;
+    fLatency.store(samples, std::memory_order_relaxed);
+    fParams[kParamLatencySamples].store(static_cast<float>(samples), std::memory_order_relaxed);
+    fParams[kParamLatencyMs].store(static_cast<float>(samples * 1000.0 / fSampleRate), std::memory_order_relaxed);
+}
+
+void Engine::followLatency(uint32_t frames)
+{
+    const uint32_t now = currentLatency();
+    if (fActive->latency != fLatencyOfBlocks)
+    {
+        publishLatency(now); // another chain, whose blocks delay the sound by another amount: that's so already
+        return;
+    }
+    fLatencyHeld = now == fLatencySeen ? fLatencyHeld + std::min(frames, 1u << 20) : 0;
+    fLatencySeen = now;
+    if (now == fLatency.load(std::memory_order_relaxed))
+        fLatencyHeld = 0;
+    else if (fLatencyHeld >= kLatencySettleSeconds * fSampleRate)
+        publishLatency(now);
+}
+
 uint32_t Engine::processNodes(const std::vector<Node>& nodes, float* const* work, float* const* scratch,
                               uint32_t numChannels, uint32_t frames, MidiOutput& midi, float* click)
 {
@@ -1047,7 +1116,7 @@ void Engine::swapGraph()
         }
     }
 
-    fLatency.store(fActive->latency, std::memory_order_relaxed);
+    // (the new chain's latency is published after the buffer: followLatency())
 
     // Freed on a non-RT thread. The queue can't fill up in practice (each swap follows one setChain(), which
     // drains it); if it ever does, leaking is better than freeing on the audio thread.

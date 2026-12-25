@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "engine/Block.hpp"
 #include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/PitchShifter.hpp" // semitonesToRatio()
@@ -109,6 +110,40 @@ private:
     float fHz = 20000.0f;
     bool fOn = false;
     Biquad fFilter[2];
+};
+
+// How late the loudest of a pedal's voices comes, in samples (Block::lateness()); 0 while the dry guitar is as loud
+template <int N>
+double voicesLate(double sampleRate, const float (&levels)[N], const double (&ratios)[N], float dry)
+{
+    int loudest = 0;
+    for (int v = 1; v < N; ++v)
+        loudest = levels[v] > levels[loudest] ? v : loudest;
+    return Block::leads(levels[loudest], dry) ? CapoShifter::attackDelay(sampleRate, ratios[loudest]) : 0.0;
+}
+
+// Where a treadle that shifts the pitch is left, for what the pedal reports: it's the last place it stood still for two
+// seconds, since the host shouldn't be told of another latency with every push
+class ParkedTreadle {
+public:
+    void prepare(double sampleRate) { fWait = static_cast<int>(2.0 * sampleRate); }
+    void park(float position)
+    {
+        fParked = fSeen = position;
+        fStill = 0;
+    }
+    void process(float position, uint32_t frames)
+    {
+        fStill = position == fSeen ? std::min(fStill + static_cast<int>(frames), 1 << 28) : 0;
+        fSeen = position;
+        if (fStill >= fWait)
+            fParked = position;
+    }
+    float position() const { return fParked; }
+
+private:
+    int fWait = 96000, fStill = 0;
+    float fSeen = 0.0f, fParked = 0.0f;
 };
 
 // A voice whose level is at zero (and staying there) needn't run

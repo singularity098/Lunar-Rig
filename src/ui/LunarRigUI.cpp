@@ -224,6 +224,7 @@ enum class Hit {
     TileBypass,
     TileRemove,
     CabWarning,   // index = position in the chain (a NAM block with no cab after it, or with two)
+    Latency,      // the top bar's latency readout (only its hover help)
     NoLoudness,   // index = position in the chain (a NAM model Normalize can't level: its file gives no loudness)
     PhaseFix,     // the merge panel's out-of-phase warning: click to flip the Invert switch it names
     AddBlock,     // index = Section
@@ -8415,6 +8416,14 @@ private:
                      "This NAM model is an amp without its cab (Amp Head), so on its own it sounds harsh and fizzy, "
                      "like an amp's output without a speaker. Add an IR block after it, or a cabinet model, for the "
                      "sound of the amp through a speaker cab. With a split, each path after it needs one." };
+        case Hit::Latency:
+            return { "Latency",
+                     "How late the guitar comes out of Lunar Rig, in milliseconds, and in samples as reported to your DAW, "
+                     "whose plugin delay compensation (PDC) lines the track up with the others by it on playback. It "
+                     "changes as you add, remove and set pedals: a pitch shifter is a few milliseconds late, a synth "
+                     "must hear a note before it plays it (about 15 ms), and Lookahead adds what it says. It's a typical "
+                     "note's: low strings take longer. A pedal with your dry guitar as loud beside it adds nothing. Your "
+                     "audio interface's own latency isn't in it, and no compensation makes live playing feel quicker." };
         case Hit::NoLoudness:
             return { "No Loudness",
                      "This NAM model's file doesn't say how loud it is, so Normalize can't bring it to the level "
@@ -9582,6 +9591,19 @@ private:
         const float pulse = beatPulse();
         if (running && pulse > 0.0f)
             fillRect(metro.x, metro.y, iw, metro.h, theme::accent.withAlpha(0.14f * pulse), 6.0f);
+
+        // the latency the host is told, in gray under the buttons (owner, 2026-12-25)
+        const auto samples = static_cast<int>(std::lround(fParams[kParamLatencySamples]));
+        char latency[64];
+        if (samples > 0)
+            std::snprintf(latency, sizeof(latency), "Latency %.1f ms · PDC %d samples", fParams[kParamLatencyMs], samples);
+        else
+            std::snprintf(latency, sizeof(latency), "Latency 0 ms");
+        const float latencyY = by + bh + (kTopBarHeight - by - bh) / 2;
+        label(fWidth - 16.0f, latencyY, latency, theme::textDim, 9.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+        Rectangle<float> latencyBounds;
+        const float latencyW = textBounds(0, 0, latency, nullptr, latencyBounds);
+        fHits.push_back({ { fWidth - 16.0f - latencyW, by + bh + 2.0f, latencyW, kTopBarHeight - by - bh - 2.0f }, Hit::Latency, 0 });
 
         // a new release: after Redo (not during MIDI learn, which shows its message there), up to the metronome
         if (const std::optional<PublishedBuild> update = availableUpdate(); update && fLearnParam < 0)

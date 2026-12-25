@@ -15,7 +15,7 @@
 
 namespace lunarrig {
 
-// A shift by a ratio, polyphonic, with no reported latency: Retune's (Classic, and Poly's tap: dsp/RetuneShifter.hpp)
+// A shift by a ratio, polyphonic, a few ms late (attackDelay()): Retune's (Classic, and Poly's tap: dsp/RetuneShifter.hpp)
 // and, one per voice, every pitch pedal's (blocks/PitchBlocks.cpp). First the global capo's (owner, 2026-12-20: the
 // shifter before it had "a weird warble when hitting low notes, and chords are bad").
 //
@@ -160,7 +160,13 @@ public:
     // About how late a pick comes through, in samples: what a delay pedal, which has the time, reads sooner by. It's
     // found when a millisecond old, and the tap plays its way there from fStart behind it, or from nearer if it was
     // (three quarters of that, measured over plucks at every ratio)
-    double attackDelay() const { return fRatio == 1.0 ? 0.0 : 0.75 * (0.001 * fSampleRate + fStart / fRatio); }
+    double attackDelay() const { return attackDelay(fSampleRate, fRatio); }
+    // ... at any ratio, for what a pedal reports (Block::lateness())
+    static double attackDelay(double sampleRate, double ratio)
+    {
+        ratio = std::clamp(ratio, kMinRatio, kMaxRatio);
+        return ratio == 1.0 ? 0.0 : 0.75 * (0.001 * sampleRate + startFor(sampleRate, ratio, lowFor(sampleRate, ratio)) / ratio);
+    }
 
     // RT: shifts io[0 .. numChannels) in place (1 or 2 channels; the splices are found from their mix, so the
     // channels stay together)
@@ -224,18 +230,32 @@ protected: // (dsp/RetuneShifter.hpp builds on it)
     void updateRange()
     {
         fReader.setRatio(fRatio);
-        fCrossfade = std::max(1, static_cast<int>((fRatio > 1.0 ? kUpCrossfadeMs : kCrossfadeMs) * 0.001 * fSampleRate));
+        fCrossfade = crossfadeFor(fSampleRate, fRatio);
         if (fFade > 0 && fFadeLength > fCrossfade)
         {
             // (a fade from when it was shifting down, faster now: it would outlast the tap's room)
             fFade = std::max(1, fFade * fCrossfade / fFadeLength);
             fFadeLength = fCrossfade;
         }
-        // a tap needs the samples just after the one it reads, and shifting up it gets closer while it fades out
-        fLow = SincReader::kHalf + 1.0 + fCrossfade * std::max(fRatio - 1.0, 0.0);
-        // where an attack starts
-        const double ms = 0.001 * fSampleRate;
-        fStart = std::max(fLow, kStartMs * ms) + std::clamp((fRatio - 1.0) * kUpFreeMs, 0.0, kUpRoomMs) * ms;
+        fLow = lowFor(fSampleRate, fRatio);
+        fStart = startFor(fSampleRate, fRatio, fLow);
+    }
+
+    static int crossfadeFor(double sampleRate, double ratio)
+    {
+        return std::max(1, static_cast<int>((ratio > 1.0 ? kUpCrossfadeMs : kCrossfadeMs) * 0.001 * sampleRate));
+    }
+    // The nearest a tap may be: it needs the samples just after the one it reads, and shifting up it gets closer while
+    // it fades out
+    static double lowFor(double sampleRate, double ratio)
+    {
+        return SincReader::kHalf + 1.0 + crossfadeFor(sampleRate, ratio) * std::max(ratio - 1.0, 0.0);
+    }
+    // Where an attack starts
+    static double startFor(double sampleRate, double ratio, double low)
+    {
+        const double ms = 0.001 * sampleRate;
+        return std::max(low, kStartMs * ms) + std::clamp((ratio - 1.0) * kUpFreeMs, 0.0, kUpRoomMs) * ms;
     }
 
     void write(uint32_t ch, float x)

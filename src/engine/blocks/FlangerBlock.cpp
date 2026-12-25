@@ -124,6 +124,11 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        return before + (fMix.target() > 0.5f ? fManual.target() * 0.001 * fSampleRate : 0.0);
+    }
+
     void reset() override
     {
         for (FlangerLine& line : fLines)

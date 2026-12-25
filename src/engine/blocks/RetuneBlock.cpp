@@ -68,6 +68,11 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        return before + CapoShifter::attackDelay(fSampleRate, fShifter.ratio());
+    }
+
     void reset() override
     {
         fShifter.reset();

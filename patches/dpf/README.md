@@ -1,6 +1,6 @@
 # DPF patches
 
-CMake applies these to the `deps/DPF` checkout at configure time on Linux (they only change Linux code) (in name order, skipping ones already applied), so
+CMake applies these to the `deps/DPF` checkout at configure time on every platform (in name order, skipping ones already applied), so
 the submodule keeps pointing at upstream DPF. `.gitmodules` sets `ignore = dirty` for DPF, so the patched checkout
 doesn't show as modified.
 
@@ -16,6 +16,11 @@ stops with an error if a patch no longer applies.
   8 ms; the timer callback does the same after its idle work (its redraws can leave events queued, which then waited
   a whole tick: the owner saw 21 ms worst gaps at ~80 frames/s). In a test host with a 30 ms timer and 125 Hz mouse motion, frames went from 33/s to 53-66/s under software
   OpenGL (llvmpipe, ~16 ms a frame); with a GPU it should keep up with the mouse. Worth offering upstream.
+- `0002-report-latency-changes.patch`: hosts hear about a latency that changes while the plugin runs. For VST3, DPF sends
+  it as a hidden output parameter; the host passes it on to the edit controller, which then calls
+  `restartComponent(kLatencyChanged)`. But DPF sent the value from when the plugin was made, always the same, which a host
+  may take for no change; now it sends the new one. For AU, the latency property's listeners are called, which DPF never
+  did. LV2 needed nothing (a port). Worth offering upstream.
 
 When a patch doesn't apply because the checkout has an older version of our patches, CMake resets the submodule and
 applies them all afresh; what it had is saved as `<build>/DPF-before-reset.patch`.

@@ -312,6 +312,13 @@ public:
 
     uint32_t latency() const override { return fInput.latency(); }
 
+    double lateness(double before) const override
+    {
+        if (!leads(fMix.target(), 1.0f - fMix.target() + fDry.target()))
+            return before;
+        return fInput.tracksRig() ? std::max(before, fInput.noteDelay()) : before + fInput.noteDelay();
+    }
+
     void setRigInput(const float* const* input, uint32_t numChannels) override { fInput.setRig(input, numChannels); }
 
 protected:
