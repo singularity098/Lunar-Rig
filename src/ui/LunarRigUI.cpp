@@ -10867,6 +10867,14 @@ private:
                 if (laserUses(p, mode, source))
                     controls.push_back({ Cell::Param, p });
         }
+        else if (type == &kBassBlockDescriptor)
+        {
+            // only what does something with this Type: a string has no Glide, and only the wobbling ones a Rate
+            const int which = static_cast<int>(type->params[kBassParamType].toValue(fParams[slotParam(block.slot, kBassParamType)]));
+            for (int p = 0; p < type->numParams; ++p)
+                if (bassUses(p, which))
+                    controls.push_back({ Cell::Param, p });
+        }
         else if (type == &kLooperBlockDescriptor)
         {
             // Tap sits next to BPM, which it sets (owner, 2026-10-31); the slots keep their order

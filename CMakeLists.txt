@@ -202,6 +202,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/StruckSynth.cpp
   src/engine/blocks/XylophoneBlock.cpp
   src/engine/blocks/BanjoBlock.cpp
+  src/engine/blocks/BassBlock.cpp
   src/engine/blocks/OrganBlock.cpp
   src/engine/blocks/SamplerBlock.cpp
   src/engine/blocks/IrBlock.cpp
@@ -303,7 +304,7 @@ function(lunar_rig_rebuild_on_removal list)
 endfunction()
 
 # Sounds embedded as byte arrays at build time: the Fart pedal's samples (tools/prepare_fart_samples.py), the Piano's
-# (tools/prepare_piano_samples.py), the Xylophone's and the Banjo's (tools/prepare_xylophone_samples.py, tools/prepare_struck_samples.py), and what the winds and strings
+# (tools/prepare_piano_samples.py), the Xylophone's and the Banjo's (tools/prepare_xylophone_samples.py, tools/prepare_struck_samples.py), the Bass's (tools/prepare_bass_samples.py), and what the winds and strings
 # play from (tools/prepare_instruments.py)
 function(lunar_rig_embed_samples name folder ext function header)
   file(GLOB ${name}Files CONFIGURE_DEPENDS resources/${folder}/*.${ext})
@@ -323,6 +324,7 @@ lunar_rig_embed_samples(InstrumentFiles instruments bin builtinInstrument engine
 lunar_rig_embed_samples(PianoSamples piano mp3 builtinPianoSample engine/dsp/InstrumentFiles.hpp)
 lunar_rig_embed_samples(XylophoneSamples xylophone mp3 builtinXylophoneSample engine/dsp/InstrumentFiles.hpp)
 lunar_rig_embed_samples(BanjoSamples banjo mp3 builtinBanjoSample engine/dsp/InstrumentFiles.hpp)
+lunar_rig_embed_samples(BassSamples bass mp3 builtinBassSample engine/dsp/InstrumentFiles.hpp)
 
 # The built-in library files (state/BuiltinNams.hpp), embedded as byte arrays at build time: the NAM models in resources/nam/
 # (made by tools/prepare_builtin_nams.py), the Sampler's sounds in resources/sounds/ (tools/prepare_sampler_sounds.py) and
@@ -479,6 +481,7 @@ if(LUNAR_RIG_BUILD_TESTS)
   enable_testing()
   add_executable(lunar-rig-tests
     tests/TestMain.cpp
+    tests/BassTests.cpp
     tests/BlockGlyphTests.cpp
     tests/BlockSanityTests.cpp
     tests/ChainStateTests.cpp
