@@ -358,6 +358,61 @@ TEST_CASE("the note tracker plays the benchmark's notes with few wrong or phanto
     CHECK(ahead.back().missed <= 4);
 }
 
+TEST_CASE("a note says how long before its start it was picked, in Mono and in Poly")
+{
+    // (the synths count their attack from there)
+    std::vector<guitar::Note> notes;
+    for (int k = 0; k < 12; ++k)
+        notes.push_back({ .midi = 40.0 + 3.0 * k, .start = 0.3 + 0.5 * k, .length = 0.35, .string = std::min(5, k / 2) });
+    const guitar::Performance p = guitar::perform(notes, 6.5, { 0.0f, 0.0f });
+    for (const bool poly : { false, true })
+        for (const double lookahead : { 0.0, 15.0 })
+        {
+            CAPTURE(poly);
+            CAPTURE(lookahead);
+            NoteTracker tracker;
+            tracker.prepare(guitar::kRate);
+            tracker.setLookahead(lookahead);
+            PolyNoteFinder finder;
+            finder.prepare(guitar::kRate);
+            finder.setLookahead(lookahead);
+            std::vector<double> off;
+            std::array<bool, 12> known {};
+            for (size_t t = 0; t < p.signal.size(); ++t)
+            {
+                double late = -1.0, latency = 0.0;
+                if (poly)
+                {
+                    latency = finder.latency();
+                    if (finder.process(p.signal[t]))
+                    {
+                        const PolyNoteFinder::Frame& f = finder.playFrame();
+                        for (size_t b = 0; b < f.start.size(); ++b)
+                            if (f.start[b] && f.sounding[b])
+                                late = std::max(late, static_cast<double>(f.late[b]));
+                    }
+                }
+                else
+                {
+                    latency = tracker.latency();
+                    const NoteTracker::Note& note = tracker.process(p.signal[t]);
+                    if (note.on)
+                        late = note.late;
+                }
+                const double at = (static_cast<double>(t) - latency) / guitar::kRate;
+                const int k = static_cast<int>(std::floor((at - 0.295) / 0.5));
+                if (late < 0.0 || k < 0 || k >= 12 || known[static_cast<size_t>(k)])
+                    continue;
+                known[static_cast<size_t>(k)] = true;
+                off.push_back(std::fabs(late - 1000.0 * (at - notes[static_cast<size_t>(k)].start)));
+            }
+            std::sort(off.begin(), off.end());
+            REQUIRE(off.size() >= 11);
+            CHECK(off[off.size() / 2] < 4.0);
+            CHECK(off[off.size() * 4 / 5] < 8.0);
+        }
+}
+
 TEST_CASE("the note tracker says each note of a fast run was picked, once")
 {
     // What plays once a note (the Sampler, the Fart, the Strum Machine) goes by Note::onset, which only the old pick

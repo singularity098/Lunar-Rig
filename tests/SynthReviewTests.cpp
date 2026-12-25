@@ -9,6 +9,7 @@
 #include "engine/blocks/MoreSynthBlocks.hpp"
 #include "engine/blocks/SynthBlock.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
+#include "engine/blocks/TrackedSynth.hpp"
 #include "engine/dsp/Biquad.hpp"
 #include "state/ChainMigration.hpp"
 
@@ -155,6 +156,60 @@ TEST_CASE("the synths' waves don't fold back: nothing between a high note's harm
                 stray = std::max(stray, spectrum.at(f));
         }
         CHECK(db(stray / own) < -55.0);
+    }
+}
+
+TEST_CASE("a synth's attack counts from the pick, not from when its note was recognised")
+{
+    // how a note's amplitude rises to `level` when it was picked `late` ms before it was known
+    const auto rise = [](float attackMs, float late, float level) {
+        CatchUp catchUp;
+        catchUp.prepare(kRate, attackMs);
+        catchUp.start(late);
+        const float attack = 1.0f - EnvelopeFollower::coef(kRate, attackMs);
+        std::vector<float> amp(ms(300.0));
+        float now = 0.0f;
+        for (float& a : amp)
+            a = now += (level - now) * catchUp.step(now, level, attack);
+        return amp;
+    };
+    for (const float attackMs : { 1.0f, 5.0f, 30.0f, 200.0f, 2000.0f })
+    {
+        CAPTURE(attackMs);
+        const auto prompt = rise(attackMs, 0.0f, 0.5f), late = rise(attackMs, 20.0f, 0.5f);
+        // known at once, it's the plain attack
+        const double expected = 0.5 * (1.0 - std::exp(-50.0 / attackMs));
+        CHECK(prompt[ms(50.0)] == doctest::Approx(expected).epsilon(0.02));
+        // known 20 ms late, it's where it would have been by then within 10 ms, and goes on from there as it was, never ahead
+        CHECK(late[ms(10.0)] > 0.97f * prompt[ms(20.0)]);
+        bool ahead = false;
+        for (size_t i = 0; i < ms(200.0); ++i)
+            ahead = ahead || late[i] > prompt[i + ms(20.0)] + 1e-4f;
+        CHECK_FALSE(ahead);
+        CHECK(late[ms(100.0)] > 0.98f * prompt[ms(116.0)]);
+        // without a jump
+        float step = 0.0f;
+        for (size_t i = 1; i < late.size(); ++i)
+            step = std::max(step, late[i] - late[i - 1]);
+        CHECK(step <= 0.5f * (1.0f - EnvelopeFollower::coef(kRate, 1.0)) * 1.001f);
+    }
+
+    // and in a synth: half way up Attack x 0.69 after the pick, though the note is only known 10 to 20 ms after it
+    const size_t pick = ms(300.0);
+    std::vector<float> x(ms(900.0), 0.0f);
+    const std::vector<float> note = string(196.0, 0.12, 0.6);
+    std::copy(note.begin(), note.begin() + static_cast<std::ptrdiff_t>(x.size() - pick), x.begin() + static_cast<std::ptrdiff_t>(pick));
+    for (const bool poly : { false, true })
+    {
+        CAPTURE(poly);
+        const Signal y = play(kSuperSawBlockDescriptor, x, { { "Attack", 100.0f }, { "Mix", 100.0f }, { "Detune", 0.0f } }, poly);
+        const double full = testing::rms(y[0], pick + ms(450.0), pick + ms(550.0));
+        size_t half = pick;
+        while (testing::rms(y[0], half, half + ms(10.2)) < 0.5 * full)
+            half += 48;
+        const double after = 1000.0 * static_cast<double>(half + ms(5.1) - pick) / kRate;
+        CHECK(after > 50.0);
+        CHECK(after < 80.0);
     }
 }
 

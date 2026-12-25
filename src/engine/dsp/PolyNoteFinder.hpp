@@ -59,6 +59,7 @@ public:
         std::array<bool, kBands> sounding {};   // a note plays in it
         std::array<bool, kBands> start {};      // ... and starts in this frame
         std::array<float, kBands> velocity {};  // the starting note's level (when its start is set)
+        std::array<float, kBands> late {};      // ... and how long before that it was picked, ms
         int lead = -1;                          // the band of the one note to follow, for what follows one (-1: none sounds)
     };
 
@@ -127,6 +128,7 @@ public:
         fPicks = 0;
         fPicked = false;
         fSincePick = fSureHops = kLongAgo;
+        fSamplesSincePick = 1 << 30;
         std::fill(fFrames.begin(), fFrames.end(), Frame {});
         fHopCount = 0;
     }
@@ -137,8 +139,10 @@ public:
         followLevel(in);
         bool picked = fOnset.process(std::fabs(in));
         picked = fClick.process(std::fabs(fClickFilter.process(in))) || picked;
+        ++fSamplesSincePick;
         if (picked)
         {
+            fSamplesSincePick = 0;
             fPicked = true;
             ++fPicks;
         }
@@ -184,13 +188,16 @@ private:
     static constexpr int kPartials = 12;
     static constexpr double kTopHz = 5000.0;
     static constexpr float kPrior = 3.0f;    // a note's harmonic is up to this many times its fundamental
-    static constexpr float kYoungLevel = 0.4f; // a young note's level against the input's
+    static constexpr float kLatestPickMs = 60.0f; // a note that starts was picked at the last click, if that was this lately
+    static constexpr float kYoungVelocity = 0.4f; // a young note's velocity against the input's level
+    // ... and its level, as it reads once the windows are full: medians of the owner's single notes, 0.64 up to E3, 0.85 at E5
+    static float youngLevel(int b) { return std::clamp(0.64f + 0.01f * static_cast<float>(b - 28), 0.64f, 0.88f); }
     static constexpr int kLongAgo = 1 << 20;
 
     struct Track {
         bool sounding = false;
         double hz = 0.0;
-        float level = 0.0f;
+        float level = 0.0f, velocity = 0.0f;
         int age = 0;           // hops since it started
         int waited = 0;        // hops the network has been sure of it, while the Pick Filter holds it
         float sum = 0.0f;      // how sure the network has been of it, not yet sounding, in the hops since it was likelier than not
@@ -424,8 +431,12 @@ private:
                 }
             }
             float level = static_cast<float>(std::sqrt(sum));
+            // (a young note's isn't in the windows yet: its share of the input's, as it will be there. Until 2026-12-25 that was
+            // kYoungVelocity, and a note rose to its level over 25 ms; what velocities are made for is still that)
+            const float share = fEnvelope / std::sqrt(static_cast<float>(count));
+            track.velocity = std::min(track.age < fYoungHops ? std::max(level, kYoungVelocity * share) : level, 1.5f * fEnvelope);
             if (track.age < fYoungHops)
-                level = std::max(level, kYoungLevel * fEnvelope / std::sqrt(static_cast<float>(count)));
+                level = std::max(level, youngLevel(b) * share);
             track.level = std::min(level, 1.5f * fEnvelope); // (a stopped note rings on in the windows)
         }
     }
@@ -489,7 +500,10 @@ private:
                 first = fHopCount - k;
             }
             frame(first).start[i] = true;
-            frame(first).velocity[i] = track.level;
+            frame(first).velocity[i] = track.velocity;
+            const float sincePick = 1000.0f * static_cast<float>(static_cast<double>(fSamplesSincePick) / fSampleRate);
+            const float late = sincePick < kLatestPickMs ? sincePick : fHopMs * static_cast<float>(track.early);
+            frame(first).late[i] = std::max(0.0f, late - fHopMs * static_cast<float>(fHopCount - first));
             firsts[i] = first;
         }
         now.lead = lead();
@@ -520,6 +534,7 @@ private:
     bool fPicked = false;
     int fSureHops = kLongAgo; // hops since a pick was surely heard
     int fSincePick = kLongAgo;
+    int64_t fSamplesSincePick = 1 << 30;
     int fYoungHops = 19, fRepickHops = 11, fRecentHops = 8, fStruckHops = 11, fOvertoneHops = 28, fTogetherHops = 9;
     float fEnvelope = 0.0f, fHeldPeak = 0.0f;
     float fEnvAttack = 1.0f, fEnvRelease = 0.99f;

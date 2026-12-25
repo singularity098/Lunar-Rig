@@ -619,6 +619,10 @@ TEST_CASE("every mono synth has a pick filter that holds the note back, then pla
         const auto run = [&](float pickMs, size_t& start, double& level) {
             auto block = make(*type);
             block->setParam(last, pickMs);
+            // (at once: a slow attack counts from the pick, so it's as far on with the filter as without)
+            for (int p = 0; p < type->numParams; ++p)
+                if (std::string(type->params[static_cast<size_t>(p)].name) == "Attack")
+                    block->setParam(p, 1.0f);
             auto x = note(220.0, 48000);
             int allocations = 0;
             testing::runBlock(*block, x, 128, &allocations);
