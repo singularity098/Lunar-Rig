@@ -75,7 +75,7 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 - **Looper**: always at hand from the top bar, and outside the chain, so a loop keeps playing when you change presets. Record a set number of bars after a count-in with a click, or freely; overdub, delete any pass, reverse, half speed, set where playback starts, compensate for your interface's latency, and save the loop as a WAV or FLAC file.
 
 **Everything else**
-- Presets: start from the built-in ones (**Defaults**, at the top of the preset menu), save your own into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Lunar Rig finds it in your library by its content.
+- Presets: start from the built-in ones (the **Defaults** folder in the preset menu: amps, synths and instruments), save your own into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Lunar Rig finds it in your library by its content.
 - Undo and redo (200 steps) for every chain edit and block setting.
 - Every block control can be automated in your DAW and mapped to MIDI (right-click → MIDI Learn). Automation and MIDI follow the block when you move it.
 - MIDI footswitches that send Program Change work too: learn one onto any switch, or assign one to a preset in **Manage Presets** to load it, even with the plugin window closed.

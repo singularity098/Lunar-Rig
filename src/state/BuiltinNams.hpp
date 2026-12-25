@@ -25,5 +25,7 @@ std::span<const BuiltinNam> builtinSounds();
 
 // The built-in presets' preset.json (resources/presets/, "Magnetar 5420 Clean.json"); Preset.hpp makes presets of them
 std::span<const BuiltinNam> builtinPresetFiles();
+// and those in resources/presets/Synth/, listed in the Synth folder
+std::span<const BuiltinNam> builtinSynthPresetFiles();
 
 } // namespace lunarrig

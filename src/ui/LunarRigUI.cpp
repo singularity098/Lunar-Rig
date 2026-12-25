@@ -4812,7 +4812,7 @@ private:
             { "Export…", MenuAction::PresetExport },
         };
 
-        // the built-in presets first (owner, 2026-12-25), with a line under them
+        // the built-in presets first (owner, 2026-12-25), all in one folder, Defaults, between two lines
         fMenuPresets.clear();
         const std::string startup = startupPreset(fSettings.defaultPreset);
         const auto presetItem = [&](const PresetEntry& preset) {
@@ -4822,15 +4822,20 @@ private:
             fMenuPresets.push_back(preset.path);
             return item;
         };
-        entries.push_back({ kDefaultsTitle, MenuAction::None });
-        std::set<std::string> shownAmps;
+        // (the submenus' keys are no user folder's)
+        MenuEntry defaults { kDefaultsTitle, MenuAction::None };
+        defaults.submenu = kBuiltinPresets;
+        defaults.divider = true;
+        entries.push_back(std::move(defaults));
+        std::set<std::string> shownBuiltinFolders;
         for (const PresetEntry& preset : builtinPresets())
         {
-            // in a folder per amp; its submenu's key is no user folder's
-            const std::string key = preset.folder.empty() ? std::string() : std::string(kBuiltinPresets) + preset.folder;
-            if (!key.empty() && shownAmps.insert(key).second)
+            // in a folder per amp, and Synth
+            const std::string key = std::string(kBuiltinPresets) + preset.folder;
+            if (!preset.folder.empty() && shownBuiltinFolders.insert(key).second)
             {
                 MenuEntry folder { preset.folder, MenuAction::None };
+                folder.parent = kBuiltinPresets;
                 folder.submenu = key;
                 entries.push_back(std::move(folder));
             }
