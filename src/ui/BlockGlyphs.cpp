@@ -927,6 +927,15 @@ const std::map<std::string, Draw>& drawings()
              b.polyline({ { 65, 97 }, { 90, 72 } });
              b.polyline({ { 83, 65 }, { 93, 75 } });
          } },
+        { "bass", [](Builder& b) { // a bass clef and its two dots
+             b.dot(48, 86, 5);
+             b.move(46, 90);
+             b.curve(38, 84, 42, 70, 58, 70);
+             b.curve(76, 70, 78, 94, 62, 108);
+             b.curve(54, 115, 46, 119, 36, 122);
+             b.dot(86, 79, 3.2f);
+             b.dot(86, 93, 3.2f);
+         } },
         { "harmonica", [](Builder& b) { // a harmonica: its holes, and breath
              b.rect(28, 92, 96, 112);
              for (int k = 0; k < 6; ++k)

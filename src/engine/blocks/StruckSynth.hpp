@@ -17,7 +17,7 @@
 
 namespace lunarrig {
 
-// One note of a sampled instrument that's struck or plucked (the Piano, the Xylophone, the Banjo). cents: how far it is from where it should
+// One note of a sampled instrument that's struck or plucked (the Piano, the Xylophone, the Banjo, the Bass). cents: how far it is from where it should
 // be; db: how loud each layer is, struck softly and hard (both as the tools/prepare_*_samples.py that made it measured)
 struct StruckNote {
     static constexpr int kLayers = 2;
@@ -27,9 +27,15 @@ struct StruckNote {
 };
 
 struct StruckSample {
-    std::vector<int16_t> pcm; // stereo, interleaved
+    std::vector<int16_t> pcm; // interleaved
+    int channels = 2;         // 1: heard on both sides (the Bass)
     size_t frames = 0;
     double rate = 44100.0;
+    // Rings on for as long as the note's held (StruckSet::ringsOn): from loopEnd it goes back by loopLength frames, faded over into the
+    // same waveform there, loopFall times as loud, which is how much the string had died away in between. 0: it ends with the sample
+    size_t loopEnd = 0, loopLength = 0;
+    float loopFall = 1.0f;
+    static constexpr double kLoopFade = 0.08; // s
 };
 
 // The notes one instrument (or kind of mallet) is sampled at, its files "<id>-<midi>-<layer>" ("<midi>-<layer>" for "")
@@ -37,6 +43,7 @@ struct StruckSet {
     const char* id;
     const StruckNote* notes;
     int count;
+    bool ringsOn = false; // mono samples only
 };
 
 // A pedal's samples (MP3s embedded in the plugin), decoded. Non-RT.
@@ -64,7 +71,7 @@ private:
     std::vector<int> fFirst;
 };
 
-// What the Piano, the Xylophone and the Banjo share: your notes strike samples. A note is struck by a pick, or by a new pitch
+// What the Piano, the Xylophone, the Banjo and the Bass share: your notes strike samples. A note is struck by a pick, or by a new pitch
 // without one (a hammer-on, a slide: a step each semitone); how hard, against how hard you've been picking, is how loud
 // and bright it is.
 class StruckSynth : public TrackedSynth {
@@ -176,7 +183,7 @@ protected:
     void updateDecay()
     {
         const double rate = std::max(0.0, 1.0 / fDecay - 1.0 / fLongest);
-        fRing = static_cast<float>(std::pow(10.0, -3.0 * rate / fSampleRate));
+        fRing = static_cast<float>(std::pow(10.0, (-3.0 * rate + fHoldUp / 20.0) / fSampleRate));
     }
 
     // Again, as hard as the string is ringing now (a roll's strokes); `gain` for a stroke of its own
@@ -200,6 +207,7 @@ protected:
     std::shared_ptr<const StruckSamples> fSamples;
     float fBright = 50.0f, fDecay = 20.0f, fDetune = 0.0f, fHammer = 0.0f, fToneHz = 16000.0f;
     float fLongest = 20.0f;  // s: a decay that leaves the notes alone
+    float fHoldUp = 0.0f;    // dB a second its notes are held up by, against their own decay (the Bass's Decay, turned up)
     bool fSustain = false;   // a note rings on when it's let go
     float fDampMs = 0.0f;    // how long it takes to stop otherwise; 0: a piano's dampers
     bool fBends = false;     // the note follows your bends and vibrato
@@ -220,6 +228,7 @@ private:
         float level = 0.0f;  // the sample's own, evened out
         float gain = 0.0f, target = 0.0f;
         float fade = 1.0f, damping = 1.0f;
+        float hold = 1e9f;   // once it's ringing on: fHoldUp no further than keeps it level
         float knock = 0.0f;  // the Hammer control's, dying away
         float soft = 1.0f;   // a softer blow's darker tone: a one-pole
         float low[2] {}, dark[2] {};
@@ -311,16 +320,34 @@ private:
     {
         const StruckSample& sample = *voice.sample;
         const double end = static_cast<double>(sample.frames) - 3.0;
+        const auto loop = static_cast<double>(sample.loopLength);
+        if (loop > 0.0 && voice.pos >= static_cast<double>(sample.loopEnd))
+        {
+            voice.pos -= loop;
+            voice.fade *= sample.loopFall;
+            voice.hold = static_cast<float>(std::pow(static_cast<double>(sample.loopFall), -voice.step / loop));
+        }
         if (voice.pos >= end || voice.fade * voice.gain < 1e-6f)
         {
             voice.sample = nullptr;
             return;
         }
-        float y[2];
+        float y[2] {};
         read(sample, voice.pos, y);
+        if (loop > 0.0)
+        {
+            const double over = sample.rate * StruckSample::kLoopFade;
+            const auto t = static_cast<float>((voice.pos - static_cast<double>(sample.loopEnd)) / over + 1.0);
+            if (t > 0.0f)
+            {
+                float again[2] {};
+                read(sample, voice.pos - loop, again);
+                y[0] = y[1] = y[0] + (again[0] * sample.loopFall - y[0]) * t;
+            }
+        }
         if (fDetune > 0.0f && voice.pos2 < end)
         {
-            float second[2];
+            float second[2] {};
             read(sample, voice.pos2, second);
             y[0] = 0.6f * (y[0] + second[0]);
             y[1] = 0.6f * (y[1] + second[1]);
@@ -329,7 +356,7 @@ private:
         voice.pos += voice.step * voice.bend;
         voice.pos2 += voice.step2 * voice.bend;
         voice.gain += (voice.target - voice.gain) * fGainSlew;
-        voice.fade *= voice.damping * fRing;
+        voice.fade *= voice.damping * std::min(fRing, voice.hold);
         voice.knock *= fHammerFade;
         voice.age += static_cast<float>(1.0 / fSampleRate);
         const float gain = voice.gain * voice.fade;
@@ -347,16 +374,19 @@ private:
     {
         const auto i = static_cast<size_t>(pos);
         const auto t = static_cast<float>(pos - static_cast<double>(i));
-        const int16_t* p = sample.pcm.data() + 2 * i;
-        for (int ch = 0; ch < 2; ++ch)
+        const int next = sample.channels;
+        const int16_t* p = sample.pcm.data() + static_cast<size_t>(next) * i;
+        for (int ch = 0; ch < next; ++ch)
         {
-            const auto y0 = static_cast<float>(i > 0 ? p[ch - 2] : 0), y1 = static_cast<float>(p[ch]),
-                       y2 = static_cast<float>(p[ch + 2]), y3 = static_cast<float>(p[ch + 4]);
+            const auto y0 = static_cast<float>(i > 0 ? p[ch - next] : 0), y1 = static_cast<float>(p[ch]),
+                       y2 = static_cast<float>(p[ch + next]), y3 = static_cast<float>(p[ch + 2 * next]);
             const float c1 = 0.5f * (y2 - y0);
             const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
             const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
             y[ch] = (((c3 * t + c2) * t + c1) * t + y1) * (1.0f / 32768.0f);
         }
+        if (next == 1)
+            y[1] = y[0];
     }
 
     // blows harder than this play the hard samples, darkened until they meet the soft ones here

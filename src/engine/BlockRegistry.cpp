@@ -186,6 +186,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kLaserBlockDescriptor,
         &kDroneBlockDescriptor,
         &kHarmonicPainterBlockDescriptor,
+        &kBassBlockDescriptor,
         &kTrumpetBlockDescriptor,
         &kSaxophoneBlockDescriptor,
         &kViolinBlockDescriptor,

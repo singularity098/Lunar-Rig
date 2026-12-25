@@ -672,7 +672,8 @@ TEST_CASE("the instrument families are named after the family, and Add Block's s
                                   Family { &kHarmonicaBlockDescriptor, "Harmonica & Accordion", kHarpParamType },
                                   Family { &kViolinBlockDescriptor, "Violin", kViolinParamBody },
                                   Family { &kBanjoBlockDescriptor, "Plucked Strings", kBanjoParamType },
-                                  Family { &kXylophoneBlockDescriptor, "Mallets", kXyloParamType } })
+                                  Family { &kXylophoneBlockDescriptor, "Mallets", kXyloParamType },
+                                  Family { &kBassBlockDescriptor, "Bass", kBassParamType } })
     {
         CHECK(std::string(family.type->displayName) == family.name);
         const auto lower = [](std::string text) {
