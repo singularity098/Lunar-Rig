@@ -712,9 +712,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "How far the pitch wavers. Low depth is a subtle thickening; high depth is a seasick, detuned sound." },
     { "chorus", "Mix", MIX_HELP("chorus") " For a classic chorus, 50% is the sweet spot." },
     { "chorus", "Type",
-      "The kind of chorus. Classic is one voice, like a vintage chorus pedal. Dimension is two subtle voices for a "
-      "wide, still sound. Tri is three voices for a big, lush ensemble. Vibrato is pitch wobble only, no dry "
-      "signal." },
+      "The kind of chorus. Classic is one voice, like a vintage chorus pedal. Dimension is two voices "
+      "swept opposite ways for a wide, still sound: one goes up as the other goes down, so you hear width more than "
+      "wobble. Tri is three voices for a big, lush ensemble. Vibrato is pitch wobble only, no dry signal." },
     { "chorus", "Tone",
       "Darkens the chorused sound. Turn it down for a warmer, more vintage chorus. All the way up it's off." },
     { "chorus", "Width", WIDTH_HELP("chorus") },
@@ -731,8 +731,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "The centre of the sweep. Short times give a high, metallic sweep; longer times a lower, deeper one. With "
       "Depth at 0%, sweep this knob by hand (or with MIDI) for a manual flange." },
     { "flanger", "Feedback",
-      "How intense and resonant the flanging is. Positive values give the classic jet sound; negative values a "
-      "hollow, nasal one. Near the extremes it rings like metal." },
+      "How intense and resonant the flanging is. Positive values give the classic jet sound. Below zero the "
+      "echo is turned upside down, so the peaks and dips swap places: a hollow, nasal sound. Near the extremes it "
+      "rings like metal." },
     { "flanger", "Mix", MIX_HELP("flanged sound") " 50% gives the deepest notches." },
     { "flanger", "Width", WIDTH_HELP("flanger") },
 
@@ -744,8 +745,9 @@ constexpr BlockHelp kBlockHelp[] = {
     { "phaser", "Center",
       "The middle of the sweep. Low settings make it throaty, high settings make it thin and airy." },
     { "phaser", "Feedback",
-      "How resonant and vocal the phasing sounds. Higher values make the sweep more pronounced and whistling; "
-      "negative values change its character." },
+      "How resonant and vocal the phasing sounds. Higher values make the sweep more pronounced and whistling. "
+      "Below zero the phased sound is turned upside down, so the peaks and dips swap places: a hollower, more "
+      "vowel-like swirl. Vibe has no feedback, as in a Uni-Vibe." },
     { "phaser", "Mix", MIX_HELP("phased sound") " 50% gives the strongest phasing; with Vibe at 100% you get its "
                        "vibrato." },
     { "phaser", "Type",
@@ -799,9 +801,9 @@ constexpr BlockHelp kBlockHelp[] = {
     { "tremolo", "Depth",
       "How much the volume dips. Low depth is a gentle shimmer; 100% chops all the way to silence." },
     { "tremolo", "Type",
-      "The shape of the pulse. Sine is smooth, Triangle is even, Square is choppy. Opto is the warm, slightly "
-      "uneven pulse of a tube amp's tremolo. Harmonic pulses the lows and highs in turns, like a vintage Fender. Pan "
-      "moves the sound left and right in Stereo mode." },
+      "The shape of the pulse. Sine is smooth, Triangle is even, Square is choppy. Opto is the throb of a "
+      "blackface amp's tremolo, where a flashing lamp dips the sound: it drops quickly and swells back. Harmonic "
+      "pulses the lows and highs in turns, like a vintage Fender. Pan moves the sound left and right in Stereo mode." },
     { "tremolo", "Level", "Output volume of the block. Use it to make up for the volume the tremolo takes away." },
 
     // Rotary
@@ -815,11 +817,11 @@ constexpr BlockHelp kBlockHelp[] = {
       "How fast the horn spins at the Fast setting. The classic fast speed is around 6-7 Hz: a fast, throbbing "
       "tremolo with a strong pitch wobble." },
     { "rotary", "Ramp",
-      "How long the speakers take to speed up or slow down when you switch Speed. 100% is the few seconds of a real "
-      "Leslie; lower is quicker." },
+      "How long the speakers take to speed up or slow down when you switch Speed. At 100% they take a real Leslie's "
+      "time: a second or two for the horn, five or so for the heavy drum. Lower is quicker." },
     { "rotary", "Drive",
       "Overdrives the amp in front of the rotating speaker. A little adds warmth; a lot gives the growly sound "
-      "of a cranked organ." },
+      "of a cranked organ. The volume stays about the same." },
     { "rotary", "Balance",
       "The level of the high horn against the low drum. Raise it for a brighter, more swirly sound, lower it for a "
       "darker, more throbbing one." },
@@ -841,7 +843,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "Darkens the doubles so they sit slightly behind your main part instead of competing with it, like a "
       "second take played on a warmer guitar. All the way up it's off." },
     { "doubler", "Width",
-      "How far the doubles are panned to the sides. Works in Stereo mode; best after the amp and cab." },
+      "How far the doubles are panned to the sides. With a single one, your own part moves to the left as the double "
+      "moves to the right, like two guitarists. Works in Stereo mode; best after the amp and cab." },
     { "doubler", "Mix", MIX_HELP("doubles") },
 
     // Ring Mod
@@ -1425,9 +1428,9 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Barber Pole
     { "barberpole", "Rate",
-      "How fast the sweep climbs (or falls), in sweeps per second. Slow rates give an endless, hypnotic rise; "
-      "faster ones a spinning, rotating feel." },
-    { "barberpole", "Sync", SYNC_HELP("rate") },
+      "How fast the sweep climbs (or falls). At 0.2 Hz one goes by every 5 seconds. Slow rates give an endless, "
+      "hypnotic rise; faster ones a spinning, rotating feel." },
+    { "barberpole", "Sync", SYNC_HELP("rate") " One notch goes by in each note value." },
     { "barberpole", "Direction",
       "Whether the sweep seems to rise forever (Up) or fall forever (Down). Up feels like tension building; "
       "Down like sinking." },
@@ -1456,7 +1459,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "Darkens the sound like worn tape or an old record. Turn it down for a muffled, nostalgic sound. All the "
       "way up it's off." },
     { "warble", "Drive",
-      "Adds a little tape saturation, rounding off peaks and thickening the sound. 0% is clean." },
+      "Adds a little tape saturation, rounding off peaks and thickening the sound, without making it louder. 0% is "
+      "clean." },
     { "warble", "Mix", MIX_HELP("wobbling sound") " At 100% you hear only the wobbling pitch; lower values give a "
                        "chorus-like blend." },
 
@@ -1486,7 +1490,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "slicer", "Sync", SYNC_HELP("step time") " While the DAW plays, step 1 lands on the bar." },
     { "slicer", "Smooth",
       "How softly the steps change. 0% gives hard, choppy edges; higher values glide between levels for a "
-      "pulsing, tremolo-like pattern." },
+      "pulsing, tremolo-like pattern. At 100% each glide takes the whole step." },
     { "slicer", "Depth",
       "How strong the pattern is. 100% goes all the way to each step's level; lower values only dip the volume, "
       "for a subtler rhythm." },
@@ -2095,8 +2099,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "The range of the voices' short delays. Small spreads sound like a doubled or 12-string guitar; larger ones "
       "come apart into a crowd." },
     { "swarm", "Drift",
-      "How far each voice wanders in pitch. A little gives a lush chorus; a lot sounds out of tune and alive, like "
-      "a swarm." },
+      "How far each voice wanders in pitch, in cents (hundredths of a semitone). 5 to 20 gives a lush chorus; a lot "
+      "sounds out of tune and alive, like a swarm. At a very slow Speed the voices can't bend quite as far." },
     { "swarm", "Speed", "How fast the voices wander. Slow drift is a gentle shimmer; fast drift a nervous, buzzing swirl." },
     { "swarm", "Buzz",
       "A fast flutter in each voice's level, like beating wings. Raise it all the way, with high Drift, for a "
@@ -2178,8 +2182,8 @@ constexpr BlockHelp kBlockHelp[] = {
     { "chaosmod", "Pitch",
       "How much the chaos bends the pitch, for a wobbly, seasick vibrato that never settles into a pattern." },
     { "chaosmod", "Width",
-      "Lets the right channel follow its own chaos, which drifts away from the left's, for a wide, moving stereo "
-      "image. 0% moves both sides together." },
+      "Lets the right channel follow its own chaos instead of the left's, for a wide, moving stereo image. 0% moves "
+      "both sides together." },
     { "chaosmod", "Mix", MIX_HELP("chaos-moved sound") },
     { "acoustic", "Body",
       "The kind of acoustic guitar: Dreadnought (big and deep), Jumbo (boomier still), Parlor (small, focused "
@@ -2649,7 +2653,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "and funk, faster ones on leads." },
     { "tremolo",
       "Tremolo rhythmically turns your volume up and down, from the gentle pulse of a vintage amp to a hard "
-      "chop. Opto is the soft, classic amp tremolo, Harmonic pulses the lows and highs in turns for a subtle, "
+      "chop. Opto is the throb of a classic blackface amp, Harmonic pulses the lows and highs in turns for a subtle, "
       "swirling sound, and Pan moves your sound from side to side in Stereo mode. Try Sync to lock it to the song's tempo." },
     { "rotary",
       "A rotating speaker cabinet, as used with organs and guitars: a spinning horn and drum give a swirling, "

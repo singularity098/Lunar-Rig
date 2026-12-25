@@ -502,6 +502,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/HumEliminatorTests.cpp
     tests/MetronomeTests.cpp
     tests/MidiOutTests.cpp
+    tests/ModulationTests.cpp
     tests/MorePedalTests.cpp
     tests/MoreSynthTests.cpp
     tests/NamBlockTests.cpp

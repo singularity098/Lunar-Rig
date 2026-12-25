@@ -28,6 +28,7 @@ double syncedBeats(const ParamSpec& spec, float ms)
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr const char* kStepCountNames[] = { "2", "3", "4", "5", "6", "7", "8" };
+constexpr double kMinGlideMs = 2.0;
 constexpr float kDefaultSteps[kSlicerSteps] = { 100.0f, 0.0f, 100.0f, 0.0f, 100.0f, 100.0f, 0.0f, 100.0f };
 
 class SlicerBlock : public Block {
@@ -99,7 +100,18 @@ public:
                 fPosition -= fSteps * std::floor(fPosition / fSteps);
             const int step = std::clamp(static_cast<int>(fPosition), 0, kSlicerSteps - 1);
             const float target = 1.0f - fDepth * (1.0f - fLevels[step]);
-            fGain = target + (fGain - target) * fCoef;
+            // each change is an S-shaped glide that ends, so a silent step is silent
+            if (target != fTo)
+            {
+                fFrom = fGain;
+                fTo = target;
+                fGlide = 0.0f;
+            }
+            if (fGlide < 1.0f)
+            {
+                fGlide = std::min(1.0f, fGlide + fGlideStep);
+                fGain = fFrom + (fTo - fFrom) * fGlide * fGlide * (3.0f - 2.0f * fGlide);
+            }
             for (uint32_t ch = 0; ch < numChannels; ++ch)
                 io[ch][i] *= fGain;
         }
@@ -108,7 +120,8 @@ public:
     void reset() override
     {
         fPosition = 0.0;
-        fGain = 1.0f - fDepth * (1.0f - fLevels[0]);
+        fGain = fFrom = fTo = 1.0f - fDepth * (1.0f - fLevels[0]);
+        fGlide = 1.0f;
     }
 
 private:
@@ -116,9 +129,9 @@ private:
     {
         const double ms = std::max(1.0, syncedMs(kSlicerBlockDescriptor.params[kSlicerParamTime], fTimeMs, fSync, fBpm));
         fStepAdvance = 1000.0 / (ms * fSampleRate);
-        // Smooth: from a hard edge (1 ms) to gliding over most of a step
-        const double fadeMs = std::max(kMinFadeMs, 0.3 * ms * fSmooth);
-        fCoef = EnvelopeFollower::coef(fSampleRate, fadeMs);
+        // Smooth: from a hard edge (2 ms) to gliding all through a step
+        const double glideMs = std::max(kMinGlideMs, ms * fSmooth);
+        fGlideStep = static_cast<float>(1000.0 / (glideMs * fSampleRate));
     }
 
     double fSampleRate = 48000.0;
@@ -131,8 +144,9 @@ private:
     float fDepth = 1.0f;
     double fStepAdvance = 0.0;
     double fPosition = 0.0;
-    float fCoef = 0.0f;
     float fGain = 1.0f;
+    float fFrom = 1.0f, fTo = 1.0f; // the glide under way: from, to and how far (0..1)
+    float fGlide = 1.0f, fGlideStep = 0.01f;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
