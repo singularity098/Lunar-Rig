@@ -8,8 +8,8 @@
 namespace lunarrig {
 
 // Doubler: one or two extra "takes" of the part, made from short delays whose time drifts randomly (slightly off
-// in time and pitch, like a second performance). In stereo they're panned out by Width; best after the amp and
-// cab in Stereo mode. No config.
+// in time and pitch, like a second performance). In stereo they're panned out by Width, a single one to
+// the right and the part itself to the left; best after the amp and cab in Stereo mode. No config.
 extern const BlockDescriptor kDoublerBlockDescriptor;
 
 enum DoublerParam {

@@ -484,6 +484,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/CompPedalTests.cpp
     tests/CompressorBlockTests.cpp
     tests/DelayBlockTests.cpp
+    tests/DelayPedalTests.cpp
     tests/DiTests.cpp
     tests/DoppelgangerBlockTests.cpp
     tests/CircuitTests.cpp
@@ -499,6 +500,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/HumEliminatorTests.cpp
     tests/MetronomeTests.cpp
     tests/MidiOutTests.cpp
+    tests/ModulationTests.cpp
     tests/MorePedalTests.cpp
     tests/MoreSynthTests.cpp
     tests/NamBlockTests.cpp

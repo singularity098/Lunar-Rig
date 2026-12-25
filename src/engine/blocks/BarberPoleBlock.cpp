@@ -4,8 +4,9 @@
 #include "engine/blocks/BarberPoleBlock.hpp"
 
 #include "engine/TempoSync.hpp"
-#include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
+#include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -17,10 +18,22 @@ namespace {
 constexpr const char* kDirectionNames[] = { "Up", "Down" };
 constexpr const char* kStageNames[] = { "4 Stage", "6 Stage", "8 Stage" };
 constexpr int kStageCounts[] = { 4, 6, 8 };
-constexpr int kMaxStages = 8;
-constexpr int kVoices = 3;
-constexpr double kLowHz = 60.0;
-constexpr double kOctaves = 6.0; // each sweep climbs from 60 Hz to about 3.8 kHz
+constexpr int kMaxExtraStages = 4;
+
+// A phase difference network: two chains of four first-order allpasses whose outputs stay 90 degrees apart (within
+// 1.7) from 24 Hz to over 12 kHz, and turn by about as much for every octave. These are the frequencies where each
+// allpass turns the phase by 90 degrees (before the bilinear transform; found numerically, minimax).
+constexpr int kNetworkStages = 4;
+constexpr double kNetworkI[kNetworkStages] = { 12.497, 143.392, 1049.377, 8025.728 };
+constexpr double kNetworkQ[kNetworkStages] = { 50.837, 388.802, 2845.352, 32647.426 };
+// The stages past four, before the network: they add their notches evenly over the same range
+constexpr double kExtraHz[kMaxExtraStages] = { 330.0, 1700.0, 80.0, 7000.0 };
+
+// The feedback's band: the network's two sides aren't 90 degrees apart outside it, and the loop's gain would be over 1
+constexpr double kFeedbackLowHz = 50.0;
+constexpr double kFeedbackHighHz = 6000.0;
+
+constexpr double kSlipSeconds = 0.02; // how fast it slides to where the song is, when that jumps
 
 class BarberPoleBlock : public Block {
 public:
@@ -33,9 +46,18 @@ public:
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        fLfo.prepare(sampleRate);
         fFeedback.prepare(sampleRate);
         fMix.prepare(sampleRate);
+        fNotches.prepare(sampleRate, NotchMix::Effect::Phaser);
+        fStages.prepare(sampleRate);
+        for (int s = 0; s < kNetworkStages; ++s)
+        {
+            fCoefI[s] = coefficient(kNetworkI[s]);
+            fCoefQ[s] = coefficient(kNetworkQ[s]);
+        }
+        for (int s = 0; s < kMaxExtraStages; ++s)
+            fCoefExtra[s] = coefficient(std::min(kExtraHz[s], 0.4 * sampleRate));
+        fSlipCoef = std::exp(-1.0 / (kSlipSeconds * sampleRate));
         updateRate();
         reset();
     }
@@ -52,9 +74,12 @@ public:
             fSync = value >= 0.5f;
             updateRate();
             break;
-        case kBarberParamDirection: fDown = value >= 0.5f; break;
-        case kBarberParamStages:    fStages = kStageCounts[std::clamp(static_cast<int>(value), 0, 2)]; break;
-        case kBarberParamFeedback:  fFeedback.setTarget(value / 100.0f); break;
+        case kBarberParamDirection:
+            fDown = value >= 0.5f;
+            updateRate();
+            break;
+        case kBarberParamStages:    fStages.set(kStageCounts[std::clamp(static_cast<int>(value), 0, 2)]); break;
+        case kBarberParamFeedback:  fFeedback.setTarget(std::clamp(value, 0.0f, 80.0f) / 100.0f); break;
         case kBarberParamWidth:     fWidth = value / 100.0f; break;
         case kBarberParamMix:       fMix.setTarget(value / 100.0f); break;
         }
@@ -71,10 +96,17 @@ public:
 
     void setSongPosition(double beats) override
     {
-        if (fSync)
+        if (!fSync)
+            return;
+        const ParamSpec& spec = kBarberPoleBlockDescriptor.params[kBarberParamRate];
+        const double at = songPhase(beats, rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz))));
+        double delta = (fDown ? -at : at) - fTurn;
+        delta -= std::round(delta);
+        if (std::fabs(delta) > 0.001)
         {
-            const ParamSpec& spec = kBarberPoleBlockDescriptor.params[kBarberParamRate];
-            fLfo.syncTo(songPhase(beats, rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz)))));
+            // the notches slide there instead of jumping
+            fTurn += delta;
+            fSlip -= delta;
         }
     }
 
@@ -85,65 +117,69 @@ public:
             fSnap = false;
             fFeedback.snap(fFeedback.target());
             fMix.snap(fMix.target());
+            fStages.snap();
         }
-        const double piOverRate = M_PI / fSampleRate;
-        const double maxFreq = 0.45 * fSampleRate;
         for (uint32_t i = 0; i < frames; ++i)
         {
-            const double phase = fLfo.advance();
+            const float fade = fStages.next();
+            const int extra = fStages.now() - kNetworkStages;
+            fTurn += fStep;
+            fTurn -= std::floor(fTurn);
+            fSlip *= fSlipCoef;
             const float feedback = fFeedback.next();
-            const float mix = fMix.next();
+            fNotches.set(fMix.next(), feedback);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
+                Side& side = fSides[ch];
                 const float x = io[ch][i];
-                const double offset = ch == 1 ? 0.5 * fWidth / kVoices : 0.0;
-                float y = 0.0f;
-                for (int v = 0; v < kVoices; ++v)
+                float y = x + limitResonance(feedback * side.last);
+                for (int s = 0; s < extra; ++s)
+                    y = allpass(fCoefExtra[s], side.extra[s], y);
+                float inPhase = y, quadrature = y;
+                for (int s = 0; s < kNetworkStages; ++s)
                 {
-                    double p = phase + offset + static_cast<double>(v) / kVoices;
-                    p -= std::floor(p);
-                    const double sweep = fDown ? 1.0 - p : p;
-                    // each voice is loudest mid-sweep and silent at the ends, where it jumps back: the three
-                    // raised-cosine weights a third apart add up to 1.5
-                    const auto s = static_cast<float>(std::sin(M_PI * p));
-                    const float weight = s * s / 1.5f;
-                    const float a = coefficient(std::min(kLowHz * std::exp2(kOctaves * sweep), maxFreq), piOverRate);
-                    float z = x + feedback * fLast[ch][v];
-                    for (int st = 0; st < fStages; ++st)
-                        z = allpass(ch, v, st, a, z);
-                    fLast[ch][v] = std::clamp(z, -4.0f, 4.0f);
-                    y += weight * z;
+                    inPhase = allpass(fCoefI[s], side.i[s], inPhase);
+                    quadrature = allpass(fCoefQ[s], side.q[s], quadrature);
                 }
-                // the notches take about 3 dB off at 50%; make that up (as the phaser does)
-                const float makeup = 1.0f + 1.66f * mix * (1.0f - mix);
-                io[ch][i] = (x * (1.0f - mix) + y * mix) * makeup;
+                // turning the two against each other turns the phase of everything by the same angle
+                const auto angle = static_cast<float>(2.0 * M_PI * (fTurn + fSlip + (ch == 1 ? 0.5 * fWidth : 0.0)));
+                y = std::cos(angle) * inPhase + std::sin(angle) * quadrature;
+                side.last = side.high.highPass(side.low.lowPass(y));
+                io[ch][i] = fNotches.process(static_cast<int>(ch), x, y, fade);
             }
         }
     }
 
     void reset() override
     {
-        for (auto& channel : fState)
-            for (auto& voice : channel)
-                for (float& z : voice)
-                    z = 0.0f;
-        for (auto& channel : fLast)
-            for (float& z : channel)
-                z = 0.0f;
-        fLfo.reset();
+        for (Side& side : fSides)
+        {
+            side = Side {};
+            side.low.setLowPass(fSampleRate, kFeedbackHighHz);
+            side.high.setLowPass(fSampleRate, kFeedbackLowHz);
+        }
+        fNotches.reset();
+        fTurn = fSlip = 0.0;
         fSnap = true;
     }
 
 private:
-    static float coefficient(double freq, double piOverRate)
+    struct Side {
+        float extra[kMaxExtraStages] {};
+        float i[kNetworkStages] {};
+        float q[kNetworkStages] {};
+        float last = 0.0f;
+        OnePole low, high;
+    };
+
+    float coefficient(double hz) const
     {
-        const double t = std::tan(freq * piOverRate);
+        const double t = M_PI * hz / fSampleRate;
         return static_cast<float>((t - 1.0) / (t + 1.0));
     }
 
-    float allpass(uint32_t ch, int voice, int stage, float a, float x)
+    static float allpass(float a, float& z, float x)
     {
-        float& z = fState[ch][voice][stage];
         const float y = a * x + z;
         z = x - a * y;
         return y;
@@ -152,20 +188,23 @@ private:
     void updateRate()
     {
         const ParamSpec& spec = kBarberPoleBlockDescriptor.params[kBarberParamRate];
-        fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
+        const double hz = fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz;
+        fStep = (fDown ? -hz : hz) / fSampleRate;
     }
 
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
-    float fRateHz = 0.1f;
+    float fRateHz = 0.2f;
     bool fSync = false;
     bool fDown = false;
-    int fStages = 6;
+    FadedSwitch<int> fStages { 6 };
     float fWidth = 0.5f;
-    Lfo fLfo;
+    double fTurn = 0.0, fStep = 0.0; // how far the phase is turned, in cycles
+    double fSlip = 0.0, fSlipCoef = 0.0;
+    float fCoefI[kNetworkStages] {}, fCoefQ[kNetworkStages] {}, fCoefExtra[kMaxExtraStages] {};
+    NotchMix fNotches;
+    Side fSides[2];
     Smoother fFeedback, fMix;
-    float fState[2][kVoices][kMaxStages] {};
-    float fLast[2][kVoices] {};
     bool fSnap = true;
 };
 
@@ -177,7 +216,7 @@ const BlockDescriptor kBarberPoleBlockDescriptor = {
     Category::Modulation,
     kBarberParamCount,
     {
-        ParamSpec { "Rate", "Hz", 0.02f, 2.0f, 0.1f, ParamScale::Log },
+        ParamSpec { "Rate", "Hz", 0.02f, 2.0f, 0.2f, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Direction", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kDirectionNames },
         ParamSpec { "Stages", "", 0.0f, 2.0f, 1.0f, ParamScale::Choice, kStageNames },
