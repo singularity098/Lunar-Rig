@@ -477,6 +477,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/CompPedalTests.cpp
     tests/CompressorBlockTests.cpp
     tests/DelayBlockTests.cpp
+    tests/DelayPedalTests.cpp
     tests/DiTests.cpp
     tests/DoppelgangerBlockTests.cpp
     tests/DriveTests.cpp

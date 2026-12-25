@@ -157,6 +157,11 @@ public:
     // The tap's delay now, in samples (0: straight through)
     double delay() const { return fDelay; }
 
+    // About how late a pick comes through, in samples: what a delay pedal, which has the time, reads sooner by. It's
+    // found when a millisecond old, and the tap plays its way there from fStart behind it, or from nearer if it was
+    // (three quarters of that, measured over plucks at every ratio)
+    double attackDelay() const { return fRatio == 1.0 ? 0.0 : 0.75 * (0.001 * fSampleRate + fStart / fRatio); }
+
     // RT: shifts io[0 .. numChannels) in place (1 or 2 channels; the splices are found from their mix, so the
     // channels stay together)
     void process(float* const* io, uint32_t numChannels, uint32_t frames)

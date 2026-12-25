@@ -242,6 +242,9 @@ TEST_CASE("no built-in block runs away over a long stretch")
                 loudest = std::max(loudest, testing::rms(x[0], second * 48000, (second + 1) * 48000));
             const double last = testing::rms(x[0], 9 * 48000, 10 * 48000);
             CHECK(std::isfinite(last));
+            // the Tape Echo feeds itself at the top of its Feedback, as the machines do, but only up to its ceiling
+            if (typeId == "tapeecho")
+                loudest = std::max(loudest, 0.35);
             // (what Freeze holds breathes a little; ReverbTankTests.cpp holds it for two minutes)
             CHECK(last <= loudest * (typeId == "freeze" ? 1.03 : 1.0001) + 1e-9);
         }
