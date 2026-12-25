@@ -9557,10 +9557,11 @@ private:
         if (!fUndo.canRedo())
             fillRect(redo.x, redo.y, redo.w, redo.h, theme::background.withAlpha(0.6f), 6.0f);
 
+        std::string learnText;
         if (fLearnParam >= 0)
         {
-            const std::string text = "MIDI learn: move a controller for " + paramName(fLearnParam) + "  (Esc cancels)";
-            label(redo.x + redo.w + 16.0f, kTopBarHeight / 2, text.c_str(), theme::accent, 13.0f,
+            learnText = "MIDI learn: move a controller for " + paramName(fLearnParam) + "  (Esc cancels)";
+            label(redo.x + redo.w + 16.0f, kTopBarHeight / 2, learnText.c_str(), theme::accent, 13.0f,
                   ALIGN_LEFT | ALIGN_MIDDLE);
         }
         // icon buttons on the right; hovering shows what they do
@@ -9592,22 +9593,37 @@ private:
         if (running && pulse > 0.0f)
             fillRect(metro.x, metro.y, iw, metro.h, theme::accent.withAlpha(0.14f * pulse), 6.0f);
 
-        // the latency the host is told, in gray under the buttons (owner, 2026-12-25)
-        const auto samples = static_cast<int>(std::lround(fParams[kParamLatencySamples]));
-        char latency[64];
-        if (samples > 0)
-            std::snprintf(latency, sizeof(latency), "Latency %.1f ms · PDC %d samples", fParams[kParamLatencyMs], samples);
-        else
-            std::snprintf(latency, sizeof(latency), "Latency 0 ms");
-        const float latencyY = by + bh + (kTopBarHeight - by - bh) / 2;
-        label(fWidth - 16.0f, latencyY, latency, theme::textDim, 9.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
-        Rectangle<float> latencyBounds;
-        const float latencyW = textBounds(0, 0, latency, nullptr, latencyBounds);
-        fHits.push_back({ { fWidth - 16.0f - latencyW, by + bh + 2.0f, latencyW, kTopBarHeight - by - bh - 2.0f }, Hit::Latency, 0 });
+        // the latency the host is told, in gray: two short lines left of the buttons, gone where there's
+        // no room (owner, 2026-12-25). Its room is a fixed width, so it doesn't come and go as the numbers
+        // change, and what else shows there comes first: MIDI learn's message, a new release
+        const std::optional<PublishedBuild> update = availableUpdate();
+        const auto width = [this](const char* t, float size) {
+            fontSize(size);
+            Rectangle<float> bounds;
+            return textBounds(0, 0, t, nullptr, bounds);
+        };
+        float usedTo = redo.x + redo.w;
+        if (fLearnParam >= 0)
+            usedTo += 16.0f + width(learnText.c_str(), 13.0f);
+        else if (update)
+            usedTo += 16.0f + updateBannerWidth(*update);
+        const float latencyRight = metro.x - 10.0f, latencyLeft = latencyRight - width("PDC 0000", 9.0f);
+        const bool latencyShown = latencyLeft >= usedTo + 10.0f;
+        if (latencyShown)
+        {
+            char ms[32], pdc[32];
+            const auto samples = static_cast<int>(std::lround(fParams[kParamLatencySamples]));
+            std::snprintf(ms, sizeof(ms), "%.*f ms", samples > 0 ? 1 : 0, fParams[kParamLatencyMs]);
+            std::snprintf(pdc, sizeof(pdc), "PDC %d", samples);
+            label(latencyRight, kTopBarHeight / 2 - 8.0f, ms, theme::textDim, 9.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            label(latencyRight, kTopBarHeight / 2 + 8.0f, pdc, theme::textDim, 9.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            const float w = std::max(width(ms, 9.0f), width(pdc, 9.0f));
+            fHits.push_back({ { latencyRight - w, by, w, bh }, Hit::Latency, 0 });
+        }
 
-        // a new release: after Redo (not during MIDI learn, which shows its message there), up to the metronome
-        if (const std::optional<PublishedBuild> update = availableUpdate(); update && fLearnParam < 0)
-            drawUpdateBanner(redo.x + redo.w + 16.0f, metro.x - 12.0f, by, bh, *update);
+        // a new release: after Redo (not during MIDI learn, which shows its message there), up to the latency or metronome
+        if (update && fLearnParam < 0)
+            drawUpdateBanner(redo.x + redo.w + 16.0f, latencyShown ? latencyLeft - 10.0f : metro.x - 12.0f, by, bh, *update);
     }
 
     // The logo (LogoImage.cpp: the moon and the wordmark), its left edge at x and centred on y, ending by maxRight
@@ -9668,6 +9684,14 @@ private:
         if (h * uiScale() < 110.0f)
             draw(word);
         return x + w - h * 0.06f; // less the image's margin on the right
+    }
+
+    // How wide drawUpdateBanner()'s shorter form is
+    float updateBannerWidth(const PublishedBuild& update)
+    {
+        fontSize(13.0f);
+        Rectangle<float> bounds;
+        return textBounds(0, 0, ("build " + std::to_string(update.build) + " is out").c_str(), nullptr, bounds) + 24.0f + 30.0f;
     }
 
     // "Lunar Rig 0.1.0 build 412 is out" (shorter when space is tight) and a ×, between x and maxX; returns where it ends
