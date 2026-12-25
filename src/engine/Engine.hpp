@@ -113,7 +113,7 @@ public:
     }
 
     // Non-RT, any one thread. Runs the tuner's analysis on the latest input and publishes the result in the
-    // tuner output parameters. Call it every 20 ms or so while the tuner is on.
+    // tuner output parameters. Call it every 10 ms or so while the tuner is on.
     void analyzeTuner();
 
     // Non-RT, call it now and then (the plugin does from its exchange thread). Gives the looper its loop's memory

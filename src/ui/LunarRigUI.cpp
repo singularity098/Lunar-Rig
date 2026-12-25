@@ -48,6 +48,7 @@
 #include "engine/blocks/NamBlock.hpp"
 #include "engine/blocks/InstrumentBlocks.hpp"
 #include "engine/blocks/OrganBlock.hpp"
+#include "engine/tuner/TunerDisplay.hpp"
 #include "state/ChainExchange.hpp"
 #include "state/ChainMigration.hpp"
 #include "state/ChainState.hpp"
@@ -169,7 +170,6 @@ constexpr auto kLongPress = std::chrono::milliseconds(550);
 constexpr auto kLongPressRing = std::chrono::milliseconds(150); // the ring under the finger shows from here
 constexpr float kTouchMoveSlop = 10.0f;
 constexpr float kTouchHitSlop = 10.0f;
-constexpr auto kTunerHold = std::chrono::milliseconds(1000); // the tuner keeps showing the last note this long
 
 // The Lookahead button of the pitch-following blocks opens a menu of these (ms; 0 = off)
 constexpr double kLookaheads[] = { 0.0, 5.0, 10.0, 15.0, 20.0, 30.0 };
@@ -880,7 +880,7 @@ protected:
         if (index == kParamPresetProgram)
             presetProgramReported(value);
         if (index == kParamTunerFrequency && value > 0.0f)
-            tunerReading(value);
+            fTunerDisplay.reading(value, tunerClock());
         if (index == kParamMetroBeatCount)
             fBeatAt = std::chrono::steady_clock::now();
         if (index == kParamInClip && value >= 0.5f)
@@ -2693,12 +2693,9 @@ protected:
             repaint();
 
         // the tuner animates (needle easing)
-        const float dt = std::min(0.1f, std::chrono::duration<float>(now - fLastIdle).count());
-        fLastIdle = now;
         if (fParams[kParamTuner] >= 0.5f)
         {
-            const float target = tunerActive() ? fTunerCents : 0.0f;
-            fNeedleCents += (target - fNeedleCents) * std::min(1.0f, dt * 12.0f);
+            fTunerDisplay.tick(tunerClock());
             repaint();
         }
 
@@ -3004,38 +3001,12 @@ private:
         }
     }
 
-    // A new frequency from the tuner. Readings are median-filtered; a clear change of note starts over.
-    void tunerReading(float frequency)
+    static double tunerClock()
     {
-        if (fTunerHistory.size() > 0)
-        {
-            std::vector<float> sorted = fTunerHistory;
-            std::sort(sorted.begin(), sorted.end());
-            if (std::fabs(1200.0f * std::log2(frequency / sorted[sorted.size() / 2])) > 60.0f)
-                fTunerHistory.clear();
-        }
-        fTunerHistory.push_back(frequency);
-        if (fTunerHistory.size() > 5)
-            fTunerHistory.erase(fTunerHistory.begin());
-        std::vector<float> sorted = fTunerHistory;
-        std::sort(sorted.begin(), sorted.end());
-        fTunerFrequency = sorted[sorted.size() / 2];
-
-        const float midi = 69.0f + 12.0f * std::log2(fTunerFrequency / fParams[kParamTunerReference]);
-        const int note = static_cast<int>(std::lround(midi));
-        const float cents = (midi - note) * 100.0f;
-        if (note != fTunerNote || !tunerActive())
-            fTunerCents = cents;
-        else
-            fTunerCents += (cents - fTunerCents) * 0.35f;
-        fTunerNote = note;
-        fTunerSeenAt = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 
-    bool tunerActive() const
-    {
-        return fTunerNote >= 0 && std::chrono::steady_clock::now() - fTunerSeenAt < kTunerHold;
-    }
+    bool tunerActive() const { return fTunerDisplay.active(tunerClock()); }
 
     void setHostParameter(uint32_t index, float value)
     {
@@ -9451,6 +9422,13 @@ private:
                            fHeight - kBottomBarHeight - kTopBarHeight - 32.0f };
         surface(panel.x, panel.y, panel.w, panel.h, 10.0f, Surface::Panel);
         const bool active = tunerActive();
+        const double reference = fParams[kParamTunerReference];
+        if (fTunerDisplay.hasNote())
+        {
+            fTunerNote = fTunerDisplay.note(reference);
+            fTunerCents = static_cast<float>(fTunerDisplay.cents(reference));
+            fNeedleCents = static_cast<float>(fTunerDisplay.needleCents(reference));
+        }
         const float cents = active ? fTunerCents : 0.0f;
         const bool inTune = active && std::fabs(cents) <= kTunerInTuneCents;
         const Color stateColor = !active ? theme::textDim : inTune ? theme::good
@@ -10233,7 +10211,7 @@ private:
         {
             char info[64];
             std::snprintf(info, sizeof(info), "%s%.1f ¢     %.2f Hz", fTunerCents >= 0 ? "+" : "−", std::fabs(fTunerCents),
-                          fTunerFrequency);
+                          fTunerDisplay.frequency());
             label(ix, py - 30.0f, info, theme::text, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         }
         label(ix, py - 6.0f, tunerStatus(active, inTune), color, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
@@ -14786,13 +14764,10 @@ private:
     std::chrono::steady_clock::time_point fTapAt, fBeatAt;
 
     // tuner display
-    std::vector<float> fTunerHistory;
-    float fTunerFrequency = 0.0f;
+    TunerDisplay fTunerDisplay;
     float fTunerCents = 0.0f;
     float fNeedleCents = 0.0f;
     int fTunerNote = -1; // MIDI note
-    std::chrono::steady_clock::time_point fTunerSeenAt;
-    std::chrono::steady_clock::time_point fLastIdle = std::chrono::steady_clock::now();
 
     // hover help: the control under the mouse (kind -1: none with help) and since when
     static constexpr std::chrono::milliseconds kHelpDelay { 600 };
