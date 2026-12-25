@@ -698,10 +698,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "How sharp the single coil's treble peak is. Up gives a glassier, more pronounced chime; down a smoother, "
       "flatter top end." },
     { "singlecoil", "Body",
-      "Boosts or cuts the low mids around 250 Hz. A single coil's scooped mids are already in the sound at 0; boost "
-      "a little if it gets too thin for you, cut for more scoop." },
+      "Boosts or cuts the low mids around 250 Hz. A single coil's leaner lows and mids are already in the sound at 0; "
+      "boost a little if it gets too thin for you, cut for more scoop." },
     { "singlecoil", "Output",
-      "Volume after the pedal. Single coils are quieter than humbuckers, most of all in the mids, and the default "
+      "Volume after the pedal. Single coils are quieter than humbuckers, and the default "
       "-6 dB keeps that, so an amp after it breaks up less, as it would. Set it near 0 dB to keep your level." },
 
     // Chorus
@@ -2704,7 +2704,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "the mids so a solo cuts through." },
     { "singlecoil",
       "Makes a humbucker sound like a single coil pickup, without a single coil's hum: brighter and glassier, with "
-      "the humbucker's treble peak swapped for a single coil's higher one, its thick mids scooped and its lows kept. "
+      "the humbucker's treble peak swapped for a single coil's higher one, and its thick lows and mids turned down. "
       "Loveliest on clean and slightly driven sounds. Put it first in the chain, before any drive or amp, where your "
       "guitar's own sound comes in. Bridge and Neck match those pickups." },
     { "chorus",

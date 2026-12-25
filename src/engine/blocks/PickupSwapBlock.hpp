@@ -10,10 +10,9 @@ namespace lunarrig {
 // Single Coil (owner, 2026-12-21): a humbucker made to sound like a single coil. A pickup is a resonant low-pass
 // (its inductance against the cable's capacitance); a single coil's resonance sits higher and peaks more. One filter
 // divides the humbucker's resonance out and puts a single coil's in: its zeros sit on the humbucker's poles, its poles
-// where a single coil's are. A second one is the rest of it: a humbucker's mids are far louder than a single coil's,
-// its lows hardly at all (2026-12-24). The pairs are fitted to the owner's Boden 7 (Fishman Fluence), the same riffs
-// recorded in both voicings on two days (tests/recordings/hum/; docs/Architecture.md 4.11, "Single Coil"); a single
-// coil's hum and hiss are no part of it. No config.
+// where a single coil's are. A second one sets the level under it, the mids a little below the lows. The humbucker's
+// side comes from the owner's Boden 7 (tests/recordings/hum/), the single coil's is voiced to come through an amp and its
+// speaker (docs/Architecture.md 4.11, "Single Coil, voiced for an amp"). No hum or hiss is added. No config.
 extern const BlockDescriptor kPickupSwapBlockDescriptor;
 
 enum PickupSwapParam {
@@ -27,20 +26,21 @@ enum PickupSwapParam {
 };
 
 // A fitted pair: the humbucker's resonance and Q, and the single coil's; the mids' level (dB, at Output 0 dB); and the
-// low shelf that keeps the lows up (a second-order one: its gain in dB, its middle and Q)
+// low shelf (a second-order one: its gain in dB, its middle and Q)
 struct PickupPair {
     float humFreq, humQ, singleFreq, singleQ;
     float mids;
     float lows, lowFreq, lowQ;
 };
 
-// Fitted on 2026-12-24 to four pairs of recordings, bridge and neck on two days, the noise taken out: each riff lined up
-// with its other take, and the two compared in sixth octaves, 62 Hz to 12.7 kHz, wherever both stood over their noise.
-// Within 0.8 (bridge) and 1.1 dB RMS (neck) of what was measured, levels included at the default Output of -6 dB; the
-// two days themselves are 1.7 and 2.3 dB apart. (The pairs until then, resonances only: 2.8 and 3.3 dB off.)
+// The humbucker's side and the level are the owner's recordings' (fitted 2026-12-24 to four matched pairs, the noise
+// taken out). The single coil's side is voiced to be heard through an amp (2026-12-25; the owner of the plain fit: "it
+// barely has any effect now"): the recorded one is an active voicing that peaks at 6.5 kHz, where a guitar speaker has
+// little left, and keeps a humbucker's lows. A coil on a cable peaks lower, and its lows go down with its mids.
+// The recordings' own fit, for reference: 6673 Hz Q 1.91, mids -3.3, lows +10.8 dB (bridge); 6251 Hz Q 1.70, -3.7, +11.2.
 constexpr PickupPair kPickupPairs[2] = {
-    { 3504.0f, 0.523f, 6673.0f, 1.91f, -3.3f, 10.8f, 164.0f, 0.586f }, // Bridge
-    { 4656.0f, 0.300f, 6251.0f, 1.70f, -3.7f, 11.2f, 119.0f, 0.641f }, // Neck
+    { 3504.0f, 0.523f, 5200.0f, 2.0f, -1.5f, 2.0f, 164.0f, 0.586f }, // Bridge
+    { 4656.0f, 0.300f, 5000.0f, 2.0f, -1.5f, 2.0f, 119.0f, 0.641f }, // Neck
 };
 
 } // namespace lunarrig

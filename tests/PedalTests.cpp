@@ -456,10 +456,12 @@ double pickupSwapDb(const PickupPair& pair, double hz)
 TEST_CASE("single coil: flat at Amount 0, a single coil's response over the humbucker's at 100%")
 {
     auto block = make(kPickupSwapBlockDescriptor);
-    // as measured, the default Output included: the lows about as loud, the mids 9 dB quieter, the treble 9 dB louder
-    CHECK(std::fabs(sineGainDb(*block, 70.0) - 1.0) < 1.0);
-    CHECK(std::fabs(sineGainDb(*block, 700.0) + 8.7) < 1.0);
-    CHECK(std::fabs(sineGainDb(*block, 7000.0) - 9.0) < 1.5);
+    // the default Output included: the lows and mids both well down, and the peak where a guitar speaker still passes it
+    // (2026-12-25: with the lows kept and the peak at 6.7 kHz the pedal hardly did anything through an amp)
+    CHECK(std::fabs(sineGainDb(*block, 70.0) + 5.7) < 1.0);
+    CHECK(std::fabs(sineGainDb(*block, 700.0) + 7.0) < 1.0);
+    CHECK(std::fabs(sineGainDb(*block, 4000.0) - 4.4) < 1.0);
+    CHECK(std::fabs(sineGainDb(*block, 5000.0) - 8.1) < 1.0);
     block->setParam(kPickupSwapParamOutput, 0.0f);
     // the bilinear transform runs up to about 0.8 dB hot between the resonances' prewarped frequencies at 48 kHz
     for (const double hz : { 100.0, 1000.0, 3000.0, 6000.0, 9000.0 })
