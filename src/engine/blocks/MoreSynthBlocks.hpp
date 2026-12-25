@@ -94,7 +94,7 @@ enum WavetableParam {
 };
 
 // The number of waves in each wavetable, and a table's wave (one cycle, `size` samples, harmonics up to `harmonics`
-// (a power of two, 1..256): the band-limited copy for a note). For the tests.
+// (1..384): the band-limited copy for a note). For the tests.
 constexpr int kWavetableFrames = 8;
 const float* wavetableWave(int table, int frame, int harmonics, int& size);
 
@@ -166,7 +166,7 @@ enum DroneParam {
 // for none. For the tests.
 int droneRoot(const float weights[12]);
 
-// Harmonic Painter: an additive synth, your note's first 32 harmonics: Tilt sets the brightness, Odd/Even the balance
+// Harmonic Painter: an additive synth, your note's first 128 harmonics: Tilt sets the brightness, Odd/Even the balance
 // (hollow or reedy), Stretch pulls them out of tune like a piano's or a bell's, Shimmer makes each drift in level
 // (at Rate), Spread pans odd and even harmonics apart.
 extern const BlockDescriptor kHarmonicPainterBlockDescriptor;
@@ -188,6 +188,6 @@ enum HarmonicPainterParam {
     kHarmonicParamCount
 };
 
-constexpr int kHarmonicPartials = 32;
+constexpr int kHarmonicPartials = 128;
 
 } // namespace lunarrig

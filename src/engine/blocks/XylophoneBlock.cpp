@@ -255,6 +255,7 @@ const BlockDescriptor kXylophoneBlockDescriptor = {
     false,
     true, // poly
     "xylophone marimba vibraphone vibes glockenspiel tubular bells chimes balafon mallet percussion",
+    true, // sampled
 };
 
 } // namespace lunarrig

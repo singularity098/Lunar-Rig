@@ -529,6 +529,8 @@ const BlockDescriptor kSamplerBlockDescriptor = {
     true,  // lookahead
     false,
     true,  // poly
+    nullptr,
+    true, // sampled
 };
 
 } // namespace lunarrig

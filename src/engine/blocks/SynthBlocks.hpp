@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/Block.hpp"
+#include "engine/blocks/ChipSynthBlock.hpp"
 
 namespace lunarrig {
 
@@ -111,24 +112,6 @@ enum StringSynthParam {
     kStringParamPickFilter, // ms a new note must hold steady before it sounds (0 = off)
     kStringParamTrack, // choice: Block In, Rig In (the clean guitar, before the chain)
     kStringParamCount
-};
-
-// Chip Synth (8-bit game console): pulse waves at three widths or a stepped triangle, notes snapped to semitones,
-// a fast arpeggio for chords, a delayed vibrato, and Crush for the console's coarse volume and samples.
-extern const BlockDescriptor kChipSynthBlockDescriptor;
-
-enum ChipSynthParam {
-    kChipParamWave,     // choice: Pulse 12%, Pulse 25%, Pulse 50%, Triangle
-    kChipParamArp,      // choice: Off, Octave, Major, Minor, Fifth
-    kChipParamArpRate,  // Hz, notes per second
-    kChipParamQuantize, // toggle: snap to semitones
-    kChipParamVibrato,  // %
-    kChipParamCrush,    // %
-    kChipParamOctave,   // choice: -2, -1, 0, +1
-    kChipParamMix,      // %
-    kChipParamPickFilter, // ms a new note must hold steady before it sounds (0 = off)
-    kChipParamTrack, // choice: Block In, Rig In (the clean guitar, before the chain)
-    kChipParamCount
 };
 
 } // namespace lunarrig

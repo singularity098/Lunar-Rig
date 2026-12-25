@@ -3,9 +3,9 @@
 
 #include "engine/blocks/SynthBlock.hpp"
 
+#include "engine/blocks/SynthParts.hpp"
 #include "engine/blocks/TrackedSynth.hpp"
-#include "engine/dsp/Oscillator.hpp"
-#include "engine/dsp/Svf.hpp"
+#include "engine/dsp/BandSteps.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,8 +16,6 @@ namespace {
 
 constexpr const char* kWaveNames[] = { "Square", "Saw", "Pulse", "Sub" };
 constexpr const char* kOctaveNames[] = { "-2", "-1", "0", "+1" };
-
-constexpr float kEnvOctaves = 5.0f;
 
 class SynthBlock : public TrackedSynth {
 public:
@@ -49,41 +47,33 @@ public:
     }
 
 protected:
+    void prepareVoice() override { BandSteps::warm(); }
+
     void resetVoice() override
     {
-        fFilter.reset();
+        fSteps.reset();
+        fHistory = {};
         fPhase = fSubPhase = 0.0;
     }
 
     void render(const Note& note, float& left, float& right) override
     {
-        const double dt = note.dt;
-        fPhase += dt;
-        if (fPhase >= 1.0)
-            fPhase -= 1.0;
-        fSubPhase += 0.5 * dt;
-        if (fSubPhase >= 1.0)
-            fSubPhase -= 1.0;
-        const float osc = oscillator(dt);
-        // the filter opens with the guitar's envelope
-        const double cutoff = fCutoff * std::exp2(fEnvAmount * kEnvOctaves * std::min(1.0f, note.envelope * 6.0f));
-        fFilter.set(fSampleRate, std::min(cutoff, 0.45 * fSampleRate), fQ);
-        left = right = fFilter.process(osc).low * note.amp * 0.5f;
+        const float osc = fSteps.next(oscillator(note.dt));
+        // the filter opens with how you play
+        fFilter.set(fSampleRate, openedCutoff(fCutoff, fEnvAmount, note.play, fSampleRate), fQ);
+        left = right = fFilter.process(osc, fHistory) * note.amp * 0.3f;
     }
 
 private:
-    float oscillator(double dt) const
+    // One sample of the wave, each at the loudness of the others
+    float oscillator(double dt)
     {
         switch (fWave)
         {
-        case SynthWave::Saw:
-            return blepSaw(fPhase, dt);
-        case SynthWave::Pulse:
-            return blepPulse(fPhase, dt, 0.25);
-        case SynthWave::Sub:
-            return 0.6f * blepSaw(fPhase, dt) + 0.6f * blepPulse(fSubPhase, 0.5 * dt, 0.5);
-        default:
-            return blepPulse(fPhase, dt, 0.5);
+        case SynthWave::Saw:   return stepSaw(fPhase, dt, fSteps, 1.3f);
+        case SynthWave::Pulse: return stepPulse(fPhase, dt, 0.25, fSteps, 0.95f);
+        case SynthWave::Sub:   return stepSaw(fPhase, dt, fSteps, 0.75f) + stepPulse(fSubPhase, 0.5 * dt, 0.5, fSteps, 0.75f);
+        default:               return stepPulse(fPhase, dt, 0.5, fSteps, 0.82f);
         }
     }
 
@@ -91,7 +81,9 @@ private:
     float fCutoff = 400.0f;
     float fQ = 4.0f;
     float fEnvAmount = 0.6f;
-    Svf fFilter;
+    BandSteps fSteps;
+    SynthFilter fFilter;
+    ResonantFilter::History fHistory;
     double fPhase = 0.0, fSubPhase = 0.0;
 };
 

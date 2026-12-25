@@ -511,6 +511,8 @@ const BlockDescriptor kFartBlockDescriptor = {
     true,
     false,
     true, // poly
+    nullptr,
+    true, // sampled
 };
 
 } // namespace lunarrig

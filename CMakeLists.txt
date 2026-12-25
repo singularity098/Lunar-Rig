@@ -209,6 +209,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/LooperBlock.cpp
   src/engine/blocks/MidiOutBlock.cpp
   src/engine/blocks/ModSweeperBlock.cpp
+  src/engine/blocks/ChipSynthBlock.cpp
   src/engine/blocks/MoreSynthBlocks.cpp
   src/engine/blocks/NamBlock.cpp
   src/engine/blocks/OctaveBlock.cpp
@@ -525,6 +526,8 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/ReverbTankTests.cpp
     tests/SettingsTests.cpp
     tests/SynthTests.cpp
+    tests/ItemGridTests.cpp
+    tests/SynthReviewTests.cpp
     tests/TextEditTests.cpp
     tests/Tone3000PlatformTests.cpp
     tests/Tone3000Tests.cpp
