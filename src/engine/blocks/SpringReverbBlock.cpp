@@ -304,7 +304,7 @@ const BlockDescriptor kSpringReverbBlockDescriptor = {
         ParamSpec { "Drip", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 1000.0f, 10000.0f, 5000.0f, ParamScale::Log },
         ParamSpec { "Dwell", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 30.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 11.0f, ParamScale::Linear },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new SpringReverbBlock()); },
