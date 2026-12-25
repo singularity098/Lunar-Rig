@@ -387,7 +387,7 @@ const BlockDescriptor kReverbBlockDescriptor = {
         ParamSpec { "Low Cut", "Hz", 20.0f, 1000.0f, 80.0f, ParamScale::Log },
         ParamSpec { "High Cut", "Hz", 1000.0f, 20000.0f, 9000.0f, ParamScale::Log },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 25.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 16.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new ReverbBlock()); },
 };

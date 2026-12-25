@@ -3,8 +3,10 @@
 
 #include "engine/blocks/DriveBlocks.hpp"
 
+#include "engine/blocks/DriveCircuits.hpp"
 #include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/Oversampler.hpp"
+#include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 #include "engine/dsp/Waveshapers.hpp"
@@ -16,17 +18,19 @@ namespace lunarrig {
 
 namespace {
 
-// Tone and type changes redesign filters every kUpdateInterval samples while the tone knob glides
+// Knobs that glide redesign filters and circuits every kUpdateInterval samples
 constexpr uint32_t kUpdateInterval = 32;
 
 // What the drive pedals share: two channels of oversamplers, smoothed drive/tone/level/mix, and the loop. A pedal
-// implements design() (its filters, for the current type and tone) and drive() (one sample, one channel).
+// implements design() (its circuit or filters, for the current type and knobs), rest() (what they start from) and
+// drive() (one sample, one channel).
 class DriveBase : public Block {
 public:
     DriveBase()
     {
         fDrive.snap(0.5f);
         fTone.snap(0.5f);
+        fBias.snap(0.5f);
         fLevel.snap(1.0f);
         fMix.snap(1.0f);
     }
@@ -38,9 +42,12 @@ public:
             os.prepare();
         fDrive.prepare(sampleRate, 0.03);
         fTone.prepare(sampleRate / kUpdateInterval, 0.03);
+        fBias.prepare(sampleRate / kUpdateInterval, 0.03);
         fLevel.prepare(sampleRate);
         fMix.prepare(sampleRate);
-        fDesign = true;
+        fDuckStep = static_cast<float>(1.0 / (0.005 * sampleRate));
+        for (OnePole& filter : fCoupling)
+            filter.setLowPass(circuitRate(), 5.0);
         reset();
     }
 
@@ -49,16 +56,10 @@ public:
         if (fSnap)
         {
             fSnap = false;
-            fDrive.snap(fDrive.target());
-            fTone.snap(fTone.target());
-            fLevel.snap(fLevel.target());
-            fMix.snap(fMix.target());
-            fDesign = true;
-        }
-        if (fDesign)
-        {
-            fDesign = false;
-            design();
+            for (Smoother* s : { &fDrive, &fTone, &fBias, &fLevel, &fMix })
+                s->snap(s->target());
+            fDuck = 1.0f;
+            start(fNextType);
         }
 
         for (uint32_t i = 0; i < frames; ++i)
@@ -66,18 +67,30 @@ public:
             if (++fCounter >= kUpdateInterval)
             {
                 fCounter = 0;
-                if (fTone.advance())
+                const bool tone = fTone.advance(), bias = fBias.advance();
+                if (tone || bias || !fDrive.settled())
                     design();
             }
-            const float drive = fDrive.next();
-            const float level = fLevel.next();
-            const float mix = fMix.next();
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
+            // a new type starts from rest, so the old one fades out and it fades in
+            if (fNextType != fType)
             {
-                const float x = io[ch][i];
-                const float y = this->drive(ch, x, drive);
-                io[ch][i] = (x + (y - x) * mix) * level;
+                fDuck -= fDuckStep;
+                if (fDuck <= 0.0f)
+                {
+                    fDuck = 0.0f;
+                    start(fNextType);
+                }
             }
+            else if (fDuck < 1.0f)
+            {
+                fDuck = std::min(1.0f, fDuck + fDuckStep);
+            }
+            fDrive.next();
+            fMix.next();
+            const float level = fLevel.next() * fDuck;
+            nextFrame(io, numChannels, i);
+            for (uint32_t ch = 0; ch < numChannels; ++ch)
+                io[ch][i] = drive(ch, io[ch][i]) * level;
         }
     }
 
@@ -89,28 +102,54 @@ public:
         {
             for (Biquad& filter : fFilters[ch])
                 filter.reset();
-            for (OnePole& filter : fOnePoles[ch])
-                filter.reset();
+            fCoupling[ch].reset();
         }
         fSnap = true;
     }
 
 protected:
     virtual void design() = 0;
-    virtual float drive(uint32_t ch, float x, float drive) = 0;
+    virtual void rest() {}
+    virtual float drive(uint32_t ch, float x) = 0;
+    // Before a frame's channels are processed
+    virtual void nextFrame(float* const* /*io*/, uint32_t /*numChannels*/, uint32_t /*frame*/) {}
 
-    // Changing the type redesigns on the next buffer
-    void typeChanged() { fDesign = true; }
+    void setType(float value) { fNextType = std::clamp(static_cast<int>(value), 0, 2); }
+
+    // Runs `circuit` (volts in, volts out) at 4x the sample rate. A pedal's volume pot wide open is anything from half
+    // a volt to several, so `makeup` brings each type to about the same loudness with Level at 0 dB.
+    template <typename F>
+    float volts(uint32_t ch, float x, double makeup, F&& circuit)
+    {
+        const double out = makeup / drives::kVoltsAtFullScale;
+        // the dry share takes the same way through the oversampler, or the two would comb where they're mixed
+        const float wet = fMix.value();
+        return fOversampler[ch].process(x, [&](float v) {
+            const float y = static_cast<float>(out * circuit(v * drives::kVoltsAtFullScale));
+            return v + (fCoupling[ch].highPass(y) - v) * wet;
+        });
+    }
+
+    double circuitRate() const { return 4.0 * fSampleRate; }
 
     double fSampleRate = 48000.0;
+    int fType = 0;
     Oversampler4x fOversampler[2];
-    Biquad fFilters[2][4];
-    OnePole fOnePoles[2][4];
-    Smoother fDrive, fTone, fLevel, fMix;
+    Biquad fFilters[2][2];
+    Smoother fDrive, fTone, fBias, fLevel, fMix;
 
 private:
+    void start(int type)
+    {
+        fType = type;
+        design();
+        rest();
+    }
+
+    OnePole fCoupling[2]; // the capacitor at every pedal's output: lopsided clipping leaves DC
     uint32_t fCounter = 0;
-    bool fDesign = true;
+    int fNextType = 0;
+    float fDuck = 1.0f, fDuckStep = 0.01f;
     bool fSnap = true;
 };
 
@@ -134,78 +173,54 @@ public:
         case kOdParamTone:  fTone.setTarget(value / 100.0f); break;
         case kOdParamLevel: fLevel.setTarget(dbToGain(value)); break;
         case kOdParamMix:   fMix.setTarget(value / 100.0f); break;
-        case kOdParamType:
-            fType = static_cast<OverdriveType>(std::clamp(static_cast<int>(value), 0, 2));
-            typeChanged();
-            break;
+        case kOdParamType:  setType(value); break;
         }
     }
 
 protected:
-    // filters: 0 pre (clip path), 1 pre peak, 2 tone shelf, 3 post low-pass
     void design() override
     {
-        const float tone = fTone.value();
-        for (auto& f : fFilters)
+        const double drive = fDrive.value(), tone = fTone.value();
+        switch (static_cast<OverdriveType>(fType))
         {
-            switch (fType)
-            {
-            case OverdriveType::Screamer:
-                // the clipping stage only amplifies above ~720 Hz: the mid hump
-                f[0].setHighPass(fSampleRate, 720.0, 0.6);
-                f[1].setPeak(fSampleRate, 1000.0, 0.0, 1.0);
-                f[2].setHighShelf(fSampleRate, 1200.0, -12.0 + 18.0 * tone);
-                f[3].setLowPass(fSampleRate, std::min(6500.0, 0.45 * fSampleRate));
-                break;
-            case OverdriveType::Blues:
-                f[0].setHighPass(fSampleRate, 110.0);
-                f[1].setPeak(fSampleRate, 700.0, 2.0, 0.7);
-                f[2].setHighShelf(fSampleRate, 1500.0, -12.0 + 20.0 * tone);
-                f[3].setLowPass(fSampleRate, std::min(8000.0, 0.45 * fSampleRate));
-                break;
-            case OverdriveType::Transparent:
-                f[0].setHighPass(fSampleRate, 150.0);
-                f[1].setPeak(fSampleRate, 1000.0, 8.0, 0.7);
-                f[2].setHighShelf(fSampleRate, 2000.0, -10.0 + 18.0 * tone);
-                f[3].setLowPass(fSampleRate, std::min(10000.0, 0.45 * fSampleRate));
-                break;
-            }
+        case OverdriveType::Screamer:    fScreamer.design(circuitRate(), drive, tone); break;
+        case OverdriveType::Blues:       fBlues.design(circuitRate(), drive, tone); break;
+        case OverdriveType::Transparent: fKlon.design(circuitRate(), drive, tone); break;
         }
     }
 
-    float drive(uint32_t ch, float x, float drive) override
+    void rest() override
     {
-        auto& f = fFilters[ch];
-        float y;
-        switch (fType)
+        switch (static_cast<OverdriveType>(fType))
         {
-        case OverdriveType::Screamer: {
-            const float gain = dbToGainD(6.0 + 36.0 * drive);
-            const float hump = f[0].process(x) * gain;
-            const float clipped = fOversampler[ch].process(hump, shaper::soft);
-            y = 0.5f * x + 0.5f * clipped;
-            break;
+        case OverdriveType::Screamer:    fScreamer.rest(); break;
+        case OverdriveType::Blues:       fBlues.rest(); break;
+        case OverdriveType::Transparent: fKlon.rest(); break;
         }
-        case OverdriveType::Blues: {
-            const float gain = dbToGainD(3.0 + 33.0 * drive);
-            const float in = f[1].process(f[0].process(x)) * gain;
-            y = 0.25f * fOversampler[ch].process(in, shaper::medium);
-            break;
+    }
+
+    float drive(uint32_t ch, float x) override
+    {
+        switch (static_cast<OverdriveType>(fType))
+        {
+        case OverdriveType::Screamer:
+            return volts(ch, x, kScreamerMakeup, [&](double v) { return fScreamer.process(ch, v); });
+        case OverdriveType::Blues:
+            return volts(ch, x, kBluesMakeup, [&](double v) { return fBlues.process(ch, v); });
+        case OverdriveType::Transparent:
+            return volts(ch, x, kKlonMakeup, [&](double v) { return fKlon.process(ch, v); });
         }
-        default: {
-            // the clean blend fades as the drive takes over
-            const float gain = dbToGainD(30.0 * drive);
-            const float in = f[1].process(f[0].process(x)) * gain;
-            const float clipped = 0.4f * fOversampler[ch].process(in, shaper::medium);
-            y = x * (1.0f - 0.8f * drive) + clipped * std::sqrt(drive);
-            break;
-        }
-        }
-        return f[3].process(f[2].process(y));
+        return x;
     }
 
 private:
-    OverdriveType fType = OverdriveType::Screamer;
+    static constexpr double kScreamerMakeup = 0.562;
+    static constexpr double kBluesMakeup = 0.891;
+    static constexpr double kKlonMakeup = 0.251;
+
+    drives::Screamer fScreamer;
+    drives::Bluesbreaker fBlues;
+    drives::Klon fKlon;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -222,96 +237,68 @@ public:
         case kDistParamDrive: fDrive.setTarget(value / 100.0f); break;
         case kDistParamTone:  fTone.setTarget(value / 100.0f); break;
         case kDistParamLevel: fLevel.setTarget(dbToGain(value)); break;
-        case kDistParamType:
-            fType = static_cast<DistortionType>(std::clamp(static_cast<int>(value), 0, 2));
-            typeChanged();
-            break;
+        case kDistParamType:  setType(value); break;
         }
     }
 
 protected:
-    // filters: 0 pre high-pass, 1 post (scoop), 2 tone/shelf, 3 post low-pass; one-poles: 0 RAT bandwidth,
-    // 1 RAT filter / DS-1 low tone, 2 DS-1 high tone, 3 DC blocker (DS-1's clipping is asymmetric)
     void design() override
     {
-        const double tone = fTone.value();
-        const double nyquistSafe = 0.45 * fSampleRate;
-        for (int ch = 0; ch < 2; ++ch)
+        const double drive = fDrive.value(), tone = fTone.value();
+        switch (static_cast<DistortionType>(fType))
         {
-            auto& f = fFilters[ch];
-            auto& p = fOnePoles[ch];
-            switch (fType)
-            {
-            case DistortionType::Rat:
-                f[0].setHighPass(fSampleRate, 60.0);
-                f[3].setLowPass(fSampleRate, std::min(12000.0, nyquistSafe));
-                // the Filter knob: fully up is bright (about 16 kHz), fully down about 500 Hz
-                p[1].setLowPass(fSampleRate, 500.0 * std::pow(32.0, tone));
-                break;
-            case DistortionType::Ds1:
-                f[0].setHighPass(fSampleRate, 100.0);
-                f[3].setLowPass(fSampleRate, std::min(8000.0, nyquistSafe));
-                p[1].setLowPass(fSampleRate, 450.0);
-                p[2].setLowPass(fSampleRate, 1200.0); // used as a high-pass
-                p[3].setLowPass(fSampleRate, 15.0);
-                break;
-            case DistortionType::Metal:
-                f[0].setHighPass(fSampleRate, 150.0, 0.8);
-                f[1].setPeak(fSampleRate, 700.0, -8.0, 0.8);
-                f[2].setHighShelf(fSampleRate, 2500.0, -10.0 + 18.0 * tone);
-                f[3].setLowPass(fSampleRate, std::min(7000.0, nyquistSafe));
-                break;
-            }
+        case DistortionType::Rat:   fRat.design(circuitRate(), drive, tone); break;
+        case DistortionType::Ds1:   fDs1.design(circuitRate(), drive, tone); break;
+        case DistortionType::Metal: fMetal.design(circuitRate(), drive, tone); break;
         }
     }
 
-    float drive(uint32_t ch, float x, float drive) override
+    void rest() override
     {
-        auto& f = fFilters[ch];
-        auto& p = fOnePoles[ch];
-        switch (fType)
+        switch (static_cast<DistortionType>(fType))
         {
-        case DistortionType::Rat: {
-            const double gainDb = 20.0 + 46.0 * drive;
-            // the op-amp's bandwidth shrinks as its gain grows (about 1 MHz gain-bandwidth)
-            const double bandwidth = std::min(0.45 * fSampleRate, 1.0e6 / std::pow(10.0, gainDb / 20.0) + 400.0);
-            p[0].setLowPass(fSampleRate, bandwidth);
-            const float in = p[0].lowPass(f[0].process(x) * dbToGainD(gainDb));
-            const float clipped = 0.14f * fOversampler[ch].process(in, shaper::hard);
-            return f[3].process(p[1].lowPass(clipped));
+        case DistortionType::Rat:   fRat.rest(); break;
+        case DistortionType::Ds1:   fDs1.rest(); break;
+        case DistortionType::Metal: fMetal.rest(); break;
         }
-        case DistortionType::Ds1: {
-            const float in = f[0].process(x) * dbToGainD(20.0 + 30.0 * drive);
-            const float clipped = 0.22f * fOversampler[ch].process(in, [](float v) {
-                // slightly asymmetric: one diode drop bigger than the other
-                return shaper::hard(v + 0.15f) - shaper::hard(0.15f);
-            });
-            // tone: low-pass and high-pass blended; the middle is scooped
-            const float tone = fTone.value();
-            const float low = p[1].lowPass(clipped);
-            const float high = clipped - p[2].lowPass(clipped);
-            return p[3].highPass(f[3].process(1.4f * (low * (1.0f - tone) + high * tone)));
+    }
+
+    float drive(uint32_t ch, float x) override
+    {
+        switch (static_cast<DistortionType>(fType))
+        {
+        case DistortionType::Rat:
+            return volts(ch, x, kRatMakeup, [&](double v) { return fRat.process(ch, v); });
+        case DistortionType::Ds1:
+            return volts(ch, x, kDs1Makeup, [&](double v) { return fDs1.process(ch, v); });
+        case DistortionType::Metal:
+            return volts(ch, x, kMetalMakeup, [&](double v) { return fMetal.process(ch, v); });
         }
-        default: {
-            const float g1 = dbToGainD(12.0 + 18.0 * drive);
-            const float g2 = dbToGainD(6.0 + 18.0 * drive);
-            const float in = f[0].process(x) * g1;
-            const float clipped = 0.16f * fOversampler[ch].process(in, [g2](float v) {
-                return shaper::hard(g2 * shaper::soft(v));
-            });
-            return f[3].process(f[2].process(f[1].process(clipped)));
-        }
-        }
+        return x;
     }
 
 private:
-    DistortionType fType = DistortionType::Rat;
+    static constexpr double kRatMakeup = 0.841;
+    static constexpr double kDs1Makeup = 1.58;
+    static constexpr double kMetalMakeup = 0.216;
+
+    drives::Rat fRat;
+    drives::Ds1 fDs1;
+    drives::Metal fMetal;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fuzz
 
 constexpr const char* kFuzzTypeNames[] = { "Face", "Muff", "Octave" };
+
+// The Fuzz Face's second collector resistor: 8.2k at 50%, up to 100k below it, where the transistor sits saturated and
+// only lets the loud parts of the wave through, and down to 2.5k above it
+double biasedCollector(double bias)
+{
+    const double from = 2.0 * bias - 1.0; // -1 .. 1
+    return 8.2e3 * std::pow(from < 0.0 ? 100.0 / 8.2 : 8.2 / 2.5, -from);
+}
 
 class FuzzBlock : public DriveBase {
 public:
@@ -322,87 +309,70 @@ public:
         case kFuzzParamFuzz:  fDrive.setTarget(value / 100.0f); break;
         case kFuzzParamTone:  fTone.setTarget(value / 100.0f); break;
         case kFuzzParamLevel: fLevel.setTarget(dbToGain(value)); break;
-        case kFuzzParamBias:  fBias = value / 100.0f; break;
-        case kFuzzParamType:
-            fType = static_cast<FuzzType>(std::clamp(static_cast<int>(value), 0, 2));
-            typeChanged();
-            break;
+        case kFuzzParamBias:  fBias.setTarget(value / 100.0f); break;
+        case kFuzzParamType:  setType(value); break;
         }
+    }
+
+    void reset() override
+    {
+        DriveBase::reset();
+        fTreble[0].reset();
+        fTreble[1].reset();
     }
 
 protected:
-    // one-poles: 0 input coupling (high-pass), 1 tone low-pass, 2 Muff high side, 3 DC blocker
     void design() override
     {
-        const double tone = fTone.value();
-        for (auto& p : fOnePoles)
+        const double fuzz = fDrive.value(), tone = fTone.value();
+        switch (static_cast<FuzzType>(fType))
         {
-            p[0].setLowPass(fSampleRate, fType == FuzzType::Muff ? 100.0 : 60.0);
-            p[3].setLowPass(fSampleRate, 15.0);
-            if (fType == FuzzType::Muff)
-            {
-                p[1].setLowPass(fSampleRate, 600.0);
-                p[2].setLowPass(fSampleRate, 1300.0);
-            }
-            else
-            {
-                p[1].setLowPass(fSampleRate, 1200.0 * std::pow(10.0, tone));
-            }
+        case FuzzType::Face:   fFace.design(circuitRate(), fuzz, biasedCollector(fBias.value())); break;
+        case FuzzType::Muff:   fMuff.design(circuitRate(), fuzz, tone); break;
+        case FuzzType::Octave: fOctave.design(circuitRate(), fuzz); break;
+        }
+        // the Face and the Octavia have no tone knob: ours takes highs off, and none all the way up
+        for (OnePole& filter : fTreble)
+            filter.setLowPass(circuitRate(), 800.0 * std::pow(56.0, tone));
+    }
+
+    void rest() override
+    {
+        switch (static_cast<FuzzType>(fType))
+        {
+        case FuzzType::Face:   fFace.rest(); break;
+        case FuzzType::Muff:   fMuff.rest(); break;
+        case FuzzType::Octave: fOctave.rest(); break;
         }
     }
 
-    float drive(uint32_t ch, float x, float drive) override
+    float drive(uint32_t ch, float x) override
     {
-        auto& p = fOnePoles[ch];
-        const float in = p[0].highPass(x);
-        float y;
-        switch (fType)
+        switch (static_cast<FuzzType>(fType))
         {
-        case FuzzType::Face: {
-            const float gain = dbToGainD(10.0 + 36.0 * drive);
-            // below 50%: a dead zone that gates small signals (a starved, sputtery fuzz); above: more asymmetry
-            const float dead = std::max(0.0f, 0.5f - fBias) * 0.6f;
-            const float lift = std::max(0.0f, fBias - 0.5f) * 0.8f;
-            y = 0.2f * fOversampler[ch].process(in * gain, [dead, lift](float v) {
-                const float a = std::fabs(v);
-                const float gated = a <= dead ? 0.0f : std::copysign(a - dead, v);
-                return shaper::asymmetric(gated + lift, 1.0f, 0.45f) - shaper::asymmetric(lift, 1.0f, 0.45f);
+        case FuzzType::Face:
+            return volts(ch, x, kFaceMakeup, [&](double v) {
+                return fTreble[ch].lowPass(static_cast<float>(fFace.process(ch, v)));
             });
-            y = p[1].lowPass(y);
-            break;
-        }
-        case FuzzType::Muff: {
-            const float g1 = dbToGainD(12.0 + 24.0 * drive);
-            const float g2 = dbToGainD(10.0 + 14.0 * drive);
-            const float clipped = 0.5f * fOversampler[ch].process(in * g1, [g2](float v) {
-                return shaper::soft(g2 * shaper::soft(v));
+        case FuzzType::Muff:
+            return volts(ch, x, kMuffMakeup, [&](double v) { return fMuff.process(ch, v); });
+        case FuzzType::Octave:
+            return volts(ch, x, kOctaveMakeup, [&](double v) {
+                return fTreble[ch].lowPass(static_cast<float>(fOctave.process(ch, v)));
             });
-            // the tone stack: low-pass and high-pass blended, scooped in the middle
-            const float tone = fTone.value();
-            const float low = p[1].lowPass(clipped);
-            const float high = clipped - p[2].lowPass(clipped);
-            y = 0.6f * (low * (1.0f - tone) + high * tone);
-            break;
         }
-        default: {
-            const float gain = dbToGainD(24.0 * drive);
-            // full-wave rectification of a lightly clipped signal doubles its frequency (rectifying a hard-clipped
-            // one would leave almost nothing); then the rectified wave is fuzzed, and a little of the plain signal
-            // keeps the fundamental
-            y = 0.35f * fOversampler[ch].process(in * 3.0f, [gain](float v) {
-                const float s = shaper::soft(v);
-                return shaper::soft(gain * 2.0f * (std::fabs(s) - 0.4f)) + 0.1f * s;
-            });
-            y = p[1].lowPass(y);
-            break;
-        }
-        }
-        return p[3].highPass(y);
+        return x;
     }
 
 private:
-    FuzzType fType = FuzzType::Face;
-    float fBias = 0.5f;
+    static constexpr double kFaceMakeup = 1.41;
+    static constexpr double kMuffMakeup = 1.12;
+    static constexpr double kOctaveMakeup = 0.501;
+
+    drives::FuzzFace fFace;
+    drives::BigMuff fMuff;
+    drives::OctaveFuzz fOctave;
+    OnePole fTreble[2];
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -418,54 +388,53 @@ public:
         {
         case kBoostParamGain: fDrive.setTarget(dbToGain(value)); break;
         case kBoostParamTone: fTone.setTarget(value / 100.0f); break;
-        case kBoostParamType:
-            fType = static_cast<BoostType>(std::clamp(static_cast<int>(value), 0, 2));
-            typeChanged();
-            break;
+        case kBoostParamType: setType(value); break;
         }
     }
 
 protected:
-    // filters: 0 voicing, 1 tone shelf; one-pole 0: DC blocker (the treble booster clips asymmetrically)
+    // filters: 0 the mid boost's hump, 1 tone shelf
     void design() override
     {
         const double tone = fTone.value();
-        for (auto& p : fOnePoles)
-            p[0].setLowPass(fSampleRate, 10.0);
         for (auto& f : fFilters)
         {
-            switch (fType)
-            {
-            case BoostType::Clean:
-                f[0].setPeak(fSampleRate, 1000.0, 0.0, 1.0);
-                break;
-            case BoostType::Treble:
-                // most of the lows are cut before the gain
-                f[0].setLowShelf(fSampleRate, 900.0, -15.0);
-                break;
-            case BoostType::Mid:
-                f[0].setPeak(fSampleRate, 800.0, 10.0, 0.8);
-                break;
-            }
+            f[0].setPeak(fSampleRate, 800.0, 10.0, 0.8);
             f[1].setHighShelf(fSampleRate, 3000.0, -9.0 + 18.0 * tone);
         }
+        if (static_cast<BoostType>(fType) == BoostType::Treble)
+            fRangemaster.design(circuitRate());
     }
 
-    float drive(uint32_t ch, float x, float gain) override
+    void rest() override
+    {
+        if (static_cast<BoostType>(fType) == BoostType::Treble)
+            fRangemaster.rest();
+    }
+
+    float drive(uint32_t ch, float x) override
     {
         auto& f = fFilters[ch];
-        const float in = f[0].process(x) * gain;
-        // a 9 V pedal's headroom: clean until about 2.0, then rounding off
-        const float y = fType == BoostType::Treble
-                            ? 3.3f * fOversampler[ch].process(in / 1.5f, [](float v) {
-                                  return shaper::asymmetric(v, 1.0f, 0.7f);
-                              })
-                            : 2.0f * fOversampler[ch].process(in / 2.0f, shaper::hard);
-        return f[1].process(fOnePoles[ch][0].highPass(y));
+        const float gain = fDrive.value();
+        float y;
+        if (static_cast<BoostType>(fType) == BoostType::Treble)
+        {
+            // Gain is the volume pot after the transistor, as on the pedal: all the way up at 24 dB
+            y = gain * volts(ch, x, kTrebleMakeup, [&](double v) { return fRangemaster.process(ch, v); });
+        }
+        else
+        {
+            // a pedal's headroom: clean until about 2.0, then rounding off
+            const float in = static_cast<BoostType>(fType) == BoostType::Mid ? f[0].process(x) : x;
+            y = 2.0f * fOversampler[ch].process(0.5f * in * gain, shaper::hard);
+        }
+        return f[1].process(y);
     }
 
 private:
-    BoostType fType = BoostType::Clean;
+    static constexpr double kTrebleMakeup = 0.045; // the pot 24 dB down, and 3
+
+    drives::Rangemaster fRangemaster;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -476,6 +445,7 @@ public:
     void prepare(double sampleRate, uint32_t maxFrames) override
     {
         DriveBase::prepare(sampleRate, maxFrames);
+        fHold.setWindow(sampleRate, 17.0);
         updateEnvelope();
         fAmountSmooth.setLowPass(sampleRate, 30.0);
     }
@@ -499,6 +469,7 @@ public:
     void reset() override
     {
         DriveBase::reset();
+        fHold.reset();
         fEnvelope.reset();
         fAmountSmooth.reset();
         fGain = 1.0f;
@@ -506,43 +477,55 @@ public:
     }
 
 protected:
-    // filters: 0 input high-pass, 1 tone shelf, 2 post low-pass
+    // filters: 0 input high-pass, 1 tone shelf
     void design() override
     {
-        for (auto& f : fFilters)
+        for (int ch = 0; ch < 2; ++ch)
         {
-            f[0].setHighPass(fSampleRate, 80.0);
-            f[1].setHighShelf(fSampleRate, 1800.0, -12.0 + 18.0 * fTone.value());
-            f[2].setLowPass(fSampleRate, std::min(9000.0, 0.45 * fSampleRate));
+            fFilters[ch][0].setHighPass(fSampleRate, 80.0);
+            fFilters[ch][1].setHighShelf(fSampleRate, 1800.0, -12.0 + 18.0 * fTone.value());
+            fPost[ch].setLowPass(fSampleRate, std::min(9000.0, 0.45 * fSampleRate));
         }
     }
 
-    float drive(uint32_t ch, float x, float drive) override
+    void nextFrame(float* const* io, uint32_t numChannels, uint32_t frame) override
     {
-        if (ch == 0)
-        {
-            // the playing level, 0 over a 30 dB window up to the sensitivity point, where it reaches 1
-            const float env = fEnvelope.process(x);
-            const float envDb = env > 1e-7f ? 20.0f * std::log10(env) : -140.0f;
-            const float topDb = -12.0f - 36.0f * fSensitivity;
-            const float amount = std::clamp((envDb - (topDb - 30.0f)) / 30.0f, 0.0f, 1.0f);
-            const float total = std::clamp(drive + fRange * fAmountSmooth.lowPass(amount), 0.0f, 1.0f);
-            fGain = dbToGainD(40.0 * total);
-            // make up for what the clipping does to the playing level, so soft notes stay soft and loud ones loud
-            // whatever the gain: only the tone changes
-            const float e = std::max(env, 1e-3f);
-            fMakeup = e / shaper::medium(e * fGain);
-        }
+        // the playing level of whichever channel is louder, 0 at kWindow under the sensitivity point and 1 at it
+        float in = std::fabs(io[0][frame]);
+        if (numChannels > 1)
+            in = std::max(in, std::fabs(io[1][frame]));
+        // (its peaks held over a bass's low B, so the gain doesn't wobble along with a low note's wave)
+        const float env = fEnvelope.process(fHold.process(in));
+        const float envDb = env > 1e-7f ? 20.0f * std::log10(env) : -140.0f;
+        const float topDb = -4.0f - 36.0f * fSensitivity;
+        const float amount = std::clamp((envDb - topDb) / kWindow + 1.0f, 0.0f, 1.0f);
+        const float total = std::clamp(fDrive.value() + fRange * fAmountSmooth.lowPass(amount), 0.0f, 1.0f);
+        fGain = dbToGainD(40.0 * total);
+        // make up for what the clipping does to the playing level, so soft notes stay soft and loud ones loud
+        // whatever the gain: only the tone changes
+        const float e = std::max(env, 1e-3f);
+        const float clean = shaper::medium(e * fGain) / (e * fGain); // 1 unclipped, towards 0 the harder it clips
+        // (a squared-off wave is louder than a clean one with the same peak)
+        fMakeup = 1.0f / (fGain * clean * (1.0f + 0.55f * (1.0f - clean)));
+    }
+
+    float drive(uint32_t ch, float x) override
+    {
         auto& f = fFilters[ch];
         const float clipped = fOversampler[ch].process(f[0].process(x) * fGain, shaper::medium) * fMakeup;
-        return f[2].process(f[1].process(clipped));
+        return fPost[ch].process(f[1].process(clipped));
     }
 
 private:
     void updateEnvelope() { fEnvelope.prepare(fSampleRate, 3.0, fReleaseMs); }
 
+    // From soft picking to hard, dB
+    static constexpr float kWindow = 24.0f;
+
+    PeakHold fHold;
     EnvelopeFollower fEnvelope;
     OnePole fAmountSmooth;
+    Biquad fPost[2];
     float fRange = 0.6f;
     float fSensitivity = 0.5f;
     float fReleaseMs = 150.0f;
@@ -555,7 +538,11 @@ private:
 
 class GatedFuzzBlock : public DriveBase {
 public:
-    GatedFuzzBlock() { fDrive.snap(0.7f); }
+    GatedFuzzBlock()
+    {
+        fDrive.snap(0.7f);
+        fBias.snap(0.7f);
+    }
 
     void prepare(double sampleRate, uint32_t maxFrames) override
     {
@@ -564,7 +551,7 @@ public:
             env.prepare(sampleRate, 1.0, 60.0);
         fGateAttack = EnvelopeFollower::coef(sampleRate, 1.0);
         fGateRelease = EnvelopeFollower::coef(sampleRate, 20.0);
-        fAliveCoef = EnvelopeFollower::coef(sampleRate, 100.0);
+        fAliveStep = static_cast<float>(1.0 / (0.15 * sampleRate));
     }
 
     void setParam(int index, float value) override
@@ -575,11 +562,8 @@ public:
         case kGatedFuzzParamGate:
             fGateThreshold = value <= 0.0f ? 0.0f : dbToGain(-80.0f + 0.6f * value);
             break;
-        case kGatedFuzzParamComp: fComp = value / 100.0f; break;
-        case kGatedFuzzParamStab:
-            fStab = value / 100.0f;
-            typeChanged();
-            break;
+        case kGatedFuzzParamComp:  fBias.setTarget(value / 100.0f); break;
+        case kGatedFuzzParamStab:  fStab = value / 100.0f; break;
         case kGatedFuzzParamTone:  fTone.setTarget(value / 100.0f); break;
         case kGatedFuzzParamLevel: fLevel.setTarget(dbToGain(value)); break;
         }
@@ -592,63 +576,72 @@ public:
         {
             fEnvelope[ch].reset();
             fBand[ch].reset();
+            fTreble[ch].reset();
             fLast[ch] = 0.0f;
+            fOpen[ch] = false;
             fGate[ch] = 0.0f;
             fAlive[ch] = 0.0f;
         }
     }
 
 protected:
-    // one-poles: 0 input coupling, 1 tone low-pass, 3 DC blocker; the band-pass picks the squeal's pitch
     void design() override
     {
-        // lower Stab: more feedback (it starts to oscillate below about 70%), and higher squeals
-        fLoopGain = 12.0f * (1.0f - fStab) * (1.0f - fStab);
-        const double squealHz = 200.0 * std::exp2(3.5 * (1.0 - fStab));
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            auto& p = fOnePoles[ch];
-            p[0].setLowPass(fSampleRate, 70.0);
-            p[1].setLowPass(fSampleRate, 900.0 * std::pow(12.0, fTone.value()));
-            p[3].setLowPass(fSampleRate, 15.0);
-            fBand[ch].set(fSampleRate, squealHz, 3.0);
-        }
+        fCircuit.design(circuitRate(), fDrive.value(), collector(fBias.value()));
+        for (OnePole& filter : fTreble)
+            filter.setLowPass(circuitRate(), 800.0 * std::pow(56.0, fTone.value()));
     }
 
-    float drive(uint32_t ch, float x, float drive) override
+    void rest() override { fCircuit.rest(); }
+
+    void nextFrame(float* const* /*io*/, uint32_t /*numChannels*/, uint32_t /*frame*/) override
     {
-        auto& p = fOnePoles[ch];
+        if (fStab == fBandStab)
+            return;
+        fBandStab = fStab;
+        // lower Stab: more feedback, and higher squeals
+        fLoopGain = kFeedback * (1.0f - fStab) * (1.0f - fStab);
+        for (Svf& band : fBand)
+            band.set(fSampleRate, 200.0 * std::exp2(3.5 * (1.0 - fStab)), 3.0);
+    }
+
+    float drive(uint32_t ch, float x) override
+    {
         const float env = fEnvelope[ch].process(x);
-        const float open = env > fGateThreshold ? 1.0f : 0.0f;
+        // the gate opens at its threshold and closes 6 dB under it, so a note fading through it doesn't chatter
+        fOpen[ch] = env > (fOpen[ch] ? 0.5f * fGateThreshold : fGateThreshold) || fGateThreshold <= 0.0f;
+        const float open = fOpen[ch] ? 1.0f : 0.0f;
         fGate[ch] = open + (fGate[ch] - open) * (open > fGate[ch] ? fGateAttack : fGateRelease);
         // the feedback only lives while something is playing, so the squeal dies away once you stop
-        const float alive = env > 1e-4f ? 1.0f : 0.0f;
-        fAlive[ch] = alive + (fAlive[ch] - alive) * fAliveCoef;
+        fAlive[ch] = std::clamp(fAlive[ch] + (env > 6e-4f ? fAliveStep : -fAliveStep), 0.0f, 1.0f);
 
-        const float gain = dbToGainD(14.0 + 36.0 * drive);
         const float feedback = fLoopGain * fAlive[ch] * fBand[ch].process(fLast[ch]).band * fBand[ch].k();
-        const float in = p[0].highPass(x) * gain + feedback;
-        // Comp down: a dead zone that chops quiet parts of the wave into a velcro sputter
-        const float dead = (1.0f - fComp) * 0.5f;
-        const float clipped = fOversampler[ch].process(in, [dead](float v) {
-            const float a = std::fabs(v);
-            const float gated = a <= dead ? 0.0f : std::copysign(a - dead, v);
-            return shaper::asymmetric(gated, 1.0f, 0.5f);
+        const float y = volts(ch, x + feedback, kMakeup, [&](double v) {
+            return fTreble[ch].lowPass(static_cast<float>(fCircuit.process(ch, v)));
         });
-        fLast[ch] = clipped;
-        return p[3].highPass(p[1].lowPass(0.22f * clipped * fGate[ch]));
+        fLast[ch] = y;
+        return y * fGate[ch];
     }
 
 private:
+    static constexpr double kMakeup = 2;
+    static constexpr float kFeedback = 0.35f;
+
+    // The germanium pair's second collector resistor: normal at 100%, starved further and further below it
+    static double collector(double comp) { return 8.2e3 * std::pow(200.0 / 8.2, 1.0 - comp); }
+
+    drives::GatedFuzz fCircuit;
+    OnePole fTreble[2];
     EnvelopeFollower fEnvelope[2];
     Svf fBand[2];
     float fLast[2] {};
+    bool fOpen[2] {};
     float fGate[2] {};
     float fAlive[2] {};
     float fGateThreshold = 0.0f;
-    float fGateAttack = 0.0f, fGateRelease = 0.0f, fAliveCoef = 0.0f;
-    float fComp = 0.7f;
+    float fGateAttack = 0.0f, fGateRelease = 0.0f, fAliveStep = 0.0f;
     float fStab = 1.0f;
+    float fBandStab = -1.0f;
     float fLoopGain = 0.0f;
 };
 

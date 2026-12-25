@@ -626,7 +626,7 @@ const BlockDescriptor kShimmerBlockDescriptor = {
         ParamSpec { "Tone", "Hz", 1000.0f, 16000.0f, 6000.0f, ParamScale::Log },
         ParamSpec { "Size", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
         ParamSpec { "Low Cut", "Hz", 20.0f, 1000.0f, 150.0f, ParamScale::Log },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 35.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 19.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new ShimmerBlock()); },
     -1,
@@ -666,7 +666,7 @@ const BlockDescriptor kBloomReverbBlockDescriptor = {
         ParamSpec { "Size", "%", 0.0f, 100.0f, 70.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 1000.0f, 16000.0f, 7000.0f, ParamScale::Log },
         ParamSpec { "Low Cut", "Hz", 20.0f, 1000.0f, 120.0f, ParamScale::Log },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 40.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 19.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new BloomReverbBlock()); },
 };
@@ -683,7 +683,7 @@ const BlockDescriptor kGatedReverbBlockDescriptor = {
         ParamSpec { "Hold", "ms", 10.0f, 1000.0f, 250.0f, ParamScale::Log },
         ParamSpec { "Release", "ms", 5.0f, 500.0f, 40.0f, ParamScale::Log },
         ParamSpec { "Tone", "Hz", 1000.0f, 16000.0f, 7000.0f, ParamScale::Log },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 40.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 29.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new GatedReverbBlock()); },
 };

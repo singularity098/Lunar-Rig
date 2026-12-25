@@ -477,9 +477,9 @@ std::string builtinPathNow(std::string_view path)
 {
     std::string result(path);
     if (isBuiltinPath(path))
-        for (const std::string_view before : { "Regolith 3844 ", "Honeycomb 3844 " })
+        for (const std::string_view before : { "Regolith 3844 ", "Honeycomb 3844 ", "Magnetar 3844 " })
             if (path.substr(kBuiltinPrefix.size()).starts_with(before))
-                result.replace(kBuiltinPrefix.size(), before.size(), "Magnetar 3844 ");
+                result.replace(kBuiltinPrefix.size(), before.size(), "Magnetar 5420 ");
     return result;
 }
 

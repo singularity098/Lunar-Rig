@@ -318,7 +318,7 @@ const BlockDescriptor kDoppelgangerBlockDescriptor = {
         ParamSpec { "Time", "ms", kMinTimeMs, kMaxTimeMs, 450.0f, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Feedback", "%", 0.0f, 100.0f, 45.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 35.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 8.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 7000.0f, ParamScale::Log },
         ParamSpec { "Order", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kOrderNames },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },

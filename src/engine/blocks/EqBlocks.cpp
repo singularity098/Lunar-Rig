@@ -17,7 +17,106 @@ namespace {
 // parameters a step at a time, every kUpdateInterval samples, so sweeping a knob doesn't click.
 constexpr uint32_t kUpdateInterval = 32;
 
-// A graphic EQ of N peaking bands at `freqs`, each `q` wide, and an output level (param N)
+// What each band's peak has to be set to for the whole curve to go through the sliders. Neighbouring bands overlap, so
+// peaks set straight to the sliders' values pile up: seven sliders at +15 dB made 24 dB, two neighbours 18, and a cut
+// between two boosts hardly showed (2026-12-24). The bands' responses in dB add up, nearly in proportion to their
+// gains, so the overlap at one gain, inverted, gives most of the answer, and a few rounds on what's left the rest: under
+// 0.05 dB at every centre with every other slider at the opposite end of its travel, under 0.001 with ordinary curves.
+template <int N>
+class SliderCurve {
+public:
+    // Bands past `limit` Hz (near Nyquist, at low sample rates) are left out
+    void prepare(const float (&freqs)[N], double q, double limit)
+    {
+        fCount = 0;
+        while (fCount < N && freqs[fCount] < limit)
+            ++fCount;
+        for (int at = 0; at < fCount; ++at)
+            for (int band = 0; band < fCount; ++band)
+            {
+                const double ratio = static_cast<double>(freqs[at]) / freqs[band], u = ratio - 1.0 / ratio;
+                fSpread[at][band] = u * u * q * q;
+            }
+
+        // the overlap at kRefDb, inverted (Gauss-Jordan; it's diagonally dominant, so no pivoting)
+        constexpr double kRefDb = 10.0;
+        const double boost = std::pow(10.0, kRefDb / 20.0);
+        double m[N][N];
+        for (int at = 0; at < fCount; ++at)
+            for (int band = 0; band < fCount; ++band)
+            {
+                const double c = fSpread[at][band];
+                m[at][band] = 10.0 * std::log10((boost + c) / (1.0 / boost + c)) / kRefDb;
+                fInverse[at][band] = at == band ? 1.0 : 0.0;
+            }
+        for (int k = 0; k < fCount; ++k)
+        {
+            const double scale = 1.0 / m[k][k];
+            for (int c = 0; c < fCount; ++c)
+            {
+                m[k][c] *= scale;
+                fInverse[k][c] *= scale;
+            }
+            for (int r = 0; r < fCount; ++r)
+            {
+                const double f = m[r][k];
+                if (r == k || f == 0.0)
+                    continue;
+                for (int c = 0; c < fCount; ++c)
+                {
+                    m[r][c] -= f * m[k][c];
+                    fInverse[r][c] -= f * fInverse[k][c];
+                }
+            }
+        }
+    }
+
+    int count() const { return fCount; }
+
+    // RT: a few microseconds
+    void solve(const float (&sliders)[N], double (&gains)[N]) const
+    {
+        double miss[N];
+        for (int b = 0; b < N; ++b)
+        {
+            gains[b] = 0.0;
+            miss[b] = sliders[b];
+        }
+        for (int round = 0;; ++round)
+        {
+            for (int b = 0; b < fCount; ++b)
+                for (int at = 0; at < fCount; ++at)
+                    gains[b] += fInverse[b][at] * miss[at];
+            if (round == kRounds)
+                return;
+            double boost[N], cut[N];
+            for (int b = 0; b < fCount; ++b)
+            {
+                boost[b] = std::pow(10.0, gains[b] / 20.0);
+                cut[b] = 1.0 / boost[b];
+            }
+            for (int at = 0; at < fCount; ++at)
+            {
+                double over = 1.0, under = 1.0;
+                for (int b = 0; b < fCount; ++b)
+                {
+                    over *= boost[b] + fSpread[at][b];
+                    under *= cut[b] + fSpread[at][b];
+                }
+                miss[at] = sliders[at] - 10.0 * std::log10(over / under);
+            }
+        }
+    }
+
+private:
+    static constexpr int kRounds = 4;
+    int fCount = 0;
+    double fSpread[N][N] = {};  // (f/fc - fc/f)^2 Q^2 of a band at another's centre
+    double fInverse[N][N] = {};
+};
+
+// A graphic EQ of N peaking bands at `freqs`, each `q` wide, and an output level (param N). Its curve goes through the
+// sliders: SliderCurve.
 template <int N>
 class GraphicEqBlock : public Block {
 public:
@@ -29,31 +128,44 @@ public:
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
+        fCurve.prepare(fFreqs, fQ, sampleRate * 0.47);
         fLevel.prepare(sampleRate);
         for (int b = 0; b < N; ++b)
             fGain[b].prepare(sampleRate / kUpdateInterval, 0.03);
-        fSnap = true;
-        updateFilters();
+        fMoved = fSnap = true;
         reset();
     }
 
     void setParam(int index, float value) override
     {
         if (index >= 0 && index < N)
-            fGain[index].setTarget(value);
+        {
+            fMoved |= fSliders[index] != value;
+            fSliders[index] = value;
+        }
         else if (index == N)
             fLevel.setTarget(dbToGain(value));
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
+        if (fMoved)
+        {
+            fMoved = false;
+            double gains[N];
+            fCurve.solve(fSliders, gains);
+            for (int b = 0; b < N; ++b)
+                fGain[b].setTarget(static_cast<float>(gains[b]));
+        }
         if (fSnap)
         {
             fSnap = false;
-            for (Smoother& gain : fGain)
-                gain.snap(gain.target());
+            for (int b = 0; b < N; ++b)
+            {
+                fGain[b].snap(fGain[b].target());
+                updateBand(b);
+            }
             fLevel.snap(fLevel.target());
-            updateFilters();
         }
 
         for (uint32_t i = 0; i < frames; ++i)
@@ -61,18 +173,17 @@ public:
             if (++fCounter >= kUpdateInterval)
             {
                 fCounter = 0;
-                bool moving = false;
-                for (Smoother& gain : fGain)
-                    moving |= gain.advance();
-                if (moving)
-                    updateFilters();
+                for (int b = 0; b < N; ++b)
+                    if (fGain[b].advance())
+                        updateBand(b);
             }
             const float level = fLevel.next();
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 float x = io[ch][i];
                 for (int b = 0; b < N; ++b)
-                    x = fFilters[ch][b].process(x);
+                    if (fOn[b])
+                        x = fFilters[b].process(x, fHeard[ch][b]);
                 io[ch][i] = x * level;
             }
         }
@@ -80,81 +191,80 @@ public:
 
     void reset() override
     {
-        for (auto& channel : fFilters)
-            for (Biquad& filter : channel)
-                filter.reset();
+        for (auto& channel : fHeard)
+            for (Biquad::History& h : channel)
+                h = {};
     }
 
 private:
-    void updateFilters()
+    void updateBand(int b)
     {
-        // a band near or past Nyquist (16 kHz at a low sample rate) is kept below it
-        for (int b = 0; b < N; ++b)
+        // a band at 0 dB is left out, so an EQ with its sliders in the middle passes the signal untouched
+        fOn[b] = b < fCurve.count() && std::fabs(fGain[b].value()) > 1e-4f;
+        if (!fOn[b])
         {
-            const double freq = std::min<double>(fFreqs[b], fSampleRate * 0.45);
-            for (auto& channel : fFilters)
-                channel[b].setPeak(fSampleRate, freq, fGain[b].value(), fQ);
+            for (auto& channel : fHeard)
+                channel[b] = {};
+            return;
         }
+        fFilters[b].setPeakMatched(fSampleRate, fFreqs[b], fGain[b].value(), fQ);
     }
 
     const float (&fFreqs)[N];
     const double fQ;
     double fSampleRate = 48000.0;
-    Biquad fFilters[2][N];
-    Smoother fGain[N];
+    SliderCurve<N> fCurve;
+    float fSliders[N] = {};
+    Biquad fFilters[N];
+    Biquad::History fHeard[2][N];
+    bool fOn[N] = {};
+    Smoother fGain[N]; // the bands' solved gains, dB
     Smoother fLevel;
     uint32_t fCounter = 0;
-    bool fSnap = true;
+    bool fMoved = true, fSnap = true;
 };
 
 class ParametricEqBlock : public Block {
 public:
     ParametricEqBlock()
     {
-        fLowCut.snap(20.0f);
-        fMidFreq.snap(800.0f);
-        fQ.snap(1.0f);
-        fHighCut.snap(20000.0f);
+        for (int p = 0; p < kParEqParamLevel; ++p)
+            setParam(p, kParametricEqBlockDescriptor.params[p].def);
         fLevel.snap(1.0f);
     }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        const double controlRate = sampleRate / kUpdateInterval;
-        for (Smoother* s : { &fLowCut, &fLow, &fMidFreq, &fMid, &fQ, &fHigh, &fHighCut })
-            s->prepare(controlRate, 0.03);
+        for (Smoother& s : fControls)
+            s.prepare(sampleRate / kUpdateInterval, 0.03);
+        for (Cut* cut : { &fLowCut, &fHighCut })
+            cut->prepare(sampleRate);
         fLevel.prepare(sampleRate);
         fSnap = true;
-        updateFilters();
         reset();
     }
 
     void setParam(int index, float value) override
     {
-        switch (index)
-        {
-        case kParEqParamLowCut:  fLowCut.setTarget(value); break;
-        case kParEqParamLow:     fLow.setTarget(value); break;
-        case kParEqParamMidFreq: fMidFreq.setTarget(value); break;
-        case kParEqParamMid:     fMid.setTarget(value); break;
-        case kParEqParamQ:       fQ.setTarget(value); break;
-        case kParEqParamHigh:    fHigh.setTarget(value); break;
-        case kParEqParamHighCut: fHighCut.setTarget(value); break;
-        case kParEqParamLevel:   fLevel.setTarget(dbToGain(value)); break;
-        }
+        if (index == kParEqParamLevel)
+            fLevel.setTarget(dbToGain(value));
+        else if (index >= 0 && index < kParEqParamLevel)
+            // frequencies and the Q in octaves, so a sweep moves evenly
+            fControls[index].setTarget(isLog(index) ? std::log2(value) : value);
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
-        Smoother* controls[] = { &fLowCut, &fLow, &fMidFreq, &fMid, &fQ, &fHigh, &fHighCut };
         if (fSnap)
         {
             fSnap = false;
-            for (Smoother* s : controls)
-                s->snap(s->target());
+            for (Smoother& s : fControls)
+                s.snap(s.target());
             fLevel.snap(fLevel.target());
             updateFilters();
+            for (Cut* cut : { &fLowCut, &fHighCut })
+                cut->snap();
         }
 
         for (uint32_t i = 0; i < frames; ++i)
@@ -163,54 +273,105 @@ public:
             {
                 fCounter = 0;
                 bool moving = false;
-                for (Smoother* s : controls)
-                    moving |= s->advance();
+                for (Smoother& s : fControls)
+                    moving |= s.advance();
                 if (moving)
                     updateFilters();
             }
             const float level = fLevel.next();
+            fLowCut.step();
+            fHighCut.step();
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                float x = io[ch][i];
-                if (fLowCutOn)
-                    x = fFilters[ch][0].process(x);
-                for (int f = 1; f < 4; ++f)
-                    x = fFilters[ch][f].process(x);
-                if (fHighCutOn)
-                    x = fFilters[ch][4].process(x);
-                io[ch][i] = x * level;
+                float x = fLowCut.process(ch, io[ch][i]);
+                for (int b = 0; b < kBands; ++b)
+                    x = fBands[b].process(x, fHeard[ch][b]);
+                io[ch][i] = fHighCut.process(ch, x) * level;
             }
         }
     }
 
     void reset() override
     {
-        for (auto& channel : fFilters)
-            for (Biquad& filter : channel)
-                filter.reset();
+        for (auto& channel : fHeard)
+            for (Biquad::History& h : channel)
+                h = {};
+        for (Cut* cut : { &fLowCut, &fHighCut })
+            cut->reset();
     }
 
 private:
+    // A cut that's off at the end of its range. It fades in and out there: even at 20 Hz a low cut turns the phase
+    // of a low note, and switching it off in one sample clicked. Coming on, its filter first runs unheard, to settle.
+    struct Cut {
+        Biquad filter;
+        Biquad::History heard[2];
+        float at = 0.0f, stride = 0.001f, mix = 0.0f;
+        uint32_t settle = 0, settling = 0;
+        bool on = false, running = false;
+
+        void prepare(double sampleRate)
+        {
+            stride = static_cast<float>(1.0 / (0.02 * sampleRate));
+            settle = static_cast<uint32_t>(0.003 * sampleRate);
+        }
+        void reset() { heard[0] = heard[1] = {}; }
+        void set(bool now)
+        {
+            on = now;
+            if (on && !running)
+            {
+                reset(); // what it last heard is from when it was last on
+                running = true;
+                settling = settle;
+            }
+        }
+        void snap()
+        {
+            at = mix = on ? 1.0f : 0.0f;
+            running = on;
+            settling = 0;
+        }
+        void step()
+        {
+            if (settling > 0)
+                --settling;
+            else if (at != (on ? 1.0f : 0.0f))
+            {
+                at = std::clamp(at + (on ? stride : -stride), 0.0f, 1.0f);
+                mix = at * at * (3.0f - 2.0f * at);
+            }
+            else
+                running = on;
+        }
+        float process(uint32_t ch, float x) { return running ? x + (filter.process(x, heard[ch]) - x) * mix : x; }
+    };
+
+    static bool isLog(int index) { return kParametricEqBlockDescriptor.params[index].scale == ParamScale::Log; }
+
     void updateFilters()
     {
         const auto& spec = kParametricEqBlockDescriptor.params;
-        fLowCutOn = fLowCut.value() > spec[kParEqParamLowCut].min * 1.01f;
-        fHighCutOn = fHighCut.value() < spec[kParEqParamHighCut].max * 0.99f;
         const double nyquistSafe = 0.45 * fSampleRate;
-        for (auto& channel : fFilters)
-        {
-            channel[0].setHighPass(fSampleRate, fLowCut.value());
-            channel[1].setLowShelf(fSampleRate, 100.0, fLow.value());
-            channel[2].setPeak(fSampleRate, std::min<double>(fMidFreq.value(), nyquistSafe), fMid.value(), fQ.value());
-            channel[3].setHighShelf(fSampleRate, std::min(4000.0, nyquistSafe), fHigh.value());
-            channel[4].setLowPass(fSampleRate, std::min<double>(fHighCut.value(), nyquistSafe));
-        }
+        auto value = [&](int p) { return isLog(p) ? std::exp2(static_cast<double>(fControls[p].value())) : fControls[p].value(); };
+        auto freq = [&](int p) { return std::min(value(p), nyquistSafe); };
+
+        fLowCut.set(value(kParEqParamLowCut) > spec[kParEqParamLowCut].min * 1.01);
+        fHighCut.set(value(kParEqParamHighCut) < spec[kParEqParamHighCut].max * 0.99);
+        fLowCut.filter.setHighPass(fSampleRate, freq(kParEqParamLowCut));
+        fBands[0].setLowShelf(fSampleRate, 100.0, value(kParEqParamLow));
+        fBands[1].setPeakMatched(fSampleRate, freq(kParEqParamMidFreq), value(kParEqParamMid), value(kParEqParamQ));
+        fBands[2].setHighShelf(fSampleRate, std::min(4000.0, nyquistSafe), value(kParEqParamHigh));
+        fHighCut.filter.setLowPassMatched(fSampleRate, freq(kParEqParamHighCut));
     }
 
     double fSampleRate = 48000.0;
-    Biquad fFilters[2][5];
-    Smoother fLowCut, fLow, fMidFreq, fMid, fQ, fHigh, fHighCut, fLevel;
-    bool fLowCutOn = false, fHighCutOn = false;
+    static constexpr int kBands = 3;
+    Biquad fBands[kBands]; // low shelf, mid, high shelf
+    Biquad::History fHeard[2][kBands];
+    Cut fLowCut, fHighCut;
+    Smoother fControls[kParEqParamLevel];
+    Smoother fLevel;
     uint32_t fCounter = 0;
     bool fSnap = true;
 };
@@ -232,8 +393,8 @@ const BlockDescriptor kGraphicEqBlockDescriptor = {
         ParamSpec { "6.4k", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
     },
-    // Q of about 1.4: one-octave bands that overlap like a pedal's
-    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEqBands>(kGraphicEqFreqs, 1.4)); },
+    // Q 1.2: one-octave bands wide enough to join up without dips between two sliders at the same height
+    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEqBands>(kGraphicEqFreqs, 1.2)); },
 };
 
 const BlockDescriptor kGraphicEq10BlockDescriptor = {
@@ -255,7 +416,7 @@ const BlockDescriptor kGraphicEq10BlockDescriptor = {
         ParamSpec { "Level", "dB", -15.0f, 15.0f, 0.0f, ParamScale::Linear },
     },
     // one-octave bands, as wide as the 7-band's
-    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEq10Bands>(kGraphicEq10Freqs, 1.4)); },
+    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEq10Bands>(kGraphicEq10Freqs, 1.2)); },
 };
 
 const BlockDescriptor kGraphicEq15BlockDescriptor = {
@@ -281,9 +442,8 @@ const BlockDescriptor kGraphicEq15BlockDescriptor = {
         ParamSpec { "16k", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
     },
-    // 2/3-octave bands (Q 2.15), overlapping like a rack graphic's; ±12 dB like one (with all fifteen up, ±15 got
-    // too loud)
-    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEq15Bands>(kGraphicEq15Freqs, 2.15)); },
+    // 2/3-octave bands, as wide against each other as the octave ones; ±12 dB like a rack graphic
+    [] { return std::unique_ptr<Block>(new GraphicEqBlock<kGraphicEq15Bands>(kGraphicEq15Freqs, 1.8)); },
 };
 
 const BlockDescriptor kParametricEqBlockDescriptor = {

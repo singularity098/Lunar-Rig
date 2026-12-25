@@ -4,6 +4,7 @@
 #include "state/Preset.hpp"
 
 #include "engine/Params.hpp"
+#include "state/BuiltinNams.hpp"
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
 #include "state/Tone3000.hpp"
@@ -86,6 +87,13 @@ bool exists(const std::string& path)
     return readLibraryFile(path).has_value();
 }
 
+// "Magnetar 5420 Clean.json" -> "builtin:/Presets/Magnetar 5420 Clean.lunar"
+std::string builtinPresetPath(const BuiltinNam& file)
+{
+    const std::string_view name = file.file;
+    return std::string(kBuiltinPresets) + std::string(name.substr(0, name.rfind('.'))) + Preset::kExtension;
+}
+
 // Zip writing through miniz's heap writer, saved atomically at the end
 class ZipWriter {
 public:
@@ -128,6 +136,17 @@ constexpr const char* kSidecarEntryExtensions[] = { ".png", ".jpg", ".webp" };
 std::string imageEntry(ImageKind kind, const std::string& id)
 {
     return "images/" + pathToUtf8(userImagesDir(kind).filename()) + "/" + id;
+}
+
+// A preset's preset.json: from its file, or a built-in one's
+std::optional<std::string> readPresetJson(const std::string& path)
+{
+    if (!isBuiltinPreset(path))
+        return readLibraryFile(path + std::string(kArchiveSeparator) + kPresetEntry);
+    for (const BuiltinNam& file : builtinPresetFiles())
+        if (path == builtinPresetPath(file))
+            return std::string(reinterpret_cast<const char*>(file.data), file.size);
+    return std::nullopt;
 }
 
 } // namespace
@@ -187,6 +206,8 @@ std::optional<Preset> Preset::fromJson(std::string_view text, std::string* error
 
 bool savePresetFile(const std::string& path, const Preset& preset, bool embedFiles, std::string* error)
 {
+    if (isBuiltinPath(path))
+        return fail(error, "the built-in presets can't be changed");
     Preset saved = preset;
     ZipWriter zip;
 
@@ -253,7 +274,7 @@ bool savePresetFile(const std::string& path, const Preset& preset, bool embedFil
 
 std::optional<Preset> readPresetFile(const std::string& path, std::string* error)
 {
-    const std::optional<std::string> text = readLibraryFile(path + std::string(kArchiveSeparator) + kPresetEntry);
+    const std::optional<std::string> text = readPresetJson(path);
     if (!text)
     {
         fail(error, "not a Lunar Rig preset: " + path);
@@ -270,7 +291,7 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
                                            std::string* error)
 {
     const std::string archive = path + std::string(kArchiveSeparator);
-    const std::optional<std::string> text = readLibraryFile(archive + kPresetEntry);
+    const std::optional<std::string> text = readPresetJson(path);
     if (!text)
     {
         fail(error, "not a Lunar Rig preset: " + path);
@@ -392,6 +413,37 @@ static bool isPresetFile(const fs::path& file)
 fs::path presetsDir()
 {
     return configDir() / "presets";
+}
+
+bool isBuiltinPreset(std::string_view path)
+{
+    return path.starts_with(kBuiltinPresets);
+}
+
+const std::vector<PresetEntry>& builtinPresets()
+{
+    static const std::vector<PresetEntry> presets = [] {
+        std::vector<PresetEntry> list;
+        for (const BuiltinNam& file : builtinPresetFiles()) // by name
+        {
+            const std::string path = builtinPresetPath(file);
+            const std::string_view name = file.file;
+            PresetEntry entry { path, {}, std::string(name.substr(0, name.rfind('.'))) };
+            list.insert(path == kFirstPreset ? list.begin() : list.end(), std::move(entry));
+        }
+        return list;
+    }();
+    return presets;
+}
+
+std::string startupPreset(const std::string& userDefault)
+{
+    std::error_code ec;
+    const bool found = isBuiltinPreset(userDefault)
+        ? std::any_of(builtinPresets().begin(), builtinPresets().end(),
+                      [&](const PresetEntry& preset) { return preset.path == userDefault; })
+        : !userDefault.empty() && fs::is_regular_file(pathFromUtf8(userDefault), ec);
+    return found ? userDefault : std::string(kFirstPreset);
 }
 
 std::vector<PresetEntry> listPresets(const fs::path& dir)

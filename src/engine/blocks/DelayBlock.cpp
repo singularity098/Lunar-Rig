@@ -223,7 +223,7 @@ const BlockDescriptor kDelayBlockDescriptor = {
         ParamSpec { "Time", "ms", kMinDelayMs, kMaxDelayMs, 400.0f, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Feedback", "%", 0.0f, 100.0f, 35.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 30.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 8.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 6000.0f, ParamScale::Log },
         ParamSpec { "Mode", "", 0.0f, 2.0f, 1.0f, ParamScale::Choice, kModeNames },
         ParamSpec { "Spread", "ms", 0.0f, 50.0f, 0.0f, ParamScale::Linear },
