@@ -944,10 +944,11 @@ constexpr BlockHelp kBlockHelp[] = {
       "Darkens each repeat, so the echoes get warmer as they fade, like an analog delay. All the way up the "
       "repeats stay bright." },
     { "delay", "Mode",
-      "Mono repeats in the centre. Stereo uses separate left and right delays (offset by Spread). Ping-Pong "
+      "Mono repeats in the centre. Stereo repeats each side on its own (the right a little later with Spread). Ping-Pong "
       "bounces the repeats from left to right. Both work in Mono mode too: the chain turns stereo at the Delay." },
     { "delay", "Spread",
-      "Delays the right side a little more than the left, for a wide, spacious echo. Stereo and Ping-Pong modes." },
+      "Brings every repeat a little later on the right than on the left, for a wide, spacious echo. The repeats stay in "
+      "time. Stereo and Ping-Pong modes." },
     { "delay", "Mod",
       "Adds a gentle wobble to the repeats, like a tape or analog delay, for a lusher sound. 0% is clean digital "
       "repeats." },
@@ -958,7 +959,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "easier to hear. With Sync on, it picks a note value instead." },
     { "doppelganger", "Sync", SYNC_HELP("time") },
     { "doppelganger", "Feedback",
-      "How many echoes you hear. Higher settings give more repeats, alternating between the two effects." },
+      "How many echoes you hear. 0% gives one, with the first effect only; higher settings give more, alternating "
+      "between the two." },
     { "doppelganger", "Mix", MIX_HELP("echoes") },
     { "doppelganger", "Tone",
       "Darkens each repeat, so the echoes get warmer as they fade. All the way up it's off." },
@@ -996,16 +998,18 @@ constexpr BlockHelp kBlockHelp[] = {
     // Tape Echo
     { "tapeecho", "Time",
       "The time to the first playback head. The other heads repeat at two and three times this. With Sync on, it "
-      "picks a note value instead. Turning it while playing bends the repeats' pitch, like changing tape speed." },
+      "picks a note value instead. It's the speed of the tape: turning it while playing bends the repeats' pitch until "
+      "the motor has settled and what was on the tape has gone by." },
     { "tapeecho", "Sync", SYNC_HELP("time") },
     { "tapeecho", "Feedback",
-      "How many repeats you hear. High settings make the tape echo build up and run away into self-oscillation." },
+      "How many repeats you hear. From about 90% (sooner with several heads) the echo feeds itself and builds up into "
+      "self-oscillation, up to about the loudness of your playing; turn it down to let it die away." },
     { "tapeecho", "Mix", MIX_HELP("echoes") },
     { "tapeecho", "Tone",
       "How dark the repeats are. Tape loses highs on every pass; turn it down for a murkier, more vintage sound." },
     { "tapeecho", "Wow",
-      "How much the tape speed wavers, which bends the repeats' pitch. A little sounds warm and vintage; a lot "
-      "sounds like a worn-out machine." },
+      "How much the tape speed wavers, which bends the repeats' pitch, as much at short times as at long ones. A "
+      "little sounds warm and vintage; a lot sounds like a worn-out machine." },
     { "tapeecho", "Drive",
       "How hard the tape is saturated. A little drive gives warm, slightly compressed repeats; more gives "
       "fuzzy, gritty repeats that break up as they build with Feedback." },
@@ -1024,12 +1028,14 @@ constexpr BlockHelp kBlockHelp[] = {
     { "duckdelay", "Mix", MIX_HELP("echoes") },
     { "duckdelay", "Tone", "Darkens each repeat, so the echoes get warmer as they fade. All the way up it's off." },
     { "duckdelay", "Threshold",
-      "How loud your playing has to be to push the repeats down. Lower settings duck the echoes more often." },
+      "How loud your playing has to be to push the repeats down (6 dB over this they're all the way down). Lower "
+      "settings hold them down longer as a note rings out. -40 dB suits a guitar straight in; after a loud amp, raise it "
+      "if the repeats never come back." },
     { "duckdelay", "Duck",
       "How much the repeats are turned down while you play. They come back up in the gaps, so they never crowd "
       "your notes." },
     { "duckdelay", "Release",
-      "How quickly the repeats swell back up after you stop playing. Short releases bring them back almost at "
+      "How long the repeats take to come back up after you stop playing. Short releases bring them back almost at "
       "once; long releases make them fade in slowly, like a swell." },
 
     // Looper
@@ -1488,12 +1494,14 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Reverse Delay
     { "reversedelay", "Time",
-      "The length of each reversed slice, in milliseconds (or a note value with Sync). Longer times play longer "
-      "phrases backwards; shorter times give quick reverse swells." },
-    { "reversedelay", "Sync", SYNC_HELP("time") },
+      "The length of each reversed slice, in milliseconds (or a note value with Sync). A note after a silence starts a "
+      "slice: it swells in from one Time later and ends on its pick two Times later. Longer times play longer phrases "
+      "backwards; shorter times give quick reverse swells." },
+    { "reversedelay", "Sync", SYNC_HELP("time") " While your DAW plays, the slices start on the beat too, so notes played on "
+                                                "the beat end on it." },
     { "reversedelay", "Feedback",
-      "How many times the reversed sound comes round again. Low settings give one backwards echo; high settings "
-      "keep it going into a swirling, psychedelic wash." },
+      "How many times the reversed sound comes round again, backwards every time. Low settings give one backwards echo; "
+      "high settings keep it going into a swirling, psychedelic wash." },
     { "reversedelay", "Mix", MIX_HELP("reversed sound") " At 100% you hear only the backwards sound." },
     { "reversedelay", "Tone",
       "Darkens the reversed repeats so they sit behind your playing. All the way up it's off." },
@@ -1524,7 +1532,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "Off, the repeats last only while you hold Repeat. On, one press starts them and the next stops them." },
     { "beatrepeat", "Slice",
       "How long the repeated slice is, in milliseconds (or a note value with Sync). Short slices give a buzzing, "
-      "glitchy stutter; long ones repeat whole phrases." },
+      "glitchy stutter; long ones repeat whole phrases. Turn it while repeating and the next repeat takes it: halving it "
+      "over and over is the classic build-up." },
     { "beatrepeat", "Sync", SYNC_HELP("slice") },
     { "beatrepeat", "Gate",
       "How much of each repeat sounds. 100% plays the whole slice; lower values chop each repeat short for a "
@@ -2068,11 +2077,11 @@ constexpr BlockHelp kBlockHelp[] = {
     { "tapestop", "Stop Time",
       "How long the slowdown takes, from full speed to a stop. Short times give a quick 'record scratch' drop." },
     { "tapestop", "Start Time",
-      "How long the spin back up takes when you let go. 0 jumps straight back to your playing; longer times give "
+      "How long the spin back up takes when you let go. 0 goes straight back to your playing; longer times give "
       "a slow, warping start that lands back in time." },
     { "tapestop", "Curve",
       "The shape of the slowdown and spin-up. 0% is a steady slope; higher settings drop quickly at first and "
-      "then crawl, like a heavy platter coasting to a stop." },
+      "then crawl, like a heavy platter coasting to a stop, and spin up quickly and then settle, like its motor." },
     { "bouncedelay", "Time",
       "The first gap between echoes (with Fall) or the last (with Rise), in milliseconds (or a note value with "
       "Sync)." },
@@ -2085,7 +2094,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "with a fast rattle and spreading out." },
     { "bouncedelay", "Bounces",
       "How many echoes the ball makes before it comes to rest. More bounces give a longer, finer rattle at the "
-      "end." },
+      "end. They all come within 10 seconds: with a long Time and little Gravity there are fewer." },
     { "bouncedelay", "Bounce",
       "How loud each bounce is compared with the one before. 100% keeps them all equal; lower values let them die "
       "away." },

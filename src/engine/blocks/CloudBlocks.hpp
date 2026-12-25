@@ -10,7 +10,7 @@ namespace lunarrig {
 // Grain Cloud: plays back short grains of the last couple of seconds of your playing, scattered in time (Spray),
 // some shifted in pitch (Pitch) and some backwards (Reverse), across the stereo field: single notes turn into a
 // shimmering cloud. Each grain has a Hann window; Feedback writes the cloud back into the buffer it reads, and
-// Freeze stops writing, so the cloud keeps playing what is there. No config.
+// Freeze stops writing, so the cloud keeps playing what is there. About as loud as what's played. No config.
 extern const BlockDescriptor kGrainCloudBlockDescriptor;
 
 enum GrainCloudParam {
