@@ -477,8 +477,6 @@ private:
     {
         for (PerformedTone& player : fPlayers)
             player.setInstrument(&PerformanceData::builtin(kViolinBodyIds[fBody]), &PerformanceData::builtin(fBody == 2 ? "bass" : "violin"));
-        // (a dB or so less on the bigger two since their attacks come sooner, on their loudest low notes: 2026-12-25)
-        fOut = fBody == 2 ? 0.087f : fBody == 1 ? 0.094f : 0.1f;
     }
 
     int fBody = 0;
@@ -502,7 +500,7 @@ struct Wind {
 };
 
 constexpr Wind kSaxophone { 0.07f, 15.0f, 4.0f, 0.0f, 2.86f, 5.0f, 0.55f, 65.0f, 25.0f, 15.0f, 45.0f, 25.0f };
-constexpr Wind kFlute { 0.075f, 13.0f, 3.0f, 0.0f, 4.0f, 7.0f, 0.4f, 40.0f, 45.0f, 5.0f, 50.0f, 25.0f };
+constexpr Wind kFlute { 0.073f, 13.0f, 3.0f, 0.0f, 4.0f, 7.0f, 0.4f, 40.0f, 45.0f, 5.0f, 50.0f, 25.0f };
 constexpr Wind kClarinet { 0.08f, 17.0f, 0.0f, 40.0f, 3.0f, 4.0f, 0.55f, 45.0f, 25.0f, 2.5f, 10.0f, 40.0f };
 
 struct WindType {

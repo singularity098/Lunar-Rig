@@ -126,7 +126,7 @@ public:
         fEnvelope = fHeldPeak = 0.0f;
         fHold = 0;
         fPicks = 0;
-        fPicked = false;
+        fPicked = fWaiting = false;
         fSincePick = fSureHops = kLongAgo;
         fSamplesSincePick = 1 << 30;
         std::fill(fFrames.begin(), fFrames.end(), Frame {});
@@ -146,10 +146,13 @@ public:
             fPicked = true;
             ++fPicks;
         }
-        const bool hop = fHearing.process(in);
+        // (with lookahead the notes are written back in time anyway: no peeks)
+        const bool hop = fHearing.process(in, fDelayHops == 0 && (fMono.eager() || fWaiting));
         fMono.process(in);
         if (!hop)
             return false;
+        if (fHearing.peeking())
+            return peek();
         findNotes();
         return true;
     }
@@ -181,6 +184,7 @@ private:
     static constexpr double kOvertoneMs = 150.0; // and much more as a harmonic of a note this old, whose octave stays
     static constexpr float kOvertone = 6.0f;     // when its fundamental dies away (a bass's low E after three seconds)
     static constexpr double kTogetherMs = 50.0;  // notes picked this close together are one strum
+    static constexpr float kSurePeek = 2.5f; // half a hop early a new note starts only if it's this sure there and then
     static constexpr float kEarly = -3.0f;   // with lookahead, a note goes back to where it was first this sure
     static constexpr float kUsualFocus = 2.3f; // (Focus 70%)
     static constexpr float kFocusWeight = 1.0f;
@@ -254,6 +258,80 @@ private:
         return false;
     }
 
+    // Half a hop early: a note that is sure by now starts in the last frame, which plays again; nothing ends and no time is
+    // counted
+    bool peek()
+    {
+        std::array<bool, kBands> starts {};
+        bool any = false;
+        const int single = singleNote();
+        const bool alone = single >= 0 && fMono.clear();
+        const int wait = static_cast<int>(std::ceil(std::max(0.0f, fPickMs - kPickMs) / fHopMs));
+        int playing = 0;
+        for (const Track& track : fTracks)
+            playing += track.sounding ? 1 : 0;
+        for (int b = 0; b < kBands && wait == 0 && fEnvelope >= kGate; ++b)
+        {
+            const auto i = static_cast<size_t>(b);
+            Track& track = fTracks[i];
+            if (track.sounding || playing >= fVoices)
+                continue;
+            const float onset = fHearing.onset(b);
+            const float active = fHearing.active(b) + (b != single ? (alone ? -kNotAlone : 0.0f) : kSingleStarts);
+            const float over = active - neededFor(b, onset > kStruck ? 0 : track.struck);
+            if (over <= kSurePeek || track.sum + over < (harmonicOfPlaying(b) ? kSureHarmonic : kSureSum) || bentFrom(b, active, onset) >= 0)
+                continue;
+            track.sum = 0.0f;
+            track.waited = 0;
+            track.sounding = starts[i] = any = true;
+            track.age = 0;
+            track.settled = false;
+            ++playing;
+        }
+        if (!any)
+            return false;
+        measure();
+        --fHopCount;
+        writeFrame(starts);
+        ++fHopCount;
+        return true;
+    }
+
+    // One note alone, its period clear: that one sounds, though its fundamental may be all but gone; or the single-note
+    // tracker's while the network is sure of nothing else. -1 for none
+    int singleNote() const
+    {
+        int single = fMono.note().on && fMono.trackedHz() > 0.0 ? static_cast<int>(std::lround(69.0 + 12.0 * std::log2(fMono.trackedHz() / 440.0))) - kFirstNote : -1;
+        if (single >= 0 && !fMono.clear())
+            for (int b = 0; b < kBands; ++b)
+                if (std::abs(b - single) > 1 && fHearing.active(b) > kOn)
+                    single = -1;
+        return single;
+    }
+
+    // How sure the network must be of a new note, `struck` hops after it was last thought to have been picked
+    float neededFor(int b, int struck) const
+    {
+        return kOn + (fFocus != 0.0f && harmonicOfPlaying(b) ? fFocus : 0.0f)
+             + (struck > fStruckHops ? kUnstruck + (harmonicOfPlaying(b, fOvertoneHops) ? kOvertone : 0.0f) : 0.0f);
+    }
+
+    // The note a semitone away that this one is, bent: fading or just ended, no pick heard; -1 for none
+    int bentFrom(int b, float active, float onset) const
+    {
+        int from = -1;
+        for (const int d : { -1, 1 })
+        {
+            const int n = b + d;
+            if (n < 0 || n >= kBands || onset > 0.0f)
+                continue;
+            const Track& near = fTracks[static_cast<size_t>(n)];
+            if ((near.sounding && fHearing.active(n) < active) || (!near.sounding && near.ended < fRecentHops))
+                from = n;
+        }
+        return from;
+    }
+
     void findNotes()
     {
         fSincePick = fPicked ? 0 : std::min(fSincePick + 1, kLongAgo);
@@ -264,14 +342,9 @@ private:
         std::array<bool, kBands> starts {};
         std::array<int, kBands> from {}; // the band a bent note came from, or -1
         from.fill(-1);
-        // (one note alone, its period clear: that one sounds, though its fundamental may be all but gone)
-        // (or heard by the single-note tracker while the network is sure of nothing else)
-        int single = fMono.note().on && fMono.trackedHz() > 0.0 ? static_cast<int>(std::lround(69.0 + 12.0 * std::log2(fMono.trackedHz() / 440.0))) - kFirstNote : -1;
+        const int single = singleNote();
         const bool alone = single >= 0 && fMono.clear();
-        if (single >= 0 && !alone)
-            for (int b = 0; b < kBands; ++b)
-                if (std::abs(b - single) > 1 && fHearing.active(b) > kOn)
-                    single = -1;
+        fWaiting = false;
         // (a pick surely heard, of any note that plays)
         fSureHops = std::min(fSureHops + 1, kLongAgo);
         int playing = 0;
@@ -311,8 +384,7 @@ private:
                 continue;
             }
             track.ended = std::min(track.ended + 1, kLongAgo);
-            const float needed = kOn + (fFocus != 0.0f && harmonicOfPlaying(b) ? fFocus : 0.0f)
-                + (track.struck > fStruckHops ? kUnstruck + (harmonicOfPlaying(b, fOvertoneHops) ? kOvertone : 0.0f) : 0.0f);
+            const float needed = neededFor(b, track.struck);
             if (active <= needed || fEnvelope < kGate)
             {
                 track.waited = 0;
@@ -321,18 +393,12 @@ private:
             }
             track.sum += active - needed;
             if (track.sum < (harmonicOfPlaying(b) ? kSureHarmonic : kSureSum) || ++track.waited <= wait)
-                continue;
-            track.sum = 0.0f;
-            // (a semitone from a note that is fading or just ended, no pick heard: that note bent)
-            for (const int d : { -1, 1 })
             {
-                const int n = b + d;
-                if (n < 0 || n >= kBands || onset > 0.0f)
-                    continue;
-                const Track& near = fTracks[static_cast<size_t>(n)];
-                if ((near.sounding && fHearing.active(n) < active) || (!near.sounding && near.ended < fRecentHops))
-                    from[i] = n;
+                fWaiting = true;
+                continue;
             }
+            track.sum = 0.0f;
+            from[i] = bentFrom(b, active, onset);
             const bool same = returning && onset < 0.0f; // (the note that faded, no new one)
             starts[i] = from[i] < 0 && !same;
             track.sounding = true;
@@ -532,6 +598,7 @@ private:
     Biquad fClickFilter;
     int fPicks = 0;
     bool fPicked = false;
+    bool fWaiting = false; // a note is likely, but not yet sure
     int fSureHops = kLongAgo; // hops since a pick was surely heard
     int fSincePick = kLongAgo;
     int64_t fSamplesSincePick = 1 << 30;

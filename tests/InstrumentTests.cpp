@@ -154,11 +154,17 @@ TEST_CASE("the played instruments stay in range and don't clip over the whole ne
             CAPTURE(kind);
             auto block = testing::createWithDefaults(*type, kRate);
             block->setParam(choice, static_cast<float>(kind));
-            std::vector<guitar::Note> notes;
+            // every note picked as loud as an interface can take it (all as one, the low ones came to 20 dB over that)
             double at = 0.05;
+            const double total = at + 14 * 0.3 + 0.6;
+            Signal x { std::vector<float>(static_cast<size_t>(total * kRate), 0.0f) };
             for (int midi = 33; midi <= 85; midi += 4, at += 0.3)
-                notes.push_back(pick(midi, at, 0.28));
-            Signal x = played(notes, at + 0.6);
+            {
+                const Signal one = played({ pick(midi, at, 0.28) }, total);
+                const float level = 0.95f / peakOf(one);
+                for (size_t t = 0; t < std::min(x[0].size(), one[0].size()); ++t)
+                    x[0][t] += level * one[0][t];
+            }
             x.push_back(x[0]);
             int allocations = 0;
             testing::runBlock(*block, x, 128, &allocations);
