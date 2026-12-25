@@ -6201,6 +6201,7 @@ private:
         }
         // a rendered pedal: the block's name where its name goes
         const bool printsNames = sprites != nullptr && sprites->nameH > 0.0f;
+        constexpr float kSmallestName = 0.7f;
         const unsigned inkRgb = sprites != nullptr ? sprites->ink : 0u;
         const Color ink(static_cast<int>(inkRgb >> 16 & 0xff), static_cast<int>(inkRgb >> 8 & 0xff),
                         static_cast<int>(inkRgb & 0xff));
@@ -6210,11 +6211,18 @@ private:
             std::string name = title;
             for (char& c : name)
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            // in Regular, a little spaced, as pedals print their names
-            fontSize(size);
-            if (fUiFontSmall >= 0)
-                fontFaceId(fUiFontSmall);
-            textLetterSpacing(size * kFontScale * 0.06f);
+            // in Regular, a little spaced, as pedals print their names; one a little too long for its place is printed
+            // smaller, not cut ("AUTO WHAMMY" beside a treadle; in steps, as letters are whole pixels wide)
+            Rectangle<float> bounds;
+            for (float part = 1.0f; part >= kSmallestName; part -= 0.04f)
+            {
+                fontSize(size * part);
+                if (fUiFontSmall >= 0)
+                    fontFaceId(fUiFontSmall);
+                textLetterSpacing(size * part * kFontScale * 0.06f);
+                if (textBounds(0, 0, name.c_str(), nullptr, bounds) <= sprites->nameW * r.w)
+                    break;
+            }
             name = fitText(name, sprites->nameW * r.w);
             fillColor(ink);
             textAlign(ALIGN_CENTER | ALIGN_MIDDLE);
