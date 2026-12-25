@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include "state/Library.hpp"
 #include "state/Paths.hpp"
 #include "state/Settings.hpp"
 #include "engine/Block.hpp"
@@ -131,4 +132,17 @@ TEST_CASE("a Program Change loads one preset, and a preset answers one Program C
         { "program": 1e30, "path": "/x" }, { "program": 7, "path": 3 } ], "parallel": false })");
     CHECK(read.programPresets == std::map<int, std::string> { { 5, "/ok.lunar" } });
     CHECK_FALSE(read.parallel);
+}
+
+TEST_CASE("what was picked for the built-in models under their old name follows them to the new one")
+{
+    const Settings settings = Settings::fromJson(R"({
+        "favorites": ["2597caaaae90bf1363cbc4e75cbc35c1", "0123"],
+        "ampImages": { "magnetar3844": "lhead-3", "kraken": "lhead-4" }, "ampColours": { "magnetar3844": "Blue" } })");
+    const std::vector<LibraryEntry>& models = builtinNamEntries();
+    const auto clean = std::find_if(models.begin(), models.end(), [](const LibraryEntry& e) { return e.name == "Magnetar 5420 Combo Green II"; });
+    REQUIRE(clean != models.end());
+    CHECK(settings.favorites == std::set<std::string> { clean->hash, "0123" });
+    CHECK(settings.ampImages == std::map<std::string, std::string> { { "magnetar5420", "lhead-3" }, { "kraken", "lhead-4" } });
+    CHECK(settings.ampColours == std::map<std::string, std::string> { { "magnetar5420", "Blue" } });
 }

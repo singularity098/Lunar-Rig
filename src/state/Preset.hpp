@@ -63,11 +63,24 @@ std::optional<Preset> readPresetFile(const std::string& path, std::string* error
 // files they use; Export writes a copy anywhere, with the files embedded so it can be shared.
 std::filesystem::path presetsDir();
 
+// The presets that come with Lunar Rig (resources/presets/; owner, 2026-12-25), at "builtin:/Presets/<name>.lunar": loaded
+// by the functions above like any other, never saved over, renamed or deleted. The first one listed is kFirstPreset.
+constexpr std::string_view kBuiltinPresets = "builtin:/Presets/";
+constexpr std::string_view kFirstPreset = "builtin:/Presets/Magnetar 5420 Clean.lunar";
+bool isBuiltinPreset(std::string_view path);
+
+// The preset a new plugin instance starts with: the user's default (Settings::defaultPreset), or kFirstPreset if there's
+// none or its file is gone
+std::string startupPreset(const std::string& userDefault);
+
 struct PresetEntry {
     std::string path;   // UTF-8
     std::string folder; // relative to the preset folder, '/'-separated; "" at the top
     std::string name;   // file name without the extension
 };
+
+// The built-in presets, folder ""
+const std::vector<PresetEntry>& builtinPresets();
 
 // Every preset under `dir`, sorted by folder and then name (ignoring case)
 std::vector<PresetEntry> listPresets(const std::filesystem::path& dir);

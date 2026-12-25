@@ -193,7 +193,7 @@ std::vector<std::string> nameParts(std::string_view path, int folders, bool keep
 // makers' lines. A * stands for more letters and digits ("jcm*" in "jcm800"); a space also for a hyphen or nothing
 // ("ac 30": "AC30", "ac-30"), and before the end of a name with a *, too ("JCM 800").
 constexpr const char* kAmpModels[] = {
-    "magnetar 3844", // a built-in one (resources/nam/), always on one amp: kNamedAmps
+    "magnetar 5420", // a built-in one (resources/nam/), always on one amp: kNamedAmps
     "5150 iii", "5153", "5150 ii", "5150", "6505*", "6534", "invective", "jsx",
     "dual rec*", "triple rec*", "rectifier", "recto", "mark iv", "mark v", "mark iic*", "mark 2c*", "mark iii", "triple crown",
     "badlander", "road king", "powerball", "savage", "invader", "fireball", "vh 4", "herbert", "hagen", "d moll",
@@ -375,7 +375,7 @@ struct NamedAmp {
     std::string_view key;
     std::string_view number;
 };
-constexpr NamedAmp kNamedAmps[] = { { "magnetar3844", "29" } };
+constexpr NamedAmp kNamedAmps[] = { { "magnetar5420", "29" } };
 
 // The amps in white and in orange, by their images' numbers, for the files that say theirs is (ampCovering())
 constexpr std::string_view kWhiteAmps[] = { "19", "22", "33" }; // the Reentry, the Telemetry, the Hull

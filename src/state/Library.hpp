@@ -90,13 +90,15 @@ struct LibraryEntry {
 constexpr std::string_view kBuiltinPrefix = "builtin:/";
 // The Sampler's built-in sounds are in this folder of them ("builtin:/Sounds/Nyan.flac"); SampleBrowser lists it
 constexpr std::string_view kBuiltinSounds = "builtin:/Sounds";
-// The folder the NAM library lists them in
-constexpr const char* kBuiltinFolder = "Included with Lunar Rig";
+// The folder the NAM library lists them in, and the name it's shown by, "Defaults" (owner, 2026-12-25; was "Included with
+// Lunar Rig"). They differ so that a folder of the user's own called Defaults stays theirs.
+constexpr const char* kBuiltinFolder = "builtin:";
+constexpr const char* kDefaultsTitle = "Defaults";
 
 bool isBuiltinPath(std::string_view path);
 
-// A built-in model's path under today's name: they were "Regolith 3844 ...", then "Honeycomb 3844 ...", for their first day (owner,
-// 2026-12-23), and what was saved then still finds them. Other paths as they are
+// A built-in model's path under today's name, "Magnetar 5420 ..." (owner, 2026-12-25): they were "Regolith 3844 ...",
+// "Honeycomb 3844 ..." and "Magnetar 3844 ..." before, and what was saved then still finds them. Other paths as they are
 std::string builtinPathNow(std::string_view path);
 
 // The built-in models as library entries, in kBuiltinFolder. Described once, when first asked for (some 10 ms).

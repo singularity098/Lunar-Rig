@@ -2,9 +2,10 @@
 # Copyright (c) 2026 singularity098
 #
 # Writes a C++ file with every file of one kind in a folder as a byte array, with its file name, and the function that lists
-# them (state/BuiltinNams.hpp). Run at build time (cmake -DSOURCE=<folder> -DEXT=<nam, flac> -DFUNCTION=<name> -DOUT=<file>
+# them (state/BuiltinNams.hpp). Run at build time (cmake -DSOURCE=<folder> -DEXT=<nam, flac, json> -DFUNCTION=<name> -DOUT=<file>
 # -P EmbedNams.cmake), so they're committed only as they are: the built-in NAM models (resources/nam/, made by
-# tools/prepare_builtin_nams.py) and the Sampler's sounds (resources/sounds/, tools/prepare_sampler_sounds.py).
+# tools/prepare_builtin_nams.py), the Sampler's sounds (resources/sounds/, tools/prepare_sampler_sounds.py) and the
+# presets (resources/presets/).
 
 file(GLOB models RELATIVE "${SOURCE}" "${SOURCE}/*.${EXT}")
 list(SORT models COMPARE NATURAL)
