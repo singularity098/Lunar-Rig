@@ -3,10 +3,12 @@
 
 #include "engine/blocks/PlayedBlocks.hpp"
 
+#include "engine/blocks/NoteStarts.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
+#include "engine/blocks/PitchVoices.hpp"
 #include "engine/blocks/TrackedInput.hpp"
+#include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
-#include "engine/dsp/PitchShifter.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -19,7 +21,6 @@ namespace lunarrig {
 namespace {
 
 constexpr const char* kKeyNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-constexpr double kMaxWindowMs = 100.0;
 
 double hzToMidi(double hz) { return 69.0 + 12.0 * std::log2(hz / 440.0); }
 
@@ -44,6 +45,124 @@ constexpr const char* kStrumNoteNames[] = { "2", "3", "4" };
 constexpr const char* kStrumDirectionNames[] = { "Down", "Up", "Alternate" };
 constexpr int kMaxStrumVoices = 4;
 
+constexpr double kMaxStrumMs = 80.0;
+constexpr double kStrumLeadMs = 8.0;   // a string plays the pick at least this late, so it's known by then
+constexpr double kStrumOpenMs = 1.5;   // and is let in this long before its pick
+constexpr double kStrumLatestMs = 45.0; // a pick no longer ago than this is the note's; one without (a hammer-on) goes
+constexpr double kStrumHammerMs = 20.0; // from this long ago
+constexpr double kStrumCertainMs = 120.0; // a note corrected this soon was heard wrong; later, it's another note
+
+// One string of the Strum Machine: the guitar played again a little later, at its own pitch, so it has a pick and a
+// ring of its own
+class StrumString {
+public:
+    // Non-RT
+    void prepare(double sampleRate)
+    {
+        fSampleRate = sampleRate;
+        fShifter.prepare(sampleRate);
+        fShift.prepare(sampleRate / CapoVoices<1>::kChunk, 0.004);
+        fCross = static_cast<float>(1.0 / (0.001 * kStrumOpenMs * sampleRate));
+        reset();
+    }
+
+    void reset()
+    {
+        fShifter.reset();
+        fGain = 0.0f;
+        fOpenIn = fShiftIn = -1;
+        fDelay = fOld = 1;
+        fFade = 1.0f;
+        fOpen = false;
+        fShift.snap(0.0f);
+    }
+
+    // The string's turn comes `in` samples from now, when it plays what came in `delay` samples before
+    void strike(int in, int delay)
+    {
+        fOpenIn = std::max(in, 0);
+        fNext = delay;
+        // silent, or it would play the new pick already, at its old turn: stopped there, as by the hand, and it listens
+        // from its new place now
+        if (!fOpen || delay > fDelay + static_cast<int>(0.001 * fSampleRate))
+        {
+            fOpen = false;
+            move(delay);
+        }
+    }
+    void stop()
+    {
+        fOpen = false;
+        fOpenIn = -1;
+    }
+    // Its pitch: at its turn if that's still to come, now if `now`, else when it gets to where the note changed
+    void tune(float semitones, bool now)
+    {
+        fWanted = semitones;
+        if (fOpenIn < 0)
+            fShiftIn = now ? 0 : std::max(0, fDelay - static_cast<int>(0.001 * kStrumHammerMs * fSampleRate));
+    }
+    float pitch() const { return fWanted; }
+
+    // A chunk of it into out[ch][0, n); false: silent. It runs on while it's silent: the shifter needs some 40 ms of what
+    // came before a pick to shift it from its first moment.
+    bool run(const DelayLine* lines, uint32_t numChannels, uint32_t n, float (*out)[CapoVoices<1>::kChunk])
+    {
+        if (fOpenIn >= 0 && (fOpenIn -= static_cast<int>(n)) < 0)
+        {
+            fOpen = true;
+            if (fNext != fDelay)
+                move(fNext);
+            fShift.snap(fWanted);
+            fShiftIn = -1;
+            fOpenIn = -1;
+        }
+        else if (fShiftIn >= 0 && (fShiftIn -= static_cast<int>(n)) < 0)
+        {
+            fShift.setTarget(fWanted);
+            fShiftIn = -1;
+        }
+        for (uint32_t k = 0; k < n; ++k)
+        {
+            // sample k of the chunk is n - k samples before the last written
+            const auto back = static_cast<size_t>(n - k);
+            for (uint32_t ch = 0; ch < numChannels; ++ch)
+            {
+                float x = lines[ch].read(static_cast<size_t>(fDelay) + back);
+                if (fFade < 1.0f)
+                    x = lines[ch].read(static_cast<size_t>(fOld) + back) * (1.0f - fFade) + x * fFade;
+                out[ch][k] = x;
+            }
+            fFade = std::min(1.0f, fFade + fCross);
+        }
+        fShifter.setRatio(movingRatio(fShift.next()));
+        float* io[2] = { out[0], out[1] };
+        fShifter.process(io, numChannels, n);
+        return fOpen || fGain > 1e-5f;
+    }
+    float gain(float attack, float release)
+    {
+        fGain += fOpen ? (1.0f - fGain) * attack : -fGain * release;
+        return fGain;
+    }
+
+private:
+    void move(int delay)
+    {
+        fOld = fDelay;
+        fDelay = delay;
+        fFade = 0.0f;
+    }
+
+    double fSampleRate = 48000.0;
+    CapoShifter fShifter;
+    Smoother fShift;
+    float fWanted = 0.0f, fGain = 0.0f, fFade = 1.0f, fCross = 0.01f;
+    int fDelay = 1, fOld = 1, fNext = 1; // samples
+    int fOpenIn = -1, fShiftIn = -1;     // samples until its turn, until its pitch changes; -1: none to come
+    bool fOpen = false;
+};
+
 class StrumBlock : public Block {
 public:
     StrumBlock()
@@ -56,15 +175,17 @@ public:
     {
         fSampleRate = sampleRate;
         fInput.prepare(sampleRate);
+        fStarts.prepare(sampleRate);
         fLevel.prepare(sampleRate);
         fDry.prepare(sampleRate);
-        for (Smoother& s : fShift)
-            s.prepare(sampleRate, 0.01);
+        for (StrumString& s : fStrings)
+            s.prepare(sampleRate);
+        const double longest = kMaxStrumVoices * kMaxStrumMs + kStrumLatestMs + kStrumOpenMs;
         for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(std::ceil(kMaxWindowMs / 1000.0 * sampleRate)) + 8);
-        fMaxWindow = static_cast<float>(kMaxWindowMs / 1000.0 * sampleRate);
-        fAttack = 1.0f - EnvelopeFollower::coef(sampleRate, 3.0);
+            line.prepare(static_cast<size_t>(std::ceil(longest / 1000.0 * sampleRate)) + kChunk + 8);
+        fAttack = 1.0f - EnvelopeFollower::coef(sampleRate, 0.5);
         fRelease = 1.0f - EnvelopeFollower::coef(sampleRate, 80.0);
+        fStopped = 1.0f - EnvelopeFollower::coef(sampleRate, 2.0);
         reset();
     }
 
@@ -87,66 +208,76 @@ public:
         case kStrumParamKey:       fKey = std::clamp(choice, 0, 11); fRetune = true; break;
         case kStrumParamScale:     fScale = std::clamp(choice, 0, 1); fRetune = true; break;
         case kStrumParamNotes:     fNotes = std::clamp(choice, 0, 2) + 2; break;
-        case kStrumParamStrum:     fStrumMs = value; break;
+        case kStrumParamStrum:     fStrumMs = std::min<float>(value, kMaxStrumMs); break;
         case kStrumParamDirection: fDirection = std::clamp(choice, 0, 2); break;
         case kStrumParamLevel:     fLevel.setTarget(value / 100.0f); break;
         case kStrumParamDry:       fDry.setTarget(value / 100.0f); break;
-        case kStrumParamWindow:    fWindowMs = std::min<float>(value, kMaxWindowMs); break;
         case kStrumParamTrack:     fInput.setTrackRig(value); break;
         }
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
+        numChannels = std::min<uint32_t>(numChannels, 2);
         if (fSnap)
         {
             fSnap = false;
             fLevel.snap(fLevel.target());
             fDry.snap(fDry.target());
         }
-        const float baseWindow = std::min(fMaxWindow, static_cast<float>(fWindowMs / 1000.0 * fSampleRate));
-        for (uint32_t i = 0; i < frames; ++i)
+        const float share = 1.0f / std::sqrt(static_cast<float>(fNotes));
+        float out[2][kChunk];
+        for (uint32_t start = 0; start < frames; start += kChunk)
         {
-            // (io[..][i] is delayed by the lookahead from here on)
-            const NoteTracker::Note& note = fInput.process(io, numChannels, i);
-            if (note.on && (fRetune || std::lround(hzToMidi(note.hz)) != fPlayed))
+            const uint32_t n = std::min(kChunk, frames - start);
+            for (uint32_t i = start; i < start + n; ++i)
             {
-                fRetune = false;
-                fPlayed = static_cast<int>(std::lround(hzToMidi(note.hz)));
-                for (int v = 0; v < kMaxStrumVoices; ++v)
-                    fShift[v].setTarget(static_cast<float>(strumChordNote(fChord, fKey, fScale, fPlayed, v)));
+                // (io[..][i] is delayed by the lookahead from here on)
+                const NoteTracker::Note& note = fInput.process(io, numChannels, i);
+                const bool begins = fStarts.process(fInput.heard(), note);
+                if (note.on && (fRetune || std::lround(hzToMidi(note.hz)) != fPlayed))
+                {
+                    const bool now = fRetune || fStarts.sinceStart() < static_cast<int>(kStrumCertainMs / 1000.0 * fSampleRate);
+                    fRetune = false;
+                    fPlayed = static_cast<int>(std::lround(hzToMidi(note.hz)));
+                    for (int v = 0; v < kMaxStrumVoices; ++v)
+                        fStrings[static_cast<size_t>(v)].tune(
+                            static_cast<float>(strumChordNote(fChord, fKey, fScale, fPlayed, v)), now);
+                }
+                if (begins)
+                    strum();
+                // they all stop with the note
+                fOff = note.on ? 0 : std::min(fOff + 1, 1 << 30);
+                if (fStrumming && fOff > 0 && fStarts.sinceStart() > static_cast<int>(kStrumCertainMs / 1000.0 * fSampleRate))
+                {
+                    fStrumming = false;
+                    for (StrumString& s : fStrings)
+                        s.stop();
+                }
+                for (uint32_t ch = 0; ch < numChannels; ++ch)
+                    fLines[ch].write(io[ch][i]);
             }
-            if (note.onset)
-                strum();
-            if (!note.on)
-                fStrumming = false;
-            else
-                ++fSinceStrum;
 
-            const float window = pitchSyncWindow(baseWindow, note.hz > 0.0 ? fSampleRate / note.hz : 0.0, fMaxWindow);
-            const float level = fLevel.next(), dry = fDry.next();
-            double ratios[kMaxStrumVoices];
-            float gains[kMaxStrumVoices];
-            for (int v = 0; v < kMaxStrumVoices; ++v)
+            float level[kChunk], dry[kChunk];
+            for (uint32_t k = 0; k < n; ++k)
             {
-                ratios[v] = semitonesToRatio(fShift[v].next());
-                // each string comes in at its turn in the strum, and they all stop with the note
-                const bool open = fStrumming && v < fNotes && fSinceStrum >= fStartAt[v];
-                const float target = open ? 1.0f : 0.0f;
-                fGain[v] += (target - fGain[v]) * (target > fGain[v] ? fAttack : fRelease);
-                gains[v] = fGain[v] * level;
+                level[k] = fLevel.next() * share;
+                dry[k] = fDry.next();
             }
             for (uint32_t ch = 0; ch < numChannels; ++ch)
+                for (uint32_t k = 0; k < n; ++k)
+                    io[ch][start + k] *= dry[k];
+            for (int v = 0; v < fNotes; ++v)
             {
-                const float x = io[ch][i];
-                fLines[ch].write(x);
-                float wet = 0.0f;
-                for (int v = 0; v < kMaxStrumVoices; ++v)
-                    if (gains[v] > 1e-5f)
-                        wet += fVoices[ch][v].read(fLines[ch], ratios[v], window) * gains[v];
-                    else
-                        fVoices[ch][v].read(fLines[ch], ratios[v], window);
-                io[ch][i] = x * dry + wet * (1.0f / std::sqrt(static_cast<float>(fNotes)));
+                StrumString& s = fStrings[static_cast<size_t>(v)];
+                if (!s.run(fLines, numChannels, n, out))
+                    continue;
+                for (uint32_t k = 0; k < n; ++k)
+                {
+                    const float gain = s.gain(fAttack, fStrumming ? fStopped : fRelease) * level[k];
+                    for (uint32_t ch = 0; ch < numChannels; ++ch)
+                        io[ch][start + k] += out[ch][k] * gain;
+                }
             }
         }
     }
@@ -154,63 +285,71 @@ public:
     void reset() override
     {
         fInput.reset();
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            fLines[ch].reset();
-            for (int v = 0; v < kMaxStrumVoices; ++v)
-                fVoices[ch][v].reset(fWindowMs / 1000.0f * static_cast<float>(fSampleRate), 0.25 * v);
-        }
-        for (float& g : fGain)
-            g = 0.0f;
+        fStarts.reset();
+        for (DelayLine& line : fLines)
+            line.reset();
+        for (StrumString& s : fStrings)
+            s.reset();
         fStrumming = false;
         fUp = false;
         fPlayed = -1;
+        fOff = 0;
         fRetune = true;
         fSnap = true;
     }
 
 private:
-    // A new pick: the strings come in one after another, in order of pitch
+    static constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
+
+    // A new note: the strings come in one after another, in order of pitch
     void strum()
     {
         const bool up = fDirection == 1 || (fDirection == 2 && fUp);
         fUp = !fUp;
-        std::array<int, kMaxStrumVoices> order {};
+        std::array<size_t, kMaxStrumVoices> order {};
         for (int v = 0; v < fNotes; ++v)
         {
             // (an insertion sort: at most four)
-            int k = v;
-            const float pitch = fShift[v].target();
-            while (k > 0 && (up ? fShift[order[k - 1]].target() < pitch : fShift[order[k - 1]].target() > pitch))
+            auto k = static_cast<size_t>(v);
+            const int pitch = strumChordNote(fChord, fKey, fScale, std::max(fPlayed, 0), v);
+            const auto of = [&](size_t j) { return strumChordNote(fChord, fKey, fScale, std::max(fPlayed, 0), static_cast<int>(order[j])); };
+            while (k > 0 && (up ? of(k - 1) < pitch : of(k - 1) > pitch))
             {
                 order[k] = order[k - 1];
                 --k;
             }
-            order[k] = v;
+            order[k] = static_cast<size_t>(v);
         }
-        const auto gap = static_cast<int64_t>(fStrumMs / 1000.0f * fSampleRate);
+        const double ms = 0.001 * fSampleRate;
+        // when the note was picked: each string plays from there
+        const int picked = fStarts.sincePick() < static_cast<int>(kStrumLatestMs * ms) ? fStarts.sincePick()
+                                                                                        : static_cast<int>(kStrumHammerMs * ms);
+        const int opens = static_cast<int>(kStrumOpenMs * ms);
+        const int lead = std::max(static_cast<int>(kStrumLeadMs * ms), picked + opens);
+        const int gap = static_cast<int>(fStrumMs * ms);
+        for (StrumString& s : fStrings)
+            if (&s - fStrings.data() >= fNotes)
+                s.stop();
         // Down: the played note is the lowest string, so the strum starts one gap after it; Up starts at the top
         for (int k = 0; k < fNotes; ++k)
-            fStartAt[order[k]] = (up ? k : k + 1) * gap;
-        fSinceStrum = 0;
+        {
+            const int delay = lead + (up ? k : k + 1) * gap;
+            fStrings[order[static_cast<size_t>(k)]].strike(delay - opens - picked, delay);
+        }
         fStrumming = true;
     }
 
     double fSampleRate = 48000.0;
     TrackedInput fInput;
+    NoteStarts fStarts;
     int fChord = 0, fKey = 0, fScale = 0, fNotes = 3, fDirection = 0;
-    float fStrumMs = 25.0f, fWindowMs = 40.0f;
+    float fStrumMs = 25.0f;
     Smoother fLevel, fDry;
-    std::array<Smoother, kMaxStrumVoices> fShift;
+    std::array<StrumString, kMaxStrumVoices> fStrings;
     DelayLine fLines[2];
-    PitchVoice fVoices[2][kMaxStrumVoices];
-    float fMaxWindow = 4800.0f;
-    std::array<float, kMaxStrumVoices> fGain {};
-    std::array<int64_t, kMaxStrumVoices> fStartAt {};
-    int64_t fSinceStrum = 0;
     bool fStrumming = false, fUp = false, fRetune = true;
-    int fPlayed = -1;
-    float fAttack = 0.01f, fRelease = 0.001f;
+    int fPlayed = -1, fOff = 0;
+    float fAttack = 0.01f, fRelease = 0.001f, fStopped = 0.01f;
     bool fSnap = true;
 };
 
@@ -237,9 +376,7 @@ public:
         fSampleRate = sampleRate;
         fInput.prepare(sampleRate);
         fMix.prepare(sampleRate);
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(std::ceil(kMaxWindowMs / 1000.0 * sampleRate)) + 8);
-        fMaxWindow = static_cast<float>(kMaxWindowMs / 1000.0 * sampleRate);
+        fVoice.prepare(sampleRate);
         fReturn = 1.0 - EnvelopeFollower::coef(sampleRate, 50.0);
         updateSpeed();
         reset();
@@ -267,7 +404,6 @@ public:
             break;
         case kHardTuneParamAmount: fAmount = value / 100.0f; break;
         case kHardTuneParamMix:    fMix.setTarget(value / 100.0f); break;
-        case kHardTuneParamWindow: fWindowMs = std::min<float>(value, kMaxWindowMs); break;
         case kHardTuneParamTrack:  fInput.setTrackRig(value); break;
         }
     }
@@ -279,39 +415,44 @@ public:
             fSnap = false;
             fMix.snap(fMix.target());
         }
-        const float baseWindow = std::min(fMaxWindow, static_cast<float>(fWindowMs / 1000.0 * fSampleRate));
-        for (uint32_t i = 0; i < frames; ++i)
+        constexpr uint32_t kChunk = CapoVoices<1>::kChunk;
+        for (uint32_t start = 0; start < frames; start += kChunk)
         {
-            const NoteTracker::Note& note = fInput.process(io, numChannels, i);
-            if (fInput.poly() && fInput.frameReady())
-                fChordError = chordError(fInput.frame());
-            if (note.on)
+            const uint32_t n = std::min(kChunk, frames - start);
+            for (uint32_t i = start; i < start + n; ++i)
             {
-                double error;
-                if (fInput.poly())
+                const NoteTracker::Note& note = fInput.process(io, numChannels, i);
+                if (fInput.poly() && fInput.frameReady())
+                    fChordError = chordError(fInput.frame());
+                if (note.on)
                 {
-                    error = fChordError;
+                    double error;
+                    if (fInput.poly())
+                    {
+                        error = fChordError;
+                    }
+                    else
+                    {
+                        const double played = hzToMidi(note.hz);
+                        error = nearestNote(played) - played;
+                    }
+                    fCorrection += (error * fAmount - fCorrection) * fSpeedCoef;
                 }
                 else
                 {
-                    const double played = hzToMidi(note.hz);
-                    error = nearestNote(played) - played;
+                    fCorrection += (0.0 - fCorrection) * fReturn;
                 }
-                fCorrection += (error * fAmount - fCorrection) * fSpeedCoef;
             }
-            else
+            // (never straight through while it corrects: a vibrato passes none twice a cycle)
+            fVoice.run(0, io, numChannels, start, n, fRatio.next(fCorrection, fAmount == 0.0f), true);
+            for (uint32_t k = 0; k < n; ++k)
             {
-                fCorrection += (0.0 - fCorrection) * fReturn;
-            }
-            const double ratio = semitonesToRatio(fCorrection);
-            const float window = pitchSyncWindow(baseWindow, note.hz > 0.0 ? fSampleRate / note.hz : 0.0, fMaxWindow);
-            const float mix = fMix.next();
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
-            {
-                const float x = io[ch][i];
-                fLines[ch].write(x);
-                const float tuned = fVoices[ch].read(fLines[ch], ratio, window);
-                io[ch][i] = x + (tuned - x) * mix;
+                const float mix = fMix.next();
+                for (uint32_t ch = 0; ch < numChannels; ++ch)
+                {
+                    float& x = io[ch][start + k];
+                    x += (fVoice.out(0, ch, k) - x) * mix;
+                }
             }
         }
     }
@@ -319,11 +460,8 @@ public:
     void reset() override
     {
         fInput.reset();
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            fLines[ch].reset();
-            fVoices[ch].reset(fWindowMs / 1000.0f * static_cast<float>(fSampleRate));
-        }
+        fVoice.reset();
+        fRatio.reset();
         fCorrection = 0.0;
         fChordError = 0.0;
         fSnap = true;
@@ -378,14 +516,13 @@ private:
     double fSampleRate = 48000.0;
     TrackedInput fInput;
     int fKey = 0, fScale = 0;
-    float fSpeedMs = 10.0f, fAmount = 1.0f, fWindowMs = 25.0f;
+    float fSpeedMs = 10.0f, fAmount = 1.0f;
     double fSpeedCoef = 1.0, fReturn = 0.001;
     double fCorrection = 0.0;
     double fChordError = 0.0;
     Smoother fMix;
-    DelayLine fLines[2];
-    PitchVoice fVoices[2];
-    float fMaxWindow = 4800.0f;
+    CapoVoices<1> fVoice;
+    RestingRatio fRatio;
     bool fSnap = true;
 };
 
@@ -414,7 +551,7 @@ const BlockDescriptor kStrumBlockDescriptor = {
         ParamSpec { "Direction", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kStrumDirectionNames },
         ParamSpec { "Level", "%", 0.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Dry", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log },
+        ParamSpec { "Window", "ms", 15.0f, 100.0f, 40.0f, ParamScale::Log, nullptr, true },
         ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
     },
     [] { return std::unique_ptr<Block>(new StrumBlock()); },
@@ -440,7 +577,7 @@ const BlockDescriptor kHardTuneBlockDescriptor = {
         ParamSpec { "Speed", "ms", 0.0f, 300.0f, 10.0f, ParamScale::Linear },
         ParamSpec { "Amount", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Window", "ms", 10.0f, 60.0f, 25.0f, ParamScale::Log },
+        ParamSpec { "Window", "ms", 10.0f, 60.0f, 25.0f, ParamScale::Log, nullptr, true },
         ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
     },
     [] { return std::unique_ptr<Block>(new HardTuneBlock()); },

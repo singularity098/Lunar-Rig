@@ -1155,16 +1155,18 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Laser Whammy
     { "laserwhammy", "Mode",
-      "The laser's sound, a pitch shift and a ring modulator set from heel to toe. Laser, Pew Pew, Zap, Sci-Fi and "
-      "Warp bend the pitch through a sweeping ring modulator; Ray Gun, Ring Low and Ring High are the ring modulator "
-      "alone; Tractor Beam and Robot growl an octave down; Scream and Dive Bomb are plain whammy bends; Octave Up, "
-      "Octave Down, Fifth Up and Doubler keep your dry note under the shifted one." },
+      "What the pedal does. Shots that land on your note: Laser, Pew Pew, Zap. Dives and bends: Dive Bomb (starts on "
+      "the note you play and falls), Liftoff (climbs up to it from far below), Scream (climbs away from it), Scoop, "
+      "Tractor Beam, Warp. Gentle: Dips and Vibrato. Going round: Siren, Ray Gun, Sci-Fi, Droid, Ring Low. Steady: "
+      "Robot, Ring High, Octave Up, Octave Down, Fifth Up, Doubler. Picking one also sets Wait, Time, Rate, Shape, "
+      "Depth, Random and Direction to what it's made for." },
     { "laserwhammy", "Position",
-      "With Pedal: the pedal itself, heel (0%) to toe (100%); map an expression pedal to it with MIDI learn. With "
-      "Envelope and LFO: where the pedal rests; the sweep goes from there to the toe." },
+      "With Pedal: the pedal itself, heel (0%) to toe (100%); map an expression pedal to it with MIDI learn. "
+      "Otherwise: where the pedal rests; every move goes from there. Leave it at 0% for the modes as they are." },
     { "laserwhammy", "Source",
-      "What moves the pedal: Envelope (your playing: pick harder and the laser fires further), LFO (a steady sweep "
-      "at Rate, in the chosen Shape) or Pedal (the Position knob, for an expression pedal)." },
+      "What moves the pedal. Pick: every note you play starts the mode's own move. Envelope: how loud you play; pick "
+      "harder and it goes further. LFO: a steady sweep at Rate, in the chosen Shape. Pedal: the Position knob, for an "
+      "expression pedal." },
     { "laserwhammy", "Sensitivity",
       "With Envelope: how easily your playing pushes the pedal down. Turn it up if you play lightly or quiet notes "
       "don't move it; down if every note goes straight to the toe." },
@@ -1175,18 +1177,31 @@ constexpr BlockHelp kBlockHelp[] = {
       "With Envelope: how fast the pedal comes back as a note fades. Short snaps back for staccato zaps; long lets "
       "held notes glide back slowly." },
     { "laserwhammy", "Direction",
-      "Up: playing moves the pedal from Position towards the toe. Down turns it over: the pedal rests at the toe "
-      "and playing brings it back towards Position, so each pick dives." },
+      "Reverse turns the move over. A dive becomes a climb up to the note and a shot flies away from it; Dips go up "
+      "instead of down. With Envelope and LFO the pedal rests at the toe instead of at Position." },
     { "laserwhammy", "Rate",
-      "With LFO: how fast the pedal sweeps, in cycles per second. Slow is a rising and falling siren; fast a "
-      "warbling, sci-fi trill." },
-    { "laserwhammy", "Sync", SYNC_HELP("rate") " Each cycle starts on the beat while the DAW plays." },
+      "How often it happens: a dip, a shot, a step or a whole cycle, in times per second. 0.5 Hz is one every two "
+      "seconds. With LFO: how fast the pedal sweeps." },
+    { "laserwhammy", "Sync",
+      SYNC_HELP("rate") " With LFO each cycle starts on the beat while the DAW plays; with Pick, on your note." },
     { "laserwhammy", "Shape",
-      "With LFO: how the pedal moves. Sine and Triangle sweep up and down; Ramp Up rises and drops back (a repeating "
-      "rising laser); Ramp Down dives and jumps up; Square jumps between rest and toe." },
-    { "laserwhammy", "Mix", MIX_HELP("laser") " Turned well down, the Laser mode is a shimmering doubler." },
+      "How the pedal goes back and forth. Sine and Triangle sweep up and down; Ramp Up rises and drops back (a "
+      "repeating rising laser); Ramp Down dives and jumps up; Square jumps between the two ends." },
+    { "laserwhammy", "Mix", MIX_HELP("laser") " Turned well down, the bends turn into a shimmering doubler." },
     { "laserwhammy", "Level",
       "Output volume of the effect. 0 dB leaves it as it is; lower it if the ring modulator modes jump out." },
+    { "laserwhammy", "Wait",
+      "How many seconds pass between your note and the move. For Dips and Vibrato, how long the note is left alone "
+      "first; for a dive, how long it hangs before it falls. A new note starts the wait again." },
+    { "laserwhammy", "Time",
+      "How long the move takes: the whole dive or climb, one shot, or how wide one dip is. For the modes that go back "
+      "and forth, how long they take to come in. Longer is slower and smoother." },
+    { "laserwhammy", "Depth",
+      "How far the pitch goes, against what the mode is made for: 100% is all of it, 50% half as many semitones, 200% "
+      "twice as many (three octaves at most). For Dips, 100% is one semitone." },
+    { "laserwhammy", "Random",
+      "How much each move differs from the last: when it comes, how long it takes and how deep it goes. 0% makes them "
+      "all the same; a little sounds like a hand on the bar; 100% is unpredictable." },
 
     // Harmonizer
     { "harmonizer", "Key",
@@ -1614,20 +1629,22 @@ constexpr BlockHelp kBlockHelp[] = {
     { "organ", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "organ", "Track", TRACK_HELP },
 
-    // Sustainer
+    // Feedback
     { "sustainer", "Sustain",
       "How long notes are held. Higher settings keep each note at the level you picked it for much longer, like "
       "an E-Bow; 0% lets notes fade naturally." },
     { "sustainer", "Bloom",
-      "How long a held note takes to grow into its harmonic, like an amp slowly starting to feed back." },
+      "How long a held note takes to grow into feedback, like an amp slowly starting to howl. Until then the note is "
+      "your guitar's own, and every new note starts it again." },
     { "sustainer", "Harmonic",
-      "The note the sustain blooms into: an octave up, an octave and a fifth, two octaves, or a fifth." },
+      "The note it feeds back at: an octave up, an octave and a fifth, two octaves, or a fifth." },
     { "sustainer", "Feedback",
       "How far the note blooms into the harmonic. Low settings add a hint of it; 100% lets the harmonic take "
       "over, like screaming feedback." },
     { "sustainer", "Tone",
-      "Brightness of the sustained sound. Turn it down to soften the bloom; all the way up it's off." },
-    { "sustainer", "Mix", MIX_HELP("sustained sound") },
+      "Brightness of the held sound. Turn it down to soften it; all the way up it's off." },
+    { "sustainer", "Mix", MIX_HELP("held sound") },
+    { "sustainer", "Track", TRACK_HELP },
 
     // Robot Filter
     { "robotfilter", "Type",
@@ -2170,7 +2187,6 @@ constexpr BlockHelp kBlockHelp[] = {
     { "strum", "Dry",
       "How loud the note you play is, under the strummed notes. Turn it down to hear only the added chord "
       "notes." },
-    { "strum", "Window", WINDOW_HELP },
     { "strum", "Track", TRACK_HELP },
     { "hardtune", "Key",
       "The key the notes are pulled into. Set it to your song's key, so every note lands on one that belongs." },
@@ -2182,7 +2198,6 @@ constexpr BlockHelp kBlockHelp[] = {
       "gently into the note, for subtle correction that keeps your bends and vibrato." },
     { "hardtune", "Amount", "How far the pitch is pulled: 100% all the way to the note, less for only part of the way." },
     { "hardtune", "Mix", MIX_HELP("corrected sound") },
-    { "hardtune", "Window", WINDOW_HELP },
     { "hardtune", "Track", TRACK_HELP },
     { "fart", "Type",
       "Which fart. Random picks one for every note from the recordings closest in pitch to it, so high notes get the "
@@ -2656,7 +2671,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "tracking. Raise Sub 1 for a bass line under your riff. With Tracking on Poly it follows a chord's root, "
       "still one octave voice; for octaves of every note in a chord, in your guitar's own sound, use the Poly Octave." },
     { "polyoctave",
-      "An octave pedal for chords: shifts everything you play, every note of it, one or two octaves below and above. Use the subs for huge, organ-like chords or a bass under your riffs, and the octaves up for 12-string "
+      "An octave pedal for chords: shifts everything you play, every note of it, one or two octaves below "
+      "and above. Use the subs for huge, organ-like chords or a bass under your riffs, and the octaves up for 12-string "
       "sparkle. Put it before drive and time-based effects." },
     { "pitch",
       "Shifts your sound up or down by up to two octaves, with two independent voices. Use small Detune amounts for "
@@ -2667,9 +2683,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "dive bombs, octave squeals and smooth bends. Map Position to an expression pedal with MIDI learn. Harmony "
       "mode keeps the dry sound so you get a fixed interval harmony instead." },
     { "laserwhammy",
-      "A whammy that plays itself, crossed with a ring modulator, for laser beams, sci-fi zaps and dive bombs. Pick "
-      "a Mode, then let your picking (Envelope), an LFO or an expression pedal (Pedal) move it from heel to toe. "
-      "Put it early in the chain, before drive, or after it for harsher zaps." },
+      "A whammy that plays itself, crossed with a ring modulator: laser shots, dive bombs, sirens, and gentler things "
+      "like a scoop, a vibrato or a small dip now and then. Pick a Mode and play; each note starts it. Or set Source "
+      "to how loud you play, an LFO or an expression pedal. Put it early in the chain, before drive, or after it for "
+      "harsher zaps." },
     { "harmonizer",
       "Adds harmony voices that follow the key and scale you choose, so a third above stays in key as you play "
       "up the neck. Set Key and Scale to the song, then pick intervals for the two voices. Play single notes "
@@ -2756,9 +2773,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "organ or a church's pipes. The drawbars set its tone, and notes hold steady for as long as your strings ring. "
       "Put it first in the chain; it follows chords unless you set Tracking to Mono." },
     { "sustainer",
-      "Infinite sustain, like an E-Bow or a sustainer pickup: holds each note at the level you picked it, and over "
-      "Bloom lets it grow into a harmonic like an amp feeding back. A new pick starts again. Put it first in the "
-      "chain, before drive." },
+      "A guitar feeding back in front of a loud amp, at any volume: holds each note at the level you picked it, and "
+      "over Bloom lets it grow into a howling harmonic. A new pick starts again. Turn Feedback to 0% for endless "
+      "sustain alone, like an E-Bow. Put it first in the chain, before drive." },
     { "robotfilter",
       "A sample-and-hold filter: a resonant filter that jumps to a new cutoff on every step, for bubbling, robotic, "
       "synth-like textures. The steps can be random, a repeating eight-step pattern, or follow your picking. Put it "

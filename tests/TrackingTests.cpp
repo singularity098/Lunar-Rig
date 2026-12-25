@@ -673,7 +673,7 @@ TEST_CASE("pitch-following blocks: lookahead delays the dry signal by the latenc
             CHECK(block->latency() == 0);
         }
     }
-    CHECK(count == 30); // (with the Banjo, Harmonica and Organ, 2026-12-24)
+    CHECK(count == 31); // (with the Banjo, Harmonica and Organ, 2026-12-24, and Feedback, 2026-12-25)
 }
 
 TEST_CASE("with lookahead, a synth's notes start with the pick")
