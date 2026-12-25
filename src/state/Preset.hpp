@@ -68,9 +68,11 @@ std::filesystem::path presetsDir();
 constexpr std::string_view kBuiltinPresets = "builtin:/Presets/";
 constexpr std::string_view kFirstPreset = "builtin:/Presets/Magnetar 5420 Clean.lunar";
 bool isBuiltinPreset(std::string_view path);
-// The amps the built-in presets are for, each a folder under Defaults (owner, 2026-12-25). A preset's name starts with its
-// amp's; the folder is only how they're listed, not part of their path.
+// The amps the built-in presets are for, each a folder in Defaults (owner, 2026-12-25). A preset's name starts with its
+// amp's; the folder is only how they're listed, not part of their path (so no two built-in presets share a name).
 constexpr std::string_view kBuiltinPresetAmps[] = { "Magnetar 5420" };
+// The folder after them: the synths and instruments (resources/presets/Synth/; owner, 2026-12-25)
+constexpr std::string_view kBuiltinSynthFolder = "Synth";
 
 // The preset a new plugin instance starts with: the user's default (Settings::defaultPreset), or kFirstPreset if there's
 // none or its file is gone
@@ -82,7 +84,7 @@ struct PresetEntry {
     std::string name;   // file name without the extension
 };
 
-// The built-in presets, folder their amp's name (kBuiltinPresetAmps)
+// The built-in presets, folder by folder: their amp's name (kBuiltinPresetAmps), then kBuiltinSynthFolder
 const std::vector<PresetEntry>& builtinPresets();
 
 // Every preset under `dir`, sorted by folder and then name (ignoring case)

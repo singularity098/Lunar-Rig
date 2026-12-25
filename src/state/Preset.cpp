@@ -152,9 +152,10 @@ std::optional<std::string> readPresetJson(const std::string& path)
 {
     if (!isBuiltinPreset(path))
         return readLibraryFile(path + std::string(kArchiveSeparator) + kPresetEntry);
-    for (const BuiltinNam& file : builtinPresetFiles())
-        if (path == builtinPresetPath(file))
-            return std::string(reinterpret_cast<const char*>(file.data), file.size);
+    for (const auto files : { builtinPresetFiles(), builtinSynthPresetFiles() })
+        for (const BuiltinNam& file : files)
+            if (path == builtinPresetPath(file))
+                return std::string(reinterpret_cast<const char*>(file.data), file.size);
     return std::nullopt;
 }
 
@@ -441,6 +442,15 @@ const std::vector<PresetEntry>& builtinPresets()
             PresetEntry entry { path, builtinPresetFolder(stem), stem };
             list.insert(path == kFirstPreset ? list.begin() : list.end(), std::move(entry));
         }
+        const auto synths = list.size();
+        for (const BuiltinNam& file : builtinSynthPresetFiles())
+        {
+            const std::string_view name = file.file;
+            list.push_back({ builtinPresetPath(file), std::string(kBuiltinSynthFolder),
+                             std::string(name.substr(0, name.rfind('.'))) });
+        }
+        std::sort(list.begin() + static_cast<std::ptrdiff_t>(synths), list.end(),
+                  [](const PresetEntry& a, const PresetEntry& b) { return lowered(a.name) < lowered(b.name); });
         return list;
     }();
     return presets;

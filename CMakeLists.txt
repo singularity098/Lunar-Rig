@@ -346,6 +346,7 @@ endfunction()
 lunar_rig_embed_library(BuiltinNams nam nam builtinNams)
 lunar_rig_embed_library(BuiltinSounds sounds flac builtinSounds)
 lunar_rig_embed_library(BuiltinPresets presets json builtinPresetFiles)
+lunar_rig_embed_library(BuiltinSynthPresets presets/Synth json builtinSynthPresetFiles)
 
 set(LUNAR_RIG_WARNINGS $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall -Wextra -Wpedantic>)
 target_compile_options(lunar-rig-engine PRIVATE ${LUNAR_RIG_WARNINGS})

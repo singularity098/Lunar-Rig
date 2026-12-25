@@ -448,16 +448,20 @@ TEST_CASE("the built-in presets load with their models, and can't be changed")
     PresetFixture fixture;
     const std::vector<PresetEntry>& presets = builtinPresets();
     // shipped: projects, the default and Program Changes point at these by name, so never rename or remove one
-    for (const char* name : { "Magnetar 5420 Clean", "Magnetar 5420 Chugga", "Magnetar 5420 Dirty" })
+    for (const char* name : { "Magnetar 5420 Clean", "Magnetar 5420 Chugga", "Magnetar 5420 Dirty", "Arpeggi-Organ", "Chippy",
+                              "Fart Blast", "Forest Flute", "MIDI Out", "Mega Chip-Saw", "Saxophone", "Theremin" })
         CHECK(std::count_if(presets.begin(), presets.end(), [&](const PresetEntry& p) { return p.name == name; }) == 1);
     REQUIRE(!presets.empty());
     CHECK(presets.front().path == kFirstPreset);
+    // listed folder by folder, each once
+    CHECK(std::is_sorted(presets.begin(), presets.end(),
+                         [](const PresetEntry& a, const PresetEntry& b) { return a.folder < b.folder; }));
 
     for (const PresetEntry& entry : presets)
     {
         CAPTURE(entry.name);
         CHECK(isBuiltinPreset(entry.path));
-        CHECK(entry.folder == "Magnetar 5420");
+        CHECK(entry.folder == (entry.name.starts_with("Magnetar 5420 ") ? "Magnetar 5420" : "Synth"));
         CHECK(entry.path == "builtin:/Presets/" + entry.name + ".lunar");
         std::string error;
         const std::optional<LoadedPreset> loaded = loadPresetFile(entry.path, nullptr, &error);
