@@ -250,6 +250,7 @@ public:
         fMix.prepare(sampleRate);
         fLevel.prepare(sampleRate);
         fLfo.prepare(sampleRate);
+        fTreadle.prepare(sampleRate);
         fVoices.prepare(sampleRate);
         updateRate();
         updateEnvelope();
@@ -329,7 +330,9 @@ public:
                                                       : laserPedalPosition(fRest, 0.0f, fReverse);
             fMix.snap(fMix.target());
             fLevel.snap(fLevel.target());
+            fTreadle.park(fRest);
         }
+        fTreadle.process(fRest, frames);
         // (a saved block without the new controls has nothing in them)
         const float depth = fMoves ? fDepth : 1.0f;
         // turned over, a move about the note goes the other way in pitch
@@ -399,6 +402,18 @@ public:
                     io[ch][start + k] = (x + (wet - x) * fMixes[k]) * fLevels[k];
                 }
         }
+    }
+
+    // Moved by itself, it leaves the picks alone: they come through before the shift. Left somewhere by hand, it's as
+    // late as that shift is.
+    double lateness(double before) const override
+    {
+        const LaserMode& mode = kModes[fMode];
+        if (fSource != kLaserSourcePedal || mode.dry || !leads(fMix.target(), 1.0f - fMix.target()))
+            return before;
+        const double depth = fMoves ? fDepth : 1.0;
+        const double semitones = (mode.pitchHeel + (mode.pitchToe - mode.pitchHeel) * (fSnap ? fRest : fTreadle.position())) * depth;
+        return before + CapoShifter::attackDelay(fSampleRate, movingRatio(std::clamp(semitones, -kMaxShift, kMaxShift)));
     }
 
     void reset() override
@@ -518,6 +533,8 @@ private:
     }
 
     static constexpr uint32_t kChunk = ChordShifter<2>::kChunk;
+
+    ParkedTreadle fTreadle; // fRest, for lateness()
 
     double fSampleRate = 48000.0;
     ChordShifter<2> fVoices;

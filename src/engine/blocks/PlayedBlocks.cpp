@@ -457,6 +457,13 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        // (it corrects by less than a semitone: the tap at its nearest)
+        return before + (fAmount > 0.0f && leads(fMix.target(), 1.0f - fMix.target())
+                             ? CapoShifter::attackDelay(fSampleRate, 1.0 - 1e-9) : 0.0);
+    }
+
     void reset() override
     {
         fInput.reset();

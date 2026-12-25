@@ -1,0 +1,62 @@
+diff --git a/distrho/src/DistrhoPluginAU.cpp b/distrho/src/DistrhoPluginAU.cpp
+index 919faa71..2ac834dc 100644
+--- a/distrho/src/DistrhoPluginAU.cpp
++++ b/distrho/src/DistrhoPluginAU.cpp
+@@ -326,6 +326,9 @@ public:
+         : fPlugin(this, writeMidiCallback, requestParameterValueChangeCallback, updateStateValueCallback),
+           fComponent(component),
+           fLastRenderError(noErr),
++         #if DISTRHO_PLUGIN_WANT_LATENCY
++          fLastKnownLatency(fPlugin.getLatency()),
++         #endif
+           fPropertyListeners(),
+           fRenderListeners(),
+         #if DISTRHO_PLUGIN_NUM_INPUTS != 0
+@@ -2187,6 +2190,9 @@ private:
+ 
+     // AUv2 related fields
+     OSStatus fLastRenderError;
++   #if DISTRHO_PLUGIN_WANT_LATENCY
++    uint32_t fLastKnownLatency;
++   #endif
+     PropertyListeners fPropertyListeners;
+     RenderListeners fRenderListeners;
+   #if DISTRHO_PLUGIN_NUM_INPUTS != 0
+@@ -2412,6 +2418,16 @@ private:
+                 notifyPropertyListeners('DPFp', kAudioUnitScope_Global, i);
+             }
+         }
++
++       #if DISTRHO_PLUGIN_WANT_LATENCY
++        const uint32_t latency = fPlugin.getLatency();
++
++        if (fLastKnownLatency != latency)
++        {
++            fLastKnownLatency = latency;
++            notifyPropertyListeners(kAudioUnitProperty_Latency, kAudioUnitScope_Global, 0);
++        }
++       #endif
+     }
+ 
+     void setLastRenderError(const OSStatus err)
+diff --git a/distrho/src/DistrhoPluginVST3.cpp b/distrho/src/DistrhoPluginVST3.cpp
+index 7295c892..4b813469 100644
+--- a/distrho/src/DistrhoPluginVST3.cpp
++++ b/distrho/src/DistrhoPluginVST3.cpp
+@@ -42,7 +42,7 @@
+ 
+ #define DPF_VST3_MAX_BUFFER_SIZE 32768
+ #define DPF_VST3_MAX_SAMPLE_RATE 384000
+-#define DPF_VST3_MAX_LATENCY     DPF_VST3_MAX_SAMPLE_RATE * 10
++#define DPF_VST3_MAX_LATENCY     (DPF_VST3_MAX_SAMPLE_RATE * 10)
+ 
+ #if DISTRHO_PLUGIN_HAS_UI
+ # include "../extra/RingBuffer.hpp"
+@@ -2946,6 +2946,7 @@ private:
+         if (fLastKnownLatency != latency)
+         {
+             fLastKnownLatency = latency;
++            fCachedParameterValues[kVst3InternalParameterLatency] = latency;
+ 
+             normalized = plainParameterToNormalized(kVst3InternalParameterLatency,
+                                                     fCachedParameterValues[kVst3InternalParameterLatency]);

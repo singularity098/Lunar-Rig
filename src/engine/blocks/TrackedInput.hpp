@@ -96,6 +96,7 @@ class TrackedInput {
 public:
     static constexpr const char* kTrackNames[] = { "Block In", "Rig In" };
     static constexpr const char* kConfigKey = "lookahead";
+    static constexpr double kNoteDelayMs = 15.0;
     using Frame = PolyNoteFinder::Frame;
     static constexpr int kBands = PolyNoteFinder::kBands;
 
@@ -142,6 +143,18 @@ public:
     }
 
     uint32_t latency() const { return fPoly ? fPoly->latency() : fNotes.latency(); }
+
+    // How late a note is played on top of latency(), in samples, for what sounds only once the note is known: the time
+    // it takes to hear which note it is, less the lookahead, down to what the trackers still need then. Medians of both
+    // trackers over the owner's recordings; a low string takes longer, a high one less.
+    double noteDelay() const
+    {
+        const double ahead = latency() * 1000.0 / fSampleRate;
+        const double ms = ahead > 0.0 ? std::max(fPoly ? 6.0 : 2.0, kNoteDelayMs - ahead) : kNoteDelayMs;
+        return ms * 0.001 * fSampleRate;
+    }
+    // Whether it tracks the rig's input: the notes are then on time however late the block's own input is
+    bool tracksRig() const { return fTrackRig; }
 
     void setTrackRig(float choice) { fTrackRig = choice >= 0.5f; }
 

@@ -200,6 +200,11 @@ enum LaterParam : uint32_t {
     // switched on, the profile's humProfileId(), so the UI can show it; else 0
     kParamHumDefault = kParamPedalMeterEnd,
 
+    // Outputs, hidden (owner, 2026-12-25): the latency the host is told (Engine::latency()), in samples and in ms, for
+    // the top bar
+    kParamLatencySamples,
+    kParamLatencyMs,
+
     kParamCount
 };
 

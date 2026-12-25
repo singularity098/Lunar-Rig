@@ -53,8 +53,8 @@ endif()
 # name order, skipping ones already applied. When one doesn't apply, the checkout probably has an older version of our
 # patches (even a reworded comment in a patch does it), so it's reset (its changes are
 # saved in the build folder first) and all of them are applied afresh. --ignore-whitespace lets them apply to a Windows checkout with CRLF line endings.
-# NAM Core's (bounds-checked weight loading) is a safety fix and applies everywhere; DPF's only change Linux code
-# (guarded, so applying them on macOS is harmless) and are skipped on Windows, as before.
+# Both submodules' apply everywhere: NAM Core's (bounds-checked weight loading) is a safety fix, and one of DPF's tells
+# VST3 and AU hosts about latency changes (its other one only changes Linux code, guarded).
 find_package(Git REQUIRED)
 function(lunar_rig_try_patches dir patches failed_patch)
   set(${failed_patch} "" PARENT_SCOPE)
@@ -97,9 +97,7 @@ function(lunar_rig_apply_patches submodule patch_dir)
     message(FATAL_ERROR "Can't apply ${failed_patch} to deps/${submodule} (was the submodule updated?)")
   endif()
 endfunction()
-if(NOT WIN32)
-  lunar_rig_apply_patches(DPF dpf)
-endif()
+lunar_rig_apply_patches(DPF dpf)
 lunar_rig_apply_patches(NeuralAmpModelerCore nam)
 
 add_subdirectory(deps/DPF)
@@ -503,6 +501,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/AudioFileTests.cpp
     tests/InkTests.cpp
     tests/IrBlockTests.cpp
+    tests/LatencyTests.cpp
     tests/LibraryTests.cpp
     tests/HumEliminatorTests.cpp
     tests/MetronomeTests.cpp

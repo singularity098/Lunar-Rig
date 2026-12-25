@@ -44,6 +44,7 @@ struct Reflection {
 };
 constexpr Reflection kReflections[] = { { 0.31, 1.7f, 0.14f }, { 0.55, 2.9f, 0.1f } };
 
+constexpr double kLateMs = 1.7; // how late a pick comes through (measured: both rotors, their filters and the walls)
 constexpr float kOutput = 1.2f; // as loud as bypass, turning
 
 class RotaryBlock : public Block {
@@ -155,6 +156,11 @@ public:
                 io[ch][i] = x + (wet - x) * mix;
             }
         }
+    }
+
+    double lateness(double before) const override
+    {
+        return before + (fMix.target() > 0.5f ? kLateMs * 0.001 * fSampleRate : 0.0);
     }
 
     void reset() override

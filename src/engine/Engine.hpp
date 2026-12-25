@@ -93,7 +93,10 @@ public:
     void process(const float* const* inputs, float* const* outputs, uint32_t frames,
                  const Transport* transport = nullptr);
 
-    // Total latency of the active chain, in samples
+    // How late the sound is, in samples, for the host's delay compensation: the active chain's latency (Block::latency())
+    // and how late its sounds come by themselves (Block::lateness()), with the controls as they are. The latter changes
+    // while it runs; it's taken once it has held still for kLatencySettleSeconds, so a knob being turned doesn't have
+    // the host rearrange itself at every step.
     uint32_t latency() const { return fLatency.load(std::memory_order_relaxed); }
 
     // RT. MIDI the blocks sent (MIDI Out), timed in samples since prepare(): midiTime() is the time of the next
@@ -214,6 +217,10 @@ private:
     float mergeAlignSamples() const;
     static void runBranchB(void* engine);
     void updateLatency(Graph& graph);
+    // RT. What latency() should be now
+    uint32_t currentLatency() const;
+    void publishLatency(uint32_t samples);
+    void followLatency(uint32_t frames);
     void swapGraph();
     void drainRetired();
     // RT. Replaces NaN and infinite samples with silence; returns whether there were any
@@ -244,6 +251,9 @@ private:
     std::atomic<Graph*> fPending { nullptr };
     SpscQueue<Graph*, 8> fRetired;
     std::atomic<uint32_t> fLatency { 0 };
+    uint32_t fLatencySeen = 0;      // currentLatency() at the last buffer
+    uint32_t fLatencyHeld = 0;      // ... and for how many samples it's been that
+    uint32_t fLatencyOfBlocks = 0;  // the active chain's own, when latency() was last published
     std::atomic<bool> fParallel { true };
     std::atomic<float> fNamLevel { NormalizeLevels {}.namDb };
     std::atomic<float> fIrLevel { NormalizeLevels {}.irDb };

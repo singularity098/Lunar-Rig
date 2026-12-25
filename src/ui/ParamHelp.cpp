@@ -2872,7 +2872,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "A virtual capo and drop tuner for the whole rig, always there whatever the preset: shifts everything you play, "
       "chords too, up or down by whole semitones before the chain, so you can play in Eb, drop D shapes or capo "
       "positions without retuning. Set Retune in the bottom bar; its button opens the pedal, with Fine, Timbre and Mode. "
-      "It runs after the Hum Eliminator and the tuner, and adds no latency to report." },
+      "It runs after the Hum Eliminator and the tuner. Shifting puts your playing 2 to 7 ms late, which is reported to "
+      "your DAW; at 0 it adds nothing." },
     { "arpeggiator",
       "Turns a held note or chord into a moving arpeggio, stepping through the notes of a chord in a pattern, in "
       "time with your DAW when synced. Use it for synth-like sequences and rhythmic textures. Put it before drive, "
@@ -3059,8 +3060,8 @@ constexpr GlobalHelp kGlobalHelp[] = {
     { "capo",
       "A virtual capo and drop tuner for the whole rig: shifts everything you play, chords too, up or down by whole "
       "semitones before the chain, so you can play in Eb, drop D shapes or capo positions without retuning, in every "
-      "preset. -1 is half-step-down tuning, -2 a whole step down, +2 like a capo at the second fret; 0 is off. It "
-      "adds no latency to report; shifting down, each note's attack comes through at once. The tuner still shows "
+      "preset. -1 is half-step-down tuning, -2 a whole step down, +2 like a capo at the second fret; 0 is off. "
+      "Shifting puts your playing 2 to 7 ms late, which is reported to your DAW. The tuner still shows "
       "your guitar's own pitch." },
     { "capo_fine",
       "A small extra shift for the capo, in cents (hundredths of a semitone), to match a recording or an "

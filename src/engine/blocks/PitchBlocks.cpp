@@ -31,6 +31,7 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         for (Smoother* s : { &fLevel[0], &fLevel[1], &fDry })
             s->prepare(sampleRate);
         fVoices.prepare(sampleRate);
@@ -81,6 +82,13 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        return before + voicesLate(fSampleRate, { fLevel[0].target(), fLevel[1].target() },
+                                   { semitonesToRatio(fShift[0] + fDetune / 100.0), semitonesToRatio(fShift[1] - fDetune / 100.0) },
+                                   fDry.target());
+    }
+
     void reset() override
     {
         fVoices.reset();
@@ -91,6 +99,7 @@ public:
 private:
     static constexpr uint32_t kChunk = ChordShifter<2>::kChunk;
 
+    double fSampleRate = 48000.0;
     float fShift[2] = { 12.0f, 7.0f };
     float fDetune = 0.0f;
     Smoother fLevel[2], fDry;
@@ -113,7 +122,9 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         fPosition.prepare(sampleRate, 0.02);
+        fTreadle.prepare(sampleRate);
         fVoices.prepare(sampleRate);
         reset();
     }
@@ -136,7 +147,9 @@ public:
         {
             fSnap = false;
             fPosition.snap(fPosition.target());
+            fTreadle.park(fPosition.target());
         }
+        fTreadle.process(fPosition.target(), frames);
         for (uint32_t start = 0; start < frames; start += kChunk)
         {
             const uint32_t n = std::min(kChunk, frames - start);
@@ -157,6 +170,13 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        // (Harmony has the guitar itself beside it)
+        return fHarmony ? before
+                        : before + CapoShifter::attackDelay(fSampleRate, movingRatio(fInterval * (fSnap ? fPosition.target() : fTreadle.position())));
+    }
+
     void reset() override
     {
         fVoices.reset();
@@ -166,9 +186,11 @@ public:
 private:
     static constexpr uint32_t kChunk = ChordShifter<1>::kChunk;
 
+    double fSampleRate = 48000.0;
     double fInterval = 12.0;
     bool fHarmony = false;
     Smoother fPosition;
+    ParkedTreadle fTreadle;
     ChordShifter<1> fVoices;
     bool fSnap = true;
 };
@@ -192,6 +214,7 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         for (Smoother& s : fLevel)
             s.prepare(sampleRate);
         fDry.prepare(sampleRate);
@@ -245,6 +268,12 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        return before + voicesLate(fSampleRate, { fLevel[0].target(), fLevel[1].target(), fLevel[2].target(), fLevel[3].target() },
+                                   kPolyRatios, fDry.target());
+    }
+
     void reset() override
     {
         fVoices.reset();
@@ -255,6 +284,7 @@ public:
 private:
     static constexpr uint32_t kChunk = ChordShifter<4>::kChunk;
 
+    double fSampleRate = 48000.0;
     Smoother fLevel[4], fDry;
     ChordShifter<4> fVoices;
     VoiceTone fTone;
@@ -290,6 +320,7 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         for (Smoother* s : { &fLevel[0], &fLevel[1], &fDry })
             s->prepare(sampleRate);
         for (Smoother& s : fShift)
@@ -368,6 +399,13 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        // (the semitones of a scale's step, near enough)
+        const double ratios[2] = { semitonesToRatio(fSteps[0] * 12.0 / 7.0), semitonesToRatio(fSteps[1] * 12.0 / 7.0) };
+        return before + voicesLate(fSampleRate, { fLevel[0].target(), fLevel[1].target() }, ratios, fDry.target());
+    }
+
     void reset() override
     {
         fVoices.reset();
@@ -380,6 +418,7 @@ private:
 
     TrackedInput fInput;
     ChordShifter<2> fVoices;
+    double fSampleRate = 48000.0;
     int fKey = 0;
     int fScale = 0;
     int fSteps[2] = { 2, 4 };
@@ -398,6 +437,7 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
+        fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
         fVoices.prepare(sampleRate);
         reset();
@@ -450,6 +490,12 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        return before + (leads(wetGainForMix(fMix.target()), dryGainForMix(fMix.target()))
+                             ? CapoShifter::attackDelay(fSampleRate, semitonesToRatio(-fCents / 100.0)) : 0.0);
+    }
+
     void reset() override
     {
         fVoices.reset();
@@ -459,6 +505,7 @@ public:
 private:
     static constexpr uint32_t kChunk = CapoVoices<2>::kChunk;
 
+    double fSampleRate = 48000.0;
     float fCents = 10.0f;
     int fVoiceMode = 0;
     float fWidth = 0.8f;
@@ -578,6 +625,13 @@ public:
                 for (uint32_t k = 0; k < n; ++k)
                     io[ch][start + k] = io[ch][start + k] * fDryGains[k] + fVoices.out(0, ch, k) * fWetGains[k];
         }
+    }
+
+    double lateness(double before) const override
+    {
+        // (whatever its step shifts by: the middle of its chords)
+        return before + (leads(wetGainForMix(fMix.target()), dryGainForMix(fMix.target()))
+                             ? CapoShifter::attackDelay(fSampleRate, semitonesToRatio(7.0)) : 0.0);
     }
 
     void reset() override

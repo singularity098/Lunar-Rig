@@ -157,6 +157,13 @@ public:
         }
     }
 
+    double lateness(double before) const override
+    {
+        // (Vibrato has no dry side, whatever the Mix)
+        const bool late = fType.now() == ChorusType::Vibrato || fMixKnob > 0.5f;
+        return before + (late ? kVoicings[static_cast<size_t>(fType.now())].centerMs * 0.001 * fSampleRate : 0.0);
+    }
+
     void reset() override
     {
         for (int ch = 0; ch < 2; ++ch)
