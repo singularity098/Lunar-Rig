@@ -189,6 +189,7 @@ const BlockDescriptor kBanjoBlockDescriptor = {
     false,
     true, // poly
     "banjo mandolin ukulele harp zither koto",
+    true, // sampled
 };
 
 } // namespace lunarrig

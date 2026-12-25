@@ -230,6 +230,9 @@ struct BlockDescriptor {
     bool poly = false;
     // More words Add Block's search finds it by: the instruments in it ("viola cello"); null: none
     const char* alsoFoundBy = nullptr;
+    // A synth made from recordings of real instruments (or of anything else): Add Block's Synth page lists these under
+    // Sampled, the others under Synthetic (owner, 2026-12-25)
+    bool sampled = false;
 };
 
 // The "poly" block config (BlockDescriptor::poly): false for Mono tracking, true for Poly. Absent it's Poly, on pedals saved

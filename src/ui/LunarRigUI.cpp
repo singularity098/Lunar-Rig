@@ -16,6 +16,7 @@
 #include "FontData.hpp"
 #include "FolderPicker.hpp"
 #include "HttpGet.hpp"
+#include "ItemGrid.hpp"
 #include "KnobImages.hpp"
 #include "LedImages.hpp"
 #include "OpenUrl.hpp"
@@ -33,6 +34,7 @@
 #include "engine/PhaseCheck.hpp"
 #include "engine/TapTempo.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
+#include "engine/blocks/ChipSynthBlock.hpp"
 #include "engine/blocks/CompressorBlock.hpp"
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
@@ -715,7 +717,18 @@ std::vector<AddItem> addItems(Category category)
         if (type->category == category && type != &kLooperBlockDescriptor && globalPedalOf(type) < 0)
             items.push_back({ type->displayName, type });
     }
+    std::stable_partition(items.begin(), items.end(), [](const AddItem& item) { return !item.type->sampled; });
     return items;
+}
+
+// ... in two sections, where there are both kinds: synths, then instruments made from recordings (owner, 2026-12-25)
+std::vector<std::pair<const char*, int>> addSections(const std::vector<AddItem>& items)
+{
+    const auto sampled = static_cast<int>(std::count_if(items.begin(), items.end(), [](const AddItem& item) { return item.type->sampled; }));
+    const int count = static_cast<int>(items.size());
+    if (sampled == 0 || sampled == count)
+        return { { nullptr, count } };
+    return { { "Synthetic", count - sampled }, { "Sampled", sampled } };
 }
 
 } // namespace
@@ -6901,11 +6914,9 @@ private:
         for (int i = 0; i < count; ++i)
             if (pickKey(items[static_cast<size_t>(i)]) == fPickKey)
                 at = i;
-        const int columns = std::max(1, fItemColumns);
-        int next = at < 0 ? 0 : at + dx + dy * columns;
-        if (at >= 0 && (next < 0 || next >= count))
+        const int next = at < 0 ? 0 : fItemGrid.step(at, dx, dy);
+        if (next == at || next >= count)
             return;
-        next = std::clamp(next, 0, count - 1);
         fScrollToPick = true;
         pickAddItem(items[static_cast<size_t>(next)]);
     }
@@ -10867,6 +10878,17 @@ private:
                 if (laserUses(p, mode, source))
                     controls.push_back({ Cell::Param, p });
         }
+        else if (type == &kChipSynthBlockDescriptor)
+        {
+            // what it plays, what moves, then what's done to it; the slots keep their order. What does nothing with this Wave
+            // or Arp isn't there
+            const auto choice = [&](int p) { return static_cast<int>(type->params[p].toValue(fParams[slotParam(block.slot, p)])); };
+            for (const int p : { kChipParamWave, kChipParamDuty, kChipParamSecond, kChipParamEnvelope, kChipParamOctave, kChipParamArp,
+                                 kChipParamArpRate, kChipParamSlide, kChipParamVibrato, kChipParamNoise, kChipParamCrush, kChipParamEcho,
+                                 kChipParamQuantize, kChipParamMix, kChipParamPickFilter, kChipParamTrack })
+                if (chipUses(p, choice(kChipParamWave), choice(kChipParamArp)))
+                    controls.push_back({ Cell::Param, p });
+        }
         else if (type == &kLooperBlockDescriptor)
         {
             // Tap sits next to BPM, which it sets (owner, 2026-10-31); the slots keep their order
@@ -11297,13 +11319,12 @@ private:
         }
         // one column of rows while they fit, then two, in reading order; rows keep their height (big enough to see
         // the art) and the list scrolls
-        constexpr float itemH = 112.0f, gap = 8.0f, thumbW = 92.0f;
+        constexpr float itemH = ItemGrid::kItemH, gap = ItemGrid::kGap, thumbW = 92.0f;
         const float itemsH = listBottomY - listTop;
         const int count = static_cast<int>(items.size());
-        const int columns = count * (itemH + gap) - gap > itemsH ? 2 : 1;
-        fItemColumns = columns;
-        const int rows = (count + columns - 1) / columns;
-        const float contentH = rows * (itemH + gap) - gap;
+        fItemGrid.layOut(addSections(items), itemsH);
+        const int columns = fItemGrid.columns();
+        const float contentH = fItemGrid.height();
         if (fScrollToPick)
         {
             fScrollToPick = false;
@@ -11311,8 +11332,9 @@ private:
             {
                 if (pickKey(items[static_cast<size_t>(i)]) != fPickKey)
                     continue;
-                const float top = (i / columns) * (itemH + gap);
-                fListScroll = std::clamp(fListScroll, top + itemH - itemsH, top);
+                const float top = fItemGrid.y(i);
+                // (the first row's heading with it)
+                fListScroll = std::min(std::max(fListScroll, top + itemH - itemsH), top < itemH ? 0.0f : top);
             }
         }
         float gridW = itemsW;
@@ -11326,10 +11348,18 @@ private:
         const float listBottom = listTop + itemsH;
         save();
         scissor(itemsX, listTop, gridW, itemsH);
+        for (const ItemGrid::Section& section : fItemGrid.sections())
+        {
+            const float top = listTop + section.y - fListScroll;
+            if (!section.name || top > listBottom || top + ItemGrid::kHeadingH < listTop)
+                continue;
+            if (section.first > 0)
+                drawDivider(itemsX, top - ItemGrid::kDividerH / 2.0f - gap / 2.0f, gridW);
+            label(itemsX + 2.0f, top + ItemGrid::kHeadingH / 2.0f - 2.0f, section.name, theme::accent, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
         for (int i = 0; i < count; ++i)
         {
-            const int col = i % columns, row = i / columns;
-            const Rect r { itemsX + col * (itemW + gap), listTop + row * (itemH + gap) - fListScroll, itemW, itemH };
+            const Rect r { itemsX + fItemGrid.column(i) * (itemW + gap), listTop + fItemGrid.y(i) - fListScroll, itemW, itemH };
             if (r.y + r.h < listTop || r.y > listBottom)
                 continue;
             const bool inside = fMouseY >= listTop && fMouseY < listBottom;
@@ -14845,7 +14875,7 @@ private:
     NanoImage fT3kLogo, fT3kMark;
     bool fT3kLogosTried = false;
     bool fScrollToPick = false;    // scroll the list to show it (picked with the arrow keys)
-    int fItemColumns = 1;          // the block types' grid, as drawn
+    ItemGrid fItemGrid;            // the block types' grid, as drawn
     std::vector<Field> fDrawnFields;
     // the phase check (pollPhaseCheck()): what it should be for, what it was last started for, its result and what that
     // was for

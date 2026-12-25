@@ -96,6 +96,8 @@ const BlockDescriptor kPianoBlockDescriptor = {
     true,
     false,
     true, // poly
+    nullptr,
+    true, // sampled
 };
 
 } // namespace lunarrig

@@ -15,6 +15,57 @@
 
 namespace lunarrig {
 
+// The pitch a synth plays for the pitch it's told every few milliseconds. What the tracking measures of a steady string
+// wavers by a few cents (a chord's notes and a bass's low ones by more), which a synth's clean waveform shows as a gravelly
+// edge where the guitar has none: small movements are smoothed (some 20 ms), a bend or your vibrato followed at once, and
+// another note is another note. Then Glide, as an analog synth's: in pitch, so an octave up and an octave down take
+// the same path (in Hz, a glide down hurried at first and hung sharp at the end).
+class NotePitch {
+public:
+    void prepare(double sampleRate) { fSampleRate = sampleRate; }
+
+    // Starts at this pitch, no glide
+    void jump(double hz)
+    {
+        fAim = fSteady = fNow = std::log2(hz);
+        fHz = hz;
+    }
+
+    // The pitch measured now; `young`: the note has only just started, and its pitch is still being found
+    void aim(double hz, bool young)
+    {
+        fAim = std::log2(hz);
+        const double off = std::fabs(fAim - fSteady) * 1200.0;
+        if (off > 60.0)
+        {
+            fSteady = fAim;
+            return;
+        }
+        const double ms = (young ? 6.0 : 20.0) / (1.0 + off * off / 36.0);
+        fSteadyCoef = 1.0 - std::exp(-1000.0 / (std::max(1.0, ms) * fSampleRate));
+    }
+
+    // Once a sample: the pitch to play, Hz
+    double next(double glideCoef)
+    {
+        fSteady += (fAim - fSteady) * fSteadyCoef;
+        const double gap = fSteady - fNow;
+        if (std::fabs(gap) > 1e-7)
+        {
+            fNow += gap * glideCoef;
+            fHz = std::exp2(fNow);
+        }
+        return fHz;
+    }
+
+    double hz() const { return fHz; }
+
+private:
+    double fSampleRate = 48000.0;
+    double fAim = 6.78, fSteady = 6.78, fNow = 6.78, fHz = 110.0; // (octaves above 1 Hz)
+    double fSteadyCoef = 1.0;
+};
+
 // What the synths share: the note tracker (TrackedInput: Track From, the Pick Filter and Lookahead) with glide and
 // the octave, and an amplitude that follows your playing with Attack and Release. A synth renders one stereo sample
 // per call from the current note.
@@ -23,7 +74,8 @@ namespace lunarrig {
 // six. A voice is another instance of the same synth (Voiced<> below makes them and passes them every control), so
 // each note has its own oscillators, filters and envelopes, rendered from its own Note: its pitch (with glide from
 // the note it took over, if any, and the octave), and its level in the chord as its envelope. A note that starts a
-// semitone or two from one that just ended (a bend or slide) carries on that voice. Mix, Attack and Release are the
+// semitone or two from one that just ended (a bend or slide) carries on that voice, and for a synth of one line
+// (oneLine()) so does a melody's next note, wherever it is. Mix, Attack and Release are the
 // block's.
 class TrackedSynth : public Block {
 public:
@@ -38,6 +90,12 @@ public:
         fDry.prepare(sampleRate);
         fReferenceRise = 1.0f - EnvelopeFollower::coef(sampleRate, 40.0);
         fReferenceFall = static_cast<float>(std::pow(10.0, -0.5 / 20.0 / sampleRate));
+        fPlayRise = 1.0f - EnvelopeFollower::coef(sampleRate, 1.5);
+        fPlayFall = 1.0f - EnvelopeFollower::coef(sampleRate, 18.0);
+        fHandOver = 1.0f - EnvelopeFollower::coef(sampleRate, 12.0);
+        fPitch.prepare(sampleRate);
+        for (PolyVoice& voice : fPolyVoices)
+            voice.pitch.prepare(sampleRate);
         updateAmp();
         updateGlide();
         prepareVoice();
@@ -64,27 +122,32 @@ public:
         {
             // (io[..][i] is the dry signal from here on: delayed by the lookahead, if any)
             const NoteTracker::Note& tracked = fInput.process(io, numChannels, i);
+            fTouch.since += tracked.onset ? -fTouch.since : 1.0 / fSampleRate;
             if (tracked.hz > 0.0 && tracked.hz != fTrackedHz)
             {
+                const bool first = fTrackedHz <= 0.0;
                 fTrackedHz = tracked.hz;
                 fTargetHz = targetHz(tracked.hz);
+                // (Glide has nowhere to start from at the first note)
+                if (first)
+                    fPitch.jump(fTargetHz);
+                fPitch.aim(fTargetHz, fTouch.since < kYoung);
             }
             Note note;
             note.onset = tracked.onset;
             note.back = tracked.back;
-            fHz += (fTargetHz - fHz) * fGlideCoef;
-            note.hz = std::min(fHz * fOctaveRatio, 0.45 * fSampleRate);
+            note.hz = std::min(fPitch.next(fGlideCoef) * fOctaveRatio, 0.45 * fSampleRate);
             note.target = std::min(fTargetHz * fOctaveRatio, 0.45 * fSampleRate);
             note.dt = note.hz / fSampleRate;
             note.envelope = tracked.envelope;
             note.on = tracked.on;
-            // the guitar's envelope, with Attack as a swell at the start of each note and Release as its tail
-            const float level = std::min(1.0f, note.envelope * 4.0f);
-            const float target = note.on ? level : 0.0f;
-            fAmp += (target - fAmp) * (target > fAmp ? fAmpAttack : fAmpRelease);
-            note.amp = fAmp;
             followPicks(note.envelope, note.on);
             note.reference = fReference;
+            touch(fTouch, note, i);
+            // the guitar's envelope, with Attack as a swell at the start of each note and Release as its tail
+            const float target = note.on ? fTouch.level : 0.0f;
+            fAmp += (target - fAmp) * (target > fAmp ? fAmpAttack : fAmpRelease);
+            note.amp = fAmp;
 
             float left, right;
             render(note, left, right);
@@ -97,12 +160,17 @@ public:
     {
         fInput.reset();
         fTrackedHz = 0.0;
-        fTargetHz = fHz = 110.0;
+        fTargetHz = 110.0;
+        fPitch.jump(110.0);
+        fTouch = Touch {};
         fAmp = 0.0f;
         fReference = kFirstReference;
         resetVoice();
         for (PolyVoice& voice : fPolyVoices)
+        {
             voice = PolyVoice {};
+            voice.pitch.prepare(fSampleRate);
+        }
         fSinceStart = 1e9;
         for (int v = 1; v < kVoices; ++v)
             if (fVoiceSynths[static_cast<size_t>(v)])
@@ -125,7 +193,12 @@ protected:
         bool back = false;   // the last note again, with no pick heard (NoteTracker::Note)
         float reference = 0.06f; // the envelope of your hard picks lately: how hard a note is played is its
                                  // envelope against it, whatever the guitar's output or the input's gain
+        float play = 0.0f;       // the envelope against it now, smoothed (a filter that follows it doesn't buzz): 1 at a
+                                 // hard pick and down as the note dies away, at most kHardest
+        float hard = 0.0f;       // how hard this note was picked: the highest that was in its first moments
+        float full = 0.25f;      // the amp of a hard pick (or of this note, if it's harder than any lately)
     };
+    static constexpr float kHardest = 1.25f;
 
     // For instruments that play a note by how hard it's picked against your hard picks: how loud the whole instrument is
     // for a guitar this hot, so it's as loud as the guitar and what's before the block still turns it up and down (1
@@ -153,6 +226,14 @@ protected:
     virtual bool singleSound() const { return false; }
     // Poly, Single: fades out whatever this voice is playing, quickly
     virtual void stopSounds() {}
+    // Poly: true for a synth that plays one line, not chords (a theremin, a mono bass synth), when a melody moves on: the next
+    // note is the same voice's, so the last one doesn't hang on under it for its Release. Notes that ring together
+    // still each have a voice.
+    virtual bool oneLine() const { return false; }
+    // Poly: true when the synth plays a chord's notes on one oscillator (the Chip Synth's Arp, Chord): the notes there are,
+    // lowest first, those that ended dying away among them, are all handed to renderChord() instead of render()
+    virtual bool oneChannel() const { return false; }
+    virtual void renderChord(const Note* /*notes*/, int /*count*/, float& left, float& right) { left = right = 0.0f; }
 
     // RT. Passes a control on to the voices (Voiced<> calls it from setParam())
     void forwardParam(int index, float value)
@@ -190,6 +271,11 @@ protected:
         fGlideMs = ms;
         updateGlide();
     }
+
+    // How a note's level follows the string's: at 1 (the default) as it dies away, at 0 held like a key, as loud however
+    // it was picked, until the string can't be heard; between, in between (0.35: 20 dB down on the string is 7 dB here).
+    // For what sounds as long as it's held: a string machine, a theremin's left hand.
+    void setFollow(float follow) { fFollow = follow; }
 
     void setPickFilter(float ms) { fInput.setPickFilter(ms); }
     void setTrack(float choice) { fInput.setTrackRig(choice); }
@@ -233,13 +319,47 @@ protected:
     double fSampleRate = 48000.0;
 
 private:
+    // How a note is played (Note::play and hard), and the level it's to be heard at
+    struct Touch {
+        double since = 1e9; // s since the note's onset
+        float play = 0.0f, hard = 0.0f, peak = 0.0f, level = 0.0f;
+    };
+    static constexpr double kYoung = 0.06, kPick = 0.045; // s
+
+    // `i`: the sample's number in its buffer (the held level is worked out every eighth)
+    void touch(Touch& t, Note& note, uint32_t i)
+    {
+        const float now = std::min(kHardest, note.envelope / note.reference);
+        if (note.onset)
+            t.hard = t.peak = 0.0f;
+        t.peak = std::max(t.peak, note.envelope);
+        // (the reference takes a while to rise to a guitar that's hotter than it was, which these notes shouldn't wait for)
+        const float hardest = std::max(note.reference, t.peak);
+        note.full = 4.0f * std::min(hardest, 0.25f);
+        t.play += (now - t.play) * (now > t.play ? fPlayRise : fPlayFall);
+        if (t.since < kPick)
+            t.hard = std::max(t.hard, now);
+        note.play = t.play;
+        note.hard = t.hard;
+        if (fFollow == 1.0f)
+            t.level = std::min(1.0f, note.envelope * 4.0f);
+        else if (note.onset || (i & 7) == 0)
+            t.level = note.full * std::pow(std::max(1e-4f, note.envelope / hardest), fFollow)
+                    * std::clamp((now - 0.002f) * 125.0f, 0.0f, 1.0f); // (55 dB under a hard pick: gone)
+    }
+
     // A voice in Poly
     struct PolyVoice {
         int band = -1;     // the band (semitone) it plays, or -1 once released
         int lastBand = -1; // ... and the last it played
         bool on = false;
         bool onset = false; // a new note: the next sample's Note has its onset
-        double trackedHz = 0.0, targetHz = 110.0, hz = 110.0;
+        double trackedHz = 0.0, targetHz = 110.0;
+        NotePitch pitch;
+        Touch touch;
+        int from = -1;         // the voice of the melody's note before, which it glided on from
+        bool handed = false;   // its melody went on to another voice: it's gone at once, not over Release (oneLine())
+        float carried = 0.0f;  // ... and that one takes up its level as fast, whatever the Attack
         double since = 1e9;    // seconds since its note started, or ended
         bool together = false; // its note played along with others: a chord's, not a melody's
         float level = 0.0f; // its note's level in the chord
@@ -292,19 +412,22 @@ private:
             if (singleSound())
                 singleStarts();
             const float gain = fInput.polyGain();
+            const bool channel = oneChannel();
+            Note chord[kVoices];
+            int chordNotes = 0;
             float left = 0.0f, right = 0.0f, loudest = 0.0f;
             for (int v = 0; v < kVoices; ++v)
             {
                 PolyVoice& voice = fPolyVoices[static_cast<size_t>(v)];
                 TrackedSynth* synth = voiceSynth(v);
                 voice.since += 1.0 / fSampleRate;
-                if (!synth || (!voice.on && voice.amp == 0.0f && !synth->ringing()))
+                if (!synth || (!voice.on && voice.amp == 0.0f && (channel || !synth->ringing())))
                     continue;
-                voice.hz += (voice.targetHz - voice.hz) * fGlideCoef;
                 Note note;
                 note.onset = voice.onset;
+                voice.touch.since += voice.onset ? -voice.touch.since : 1.0 / fSampleRate;
                 voice.onset = false;
-                note.hz = std::min(voice.hz * fOctaveRatio, 0.45 * fSampleRate);
+                note.hz = std::min(voice.pitch.next(fGlideCoef) * fOctaveRatio, 0.45 * fSampleRate);
                 note.target = std::min(voice.targetHz * fOctaveRatio, 0.45 * fSampleRate);
                 note.dt = note.hz / fSampleRate;
                 note.envelope = voice.level * kPolyEnvelope * gain;
@@ -312,17 +435,29 @@ private:
                 note.reference = fReference;
                 if (note.on)
                     loudest = std::max(loudest, note.envelope);
-                const float level = std::min(1.0f, note.envelope * 4.0f);
-                const float target = note.on ? level : 0.0f;
-                voice.amp += (target - voice.amp) * (target > voice.amp ? fAmpAttack : fAmpRelease);
+                touch(voice.touch, note, i);
+                const float target = note.on ? voice.touch.level : 0.0f;
+                voice.amp += (target - voice.amp) * (target > voice.amp ? (voice.amp < voice.carried ? fHandOver : fAmpAttack)
+                                                               : voice.handed ? fHandOver : fAmpRelease);
                 if (!voice.on && voice.amp < 1e-5f)
                     voice.amp = 0.0f;
                 note.amp = voice.amp;
+                if (channel)
+                {
+                    // (kept in order of pitch: there are six at most)
+                    int k = chordNotes++;
+                    for (; k > 0 && chord[k - 1].target > note.target; --k)
+                        chord[k] = chord[k - 1];
+                    chord[k] = note;
+                    continue;
+                }
                 float l, r;
                 synth->render(note, l, r);
                 left += l;
                 right += r;
             }
+            if (channel && (chordNotes > 0 || ringing()))
+                renderChord(chord, chordNotes, left, right);
             followPicks(loudest, loudest > 0.0f);
             left *= kPolyLevel;
             right *= kPolyLevel;
@@ -371,6 +506,14 @@ private:
                 voice.since = 0.0;
                 voice.lastBand = voice.band;
                 voice.band = -1;
+                // the melody's next note had started already: that one has the line now
+                if (oneLine())
+                    for (PolyVoice& next : fPolyVoices)
+                        if (next.on && next.since < kMelodyGap && next.from == static_cast<int>(&voice - fPolyVoices.data()))
+                        {
+                            voice.handed = true;
+                            next.carried = voice.amp;
+                        }
             }
         }
         int playing = 0;
@@ -393,13 +536,16 @@ private:
                     continue;
             }
             PolyVoice& voice = fPolyVoices[static_cast<size_t>(v)];
-            const double from = fresh ? melodyHz() : 0.0;
+            const int before = fresh ? melodyVoice() : -1;
             if (voice.band != b || f.start[k])
                 voice.onset = true;
             if (voice.band != b)
             {
                 voice.since = 0.0;
                 voice.together = false;
+                voice.handed = false;
+                voice.carried = 0.0f;
+                voice.from = before;
             }
             voice.band = b;
             voice.on = true;
@@ -410,7 +556,12 @@ private:
                 voice.trackedHz = hz;
                 voice.targetHz = voiceSynth(v)->targetHz(hz);
                 if (fresh)
-                    voice.hz = from > 0.0 ? from : voice.targetHz;
+                {
+                    // (its own last note may be the one before, taken up again)
+                    const double from = before >= 0 ? fPolyVoices[static_cast<size_t>(before)].pitch.hz() : voice.targetHz;
+                    voice.pitch.jump(from);
+                }
+                voice.pitch.aim(voice.targetHz, voice.onset || voice.touch.since < kYoung);
             }
         }
     }
@@ -423,10 +574,10 @@ private:
         return -1;
     }
 
-    // Where a new note's voice glides from: the one note before it in a melody, still playing or just ended, so that Glide
-    // works on single notes as it does in Mono. 0 (it starts at its own pitch) after a rest, among other notes, or as part
-    // of a strum
-    double melodyHz() const
+    // The voice a new note's glides on from: that of the one note before it in a melody, still playing or just ended, so that
+    // Glide works on single notes as it does in Mono. -1 (it starts at its own pitch) after a rest, among other notes, or
+    // as part of a strum
+    int melodyVoice() const
     {
         const PolyVoice* before = nullptr;
         for (const PolyVoice& voice : fPolyVoices)
@@ -434,13 +585,13 @@ private:
             if (voice.on ? voice.since < kMelodyNote || (before && before->on) : voice.since > kMelodyGap)
             {
                 if (voice.on)
-                    return 0.0;
+                    return -1;
                 continue;
             }
             if (!before || voice.on || (!before->on && voice.since < before->since))
                 before = &voice;
         }
-        return before && !before->together ? before->hz : 0.0;
+        return before && !before->together ? static_cast<int>(before - fPolyVoices.data()) : -1;
     }
 
     // A voice for a new note: one that just ended a semitone or two away carries on (a bend or slide: it glides
@@ -456,6 +607,11 @@ private:
             if (best < 0 || voice.amp > fPolyVoices[static_cast<size_t>(best)].amp)
                 best = v;
         }
+        // ... or, for a synth of one line, the melody's last note, if it has ended
+        if (best < 0 && oneLine())
+            if (const int before = melodyVoice(); before >= 0 && fPolyVoices[static_cast<size_t>(before)].band < 0
+                                                  && fPolyVoices[static_cast<size_t>(before)].amp > 0.0f)
+                best = before;
         if (best >= 0)
         {
             fresh = false;
@@ -496,10 +652,14 @@ private:
     Smoother fMix, fDry;
     double fOctaveRatio = 1.0;
     float fAttackMs = 5.0f, fReleaseMs = 30.0f, fGlideMs = 10.0f;
-    double fTargetHz = 110.0, fHz = 110.0;
+    double fTargetHz = 110.0;
+    NotePitch fPitch;
+    Touch fTouch;
+    float fFollow = 1.0f;
     double fGlideCoef = 1.0;
     float fAmp = 0.0f;
-    float fAmpAttack = 1.0f, fAmpRelease = 1.0f;
+    float fAmpAttack = 1.0f, fAmpRelease = 1.0f, fHandOver = 1.0f;
+    float fPlayRise = 1.0f, fPlayFall = 1.0f;
     float fReference = kFirstReference, fReferenceRise = 0.001f, fReferenceFall = 1.0f;
     bool fSnap = true;
     uint32_t fMaxFrames = 0;

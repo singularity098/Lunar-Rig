@@ -3,12 +3,13 @@
 
 #include "engine/blocks/SynthBlocks.hpp"
 
+#include "engine/blocks/SynthParts.hpp"
 #include "engine/blocks/TrackedSynth.hpp"
+#include "engine/dsp/BandSteps.hpp"
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
 #include "engine/dsp/Oscillator.hpp"
 #include "engine/dsp/Oversampler.hpp"
-#include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
 #include <algorithm>
@@ -21,17 +22,16 @@ namespace {
 constexpr const char* kOctaveNames[] = { "-2", "-1", "0", "+1" };
 constexpr float kTwoPi = 6.2831853f;
 
-// The filter cutoff for a base cutoff, opened by the playing level over up to five octaves
-double openedCutoff(double cutoff, float amount, float envelope, double sampleRate)
-{
-    return std::min(cutoff * std::exp2(amount * 5.0f * std::min(1.0f, envelope * 6.0f)), 0.45 * sampleRate);
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr int kSaws = 7;
-// detune of each saw relative to the outer ones, slightly uneven so the beating never lines up
-constexpr double kSawSpread[kSaws] = { -1.0, -0.62, -0.31, 0.0, 0.29, 0.6, 0.97 };
+// How far each saw is from the one in the middle, the outermost at 1: the spacing measured on the synthesizer that had the
+// first of these (A. Szabo, "How to Emulate the Super Saw", 2010). Uneven, so the beating never lines up, and the inner
+// pair close, which is the slow swirl under the fast one.
+constexpr double kSawSpread[kSaws] = { -1.0, -0.5716, -0.1775, 0.0, 0.1810, 0.5650, 0.9766 };
+// Each side gets flat ones and sharp ones, so neither is out of tune (with the flat ones left and the sharp ones
+// right, the whole sound leaned)
+constexpr float kSawPan[kSaws] = { -1.0f, 1.0f, 1.0f, 0.0f, -1.0f, -1.0f, 1.0f };
 
 class SuperSawBlock : public TrackedSynth {
 public:
@@ -40,13 +40,17 @@ public:
         setAttack(10.0f);
         setRelease(300.0f);
         setMix(100.0f);
+        updateDetune();
     }
 
     void setParam(int index, float value) override
     {
         switch (index)
         {
-        case kSuperSawParamDetune:    fDetune = value; break;
+        case kSuperSawParamDetune:
+            fDetune = value;
+            updateDetune();
+            break;
         case kSuperSawParamWidth:     fWidth = value / 100.0f; break;
         case kSuperSawParamCutoff:    fCutoff = value; break;
         case kSuperSawParamResonance: fQ = value; break;
@@ -62,13 +66,18 @@ public:
     }
 
 protected:
+    void prepareVoice() override { BandSteps::warm(); }
+
     void resetVoice() override
     {
         // free-running saws start at scattered phases, like analog oscillators
         for (int k = 0; k < kSaws; ++k)
             fPhase[k] = std::fmod(0.137 + 0.618 * k, 1.0);
-        fFilter[0].reset();
-        fFilter[1].reset();
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            fSteps[ch].reset();
+            fHistory[ch] = {};
+        }
     }
 
     void render(const Note& note, float& left, float& right) override
@@ -76,30 +85,43 @@ protected:
         float l = 0.0f, r = 0.0f;
         for (int k = 0; k < kSaws; ++k)
         {
-            const double dt = note.dt * std::exp2(kSawSpread[k] * fDetune / 1200.0);
-            advancePhase(fPhase[k], dt);
-            const float v = blepSaw(fPhase[k], dt);
-            const auto pan = static_cast<float>(fWidth * kSawSpread[k]);
-            l += v * (1.0f - pan);
-            r += v * (1.0f + pan);
+            const double dt = note.dt * fRatio[k];
+            const float pan = fWidth * kSawPan[k], toLeft = 1.0f - pan, toRight = 1.0f + pan;
+            double& phase = fPhase[k];
+            phase += dt;
+            if (phase >= 1.0)
+            {
+                phase -= 1.0;
+                fSteps[0].step(-2.0f * toLeft, phase / dt);
+                fSteps[1].step(-2.0f * toRight, phase / dt);
+            }
+            const auto v = static_cast<float>(2.0 * phase - 1.0);
+            l += v * toLeft;
+            r += v * toRight;
         }
-        const double cutoff = openedCutoff(fCutoff, fEnvAmount, note.envelope, fSampleRate);
-        fFilter[0].set(fSampleRate, cutoff, fQ);
-        fFilter[1].set(fSampleRate, cutoff, fQ);
+        fFilter.set(fSampleRate, openedCutoff(fCutoff, fEnvAmount, note.play, fSampleRate), fQ);
         // seven saws at unrelated phases add up like noise: about the square root of seven
-        const float gain = note.amp * 0.38f * 0.35f;
-        left = fFilter[0].process(l).low * gain;
-        right = fFilter[1].process(r).low * gain;
+        const float gain = note.amp * 0.1f;
+        left = fFilter.process(fSteps[0].next(l), fHistory[0]) * gain;
+        right = fFilter.process(fSteps[1].next(r), fHistory[1]) * gain;
     }
 
 private:
+    void updateDetune()
+    {
+        for (int k = 0; k < kSaws; ++k)
+            fRatio[k] = std::exp2(kSawSpread[k] * fDetune / 1200.0);
+    }
+
     float fDetune = 25.0f;
     float fWidth = 0.7f;
     float fCutoff = 3000.0f;
     float fQ = 1.0f;
     float fEnvAmount = 0.3f;
-    double fPhase[kSaws] {};
-    Svf fFilter[2];
+    double fPhase[kSaws] {}, fRatio[kSaws] {};
+    BandSteps fSteps[2];
+    SynthFilter fFilter;
+    ResonantFilter::History fHistory[2];
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -142,32 +164,51 @@ public:
     }
 
 protected:
-    void prepareVoice() override { updateDecay(); }
+    void prepareVoice() override
+    {
+        updateDecay();
+        fRise = follow(fSampleRate, 0.8);
+    }
 
     void resetVoice() override
     {
         fCarrier = fModulator = 0.0;
-        fLastMod = 0.0f;
+        fLastMod[0] = fLastMod[1] = 0.0f;
         fBrightness = 0.0f;
+        fStruck = false;
     }
 
     void render(const Note& note, float& left, float& right) override
     {
-        // each pick: full brightness, falling to Sustain
-        if (note.onset)
-            fBrightness = 1.0f;
-        fBrightness *= fDecayCoef;
-        float index = fIndex * (fSustain + (1.0f - fSustain) * fBrightness);
+        // each pick: up to full brightness (in a millisecond or two: at once, it clicked under a note still sounding),
+        // then down to Sustain
+        fStruck = fStruck || note.onset;
+        if (fStruck)
+        {
+            fBrightness += (1.02f - fBrightness) * fRise;
+            fStruck = fBrightness < 1.0f;
+        }
+        else
+        {
+            fBrightness *= fDecayCoef;
+        }
+        // Index is for a hard pick. A soft one is mellow, as on an electric piano, and a note mellows as it dies away
+        const float touch = (0.3f + 0.7f * std::min(1.0f, note.hard)) * (0.7f + 0.3f * std::min(1.0f, note.play));
+        float index = fIndex * (fSustain + (1.0f - fSustain) * fBrightness) * touch;
         // FM spreads sidebands about (index + 1) x the modulator's frequency each way: keep them under Nyquist
         const double modHz = note.hz * fRatio;
         index = std::min(index, static_cast<float>(std::max(0.0, 0.4 * fSampleRate / modHz - 1.0)));
 
         advancePhase(fCarrier, note.dt);
         advancePhase(fModulator, note.dt * fRatio);
-        const float mod = std::sin(kTwoPi * static_cast<float>(fModulator) + fFeedback * 1.5f * fLastMod);
-        fLastMod = mod;
-        const float y = std::sin(kTwoPi * static_cast<float>(fCarrier) + index * mod) * note.amp * 0.4f;
-        left = right = y;
+        // the feedback goes by the last two samples: by one, a high setting breaks into a hiss at half the sample rate
+        const float back = fFeedback * 0.8f * (fLastMod[0] + fLastMod[1]);
+        const float mod = std::sin(kTwoPi * static_cast<float>(fModulator) + back);
+        fLastMod[1] = fLastMod[0];
+        fLastMod[0] = mod;
+        // (the same loudness at any Index: the highs it brings are what the ear hears best)
+        const float level = 0.36f / (1.0f + 0.09f * index);
+        left = right = std::sin(kTwoPi * static_cast<float>(fCarrier) + index * mod) * note.amp * level;
     }
 
 private:
@@ -178,15 +219,33 @@ private:
     float fDecayMs = 400.0f;
     float fSustain = 0.2f;
     float fFeedback = 0.0f;
-    float fDecayCoef = 0.0f;
+    float fDecayCoef = 0.0f, fRise = 1.0f;
     double fCarrier = 0.0, fModulator = 0.0;
-    float fLastMod = 0.0f;
+    float fLastMod[2] {};
     float fBrightness = 0.0f;
+    bool fStruck = false;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr const char* kFoldGateNames[] = { "Follow", "Pluck" };
+
+// The timbre circuit of the west coast's best known oscillator, a sine pushed into five folding cells side by side: each one
+// does nothing until the sine passes its threshold and then pulls it back the other way, so the top of the wave
+// turns down, up again, down again. In volts, from the published analysis of the schematic (F. Esqueda et al.,
+// "Virtual Analog Buchla 259 Wavefolder", DAFx 2017; the figures from memory, and they meet: the peaks of the folds come
+// out level, at 3 V). Scaled to 1.
+float foldCells(float v)
+{
+    const float a = std::fabs(v);
+    float y = 5.0f * a;
+    y -= 12.0f * std::max(0.0f, 0.8333f * a - 0.5f);
+    y += 17.647f * std::max(0.0f, 0.5743f * a - 1.0338f);
+    y -= 27.777f * std::max(0.0f, 0.3768f * a - 1.1281f);
+    y += 36.363f * std::max(0.0f, 0.2673f * a - 1.0907f);
+    y -= 21.428f * std::max(0.0f, 0.2829f * a - 1.5446f);
+    return std::copysign(y, v) * (v == 0.0f ? 0.0f : 1.0f / 3.0f);
+}
 
 class FoldSynthBlock : public TrackedSynth {
 public:
@@ -209,7 +268,10 @@ public:
             fDecayMs = value;
             updateDecay();
             break;
-        case kFoldParamTone:   fTone = value; break;
+        case kFoldParamTone:
+            fTone = value;
+            updateTone();
+            break;
         case kFoldParamOctave: setOctave(value); break;
         case kFoldParamGlide:  setGlide(value); break;
         case kFoldParamMix:    setMix(value); break;
@@ -223,7 +285,9 @@ protected:
     {
         fOversampler.prepare();
         fDcBlock.setLowPass(fSampleRate, 10.0);
+        fLift = follow(fSampleRate, 1.5);
         updateDecay();
+        updateTone();
     }
 
     void resetVoice() override
@@ -231,51 +295,62 @@ protected:
         fPhase = 0.0;
         fOversampler.reset();
         fDcBlock.reset();
+        fMellow.reset();
         fGateFilter.reset();
-        fPing = fPeak = 0.0f;
+        fPing = 0.0f;
+        fLit = false;
+        fOpen = 0.0f;
     }
 
     // (a ping dies away in its own time, not the note's)
-    bool ringing() const override { return fPluck && fPing * fPeak > 1e-5f; }
+    bool ringing() const override { return fPluck && fPing > 1e-4f; }
 
     void render(const Note& note, float& left, float& right) override
     {
         advancePhase(fPhase, note.dt);
         const float osc = std::sin(kTwoPi * static_cast<float>(fPhase));
-        // the fold: up to ten times past the folder's edge, more as you dig in
-        const float drive = std::min(1.0f, fFold + fEnvAmount * std::min(1.0f, note.envelope * 6.0f));
-        const float gain = 1.0f + 9.0f * drive;
-        const float offset = fSymmetry * 0.8f;
-        // a sine folder: past the top the wave folds back down, again and again (run at 4x against aliasing)
-        float folded = fOversampler.process(osc, [gain, offset](float v) {
-            return std::sin(1.5707963f * (gain * v + offset));
-        });
-        folded = fDcBlock.highPass(folded);
 
-        // the low-pass gate: one control for both loudness and brightness, like a vactrol
-        float open;
+        // the gate's lamp: with Pluck lit for a moment by each pick, then left to go out, quickly at first and more and more
+        // slowly, as the light-dependent resistor beside it recovers; else as bright as you play
+        const float full = note.full;
         if (fPluck)
         {
-            if (note.onset)
+            fLit = fLit || note.onset;
+            if (fLit)
             {
-                fPing = 1.0f;
-                fPeak = 0.0f;
+                fPing += (1.05f - fPing) * fLift;
+                fLit = fPing < 1.0f;
             }
-            fPeak = std::max(fPeak, std::min(1.0f, note.envelope * 4.0f));
-            fPing *= fDecayCoef;
-            open = fPing * fPeak;
+            else
+            {
+                fPing -= fPing * fFade * (0.35f + 0.65f * fPing);
+            }
+            fOpen = fPing * (0.25f + 0.75f * std::min(1.0f, note.hard));
         }
         else
         {
-            open = note.amp;
+            fOpen = std::min(1.0f, note.amp / full);
         }
-        const double cutoff = std::min(80.0 * std::pow(fTone / 80.0, static_cast<double>(open)), 0.45 * fSampleRate);
+
+        // the sine's size at the folder: just under the first fold, up to the last of them
+        // (fewer folds for a note high up, where they'd be past hearing and fold back as grit)
+        const float drive = std::min(1.0f, fFold + fEnvAmount * std::min(1.0f, fPluck ? fOpen : note.play))
+                          * std::min(1.0f, 900.0f / static_cast<float>(note.hz));
+        const float size = 0.6f + 4.7f * drive, offset = 1.4f * fSymmetry;
+        float y = fOversampler.process(osc, [size, offset](float v) { return foldCells(size * v + offset); });
+        // the circuit's own output is dull (6 dB an octave down from 1.3 kHz), which is what keeps the folds sweet; Tone takes
+        // that up and down with the gate's filter (4 kHz: as built)
+        y = fMellow.lowPass(fDcBlock.highPass(y));
+
+        // the low-pass gate: one lamp for both loudness and brightness
+        const double cutoff = std::min(90.0 * std::pow(fTone / 90.0, std::sqrt(static_cast<double>(fOpen))), 0.45 * fSampleRate);
         fGateFilter.set(fSampleRate, cutoff, 0.6);
-        left = right = fGateFilter.process(folded).low * open * 0.35f;
+        left = right = fGateFilter.process(y).low * fOpen * full * 0.42f;
     }
 
 private:
-    void updateDecay() { fDecayCoef = EnvelopeFollower::coef(fSampleRate, std::max(1.0f, fDecayMs)); }
+    void updateDecay() { fFade = 1.0f - EnvelopeFollower::coef(fSampleRate, 0.75 * std::max(1.0f, fDecayMs)); }
+    void updateTone() { fMellow.setLowPass(fSampleRate, 1330.0 * fTone / 4000.0); }
 
     float fFold = 0.3f;
     float fEnvAmount = 0.5f;
@@ -283,17 +358,81 @@ private:
     bool fPluck = false;
     float fDecayMs = 300.0f;
     float fTone = 8000.0f;
-    float fDecayCoef = 0.0f;
+    float fFade = 0.0f, fLift = 1.0f;
     double fPhase = 0.0;
     Oversampler4x fOversampler;
-    OnePole fDcBlock;
+    OnePole fDcBlock, fMellow;
     Svf fGateFilter;
-    float fPing = 0.0f, fPeak = 0.0f;
+    float fPing = 0.0f, fOpen = 0.0f;
+    bool fLit = false;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr const char* kAcidWaveNames[] = { "Saw", "Square" };
+
+// The bass machine's filter: four capacitors in a row with diodes between, so each stage loads the one before it (in a
+// transistor ladder they're apart), which makes its knee soft, its slope 18 dB an octave to the ear and its resonance rubbery.
+// The first capacitor is half the others' size. Solved for each sample with the resonance's loop closed, no delay
+// in it, so it's in tune up high and squeals at the same setting whatever the pitch: by itself, the loop rings for
+// ever at a feedback of 17, at the square root of 2 times the corner (both worked out from the circuit's equations).
+// The loop goes through a coupling capacitor: down low there's no resonance to thin the note out.
+class DiodeLadder {
+public:
+    void reset() { fS1 = fS2 = fS3 = fS4 = fSh = 0.0f; }
+
+    // `hz`: where it rings; `k`: the feedback
+    void set(double sampleRate, double hz, float k)
+    {
+        const auto g = std::tan(static_cast<float>(M_PI * std::min(hz, 0.4 * sampleRate) / sampleRate)) * 0.70710678f;
+        fG = g;
+        fD4 = 1.0f / (1.0f + 2.0f * g);
+        fB4 = g * fD4;
+        fD3 = 1.0f / (1.0f + 2.0f * g - g * fB4);
+        fB3 = g * fD3;
+        fD2 = 1.0f / (1.0f + 2.0f * g - g * fB3);
+        fB2 = g * fD2;
+        fD1 = 1.0f / (1.0f + 2.0f * g - 2.0f * g * fB2);
+        fB1 = 2.0f * g * fD1;
+        const auto gh = static_cast<float>(std::tan(M_PI * 95.0 / sampleRate));
+        fCh = 1.0f / (1.0f + gh);
+        fGh = gh * fCh;
+        fK = k * fCh;
+    }
+
+    float process(float x)
+    {
+        // each stage in terms of the one before it, from the last; then all of them in terms of the current going in
+        const float a4 = fS4 * fD4;
+        const float a3 = (fS3 + fG * a4) * fD3;
+        const float a2 = (fS2 + fG * a3) * fD2;
+        const float a1 = (fS1 + 2.0f * fG * a2) * fD1;
+        const float s = a4 + fB4 * (a3 + fB3 * (a2 + fB2 * a1)), gain = fB4 * fB3 * fB2 * fB1;
+        // the pair of transistors in front bends: u = bend(x - k (output - its slow part)), by Newton's method
+        const float e = x - fK * (s - fSh), loop = fK * gain;
+        float u = bend(e / (1.0f + loop));
+        for (int i = 0; i < 3; ++i)
+        {
+            const float z = e - loop * u, r = 1.0f / std::sqrt(1.0f + z * z);
+            u -= (u - z * r) / (1.0f + loop * r * r * r);
+        }
+        const float v1 = a1 + fB1 * u, v2 = a2 + fB2 * v1, v3 = a3 + fB3 * v2, v4 = a4 + fB4 * v3;
+        fS1 = 2.0f * v1 - fS1;
+        fS2 = 2.0f * v2 - fS2;
+        fS3 = 2.0f * v3 - fS3;
+        fS4 = 2.0f * v4 - fS4;
+        const float rise = (v4 - fSh) * fGh;
+        fSh += 2.0f * rise;
+        return v4;
+    }
+
+    static float bend(float x) { return x / std::sqrt(1.0f + x * x); }
+
+private:
+    float fG = 0.0f, fB1 = 0.0f, fB2 = 0.0f, fB3 = 0.0f, fB4 = 0.0f, fD1 = 1.0f, fD2 = 1.0f, fD3 = 1.0f, fD4 = 1.0f;
+    float fK = 0.0f, fCh = 1.0f, fGh = 0.0f;
+    float fS1 = 0.0f, fS2 = 0.0f, fS3 = 0.0f, fS4 = 0.0f, fSh = 0.0f;
+};
 
 class AcidSynthBlock : public TrackedSynth {
 public:
@@ -314,10 +453,7 @@ public:
         case kAcidParamCutoff:    fCutoff = value; break;
         case kAcidParamResonance: fResonance = value / 100.0f; break;
         case kAcidParamEnvMod:    fEnvMod = value / 100.0f; break;
-        case kAcidParamDecay:
-            fDecayMs = value;
-            updateDecay();
-            break;
+        case kAcidParamDecay:     fDecayMs = value; break;
         case kAcidParamAccent: fAccent = value / 100.0f; break;
         case kAcidParamDrive:  fDrive = value / 100.0f; break;
         case kAcidParamOctave: setOctave(value); break;
@@ -329,42 +465,65 @@ public:
     }
 
 protected:
-    void prepareVoice() override { updateDecay(); }
+    void prepareVoice() override
+    {
+        BandSteps::warm();
+        fOversampler.prepare();
+        fRise = follow(fSampleRate, 1.2);
+        fCharge = follow(fSampleRate, 25.0);
+        fDrain = follow(fSampleRate, 280.0);
+        fThin.setLowPass(fSampleRate, 24.0);
+    }
 
     void resetVoice() override
     {
         fPhase = 0.0;
-        fFilter[0].reset();
-        fFilter[1].reset();
-        fEnv = 0.0f;
+        fSteps.reset();
+        fLadder.reset();
+        fOversampler.reset();
+        fThin.reset();
+        fEnv = fSweep = 0.0f;
+        fStruck = false;
     }
+
+    // One voice, whose notes slide into each other
+    bool oneLine() const override { return true; }
 
     void render(const Note& note, float& left, float& right) override
     {
-        if (note.onset)
-            fEnv = 1.0f;
-        fEnv *= fDecayCoef;
-        // harder playing: more accent, so the envelope opens further and the filter rings more
-        const float accent = fAccent * std::min(1.0f, note.envelope * 8.0f);
-        const double cutoff = std::min<double>(fCutoff * std::exp2(fEnvMod * 5.0f * fEnv * (1.0f + accent)), 0.45 * fSampleRate);
-        const double q = std::min(0.7 + 14.0 * fResonance * (1.0 + 0.3 * accent), 20.0);
+        // A hard pick is an accent: louder, its envelope as short as Decay goes, and a push to the filter that's still there
+        // when the next one comes, so a row of accents climbs. That's the machine's swagger.
+        const float hard = std::clamp((note.hard - 0.55f) / 0.4f, 0.0f, 1.0f);
+        const float accent = fAccent * hard * hard * (3.0f - 2.0f * hard);
+        fStruck = fStruck || note.onset;
+        if (fStruck)
+        {
+            fEnv += (1.05f - fEnv) * fRise;
+            fStruck = fEnv < 1.0f;
+        }
+        else
+        {
+            const float decayMs = fDecayMs + (std::min(fDecayMs, 160.0f) - fDecayMs) * accent;
+            fEnv -= fEnv / (decayMs * 0.001f * static_cast<float>(fSampleRate));
+        }
+        const float push = fEnv * accent;
+        fSweep += (push - fSweep) * (push > fSweep ? fCharge : fDrain);
+        const double cutoff = fCutoff * std::exp2(4.5f * fEnvMod * fEnv + 1.6f * fSweep);
+        const float k = 1.0f + 15.6f * fResonance;
 
-        advancePhase(fPhase, note.dt);
-        float osc = fSquare ? blepPulse(fPhase, note.dt, 0.5) : blepSaw(fPhase, note.dt);
-        const float driveGain = 1.0f + 4.0f * fDrive;
-        osc = std::tanh(osc * driveGain) / std::tanh(driveGain);
-        // two two-pole stages: a 24 dB slope, the resonance on the second
-        fFilter[0].set(fSampleRate, cutoff, 0.7);
-        fFilter[1].set(fSampleRate, cutoff, q);
-        const float filtered = fFilter[1].process(fFilter[0].process(osc).low).low;
-        // the resonant peak overdrives the output a little, which is half the squelch
-        const float y = std::tanh(1.5f * filtered) * note.amp * 0.3f * (1.0f + 0.5f * accent);
-        left = right = y;
+        const float osc = fSteps.next(fSquare ? stepPulse(fPhase, note.dt, 0.5, fSteps, 0.34f) : stepSaw(fPhase, note.dt, fSteps));
+        fLadder.set(2.0 * fSampleRate, std::min(cutoff, 0.4 * fSampleRate), k);
+        // Drive: into the filter's bend a little, then the box behind it that every acid record has, which the resonance
+        // makes scream; it's after the note's level, so it cleans up as the note dies away
+        const float full = note.full, level = std::min(1.0f, note.amp / full) * (1.0f + 0.5f * accent);
+        const float into = 0.55f * (1.0f + fDrive) * (1.0f + 0.16f * k), gain = 1.0f + 14.0f * fDrive * fDrive;
+        const float out = 1.7f * level * gain * (1.0f + 0.13f * k);
+        float y = fOversampler.process(osc, [&](float x) { return DiodeLadder::bend(out * fLadder.process(into * x)); });
+        y = fThin.highPass(y);
+        left = right = y * full * 0.62f / std::pow(gain, 0.13f);
     }
 
 private:
-    void updateDecay() { fDecayCoef = EnvelopeFollower::coef(fSampleRate, std::max(1.0f, fDecayMs)); }
-
     bool fSquare = false;
     float fCutoff = 300.0f;
     float fResonance = 0.7f;
@@ -372,17 +531,21 @@ private:
     float fDecayMs = 250.0f;
     float fAccent = 0.5f;
     float fDrive = 0.3f;
-    float fDecayCoef = 0.0f;
     double fPhase = 0.0;
-    Svf fFilter[2];
-    float fEnv = 0.0f;
+    BandSteps fSteps;
+    DiodeLadder fLadder;
+    Oversampler2x fOversampler;
+    OnePole fThin;
+    float fEnv = 0.0f, fSweep = 0.0f;
+    float fRise = 1.0f, fCharge = 1.0f, fDrain = 1.0f;
+    bool fStruck = false;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr double kEnsembleSlowHz = 0.63;
 constexpr double kEnsembleFastHz = 5.7;
-constexpr double kEnsembleMs = 4.0;   // the taps' middle delay
+constexpr double kEnsembleMs = 4.0;   // the lines' middle delay
 constexpr double kEnsembleSwingMs = 2.0;
 
 class StringSynthBlock : public TrackedSynth {
@@ -392,6 +555,8 @@ public:
         setAttack(300.0f);
         setRelease(1200.0f);
         setMix(100.0f);
+        // a key held down: the strings keep singing where the guitar's die away
+        setFollow(0.35f);
     }
 
     void setParam(int index, float value) override
@@ -418,63 +583,71 @@ public:
 protected:
     void prepareVoice() override
     {
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(std::ceil((kEnsembleMs + 1.3 * kEnsembleSwingMs + 1.0) / 1000.0 * fSampleRate)));
+        BandSteps::warm();
+        fLine.prepare(static_cast<size_t>(std::ceil((kEnsembleMs + 1.3 * kEnsembleSwingMs + 1.0) / 1000.0 * fSampleRate)));
         fSlow.prepare(fSampleRate);
         fSlow.setRate(kEnsembleSlowHz);
         fFast.prepare(fSampleRate);
         fFast.setRate(kEnsembleFastHz);
+        fGlide = follow(fSampleRate, 30.0);
+        fCello[0].setLowPass(fSampleRate, 900.0);
+        fCello[1].setLowPass(fSampleRate, 2400.0);
+        fViola.setLowPass(fSampleRate, 110.0);
+        fViolin.setLowPass(fSampleRate, 650.0);
         updateTone();
     }
 
     void resetVoice() override
     {
-        for (double& p : fPhase)
-            p = 0.0;
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            fLines[ch].reset();
-            fToneFilter[ch].reset();
-        }
-        fSlow.reset();
-        fFast.reset();
-    }
-
-    void render(const Note& note, float& left, float& right) override
-    {
-        // a divide-down organ's saws: an octave down, the note, an octave up
-        static constexpr double kMultiples[3] = { 0.5, 1.0, 2.0 };
-        float s = 0.0f;
         for (int k = 0; k < 3; ++k)
         {
-            const double dt = note.dt * kMultiples[k];
-            advancePhase(fPhase[k], dt);
-            s += blepSaw(fPhase[k], dt) * fLevels[k];
+            fPhase[k] = 0.0;
+            fSteps[k].reset();
         }
-        s *= note.amp * 0.45f;
+        fLine.reset();
+        for (OnePole* f : { &fCello[0], &fCello[1], &fViola, &fViolin })
+            f->reset();
+        for (Svf& f : fToneFilter)
+            f.reset();
+        fSlow.reset();
+        fFast.reset();
+        fNow = fEnsemble;
+    }
 
-        // the ensemble: three delays swept by a slow and a fast sine, a third of a cycle apart (left and right a
-        // sixth apart), averaged
+    // A key: a saw divided down from the one an octave above it, twice, so the three octaves are locked together; each
+    // through its own stop's filter (the low one round, the high one thin)
+    void render(const Note& note, float& left, float& right) override
+    {
+        static constexpr double kMultiples[3] = { 0.5, 1.0, 2.0 };
+        float saw[3];
+        for (int k = 0; k < 3; ++k)
+            saw[k] = fSteps[k].next(stepSaw(fPhase[k], std::min(0.45, note.dt * kMultiples[k]), fSteps[k]));
+        const float low = fCello[1].lowPass(fCello[0].lowPass(saw[0]) * 0.65f + saw[0] * 0.35f) * 1.25f;
+        const float mid = fViola.highPass(saw[1]);
+        const float high = fViolin.highPass(saw[2]) * 1.1f;
+        left = right = (low * fLevels[0] + mid * fLevels[1] + high * fLevels[2]) * note.amp * 0.3f;
+    }
+
+    // The ensemble, one for the whole keyboard, as in the machine (with one for each note, a chord's went in and out of step
+    // with itself): three delay lines swept a third of a cycle apart by a slow and a fast sine, the dry sound not among
+    // them, so the pitch of one rises as another's falls and what you hear is a section. Its lines sit left, middle and
+    // right.
+    void finish(float& left, float& right) override
+    {
+        fNow += (fEnsemble - fNow) * fGlide;
         const double slow = fSlow.advance(), fast = fFast.advance();
-        const auto msToSamples = static_cast<float>(fSampleRate / 1000.0);
-        float out[2];
-        for (int ch = 0; ch < 2; ++ch)
+        fLine.write(left);
+        const auto perMs = static_cast<float>(fSampleRate / 1000.0);
+        float line[3];
+        for (int k = 0; k < 3; ++k)
         {
-            fLines[ch].write(s);
-            float wet = 0.0f;
-            for (int k = 0; k < 3; ++k)
-            {
-                const double offset = k / 3.0 + (ch == 1 ? 1.0 / 6.0 : 0.0);
-                const float sweep = 0.8f * Lfo::shape(LfoShape::Sine, slow + offset)
-                                  + 0.2f * Lfo::shape(LfoShape::Sine, fast + offset);
-                const float delay = static_cast<float>(kEnsembleMs + kEnsembleSwingMs * fEnsemble * sweep) * msToSamples;
-                wet += fLines[ch].readFractional(std::max(1.0f, delay));
-            }
-            wet /= 3.0f;
-            out[ch] = fToneFilter[ch].process(s + (wet - s) * fEnsemble).low;
+            const double offset = k / 3.0;
+            const float sweep = 0.8f * Lfo::shape(LfoShape::Sine, slow + offset) + 0.2f * Lfo::shape(LfoShape::Sine, fast + offset);
+            line[k] = fLine.readFractional((static_cast<float>(kEnsembleMs) + static_cast<float>(kEnsembleSwingMs) * fNow * sweep) * perMs);
         }
-        left = out[0];
-        right = out[1];
+        const float wet = std::min(1.0f, 1.6f * fNow), dry = 0.85f * left * std::sqrt(1.0f - wet * wet);
+        left = fToneFilter[0].process(dry + wet * (0.72f * line[0] + 0.5f * line[1] + 0.12f * line[2])).low;
+        right = fToneFilter[1].process(dry + wet * (0.12f * line[0] + 0.5f * line[1] + 0.72f * line[2])).low;
     }
 
 private:
@@ -485,132 +658,14 @@ private:
     }
 
     float fLevels[3] = { 0.5f, 0.8f, 0.4f };
-    float fEnsemble = 0.8f;
+    float fEnsemble = 0.8f, fNow = 0.8f, fGlide = 1.0f;
     float fTone = 4000.0f;
     double fPhase[3] {};
-    DelayLine fLines[2];
+    BandSteps fSteps[3];
+    OnePole fCello[2], fViola, fViolin;
+    DelayLine fLine;
     Lfo fSlow, fFast;
     Svf fToneFilter[2];
-};
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-constexpr const char* kChipWaveNames[] = { "Pulse 12%", "Pulse 25%", "Pulse 50%", "Triangle" };
-constexpr double kChipWidths[] = { 0.125, 0.25, 0.5 };
-constexpr const char* kChipArpNames[] = { "Off", "Octave", "Major", "Minor", "Fifth" };
-constexpr int kChipArps[][3] = { { 0, 0, 0 }, { 0, 12, 12 }, { 0, 4, 7 }, { 0, 3, 7 }, { 0, 7, 12 } };
-constexpr int kChipArpSizes[] = { 1, 2, 3, 3, 3 };
-constexpr double kChipVibratoHz = 6.0;
-constexpr double kChipVibratoCents = 40.0;
-constexpr double kChipVibratoDelay = 0.15; // s after the pick, then fading in over the same again
-
-class ChipSynthBlock : public TrackedSynth {
-public:
-    ChipSynthBlock()
-    {
-        setAttack(1.0f);
-        setRelease(30.0f);
-        setGlide(0.1f);
-        setMix(100.0f);
-    }
-
-    void setParam(int index, float value) override
-    {
-        switch (index)
-        {
-        case kChipParamWave:     fWave = std::clamp(static_cast<int>(value), 0, 3); break;
-        case kChipParamArp:      fArp = std::clamp(static_cast<int>(value), 0, 4); break;
-        case kChipParamArpRate:  fArpHz = value; break;
-        case kChipParamQuantize: fQuantize = value >= 0.5f; break;
-        case kChipParamVibrato:  fVibrato = value / 100.0f; break;
-        case kChipParamCrush:    fCrush = value / 100.0f; break;
-        case kChipParamOctave:   setOctave(value); break;
-        case kChipParamMix:      setMix(value); break;
-        case kChipParamPickFilter: setPickFilter(value); break;
-        case kChipParamTrack: setTrack(value); break;
-        }
-    }
-
-protected:
-    void prepareVoice() override
-    {
-        fVibratoLfo.prepare(fSampleRate);
-        fVibratoLfo.setRate(kChipVibratoHz);
-    }
-
-    void resetVoice() override
-    {
-        fPhase = fArpPhase = 0.0;
-        fArpStep = 0;
-        fSinceOnset = 0.0;
-        fVibratoLfo.reset();
-    }
-
-    double targetHz(double tracked) override
-    {
-        if (!fQuantize || tracked <= 0.0)
-            return tracked;
-        return 440.0 * std::exp2(std::round(12.0 * std::log2(tracked / 440.0)) / 12.0);
-    }
-
-    void render(const Note& note, float& left, float& right) override
-    {
-        if (note.onset)
-        {
-            fArpStep = 0;
-            fArpPhase = 0.0;
-            fSinceOnset = 0.0;
-        }
-        fSinceOnset += 1.0 / fSampleRate;
-        if (fArp > 0 && advancePhase(fArpPhase, fArpHz / fSampleRate))
-            fArpStep = (fArpStep + 1) % kChipArpSizes[fArp];
-
-        double semitones = kChipArps[fArp][fArpStep];
-        const double fade = std::clamp((fSinceOnset - kChipVibratoDelay) / kChipVibratoDelay, 0.0, 1.0);
-        const float lfo = Lfo::shape(LfoShape::Sine, fVibratoLfo.advance());
-        semitones += fVibrato * fade * kChipVibratoCents / 100.0 * lfo;
-        const double dt = std::min(note.dt * std::exp2(semitones / 12.0), 0.45);
-        advancePhase(fPhase, dt);
-
-        float osc;
-        if (fWave == 3)
-        {
-            // the console's triangle: 16 steps
-            const double tri = fPhase < 0.5 ? 4.0 * fPhase - 1.0 : 3.0 - 4.0 * fPhase;
-            osc = static_cast<float>(std::round(tri * 7.5) / 7.5);
-        }
-        else
-        {
-            osc = blepPulse(fPhase, dt, kChipWidths[fWave]);
-        }
-
-        float amp = note.amp;
-        float y = osc * 0.3f;
-        if (fCrush > 0.0f)
-        {
-            // the console's 16 volume steps, then fewer bits for the samples as Crush goes up
-            amp = std::round(amp * 15.0f) / 15.0f;
-            const float step = std::exp2(-(15.0f - 11.0f * fCrush));
-            y = std::round(y * amp / step) * step;
-        }
-        else
-        {
-            y *= amp;
-        }
-        left = right = y;
-    }
-
-private:
-    int fWave = 1;
-    int fArp = 0;
-    float fArpHz = 30.0f;
-    bool fQuantize = false;
-    float fVibrato = 0.3f;
-    float fCrush = 0.3f;
-    double fPhase = 0.0, fArpPhase = 0.0;
-    int fArpStep = 0;
-    double fSinceOnset = 0.0;
-    Lfo fVibratoLfo;
 };
 
 } // namespace
@@ -762,35 +817,6 @@ const BlockDescriptor kStringSynthBlockDescriptor = {
         ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
     },
     [] { return std::unique_ptr<Block>(new Voiced<StringSynthBlock>()); },
-    -1,
-    -1,
-    false,
-    nullptr,
-    24.0f,
-    MeterStyle::Reduction,
-    true,
-    false,
-    true, // poly
-};
-
-const BlockDescriptor kChipSynthBlockDescriptor = {
-    "chipsynth",
-    "Chip Synth",
-    Category::Synth,
-    kChipParamCount,
-    {
-        ParamSpec { "Wave", "", 0.0f, 3.0f, 1.0f, ParamScale::Choice, kChipWaveNames },
-        ParamSpec { "Arp", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kChipArpNames },
-        ParamSpec { "Arp Rate", "Hz", 5.0f, 60.0f, 30.0f, ParamScale::Log },
-        ParamSpec { "Quantize", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
-        ParamSpec { "Vibrato", "%", 0.0f, 100.0f, 30.0f, ParamScale::Linear },
-        ParamSpec { "Crush", "%", 0.0f, 100.0f, 30.0f, ParamScale::Linear },
-        ParamSpec { "Octave", "", 0.0f, 3.0f, 2.0f, ParamScale::Choice, kOctaveNames },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Pick Filter", "ms", 0.0f, 60.0f, 0.0f, ParamScale::Linear },
-        ParamSpec { "Track", "", 0.0f, 1.0f, 1.0f, ParamScale::Choice, TrackedInput::kTrackNames },
-    },
-    [] { return std::unique_ptr<Block>(new Voiced<ChipSynthBlock>()); },
     -1,
     -1,
     false,

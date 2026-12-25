@@ -890,6 +890,7 @@ const BlockDescriptor kTrumpetBlockDescriptor = {
     false,
     true, // poly
     "trumpet piccolo french horn bass trombone tuba flugelhorn cornet",
+    true, // sampled
 };
 
 const BlockDescriptor kViolinBlockDescriptor = {
@@ -923,6 +924,7 @@ const BlockDescriptor kViolinBlockDescriptor = {
     false,
     true, // poly
     "viola cello strings",
+    true, // sampled
 };
 
 const BlockDescriptor kSaxophoneBlockDescriptor = {
@@ -958,6 +960,7 @@ const BlockDescriptor kSaxophoneBlockDescriptor = {
     false,
     true, // poly
     "saxophone flute piccolo clarinet soprano alto tenor baritone bass",
+    true, // sampled
 };
 
 const BlockDescriptor kHarmonicaBlockDescriptor = {
@@ -994,6 +997,7 @@ const BlockDescriptor kHarmonicaBlockDescriptor = {
     false,
     true, // poly
     "blues harp mouth organ chromatic squeezebox reeds",
+    true, // sampled
 };
 
 } // namespace lunarrig

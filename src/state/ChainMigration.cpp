@@ -34,6 +34,7 @@ constexpr Migration kMigrations[] = {
     { &kTalkBoxBlockDescriptor, kTalkHumanKey, kTalkParamHuman, kTalkParamDrive }, // TalkBoxBlock.hpp
     { &kMidiOutBlockDescriptor, kMidiOutPolyKey, kMidiOutParamMode, kMidiOutParamMode }, // MidiOutBlock.hpp
     { &kFeedbackBlockDescriptor, kFeedbackTrackKey, kFeedbackParamTrack, kFeedbackParamTrack }, // FeedbackBlock.hpp
+    { &kChipSynthBlockDescriptor, kChipChannelsKey, kChipParamDuty, kChipParamEcho, chipMigrate }, // ChipSynthBlock.hpp
     { &kLaserWhammyBlockDescriptor, kLaserMovesKey, kLaserWhammyParamWait, kLaserWhammyParamRandom, laserMigrate }, // LaserWhammyBlock.hpp
 };
 

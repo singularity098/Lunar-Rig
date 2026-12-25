@@ -1755,8 +1755,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "The modulator's pitch against your note, which picks the kind of sound: 1:1 and 1:2 give electric pianos "
       "and brassy tones, 1:0.5 deep basses, 1:3.5 and 1:7 bells and metallic, clangy sounds." },
     { "fmsynth", "Index",
-      "How bright and complex the tone is at the pick. 0 is a pure sine; higher values add more and more "
-      "harmonics, up to buzzy and metallic." },
+      "How bright and complex the tone is at a hard pick; a soft one is mellower, as on an electric piano. 0 is a pure sine; "
+      "higher values add more and more harmonics, up to buzzy and metallic." },
     { "fmsynth", "Decay",
       "How quickly the brightness falls after each pick, from Index down to Sustain. Short decays give plucked, "
       "piano-like notes; long ones keep the tone bright." },
@@ -1812,10 +1812,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "How quickly the filter closes after each pick. Short decays give tight, plucky blips; long ones a slow, "
       "wah-like sweep." },
     { "acidsynth", "Accent",
-      "How much harder picks open the filter further and make it ring more. Dig in on some notes to make them "
-      "jump out of the line." },
+      "What a hard pick adds: a louder, snappier note whose filter opens further, and further still when accents come close "
+      "together. Dig in on some notes to make them jump out of the line." },
     { "acidsynth", "Drive",
-      "Overdrives the oscillator into the filter, for a thicker, more aggressive acid sound." },
+      "A distortion after the filter, as on every acid record: the resonance screams, and it cleans up as a note dies away." },
     { "acidsynth", "Octave", SYNTH_OCTAVE_HELP },
     { "acidsynth", "Glide",
       "The slide between notes. Acid lines live on slides: around 50-100 ms gives the classic slurred bass "
@@ -1845,11 +1845,32 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Chip Synth
     { "chipsynth", "Wave",
-      "The console's waveforms: thin, nasal pulses at 12% and 25%, a hollow 50% square, or the stepped, "
-      "flute-like triangle used for basses." },
+      "The console's waveforms: thin, nasal pulses at 12% and 25%, a hollow 50% square, the stepped, flute-like "
+      "triangle used for basses, a buzzy stepped Saw, Organ (a handheld's tiny wavetable) or Metal (the noise channel's "
+      "short loop: a pitched, robotic buzz)." },
+    { "chipsynth", "Duty",
+      "Moves a pulse wave's width, for a sound that never sits still. Steady leaves it as Wave sets it. Pick starts each note "
+      "thin for an instant, for a harder attack. Step goes through the three widths a few times a second. Sweep "
+      "glides slowly between them, like a home computer's fat, phasing leads." },
+    { "chipsynth", "2nd Voice",
+      "A second channel playing along: Detune (the same note a shade sharp, for a thick lead), Octave (up), Fifth (up, for "
+      "power chords) or Bass (a triangle an octave down). The two sit a little to each side, the bass in the middle." },
+    { "chipsynth", "Envelope",
+      "How each note's volume goes. Follow follows your string. Hold plays at full volume for as long as the string sounds, "
+      "like a key held down. Pluck dies away in under a second, Blip in an instant (a menu's beep), and Swell fades in." },
+    { "chipsynth", "Slide",
+      "Where each note starts, in semitones from yours, before it runs to it in quick steps. +12 or more drops onto the note "
+      "like a kick drum or a laser; below 0 jumps up to it, like a coin or a power-up. 0 is off." },
+    { "chipsynth", "Noise",
+      "A burst from the noise channel on every pick, a snare's or an explosion's, louder the harder you pick: drums under "
+      "your lead. 0% is off." },
+    { "chipsynth", "Echo",
+      "The notes again a little later and softer, first on the right and then on the left, as games did with a channel they "
+      "had to spare. It keeps time with the song (a dotted sixteenth). 0% is off." },
     { "chipsynth", "Arp",
-      "Plays a fast arpeggio from your note, the way old games faked chords: an octave, a major or minor chord, or "
-      "a fifth. Off plays your note only." },
+      "Plays a fast arpeggio from your note, the way old games faked chords: octaves, fifths or a chord, from major to "
+      "minor seventh. Chord runs through the notes of the chord you're holding (with Tracking on Poly). Off plays "
+      "your notes only." },
     { "chipsynth", "Arp Rate",
       "How fast the arpeggio cycles, in notes per second. Fast rates blur into a chord-like warble; slower ones "
       "sound like separate notes." },
@@ -1859,8 +1880,8 @@ constexpr BlockHelp kBlockHelp[] = {
     { "chipsynth", "Vibrato",
       "A vibrato that fades in shortly after each note, like a game's held lead notes. 0% is off." },
     { "chipsynth", "Crush",
-      "The console's coarse volume and sample steps. Turn it up for a grittier, more lo-fi 8-bit sound; 0% is "
-      "clean." },
+      "The console's coarse volume, which steps down as a note dies away, and its coarse samples. Turn it up for a grittier, "
+      "more lo-fi 8-bit sound; 0% is clean." },
     { "chipsynth", "Octave", SYNTH_OCTAVE_HELP },
     { "chipsynth", "Mix", SYNTH_MIX_HELP },
     { "chipsynth", "Pick Filter", SYNTH_PICK_FILTER_HELP },
@@ -1873,8 +1894,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "the next, so slides, bends and vibrato become theremin sweeps. Long glides sound eerie and vocal; short ones "
       "follow your playing closely." },
     { "theremin", "Vibrato",
-      "A vibrato on top of your own, up to half a semitone, like a thereminist's shaking hand. 0% leaves only the "
-      "vibrato you play." },
+      "A vibrato on top of your own, up to half a semitone, like a thereminist's shaking hand: it comes in once a note is "
+      "reached. 0% leaves only the vibrato you play." },
     { "theremin", "Rate", "How fast the added vibrato wavers. Around 5-6 Hz is the classic singing vibrato; slower is dreamier." },
     { "theremin", "Wobble",
       "The old instrument's instability: the pitch and the level drift slowly and unevenly, for a haunted, vintage "
@@ -1896,8 +1917,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "still hear your pitch, but higher settings bring out a hard, vocal band of harmonics. Sweep it for the "
       "classic tearing sync sound." },
     { "synclead", "Env",
-      "How far each pick sweeps the sync up (up to three octaves) before it falls back over Decay: the scream at "
-      "the start of every note. 0% keeps the tone steady." },
+      "How far each pick sweeps the sync up (up to three octaves, less for a soft pick) before it falls back over Decay: the "
+      "scream at the start of every note. 0% keeps the tone steady." },
     { "synclead", "Decay",
       "How quickly the pick's sweep falls back to the Sync setting. Short decays give a snappy bite; long ones a "
       "slow, screaming sweep." },
@@ -1921,8 +1942,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How far the wave is bent, at rest: 0% is a soft, pure tone, higher settings sharpen it into the chosen wave, "
       "brighter and brighter (the resonant waves sweep their peak up)." },
     { "pdsynth", "Env",
-      "How much each pick adds to Amount before it falls back to Sustain over Decay, like a filter snapping open "
-      "on every note." },
+      "How much each pick adds to Amount, more the harder it is, before it falls back to Sustain over Decay, like a filter "
+      "snapping open on every note." },
     { "pdsynth", "Decay",
       "How quickly the pick's brightness falls back. Short decays give plucky, electric-piano-like notes; long ones "
       "a slow sweep." },
@@ -1948,7 +1969,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "How far your playing moves the position: dig in to change the sound, not just the volume. Negative values "
       "move it the other way." },
     { "wavetable", "LFO Rate", "How fast the LFO sweeps the position back and forth: slow for an evolving pad, fast for a warble." },
-    { "wavetable", "LFO Depth", "How far the LFO sweeps the position either side of where it sits. 0% switches the LFO off." },
+    { "wavetable", "LFO Depth",
+      "How far the LFO sweeps the position either side of where it sits, the right side a quarter turn behind the left, so the "
+      "sound moves between them. 0% switches the LFO off." },
     { "wavetable", "Attack", SYNTH_ATTACK_HELP },
     { "wavetable", "Release", SYNTH_RELEASE_HELP },
     { "wavetable", "Octave", SYNTH_OCTAVE_HELP },
@@ -1961,7 +1984,9 @@ constexpr BlockHelp kBlockHelp[] = {
     { "subbass", "Wave",
       "The bass's main wave: Sine (pure and deep), Triangle (round), Square (hollow and punchy) or Saw (buzzy, the "
       "classic synth bass)." },
-    { "subbass", "Sub", "A sine an octave below the main wave, for weight you feel more than hear. 0% is off." },
+    { "subbass", "Sub",
+      "A sine an octave below the main wave, for weight you feel more than hear; where that would be too low for any speaker, "
+      "it's at the wave's own pitch. 0% is off." },
     { "subbass", "Cutoff",
       "The ladder filter's cutoff: low settings give a dark, round bass; higher ones let the wave's buzz through." },
     { "subbass", "Resonance",
@@ -2016,14 +2041,15 @@ constexpr BlockHelp kBlockHelp[] = {
       "Keeps the drone going when you stop playing, on the note it's on now. So: play the root, switch Hold on, and "
       "solo over it. Switch it off to let it fade." },
     { "drone", "Level",
-      "How loud the drone is under your guitar, which always passes untouched. 0% is the guitar alone." },
+      "How loud the drone is under your guitar, which always passes untouched: at 50% about as loud as your playing, however hot "
+      "the guitar is. 0% is the guitar alone." },
     { "drone", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "drone", "Track", TRACK_HELP },
 
     // Harmonic Painter
     { "harmonicpainter", "Tilt",
       "The brightness, as how quickly the harmonics fall away, in dB per octave: -6 is like a saw, lower is softer "
-      "and rounder (a flute at -18), higher is bright and glassy." },
+      "and rounder (a flute at -18), higher is bright and glassy. Notes mellow as they die away." },
     { "harmonicpainter", "Odd/Even",
       "The balance of odd and even harmonics. Towards -100% only odd ones remain: hollow, like a clarinet or a "
       "square wave. Towards +100% only even ones: an octave-like, organ-pipe sound." },
@@ -2732,7 +2758,7 @@ constexpr TypeHelp kTypeHelp[] = {
       "up the neck. Set Key and Scale to the song, then pick intervals for the two voices. Play single notes "
       "cleanly; put it before drive for the clearest harmonies." },
     { "synth",
-      "Turns your guitar into a monophonic synthesizer: it tracks the pitch you play and drives an oscillator "
+      "Turns your guitar into an analog synthesizer: it tracks the pitch you play and drives an oscillator "
       "through a resonant filter. Wave picks the tone, Env makes the filter open on each note, and Glide slides "
       "between notes. Play single notes cleanly, near the neck, for the best tracking." },
     { "filter",
@@ -2847,9 +2873,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "sweeping string pads. Play chords or slow lines; it follows your pitch. Put it first in the chain and "
       "add reverb after it." },
     { "chipsynth",
-      "An 8-bit game console synth: thin pulse waves or a stepped triangle, notes snapped to semitones, fast "
-      "arpeggios that fake chords, and a delayed vibrato, for chiptune leads and basses. Play single notes or chords; put it "
-      "first in the chain." },
+      "An 8-bit game console's sound chip: pulse waves, a stepped triangle, fast arpeggios that fake chords or run through the "
+      "one you're holding, a second channel, notes that slide in, noise hits for drums and an echo, for chiptune leads, basses "
+      "and sound effects. Play single notes or chords; put it first in the chain." },
     { "theremin",
       "A theremin: a pure, singing tone that glides along your pitch without starting each note afresh, so slides, "
       "bends and vibrato become eerie theremin swoops, with an old instrument's wobble. Play slow single-note "

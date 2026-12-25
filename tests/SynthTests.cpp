@@ -298,7 +298,7 @@ std::vector<std::vector<float>> chord(const std::vector<double>& notes, size_t l
 std::unique_ptr<Block> makePoly(const BlockDescriptor& type)
 {
     auto block = make(type);
-    block->configure(nlohmann::json { { "poly", true } });
+    block->configure(nlohmann::json { { "poly", true }, { kChipChannelsKey, true } });
     return block;
 }
 
@@ -454,10 +454,12 @@ TEST_CASE("chip synth in poly: the pick filter keeps the pick attack from soundi
         CAPTURE(clean);
         // (the note finder waits for a single note to be found before it starts others, whatever the Pick Filter,
         // so without it the attack is nearly as clean: this was unfiltered > 3 * clean with the filter bank)
-        CHECK(clean < 0.01); // the analysis window's own floor around the note
-        CHECK(unfiltered < 0.05);
+        const double played = toneAt(y[0], hz, ms(200), ms(700));
+        CAPTURE(played);
+        CHECK(clean < 0.08 * played); // the analysis window's own floor around the note
+        CHECK(unfiltered < 0.3 * played);
         // and the note itself still plays
-        CHECK(toneAt(y[0], hz, ms(200), ms(700)) > 0.05);
+        CHECK(played > 0.05);
     }
 }
 
@@ -605,8 +607,8 @@ TEST_CASE("every mono synth has a pick filter that holds the note back, then pla
                                          &kStringSynthBlockDescriptor, &kChipSynthBlockDescriptor })
     {
         CAPTURE(std::string(type->typeId));
-        // the last two controls: Pick Filter, then Track
-        const int last = type->numParams - 2;
+        // the last two controls: Pick Filter, then Track (and after them, the Chip Synth's of 2026-12-25)
+        const int last = type == &kChipSynthBlockDescriptor ? static_cast<int>(kChipParamPickFilter) : type->numParams - 2;
         REQUIRE(std::string(type->params[static_cast<size_t>(last)].name) == "Pick Filter");
         CHECK(type->params[static_cast<size_t>(last)].def == 0.0f); // off by default: synths sound as they did
         REQUIRE(std::string(type->params[static_cast<size_t>(last + 1)].name) == "Track");
