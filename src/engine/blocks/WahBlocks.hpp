@@ -7,8 +7,9 @@
 
 namespace lunarrig {
 
-// Wah pedal: Position is the pedal (map an expression pedal to it with MIDI learn). Types set the sweep range and
-// resonance: Classic (a Cry Baby's), Vox, Wide and Bass. No config.
+// Wah pedal: a wah's circuit (dsp/WahCircuit.hpp). Position is the pedal (map an expression pedal to it with MIDI learn).
+// Types set the sweep range, the resonance and how much of the lows comes through: Classic (a Cry Baby's), Vox, Wide and
+// Bass (the lows go round it). No config.
 extern const BlockDescriptor kWahBlockDescriptor;
 
 enum WahParam {
@@ -25,7 +26,7 @@ enum class WahType { Classic, Vox, Wide, Bass };
 // dynamics (Envelope, the default), an LFO (Rate, tempo-syncable) or Position (Pedal: an expression pedal through MIDI
 // learn). Type picks a wah's voicing (the Wah block's: Classic, Vox, Wide, Bass), which sets the range and resonance
 // in place of Low and High (Resonance then scales the type's own); Custom uses the knobs. Filter types: Wah (the wah
-// pedal's voicing), low-pass, band-pass and high-pass.
+// pedal's circuit), low-pass, band-pass and high-pass (a state variable filter, as in the first envelope filters).
 // Type, Source, Position, Rate and Sync came later (2026-12-08): at 0, as blocks saved before them hold them, they're
 // Custom, Envelope and the rest unused, which is how those blocks sounded; kAutoWahSourceKey migrates them to their
 // defaults (state/ChainMigration.cpp). No other config.

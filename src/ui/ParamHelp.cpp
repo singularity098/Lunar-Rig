@@ -287,8 +287,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "How much louder the boost makes your signal, from 0 to 24 dB. Before an amp, a boost pushes it into more "
       "drive and tightens the sound; after an amp, it's a solo volume boost. Try 6-10 dB in front of a dirty amp." },
     { "boost", "Type",
-      "The flavour of the boost. Clean raises everything evenly. Treble boosts the highs, like a vintage treble "
-      "booster for cutting leads. Mid pushes the middle, which helps a solo sit on top of the band." },
+      "The flavour of the boost. Clean raises everything evenly. Treble is a 60s germanium treble booster: it lifts "
+      "the upper mids and highs a lot and the lows hardly at all, for cutting leads into a driven amp. Mid pushes the "
+      "middle, which helps a solo sit on top of the band." },
     { "boost", "Tone",
       "Tilts the sound darker or brighter. 50% is flat; below that the boost is darker, above it brighter." },
 
@@ -303,7 +304,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "The pedal's output volume. Set it so the pedal is as loud as bypass, or louder to push the amp after it." },
     { "overdrive", "Type",
       "The character of the drive. Screamer has the famous mid hump and keeps your clean signal underneath. Blues is "
-      "flatter and more open. Transparent keeps your guitar's natural tone and only adds gain as Drive goes up." },
+      "low gain, flatter and more open, and cleans up when you play softly. Transparent blends your clean guitar with "
+      "the drive, more of one or the other as you turn Drive." },
     { "overdrive", "Mix", MIX_HELP("overdrive") },
 
     // Distortion
@@ -317,32 +319,38 @@ constexpr BlockHelp kBlockHelp[] = {
       "The pedal's output volume. Distortion pedals often get louder as you add Drive; use this to match the level "
       "with bypass." },
     { "distortion", "Type",
-      "The kind of distortion. RAT is a raw, hard-clipped classic that gets darker as Drive goes up. DS-1 is bright "
-      "and scooped. Metal has two gain stages, tight lows and scooped mids for heavy riffing." },
+      "The kind of distortion. RAT is a raw, hard-clipped classic that gets darker and thicker as Drive goes up. DS-1 "
+      "is bright, buzzy and a little scooped. Metal has two gain stages, tight lows and scooped mids for heavy "
+      "riffing." },
 
     // Fuzz
     { "fuzz", "Fuzz",
       "How much fuzz. Low settings are a raspy, broken-up sound; high settings are thick, woolly and sustain for a "
       "long time. Fuzz pedals clean up nicely if you turn down your guitar's volume." },
     { "fuzz", "Tone",
-      "Brightness of the fuzz. Turn it down for a dark, woolly sound and up for a buzzy, cutting one." },
+      "Brightness of the fuzz. Turn it down for a dark, woolly sound and up for a buzzy, cutting one. With Muff it also "
+      "scoops the mids around the middle of its range; Face and Octave have no tone knob in real life, and all the way "
+      "up is how they sound without one." },
     { "fuzz", "Level",
       "The pedal's output volume. Fuzz pedals can be much louder or quieter than bypass depending on the Fuzz "
       "setting; set this to match bypass, or louder for a solo." },
     { "fuzz", "Type",
       "The kind of fuzz. Face is a vintage germanium fuzz, warm and touch sensitive. Muff is a thick, sustaining "
-      "fuzz with scooped mids. Octave adds a ringing octave up, especially high on the neck." },
+      "fuzz with scooped mids. Octave folds the note over into a ringing octave up, clearest on single notes high on "
+      "the neck; chords turn into a clangy ring." },
     { "fuzz", "Bias",
-      "Changes how the fuzz's transistor is set up. 50% is normal. Lower settings starve it, so notes break up into "
-      "a gated, sputtering sound as they decay; higher settings change the texture of the clipping." },
+      "Changes how the Face's second transistor is set up (the other types don't use it). 50% is normal. Lower "
+      "settings starve it, so quiet notes and the ends of notes sputter and cut out, like a dying battery; higher "
+      "settings give it less gain, so it's rounder and cleans up sooner when you play softly." },
 
     // Bitcrusher
     { "bitcrusher", "Bits",
-      "How many bits the sound is reduced to. 16 is clean; fewer bits add more grit and noise, down to a harsh, "
-      "broken sound at 1-4. Try 6-8 for a lo-fi video-game texture." },
+      "How many bits the sound is reduced to. 16 is clean; fewer bits add more grit, down to a harsh, broken sound at "
+      "1-3. Try 4-5 for a lo-fi video-game texture. The bits follow how loud you play, so a setting sounds the same "
+      "with a quiet guitar as with a hot one." },
     { "bitcrusher", "Rate",
       "The sample rate the sound is reduced to. Lower rates add metallic, ringing overtones (aliasing) and lose the "
-      "highs, like an old sampler. Try 4-8 kHz for an obvious lo-fi sound." },
+      "highs, like an old sampler. Try 4-8 kHz for an obvious lo-fi sound. All the way up it's off." },
     { "bitcrusher", "Tone",
       "A filter after the crushing that softens its harsh highs. Turn it down to tame the fizz. All the way up it's "
       "off." },
@@ -944,10 +952,11 @@ constexpr BlockHelp kBlockHelp[] = {
       "Darkens each repeat, so the echoes get warmer as they fade, like an analog delay. All the way up the "
       "repeats stay bright." },
     { "delay", "Mode",
-      "Mono repeats in the centre. Stereo uses separate left and right delays (offset by Spread). Ping-Pong "
+      "Mono repeats in the centre. Stereo repeats each side on its own (the right a little later with Spread). Ping-Pong "
       "bounces the repeats from left to right. Both work in Mono mode too: the chain turns stereo at the Delay." },
     { "delay", "Spread",
-      "Delays the right side a little more than the left, for a wide, spacious echo. Stereo and Ping-Pong modes." },
+      "Brings every repeat a little later on the right than on the left, for a wide, spacious echo. The repeats stay in "
+      "time. Stereo and Ping-Pong modes." },
     { "delay", "Mod",
       "Adds a gentle wobble to the repeats, like a tape or analog delay, for a lusher sound. 0% is clean digital "
       "repeats." },
@@ -958,7 +967,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "easier to hear. With Sync on, it picks a note value instead." },
     { "doppelganger", "Sync", SYNC_HELP("time") },
     { "doppelganger", "Feedback",
-      "How many echoes you hear. Higher settings give more repeats, alternating between the two effects." },
+      "How many echoes you hear. 0% gives one, with the first effect only; higher settings give more, alternating "
+      "between the two." },
     { "doppelganger", "Mix", MIX_HELP("echoes") },
     { "doppelganger", "Tone",
       "Darkens each repeat, so the echoes get warmer as they fade. All the way up it's off." },
@@ -996,16 +1006,18 @@ constexpr BlockHelp kBlockHelp[] = {
     // Tape Echo
     { "tapeecho", "Time",
       "The time to the first playback head. The other heads repeat at two and three times this. With Sync on, it "
-      "picks a note value instead. Turning it while playing bends the repeats' pitch, like changing tape speed." },
+      "picks a note value instead. It's the speed of the tape: turning it while playing bends the repeats' pitch until "
+      "the motor has settled and what was on the tape has gone by." },
     { "tapeecho", "Sync", SYNC_HELP("time") },
     { "tapeecho", "Feedback",
-      "How many repeats you hear. High settings make the tape echo build up and run away into self-oscillation." },
+      "How many repeats you hear. From about 90% (sooner with several heads) the echo feeds itself and builds up into "
+      "self-oscillation, up to about the loudness of your playing; turn it down to let it die away." },
     { "tapeecho", "Mix", MIX_HELP("echoes") },
     { "tapeecho", "Tone",
       "How dark the repeats are. Tape loses highs on every pass; turn it down for a murkier, more vintage sound." },
     { "tapeecho", "Wow",
-      "How much the tape speed wavers, which bends the repeats' pitch. A little sounds warm and vintage; a lot "
-      "sounds like a worn-out machine." },
+      "How much the tape speed wavers, which bends the repeats' pitch, as much at short times as at long ones. A "
+      "little sounds warm and vintage; a lot sounds like a worn-out machine." },
     { "tapeecho", "Drive",
       "How hard the tape is saturated. A little drive gives warm, slightly compressed repeats; more gives "
       "fuzzy, gritty repeats that break up as they build with Feedback." },
@@ -1024,12 +1036,14 @@ constexpr BlockHelp kBlockHelp[] = {
     { "duckdelay", "Mix", MIX_HELP("echoes") },
     { "duckdelay", "Tone", "Darkens each repeat, so the echoes get warmer as they fade. All the way up it's off." },
     { "duckdelay", "Threshold",
-      "How loud your playing has to be to push the repeats down. Lower settings duck the echoes more often." },
+      "How loud your playing has to be to push the repeats down (6 dB over this they're all the way down). Lower "
+      "settings hold them down longer as a note rings out. -40 dB suits a guitar straight in; after a loud amp, raise it "
+      "if the repeats never come back." },
     { "duckdelay", "Duck",
       "How much the repeats are turned down while you play. They come back up in the gaps, so they never crowd "
       "your notes." },
     { "duckdelay", "Release",
-      "How quickly the repeats swell back up after you stop playing. Short releases bring them back almost at "
+      "How long the repeats take to come back up after you stop playing. Short releases bring them back almost at "
       "once; long releases make them fade in slowly, like a swell." },
 
     // Looper
@@ -1250,11 +1264,14 @@ constexpr BlockHelp kBlockHelp[] = {
     // Filter
     { "filter", "Type",
       "The kind of filter. Low-pass keeps the lows (a 'wah' sweep), Band-pass keeps a narrow band (vocal), "
-      "High-pass keeps the highs (thin) and Notch removes a narrow band (phaser-like)." },
+      "High-pass keeps the highs (thin) and Notch removes a narrow band (phaser-like; a low Resonance makes it "
+      "wider and easier to hear)." },
     { "filter", "Cutoff",
       "Where the filter sits: the middle of the sweep. Low settings sound dark and muffled, high settings "
       "bright and thin. The LFO moves the filter up and down around this point." },
-    { "filter", "Resonance", "Adds a ringing peak at the cutoff. High values make the sweep more vocal and squelchy." },
+    { "filter", "Resonance",
+      "Adds a ringing peak at the cutoff. High values make the sweep more vocal and squelchy. The loudness stays "
+      "about the same, and hard picks ring a little less than quiet notes, like an analog filter." },
     { "filter", "Shape",
       "How the filter moves: smooth Sine or Triangle waves, ramping Saw Up or Saw Down, jumping Square, or random "
       "Steps for a sample-and-hold sound." },
@@ -1272,21 +1289,25 @@ constexpr BlockHelp kBlockHelp[] = {
       "The pedal position, from heel (0%, dark) to toe (100%, bright). Map an expression pedal to it with MIDI learn "
       "and rock it as you play. Parked halfway, it's a 'cocked wah' tone." },
     { "wah", "Type",
-      "The voicing. Classic is the famous Cry Baby. Vox is smoother and vocal. Wide sweeps further. Bass is tuned "
-      "lower for bass guitar." },
+      "The voicing. Classic is the famous Cry Baby. Vox has a shorter, softer sweep and keeps more of the lows. Wide "
+      "sweeps further both ways and is sharper. Bass reaches lower and lets the low notes through untouched, for bass "
+      "guitar and low tunings." },
     { "wah", "Resonance",
       "How sharp and vocal the wah's peak is. 50% is the type's own setting; higher values give a more "
-      "pronounced, quacky wah, lower values a smoother one." },
+      "pronounced, quacky wah, lower values a smoother one. As in a real wah, the peak is always sharpest with the heel "
+      "down and broader towards the toe." },
     { "wah", "Level",
       "The output volume of the block. A wah can change the level as it sweeps; use this to match the volume "
       "with bypass." },
 
     // Auto Wah
     { "autowah", "Sensitivity",
-      "How strongly your playing moves the filter. Raise it until your picking opens the wah the way you want." },
+      "How strongly your playing moves the filter. Raise it until your picking opens the wah the way you want; lower it "
+      "if the filter stays open. Quiet playing doesn't move it at all, so a note that rings out closes it again." },
     { "autowah", "Decay",
-      "How quickly the filter falls back after each note. Short decays give a snappy, percussive quack on every "
-      "pick; long decays make the filter glide down slowly, for a smoother, more vocal sweep." },
+      "How quickly the filter falls back after each note: it's halfway back after about this long. Short decays give a "
+      "snappy, percussive quack on every pick; long decays make the filter glide down slowly, for a smoother, more vocal "
+      "sweep." },
     { "autowah", "Low",
       "Where the filter sits when you play softly (or don't play). Low settings start dark and muffled, higher "
       "settings start brighter. The sweep moves between Low and High." },
@@ -1299,13 +1320,14 @@ constexpr BlockHelp kBlockHelp[] = {
     { "autowah", "Direction",
       "Up opens the filter as you play harder, the classic envelope filter. Down closes it instead." },
     { "autowah", "Filter",
-      "The filter's voicing: Wah like a wah pedal, Low-pass for a bubbly, synth-like sound, Band-pass for a vocal "
-      "sound, or High-pass for a thin, quirky one." },
+      "The filter's voicing: Wah is a wah pedal's own circuit, Low-pass is the round, bubbly sound of the first envelope "
+      "filters and keeps all the lows, Band-pass is vocal and High-pass thin and quirky." },
     { "autowah", "Mix", MIX_HELP("filtered sound") },
     { "autowah", "Type",
-      "A wah pedal's voicing, like the Wah block's: Classic (the familiar pedal), Vox (smoother), Wide (sweeps "
-      "further) or Bass (for low notes). Each sets its own sweep range, so Low and High do nothing, and Resonance "
-      "makes it sharper or softer than the type's own. Custom uses Low, High and Resonance as they are." },
+      "A wah pedal's voicing, like the Wah block's: Classic (the familiar pedal), Vox (shorter and softer), Wide (sweeps "
+      "further) or Bass (lower, and with Filter on Wah it lets the low notes through). Each sets its own sweep range, so "
+      "Low and High do nothing, and Resonance makes it sharper or softer than the type's own. Custom uses Low, High and "
+      "Resonance as they are." },
     { "autowah", "Source",
       "What moves the filter: Envelope (your playing: harder picking opens it, the classic envelope filter), LFO "
       "(a steady sweep from Low to High and back, at Rate) or Pedal (the Position knob: map an expression pedal to "
@@ -1347,8 +1369,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "crunchy when hard); negative values do the opposite and clean up as you hit harder. 0% is a plain "
       "overdrive." },
     { "envdrive", "Sensitivity",
-      "How easily your playing reaches the full Range. Turn it up if you play lightly or the signal is quiet; "
-      "turn it down if the drive changes too easily and you want it only on hard picking." },
+      "How easily your playing reaches the full Range. At 50% a hard pick straight from the guitar gets nearly all of "
+      "it and soft picking a little. Turn it up if you play lightly or the signal is quiet; turn it down if the drive "
+      "comes too easily, or if something loud comes before the pedal." },
     { "envdrive", "Release",
       "How quickly the drive settles back after you dig in. Short times follow every pick closely; long times "
       "let the extra dirt linger through a phrase." },
@@ -1503,12 +1526,14 @@ constexpr BlockHelp kBlockHelp[] = {
 
     // Reverse Delay
     { "reversedelay", "Time",
-      "The length of each reversed slice, in milliseconds (or a note value with Sync). Longer times play longer "
-      "phrases backwards; shorter times give quick reverse swells." },
-    { "reversedelay", "Sync", SYNC_HELP("time") },
+      "The length of each reversed slice, in milliseconds (or a note value with Sync). A note after a silence starts a "
+      "slice: it swells in from one Time later and ends on its pick two Times later. Longer times play longer phrases "
+      "backwards; shorter times give quick reverse swells." },
+    { "reversedelay", "Sync", SYNC_HELP("time") " While your DAW plays, the slices start on the beat too, so notes played on "
+                                                "the beat end on it." },
     { "reversedelay", "Feedback",
-      "How many times the reversed sound comes round again. Low settings give one backwards echo; high settings "
-      "keep it going into a swirling, psychedelic wash." },
+      "How many times the reversed sound comes round again, backwards every time. Low settings give one backwards echo; "
+      "high settings keep it going into a swirling, psychedelic wash." },
     { "reversedelay", "Mix", MIX_HELP("reversed sound") " At 100% you hear only the backwards sound." },
     { "reversedelay", "Tone",
       "Darkens the reversed repeats so they sit behind your playing. All the way up it's off." },
@@ -1539,7 +1564,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "Off, the repeats last only while you hold Repeat. On, one press starts them and the next stops them." },
     { "beatrepeat", "Slice",
       "How long the repeated slice is, in milliseconds (or a note value with Sync). Short slices give a buzzing, "
-      "glitchy stutter; long ones repeat whole phrases." },
+      "glitchy stutter; long ones repeat whole phrases. Turn it while repeating and the next repeat takes it: halving it "
+      "over and over is the classic build-up." },
     { "beatrepeat", "Sync", SYNC_HELP("slice") },
     { "beatrepeat", "Gate",
       "How much of each repeat sounds. 100% plays the whole slice; lower values chop each repeat short for a "
@@ -1650,8 +1676,8 @@ constexpr BlockHelp kBlockHelp[] = {
     { "robotfilter", "Type",
       "Low-pass keeps the lows and moves the top end; Band-pass keeps only a narrow, vocal-sounding band." },
     { "robotfilter", "Source",
-      "Where each new cutoff comes from: Random, a random pattern that repeats every eight steps (Loop 8), or "
-      "how hard you're playing at each step (Envelope)." },
+      "Where each new cutoff comes from: Random, a set pattern of eight steps that repeats (Loop 8), or how hard "
+      "you're playing at each step (Envelope): your hardest picks reach High, quiet notes stay near Low." },
     { "robotfilter", "Low",
       "The lowest cutoff a step can land on. Together with High it sets the range the filter jumps around in." },
     { "robotfilter", "High",
@@ -2031,8 +2057,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How much the string buzzes against the curved bridge. A little adds a bright, sitar-like sizzle; a lot "
       "gives the full twang." },
     { "jawari", "Bloom",
-      "Makes the buzz grow as each note fades, the way a sitar's buzz opens up as the string settles onto the "
-      "bridge. 0% keeps the buzz the same all the way through." },
+      "Makes the buzz grow and slide down from bright to nasal as each note fades, the way a sitar's buzz opens up as "
+      "the string settles onto the bridge. 0% keeps the buzz the same all the way through." },
     { "jawari", "Color", "The pitch of the resonance the buzz rings through: lower is nasal and hollow, higher is bright and fizzy." },
     { "jawari", "Mix", MIX_HELP("buzzing sound") },
     { "jawari", "Level",
@@ -2085,11 +2111,11 @@ constexpr BlockHelp kBlockHelp[] = {
     { "tapestop", "Stop Time",
       "How long the slowdown takes, from full speed to a stop. Short times give a quick 'record scratch' drop." },
     { "tapestop", "Start Time",
-      "How long the spin back up takes when you let go. 0 jumps straight back to your playing; longer times give "
+      "How long the spin back up takes when you let go. 0 goes straight back to your playing; longer times give "
       "a slow, warping start that lands back in time." },
     { "tapestop", "Curve",
       "The shape of the slowdown and spin-up. 0% is a steady slope; higher settings drop quickly at first and "
-      "then crawl, like a heavy platter coasting to a stop." },
+      "then crawl, like a heavy platter coasting to a stop, and spin up quickly and then settle, like its motor." },
     { "bouncedelay", "Time",
       "The first gap between echoes (with Fall) or the last (with Rise), in milliseconds (or a note value with "
       "Sync)." },
@@ -2102,7 +2128,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "with a fast rattle and spreading out." },
     { "bouncedelay", "Bounces",
       "How many echoes the ball makes before it comes to rest. More bounces give a longer, finer rattle at the "
-      "end." },
+      "end. They all come within 10 seconds: with a long Time and little Gravity there are fewer." },
     { "bouncedelay", "Bounce",
       "How loud each bounce is compared with the one before. 100% keeps them all equal; lower values let them die "
       "away." },
@@ -2156,14 +2182,19 @@ constexpr BlockHelp kBlockHelp[] = {
       "The kind of acoustic guitar: Dreadnought (big and deep), Jumbo (boomier still), Parlor (small, focused "
       "mids) or Classical (warm nylon strings)." },
     { "acoustic", "Pickup",
-      "The pickup you're playing through, so its colour can be undone: Single Coil, Humbucker, or Neutral (for "
-      "piezo or an already-flat signal)." },
-    { "acoustic", "Resonance", "How strongly the body resonates. Raise it for a bigger, boxier acoustic; lower it for a subtler effect." },
-    { "acoustic", "Top", "The strings' sparkle: the bright top end of an acoustic. Lower it if it sounds harsh." },
+      "The pickup you're playing through, so the treble it holds back can be given back: Single Coil, Humbucker, or "
+      "Neutral (for an already-flat signal)." },
+    { "acoustic", "Resonance",
+      "How much of the guitar's body you hear. 100% is a real one's; lower it towards bare, bright strings, or raise "
+      "it to make the low resonances boom." },
+    { "acoustic", "Top",
+      "The strings' sparkle, added or taken away. 0 dB is a real acoustic's; lower it if it sounds harsh or hissy." },
     { "acoustic", "Bass",
       "Adds or takes away low end, for a fuller, boomier acoustic or a tighter one that sits better in a band "
       "mix." },
-    { "acoustic", "Width", "Adds a little room around the guitar, spread across the stereo field. Only works in Stereo mode." },
+    { "acoustic", "Width",
+      "How wide the guitar sounds, as if a microphone stood on either side of it. In mono it adds up to the plain "
+      "sound. Only works in Stereo mode." },
     { "acoustic", "Mix", MIX_HELP("acoustic sound") },
     { "acoustic", "Level",
       "The output level. Use it to match the volume with the pedal switched on and off, or to drive the next "
@@ -2508,20 +2539,22 @@ constexpr TypeHelp kTypeHelp[] = {
       "However much gain you use, the low end stays tight and the notes clear." },
     { "boost",
       "A clean boost to push the next block harder or lift your level for solos. Clean adds level without "
-      "colouring the sound, Treble brightens it like a classic treble booster, and Mid pushes the midrange so a lead "
-      "cuts through. Put it before an amp model for more gain, or at the end of the chain for a pure volume lift." },
+      "colouring the sound, Treble is a 60s germanium treble booster, and Mid pushes the midrange so a lead cuts "
+      "through. Put it before an amp model for more gain, or at the end of the chain for a pure volume lift." },
     { "overdrive",
-      "A smooth, amp-like drive pedal. Screamer has the famous mid hump that tightens the low end, Blues is a "
-      "looser, more open crunch, and Transparent keeps your guitar's own tone. Use it on its own for crunch, or "
+      "Three classic overdrive pedals, each played through its own circuit. Screamer has the famous mid hump that "
+      "tightens the low end, Blues is a low-gain, open crunch, and Transparent mixes your clean guitar with a "
+      "mid-forward drive. Use it on its own for crunch, or "
       "with low Drive and high Level in front of a driven amp model to tighten and push it." },
     { "distortion",
-      "A hard-clipping distortion pedal with more gain than an overdrive. RAT is gritty and raw, DS-1 is bright and "
+      "Hard-clipping distortion pedals with more gain than an overdrive. RAT is gritty and raw, DS-1 is bright and "
       "buzzy, and Metal is a tight, high-gain sound for heavy riffs. Put it before an amp model set fairly clean, "
       "or use it with a cab IR for a complete pedal-into-cab sound." },
     { "fuzz",
       "A vintage fuzz pedal: thick, saturated and woolly. Face is the round, warm 60s fuzz, Muff is the big, "
       "sustaining wall of fuzz, and Octave adds a ringing upper octave, best on the neck pickup above the 12th fret. "
-      "Bias starves the circuit for a sputtery, gated sound. Fuzzes like to be first in the chain." },
+      "Bias starves the Face for a sputtery, gated sound. Put it first in the chain, and play softer or turn your "
+      "guitar down to clean it up." },
     { "bitcrusher",
       "A lo-fi effect that lowers the bit depth and sample rate, for crunchy, broken, video-game sounds. Fewer Bits "
       "add grainy distortion, a lower Rate adds metallic, aliased tones. Use Mix to blend a little grit in, or go "
@@ -2580,16 +2613,16 @@ constexpr TypeHelp kTypeHelp[] = {
       "ambient wash." },
     { "eq.graphic",
       "A 7-band graphic EQ, like the classic pedal: each slider boosts or cuts one range from 100 Hz (low end) to "
-      "6.4 kHz (presence and fizz). Use it before an amp model to shape what drives it, or after the cab to shape "
-      "your final tone. Level makes up for the change in volume." },
+      "6.4 kHz (presence and fizz), by exactly what it says, whatever the sliders beside it do. "
+      "Use it before an amp model to shape what drives it, or after the cab to shape your final tone. Level makes up for the change in volume." },
     { "eq.graphic10",
       "A 10-band graphic EQ covering the whole spectrum, from 31 Hz (sub lows) to 16 kHz (air), one octave per "
-      "slider. Shape your tone before an amp model, or after the cab for your final sound; on bass, the low bands "
-      "reach the deepest notes. Level makes up for the change in volume." },
+      "slider, each by exactly what it says. Shape your tone before an amp model, or after the cab for your final "
+      "sound; on bass, the low bands reach the deepest notes. Level makes up for the change in volume." },
     { "eq.graphic15",
       "A 15-band rack graphic EQ: 25 Hz to 16 kHz in narrower 2/3-octave bands, for precise shaping or for "
-      "notching out a boomy or harsh spot without touching its neighbours. Most at home at the end of the chain, "
-      "after the cab, to shape the final sound. Level makes up for the change in volume." },
+      "notching out a boomy or harsh spot without touching its neighbours; the curve goes through the sliders. "
+      "Most at home at the end of the chain, after the cab, to shape the final sound. Level makes up for the change in volume." },
     { "eq.parametric",
       "A precise studio EQ: low and high shelves, a sweepable mid band with adjustable width (Q), and low and high "
       "cuts. Use it after the cab to fix problems, like cutting a boomy low end, taming harsh highs or boosting "
@@ -2702,7 +2735,8 @@ constexpr TypeHelp kTypeHelp[] = {
     { "wah",
       "A wah pedal: a sweeping, vocal-like filter you control with Position. Map Position to an expression pedal "
       "with MIDI learn to rock it like a real wah, or leave it fixed for a cocked-wah tone. Classic is the familiar "
-      "pedal, Vox is smoother, Wide sweeps further and Bass suits low notes. Put it before drive." },
+      "pedal, Vox is softer, Wide sweeps further and Bass keeps the low notes. Play hard into it and it growls a little, "
+      "as the real circuit does. Put it before drive." },
     { "autowah",
       "A wah that sweeps by itself as you play: the harder you pick, the further it opens, for funky, quacking "
       "rhythms. Sensitivity sets how much your picking moves it, Decay how fast it falls back. Down reverses the "
@@ -2867,8 +2901,9 @@ constexpr TypeHelp kTypeHelp[] = {
       "Modulation from chaos: a Lorenz attractor sweeps a filter, the volume and the pitch in smooth motion that "
       "never repeats, somewhere between an LFO and random. Put it after drive." },
     { "acoustic",
-      "Makes an electric guitar sound acoustic: it undoes the pickup's colour, adds the resonances of an acoustic "
-      "body and the strings' sparkle. Use it on a clean signal, with no amp after it (or a clean one)." },
+      "Makes an electric guitar sound like an acoustic in front of a microphone: it gives back the treble the pickup "
+      "holds back and puts the strings through a wooden body, with the resonances of a real one. Use it on a clean "
+      "signal, with no amp or cab after it." },
     { "strum",
       "Turns each note you pick into a strummed chord: the chord's notes come in one after another, like a hand "
       "sweeping across the strings, and fit the key with Diatonic. Play single notes; put it early in the chain, "

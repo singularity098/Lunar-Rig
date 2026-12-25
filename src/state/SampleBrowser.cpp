@@ -281,7 +281,7 @@ std::string sampleLocationTitle(const std::string& location)
 {
     const std::string normal = normalizeSampleLocation(location);
     if (isBuiltinPath(normal))
-        return kBuiltinFolder;
+        return kDefaultsTitle;
     if (const std::optional<ArchivePath> at = splitArchivePath(normal))
     {
         std::string title = pathToUtf8(pathFromUtf8(at->archive).filename());

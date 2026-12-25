@@ -7,8 +7,9 @@
 
 namespace lunarrig {
 
-// Reverse delay: the repeats play backwards, each a Time-long slice of what you played, faded in and out so they
-// swell. Tempo sync. No config.
+// Reverse delay: what you play comes back backwards, in slices of Time, each playing while the next is recorded; Feedback
+// repeats the reversed sound. The slices start on the song's beat (Sync) or with the first note after a silence. Tempo
+// sync. No config.
 extern const BlockDescriptor kReverseDelayBlockDescriptor;
 
 enum ReverseDelayParam {
@@ -37,11 +38,10 @@ enum PitchDelayParam {
     kPitchDelayParamCount
 };
 
-constexpr double kPitchDelayMaxMs = 2000.0;
-
 // Beat repeat (glitch, stutter): while Repeat is held (or, with Latch, from one press to the next), the last Slice
 // of what you played repeats over and over, instead of your playing. Gate shortens each repeat, Decay fades them,
-// Pitch moves each repeat up or down, Reverse plays them backwards. Tempo sync. No config.
+// Pitch moves each repeat up or down, Reverse plays them backwards. Turning Slice while it repeats takes the next
+// repeat. Tempo sync. No config.
 extern const BlockDescriptor kBeatRepeatBlockDescriptor;
 
 enum BeatRepeatParam {

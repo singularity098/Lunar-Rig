@@ -169,6 +169,38 @@ TEST_CASE("envelope drive gets dirtier as you dig in, and cleaner with a negativ
     }
 }
 
+TEST_CASE("envelope drive: a low note's own wave doesn't wobble the gain")
+{
+    // the same note at the shortest Release and at the longest: a follower that falls between its peaks distorts it
+    auto play = [](float release) {
+        auto block = make(kEnvDriveBlockDescriptor);
+        block->setParam(kEnvDriveParamDrive, 100.0f);
+        block->setParam(kEnvDriveParamRange, 0.0f);
+        block->setParam(kEnvDriveParamRelease, release);
+        auto x = sine(41.2, 0.05f, 48000);
+        testing::runBlock(*block, x);
+        return x[0];
+    };
+    const auto quick = play(20.0f), slow = play(1000.0f);
+    double difference = 0.0;
+    for (size_t i = 24000; i < 48000; ++i)
+        difference += (quick[i] - slow[i]) * (quick[i] - slow[i]);
+    CHECK(std::sqrt(difference / 24000.0) < 1e-3 * testing::rms(slow, 24000, 48000));
+}
+
+TEST_CASE("gated fuzz: turning Drive with nothing playing doesn't thump")
+{
+    auto block = make(kGatedFuzzBlockDescriptor);
+    for (const float drive : { 0.0f, 100.0f, 30.0f, 70.0f })
+    {
+        block->setParam(kGatedFuzzParamDrive, drive);
+        std::vector<std::vector<float>> x(1, std::vector<float>(9600, 0.0f));
+        testing::runBlock(*block, x);
+        for (const float v : x[0])
+            REQUIRE(std::fabs(v) < 0.003f);
+    }
+}
+
 TEST_CASE("gated fuzz: the gate cuts quiet playing, low Stab squeals and dies away")
 {
     {
@@ -707,7 +739,7 @@ TEST_CASE("feedback holds a fading note, and blooms into its harmonic")
 
 TEST_CASE("robot filter: Loop 8 repeats every eight steps, Random doesn't")
 {
-    // the level of each 50 ms step of a low-passed sawtooth follows the cutoff
+    // the highs of each 50 ms step of a low-passed sawtooth (its 20th harmonic) follow the cutoff
     auto steps = [](float source) {
         auto block = make(kRobotFilterBlockDescriptor);
         block->setParam(kRobotParamSource, source);
@@ -717,7 +749,7 @@ TEST_CASE("robot filter: Loop 8 repeats every eight steps, Random doesn't")
         testing::runBlock(*block, x);
         std::vector<double> levels;
         for (int s = 1; s <= 32; ++s)
-            levels.push_back(rmsDb(x[0], ms(50.0 * s + 15), ms(50.0 * s + 45)));
+            levels.push_back(20.0 * std::log10(toneAt(x[0], 2200.0, ms(50.0 * s + 13), ms(50.0 * s + 49))));
         return levels;
     };
     const auto loop = steps(1.0f);
@@ -730,8 +762,8 @@ TEST_CASE("robot filter: Loop 8 repeats every eight steps, Random doesn't")
         loopSpread = std::max(loopSpread, std::fabs(loop[s] - loop[0]));
     }
     CHECK(loopDiff < 0.5);
-    CHECK(loopSpread > 3.0); // it does move
-    CHECK(randomDiff > 3.0);
+    CHECK(loopSpread > 12.0); // it does move
+    CHECK(randomDiff > 12.0);
 }
 
 TEST_CASE("robot filter's envelope source opens with louder playing")
@@ -744,6 +776,90 @@ TEST_CASE("robot filter's envelope source opens with louder playing")
         return toneAt(x[0], 2200.0, 24000, 48000) / toneAt(x[0], 110.0, 24000, 48000);
     };
     CHECK(brightness(0.3f) > 3.0 * brightness(0.005f));
+}
+
+TEST_CASE("robot filter's envelope source: a quiet guitar's hard picks reach High too")
+{
+    // hard and soft notes in turn, from a hot pickup and from a quiet one 12 dB under it. A tone at High's frequency
+    // tells how far the filter opens.
+    for (const float hard : { 0.2f, 0.05f })
+    {
+        CAPTURE(hard);
+        auto block = make(kRobotFilterBlockDescriptor);
+        block->setParam(kRobotParamSource, 2.0f);
+        block->setParam(kRobotParamGlide, 0.0f);
+        const size_t note = ms(500);
+        auto x = saw(110.0, 1.0f, 16 * note);
+        for (size_t i = 0; i < x[0].size(); ++i)
+            x[0][i] *= (i / note) % 2 == 0 ? hard : hard * 0.1f;
+        const auto dry = x;
+        testing::runBlock(*block, x);
+        auto openDb = [&](int n) { // the 27th harmonic, 2970 Hz, through the filter
+            const size_t from = n * note + ms(300), to = (n + 1) * note;
+            return 20.0 * std::log10(toneAt(x[0], 2970.0, from, to) / toneAt(dry[0], 2970.0, from, to));
+        };
+        CHECK(openDb(14) > 3.0);   // hard: open to High, its resonance on the harmonic
+        CHECK(openDb(15) < -20.0); // 20 dB softer: nearly shut
+    }
+}
+
+TEST_CASE("robot filter synced: Loop 8 is on the song's step at once, wherever it starts or jumps to")
+{
+    const ParamSpec& rate = kRobotFilterBlockDescriptor.params[kRobotParamRate];
+    const double cycle = rateNoteBeats(rateNoteIndex(rate.toNormalized(4.0f)));
+    constexpr double kBeatsPerBuffer = 128 / kRate * 2.0; // 120 BPM
+    // the level of a 1 kHz tone through the band-pass, a buffer at a time, tells the steps apart
+    auto play = [&](std::vector<double> beats) {
+        auto block = make(kRobotFilterBlockDescriptor);
+        block->setParam(kRobotParamType, 1.0f);
+        block->setParam(kRobotParamSource, 1.0f);
+        block->setParam(kRobotParamRate, 4.0f);
+        block->setParam(kRobotParamSync, 1.0f);
+        block->setParam(kRobotParamGlide, 0.0f);
+        block->setParam(kRobotParamResonance, 1.0f);
+        const auto tone = sine(1000.0, 0.01f, beats.size() * 128);
+        std::vector<double> levels;
+        for (size_t b = 0; b < beats.size(); ++b)
+        {
+            float buffer[128];
+            std::copy_n(tone[0].begin() + static_cast<long>(b * 128), 128, buffer);
+            float* io[1] = { buffer };
+            block->setTempo(120.0);
+            block->setSongPosition(beats[b]);
+            block->process(io, 1, 128);
+            double sum = 0.0;
+            for (const float v : buffer)
+                sum += static_cast<double>(v) * v;
+            levels.push_back(10.0 * std::log10(sum / 128));
+        }
+        return levels;
+    };
+    auto from = [&](double beat, double seconds) {
+        std::vector<double> beats;
+        for (double t = 0.0; t < seconds; t += 128 / kRate)
+            beats.push_back(beat + t * 2.0);
+        return beats;
+    };
+    const auto song = play(from(0.0, 8.0 * cycle)); // sixteen steps
+    for (const double start : { 0.0, 2.1, 5.35 })
+    {
+        CAPTURE(start);
+        const size_t at = static_cast<size_t>(std::lround(start / kBeatsPerBuffer));
+        std::vector<double> looped = from(0.0, 1.27); // plays from the top, then the DAW jumps
+        const size_t jump = looped.size();
+        for (const double beat : from(static_cast<double>(at) * kBeatsPerBuffer, 0.5))
+            looped.push_back(beat);
+        const auto started = play(from(static_cast<double>(at) * kBeatsPerBuffer, 0.5));
+        const auto jumped = play(looped);
+        int startedWrong = 0, jumpedWrong = 0;
+        for (size_t b = 4; b < started.size(); ++b) // the filter settles for 10 ms
+        {
+            startedWrong += std::fabs(started[b] - song[at + b]) > 1.0 ? 1 : 0;
+            jumpedWrong += std::fabs(jumped[jump + b] - song[at + b]) > 1.0 ? 1 : 0;
+        }
+        CHECK(startedWrong <= 4);
+        CHECK(jumpedWrong <= 4);
+    }
 }
 
 TEST_CASE("talk box vowels")
@@ -827,6 +943,48 @@ TEST_CASE("talk box speaks by itself: a syllable a turn, the lips closing betwee
     };
     CHECK(depth(spoken) < 0.35f);
     CHECK(depth(even) > depth(spoken) * 1.4f);
+}
+
+TEST_CASE("talk box: an ee has its upper formants as loud as speech has them")
+{
+    // F2 and F3 against F1: -20 and -24 dB in speech (Wells' table), but on a sawtooth, whose harmonics fall 6 dB an
+    // octave as a voice's do once it has left the lips
+    auto block = make(kTalkBoxBlockDescriptor);
+    block->setParam(kTalkParamSource, 0.0f);
+    block->setParam(kTalkParamVowels, 1.0f);
+    block->setParam(kTalkParamPosition, 0.0f);
+    auto x = saw(90.0, 0.2f, 48000);
+    testing::runBlock(*block, x);
+    auto level = [&](double formant) {
+        double loudest = 0.0;
+        for (double hz = 90.0; hz < 4000.0; hz += 90.0)
+            if (std::fabs(hz - formant) < 0.12 * formant)
+                loudest = std::max(loudest, toneAt(x[0], hz, 24000, 48000));
+        return 20.0 * std::log10(loudest);
+    };
+    CHECK(level(2290.0) - level(270.0) > -26.0);
+    CHECK(level(2290.0) - level(270.0) < -12.0);
+    CHECK(level(3010.0) - level(270.0) > -30.0);
+    CHECK(level(3010.0) - level(270.0) < -12.0);
+}
+
+TEST_CASE("talk box: the driver's grit doesn't alias on high notes")
+{
+    auto block = make(kTalkBoxBlockDescriptor);
+    block->setParam(kTalkParamSource, 0.0f);
+    block->setParam(kTalkParamPosition, 50.0f);
+    block->setParam(kTalkParamVowels, 2.0f);
+    constexpr double kNote = 1320.0;
+    std::vector<std::vector<float>> x(1, std::vector<float>(48000));
+    for (size_t i = 0; i < 48000; ++i)
+        for (int k = 1; k * kNote < 20000.0; ++k)
+            x[0][i] += static_cast<float>(0.06 / k * std::sin(2.0 * M_PI * k * kNote * static_cast<double>(i) / 48000.0));
+    testing::runBlock(*block, x);
+    // 48 kHz isn't a multiple of the note, so what folds back lands between its harmonics
+    const double note = toneAt(x[0], kNote, 24000, 48000);
+    for (double hz = 120.0; hz < 6000.0; hz += 120.0)
+        if (std::fabs(std::remainder(hz, kNote)) > 1.0)
+            REQUIRE(20.0 * std::log10(toneAt(x[0], hz, 24000, 48000) / note + 1e-9) < -50.0);
 }
 
 TEST_CASE("talk box: loud and soft playing are both understood, and it's about as loud as the guitar")

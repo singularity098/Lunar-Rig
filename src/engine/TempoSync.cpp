@@ -33,6 +33,14 @@ double noteBeats(int index)
     return kNotes[std::clamp(index, 0, kNoteCount - 1)].beats;
 }
 
+double noteMs(int index, double bpm, double maxMs)
+{
+    double ms = noteBeats(index) * 60000.0 / std::max(bpm, 1.0);
+    while (ms > 1.001 * maxMs) // (a host's 119.999 BPM is 120)
+        ms *= 0.5;
+    return ms;
+}
+
 int timeNoteIndex(float normalized)
 {
     const float n = std::clamp(normalized, 0.0f, 1.0f);

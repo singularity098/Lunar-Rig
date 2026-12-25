@@ -56,6 +56,33 @@ std::string Settings::toJson() const
     return root.dump(2);
 }
 
+namespace {
+
+// The built-in models were Magnetar 3844 until 2026-12-25, which is in the files, so their content hashes changed with
+// their name: what the user picked for them follows
+void followRenamedModels(Settings& settings)
+{
+    constexpr std::pair<const char*, const char*> kHashes[] = {
+        { "8bd0655b27c5c2102e2b1a3e36814958", "a0ba2cd458e2047a77e568979e834ea7" }, // Magnetar 5420 Combo Green I
+        { "2597caaaae90bf1363cbc4e75cbc35c1", "e9673bf921d8fb348b0743961ab16aa7" }, // Magnetar 5420 Combo Green II
+        { "c5236633ec7a092d640e1837e867d1c9", "021a8a3be523f543d591f0110ebe7288" }, // Magnetar 5420 Combo Green III
+        { "aa33592681ed5de52cde720abcd51fe7", "590dc4622a99b9f53395b073a7583d2b" }, // Magnetar 5420 Combo Red I
+        { "d5a1325522373d75847e6c49d395a5dd", "dd629ce5b33e2efedf86ef0da74dded2" }, // Magnetar 5420 Combo Red II
+        { "f6dabe5fa6f422e8f351c9b936961c78", "fc1af35e4badd1106bbe177b66638c20" }, // Magnetar 5420 Combo Red III
+    };
+    for (const auto& [before, now] : kHashes)
+        if (settings.favorites.erase(before) != 0)
+            settings.favorites.insert(now);
+    for (auto* picks : { &settings.ampImages, &settings.ampColours })
+        if (auto pick = picks->extract("magnetar3844"); !pick.empty())
+        {
+            pick.key() = "magnetar5420"; // ampKeyOf()
+            picks->insert(std::move(pick));
+        }
+}
+
+} // namespace
+
 Settings Settings::fromJson(std::string_view text)
 {
     Settings settings;
@@ -114,6 +141,7 @@ Settings Settings::fromJson(std::string_view text)
         get("pedalImages", settings.pedalImages);
         get("ampImages", settings.ampImages);
         get("ampColours", settings.ampColours);
+        followRenamedModels(settings);
         if (const auto programs = root.find("programPresets"); programs != root.end() && programs->is_array())
         {
             for (const json& item : *programs)
