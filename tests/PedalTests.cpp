@@ -30,9 +30,11 @@
 #include "engine/blocks/TremoloBlock.hpp"
 #include "engine/blocks/VolumeBlocks.hpp"
 #include "engine/blocks/WahBlocks.hpp"
+#include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/PitchShifter.hpp"
 #include "engine/dsp/PitchTracker.hpp"
+#include "engine/dsp/ResonantFilter.hpp"
 #include "state/ChainMigration.hpp"
 
 #include <algorithm>
@@ -1901,6 +1903,148 @@ TEST_CASE("filter types, and its sweep")
     testing::runBlock(*block, x);
     const auto env = envelope(x[0], 480);
     CHECK(*std::max_element(env.begin(), env.end()) > 10.0 * *std::min_element(env.begin(), env.end()));
+}
+
+TEST_CASE("filter: Resonance changes the sound, not the loudness, and Type neither")
+{
+    // a low A's harmonics, falling as a string's do, through the default sweep
+    std::vector<std::vector<float>> note(1, std::vector<float>(96000));
+    for (size_t i = 0; i < note[0].size(); ++i)
+        for (int h = 1; h <= 40; ++h)
+            note[0][i] += static_cast<float>(0.03 / h * std::sin(2.0 * M_PI * 110.0 * h * static_cast<double>(i) / kRate + h * h));
+    double lowest = 1e9, highest = -1e9;
+    for (const float type : { 0.0f, 1.0f })
+        for (const float q : { 1.0f, 4.0f, 15.0f })
+        {
+            auto block = make(kFilterBlockDescriptor);
+            block->setParam(kFilterParamType, type);
+            block->setParam(kFilterParamResonance, q);
+            auto x = note;
+            testing::runBlock(*block, x);
+            const double db = 20.0 * std::log10(testing::rms(x[0], 0, 96000) / testing::rms(note[0], 0, 96000));
+            lowest = std::min(lowest, db);
+            highest = std::max(highest, db);
+        }
+    CAPTURE(lowest);
+    CAPTURE(highest);
+    CHECK(highest - lowest < 6.0); // was 25
+    CHECK(highest < 4.0);
+}
+
+TEST_CASE("filter: the resonance sings on quiet notes and doesn't shoot out on loud ones")
+{
+    auto peakDb = [](float amplitude) {
+        auto block = make(kFilterBlockDescriptor);
+        block->setParam(kFilterParamDepth, 0.0f);
+        block->setParam(kFilterParamCutoff, 800.0f);
+        block->setParam(kFilterParamResonance, 15.0f);
+        return sineGainDb(*block, 800.0, amplitude);
+    };
+    CHECK(peakDb(0.001f) > 16.0);
+    CHECK(peakDb(0.1f) < 12.0);
+    CHECK(peakDb(1.0f) < 3.0);
+}
+
+TEST_CASE("filter: jumps are quick at any rate, and nothing clicks")
+{
+    // a low A and nothing else: whatever is above 5 kHz in the output is a click
+    const auto low = sine(110.0, 0.1f, 96000);
+    auto clickDb = [&](int param, float before, float after, float shape, float rate) {
+        auto block = make(kFilterBlockDescriptor);
+        block->setParam(kFilterParamShape, shape);
+        block->setParam(kFilterParamRate, rate);
+        block->setParam(param, before);
+        auto x = low;
+        std::vector<std::vector<float>> first { { x[0].begin(), x[0].begin() + 48000 } };
+        std::vector<std::vector<float>> second { { x[0].begin() + 48000, x[0].end() } };
+        testing::runBlock(*block, first);
+        block->setParam(param, after);
+        testing::runBlock(*block, second);
+        std::copy(first[0].begin(), first[0].end(), x[0].begin());
+        std::copy(second[0].begin(), second[0].end(), x[0].begin() + 48000);
+        Biquad cut[3];
+        float loudest = 0.0f;
+        for (size_t i = 0; i < x[0].size(); ++i)
+        {
+            float v = x[0][i];
+            for (Biquad& b : cut)
+            {
+                if (i == 0)
+                    b.setHighPass(kRate, 5000.0);
+                v = b.process(v);
+            }
+            if (i > 4800)
+                loudest = std::max(loudest, std::fabs(v));
+        }
+        return 20.0 * std::log10(std::max(1e-9f, loudest));
+    };
+    for (const float shape : { 2.0f, 3.0f, 4.0f, 5.0f })
+    {
+        CAPTURE(shape);
+        CHECK(clickDb(kFilterParamRate, 4.0f, 4.0f, shape, 4.0f) < -90.0); // Saw Down was at -51
+    }
+    CHECK(clickDb(kFilterParamType, 0.0f, 2.0f, 0.0f, 1.0f) < -90.0);
+    CHECK(clickDb(kFilterParamResonance, 1.0f, 15.0f, 0.0f, 1.0f) < -90.0);
+
+    // Square at one cycle in five seconds: from open to shut in a few milliseconds (it took 390)
+    auto block = make(kFilterBlockDescriptor);
+    block->setParam(kFilterParamShape, 4.0f);
+    block->setParam(kFilterParamRate, 0.2f);
+    block->setParam(kFilterParamResonance, 0.7071f);
+    auto x = sine(3000.0, 0.1f, 144000);
+    testing::runBlock(*block, x);
+    const double open = testing::rms(x[0], 96000, 119000), shut = testing::rms(x[0], 121000, 144000);
+    CHECK(open > 5.0 * shut);
+    CHECK(testing::rms(x[0], 119000, 119900) > 0.9 * open);
+    CHECK(testing::rms(x[0], 120480, 120960) < 1.2 * shut);
+}
+
+TEST_CASE("the resonant filter against the analog one, and against abuse")
+{
+    // a whisper, where the diodes don't conduct: the analog prototype's low, band and high-pass
+    for (const double q : { 0.7071, 4.0, 15.0 })
+        for (const double ratio : { 0.5, 1.0, 2.0 })
+        {
+            CAPTURE(q);
+            CAPTURE(ratio);
+            ResonantFilter filter;
+            filter.set(kRate, 800.0, static_cast<float>(1.0 / q));
+            ResonantFilter::History history;
+            std::vector<float> out[3];
+            for (int i = 0; i < 48000; ++i)
+            {
+                const auto y = filter.process(
+                    0.0005f * static_cast<float>(std::sin(2.0 * M_PI * 800.0 * ratio * i / kRate)), history);
+                out[0].push_back(y.low);
+                out[1].push_back(y.band);
+                out[2].push_back(y.high);
+            }
+            const std::complex<double> s(0.0, ratio), d = s * s + s / q + 1.0;
+            const std::complex<double> analog[] = { 1.0 / d, s / d, s * s / d };
+            for (int k = 0; k < 3; ++k)
+                CHECK(std::fabs(20.0 * std::log10(testing::rms(out[k], 24000, 48000) * std::sqrt(2.0) / 0.0005
+                                                  / std::abs(analog[k]))) < 0.2);
+        }
+
+    // noise 20 dB over full scale, the cutoff and Q elsewhere every sample: bounded, and quiet after
+    ResonantFilter filter;
+    ResonantFilter::History history;
+    const auto hits = noise(96000);
+    float highest = 0.0f;
+    for (size_t i = 2; i < hits[0].size(); ++i)
+    {
+        const float where = 2.0f * std::fabs(hits[0][i - 1]), sharp = 2.0f * std::fabs(hits[0][i - 2]);
+        filter.set(kRate, 20.0 * std::pow(900.0, where), 1.0f / (0.5f + 14.5f * sharp));
+        const float in = std::clamp(10.0f * hits[0][i], -10.0f, 10.0f);
+        const auto y = filter.process(in, history);
+        highest = std::max({ highest, std::fabs(y.low), std::fabs(y.band), std::fabs(y.high) });
+    }
+    CHECK(highest < 100.0f);
+    filter.set(kRate, 200.0, 1.0f / 15.0f);
+    float last = 1.0f;
+    for (int i = 0; i < 96000; ++i)
+        last = filter.process(0.0f, history).low;
+    CHECK(std::fabs(last) < 1e-5f);
 }
 
 TEST_CASE("pitch shifting a single note puts it on the shifted harmonics")

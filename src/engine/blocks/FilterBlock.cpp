@@ -5,6 +5,8 @@
 
 #include "engine/TempoSync.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/PeakHold.hpp"
+#include "engine/dsp/ResonantFilter.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -16,28 +18,158 @@ namespace lunarrig {
 
 namespace {
 
+enum FilterType { kLowPass, kBandPass, kHighPass, kNotch };
+
+// What both pedals are built round: the filter in stereo, its Type and Resonance gliding to where they're set.
+// Its cutoff comes from outside, as an octave (log2 of Hz), every sample.
+class SweptFilter {
+public:
+    SweptFilter() { fMix.snap(1.0f); }
+
+    void prepare(double sampleRate)
+    {
+        fSampleRate = sampleRate;
+        for (Smoother* s : { &fDamping, &fLow, &fBand, &fHigh })
+            s->prepare(sampleRate, 0.01);
+        fMix.prepare(sampleRate);
+        reset();
+    }
+
+    void setType(int type)
+    {
+        fType = std::clamp(type, 0, 3);
+        update();
+    }
+
+    void setResonance(float q)
+    {
+        fQ = q;
+        update();
+    }
+
+    void setMix(float percent) { fMix.setTarget(percent / 100.0f); }
+
+    void reset()
+    {
+        fHistory[0] = fHistory[1] = {};
+        update();
+        for (Smoother* s : { &fDamping, &fLow, &fBand, &fHigh, &fMix })
+            s->snap(s->target());
+    }
+
+    // Frame i, in place
+    void process(float* const* io, uint32_t numChannels, uint32_t i, float octave)
+    {
+        fFilter.set(fSampleRate, std::exp2(std::clamp(octave, kLowestOctave, kHighestOctave)), fDamping.next());
+        const float low = fLow.next(), band = fBand.next(), high = fHigh.next(), mix = fMix.next();
+        for (uint32_t ch = 0; ch < numChannels; ++ch)
+        {
+            const float x = io[ch][i];
+            const ResonantFilter::Out out = fFilter.process(x, fHistory[ch]);
+            io[ch][i] = x + (low * out.low + band * out.band + high * out.high - x) * mix;
+        }
+    }
+
+private:
+    // 20 Hz to 18 kHz: past these a sweep only waits, silent or doing nothing (and, at the top, how long would depend
+    // on the sample rate)
+    static constexpr float kLowestOctave = 4.32f, kHighestOctave = 14.14f;
+
+    void update()
+    {
+        fDamping.setTarget(1.0f / fQ);
+        // Resonance should change the sound, not the loudness. The peak gets narrower as it gets higher; with these,
+        // on the owner's guitar recordings, the low-pass and the band-pass stay within about 3 dB of bypass from one
+        // end of the knob to the other (the bare low-pass rose by 9 dB; the band-pass, its peak held at unity, fell
+        // by 11).
+        const float sharp = fQ * 1.41421356f;
+        const float shelf = std::pow(sharp, -0.2f);
+        fLow.setTarget(fType == kLowPass ? shelf : fType == kNotch ? 1.0f : 0.0f);
+        fHigh.setTarget(fType == kHighPass ? shelf : fType == kNotch ? 1.0f : 0.0f);
+        fBand.setTarget(fType == kBandPass ? 1.3f * std::sqrt(sharp) / fQ : 0.0f);
+    }
+
+    double fSampleRate = 48000.0;
+    int fType = kLowPass;
+    float fQ = 4.0f;
+    ResonantFilter fFilter;
+    ResonantFilter::History fHistory[2];
+    Smoother fDamping, fLow, fBand, fHigh, fMix;
+};
+
+// The pedals' clock: an LFO whose cycles are counted, by the song's position when that's followed, so that a jump in
+// the song (pressing play, a loop starting over) is on the right step at once and not from the next tick
+class StepClock {
+public:
+    void prepare(double sampleRate) { fLfo.prepare(sampleRate); }
+    void setRate(double hz) { fLfo.setRate(hz); }
+
+    void reset()
+    {
+        fLfo.reset();
+        fStep = 0;
+    }
+
+    // One sample; true when a new step starts
+    bool advance()
+    {
+        const double before = fLfo.phase();
+        if (fLfo.advance() >= before)
+            return false;
+        ++fStep;
+        return true;
+    }
+
+    // The song is at `beats` and a cycle takes `cycleBeats`; true when that is another step than the one under way
+    bool follow(double beats, double cycleBeats)
+    {
+        const double cycles = beats / cycleBeats, whole = std::floor(cycles), phase = cycles - whole;
+        fLfo.syncTo(phase);
+        // the LFO may be a hair to the other side of a cycle's end
+        const long long step = static_cast<long long>(whole) + std::llround(phase - fLfo.phase());
+        if (step == fStep)
+            return false;
+        fStep = step;
+        return true;
+    }
+
+    double phase() const { return fLfo.phase(); }
+    long long step() const { return fStep; }
+
+private:
+    Lfo fLfo;
+    long long fStep = 0;
+};
+
+// xorshift32, -1..1
+float nextRandom(uint32_t& state)
+{
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return static_cast<float>(state) / 2147483648.0f - 1.0f;
+}
+
 constexpr const char* kTypeNames[] = { "Low-pass", "Band-pass", "High-pass", "Notch" };
 constexpr const char* kShapeNames[] = { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Steps" };
 constexpr float kDepthOctaves = 3.0f;
+constexpr double kJumpSeconds = 0.001; // a jump of the cutoff takes about this long, or it clicks
 
 class FilterBlock : public Block {
 public:
     FilterBlock()
     {
         fDepth.snap(0.5f);
-        fMix.snap(1.0f);
-        fCutoff.snap(800.0f);
+        fOctave.snap(std::log2(800.0f));
     }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
-        fSampleRate = sampleRate;
-        fLfo.prepare(sampleRate);
+        fClock.prepare(sampleRate);
+        fFilter.prepare(sampleRate);
         fDepth.prepare(sampleRate, 0.03);
-        fMix.prepare(sampleRate);
-        fCutoff.prepare(sampleRate, 0.03);
-        // the steps glide for a millisecond, so they don't click
-        fStepSmooth.prepare(sampleRate, 0.001);
+        fOctave.prepare(sampleRate, 0.03);
+        fSweep.prepare(sampleRate, kJumpSeconds);
         updateRate();
         reset();
     }
@@ -46,9 +178,9 @@ public:
     {
         switch (index)
         {
-        case kFilterParamType:      fType = std::clamp(static_cast<int>(value), 0, 3); break;
-        case kFilterParamCutoff:    fCutoff.setTarget(value); break;
-        case kFilterParamResonance: fQ = value; break;
+        case kFilterParamType:      fFilter.setType(static_cast<int>(value)); break;
+        case kFilterParamCutoff:    fOctave.setTarget(std::log2(value)); break;
+        case kFilterParamResonance: fFilter.setResonance(value); break;
         case kFilterParamShape:     fShape = std::clamp(static_cast<int>(value), 0, 5); break;
         case kFilterParamRate:
             fRateHz = value;
@@ -59,7 +191,7 @@ public:
             updateRate();
             break;
         case kFilterParamDepth: fDepth.setTarget(value / 100.0f); break;
-        case kFilterParamMix:   fMix.setTarget(value / 100.0f); break;
+        case kFilterParamMix:   fFilter.setMix(value); break;
         }
     }
 
@@ -75,11 +207,8 @@ public:
     void setSongPosition(double beats) override
     {
         // synced: lock the LFO to the song, so each cycle (and each random step) starts on the beat
-        if (fSync)
-        {
-            const ParamSpec& spec = kFilterBlockDescriptor.params[kFilterParamRate];
-            fLfo.syncTo(songPhase(beats, rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz)))) + 0.0);
-        }
+        if (fSync && fClock.follow(beats, rateNoteBeats(note())))
+            fStep = nextRandom(fRandom);
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
@@ -88,85 +217,53 @@ public:
         {
             fSnap = false;
             fDepth.snap(fDepth.target());
-            fMix.snap(fMix.target());
-            fCutoff.snap(fCutoff.target());
+            fOctave.snap(fOctave.target());
+            fFilter.reset();
+            fSweep.snap(sweep());
         }
-        static constexpr LfoShape shapes[] = { LfoShape::Sine, LfoShape::Triangle, LfoShape::SawUp, LfoShape::SawDown,
-                                               LfoShape::Square };
         for (uint32_t i = 0; i < frames; ++i)
         {
-            const double previous = fLfo.phase();
-            const double phase = fLfo.advance();
-            float lfo;
-            if (fShape == 5)
-            {
-                // a new random step each cycle
-                if (phase < previous)
-                    fStep = random();
-                fStepSmooth.setTarget(fStep);
-                lfo = fStepSmooth.next();
-            }
-            else
-            {
-                lfo = Lfo::shape(shapes[fShape], phase);
-            }
-            const double freq = fCutoff.next() * std::exp2(fDepth.next() * kDepthOctaves * lfo);
-            const float mix = fMix.next();
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
-            {
-                fFilter[ch].set(fSampleRate, std::min(freq, 0.45 * fSampleRate), fQ);
-                const float x = io[ch][i];
-                const Svf::Out out = fFilter[ch].process(x);
-                float y;
-                switch (fType)
-                {
-                case 1:  y = out.band * fFilter[ch].k(); break;
-                case 2:  y = out.high; break;
-                case 3:  y = x - out.band * fFilter[ch].k(); break; // notch: everything but the band
-                default: y = out.low; break;
-                }
-                io[ch][i] = x + (y - x) * mix;
-            }
+            if (fClock.advance())
+                fStep = nextRandom(fRandom);
+            fSweep.setTarget(sweep());
+            fFilter.process(io, numChannels, i, fOctave.next() + fDepth.next() * kDepthOctaves * fSweep.next());
         }
     }
 
     void reset() override
     {
-        fFilter[0].reset();
-        fFilter[1].reset();
-        fLfo.reset();
-        fStep = 0.0f;
-        fStepSmooth.snap(0.0f);
+        fClock.reset();
+        fStep = nextRandom(fRandom);
         fSnap = true;
     }
 
 private:
-    float random()
+    // Where the LFO has the cutoff, -1..1
+    float sweep() const
     {
-        // xorshift32, -1..1
-        fRandom ^= fRandom << 13;
-        fRandom ^= fRandom >> 17;
-        fRandom ^= fRandom << 5;
-        return static_cast<float>(fRandom) / 2147483648.0f - 1.0f;
+        const double phase = fClock.phase();
+        switch (fShape)
+        {
+        case 1:  return Lfo::shape(LfoShape::Triangle, phase);
+        case 2:  return Lfo::shape(LfoShape::SawUp, phase);
+        case 3:  return Lfo::shape(LfoShape::SawDown, phase);
+        case 4:  return phase < 0.5 ? 1.0f : -1.0f; // (LfoShape::Square's edges take a twelfth of the cycle)
+        case 5:  return fStep;
+        default: return Lfo::shape(LfoShape::Sine, phase);
+        }
     }
 
-    void updateRate()
-    {
-        const ParamSpec& spec = kFilterBlockDescriptor.params[kFilterParamRate];
-        fLfo.setRate(fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz);
-    }
+    int note() const { return rateNoteIndex(kFilterBlockDescriptor.params[kFilterParamRate].toNormalized(fRateHz)); }
+    void updateRate() { fClock.setRate(fSync ? rateNoteHz(note(), fBpm) : fRateHz); }
 
-    double fSampleRate = 48000.0;
     double fBpm = 120.0;
-    int fType = 0;
-    float fQ = 4.0f;
     int fShape = 0;
     float fRateHz = 1.0f;
     bool fSync = false;
-    Lfo fLfo;
-    Svf fFilter[2];
-    Smoother fDepth, fMix, fCutoff, fStepSmooth;
-    float fStep = 0.0f;
+    StepClock fClock;
+    SweptFilter fFilter;
+    Smoother fDepth, fOctave, fSweep;
+    float fStep = 0.0f; // the random step held
     uint32_t fRandom = 0x2545f491u;
     bool fSnap = true;
 };
@@ -175,22 +272,31 @@ private:
 
 constexpr const char* kRobotTypeNames[] = { "Low-pass", "Band-pass" };
 constexpr const char* kRobotSourceNames[] = { "Random", "Loop 8", "Envelope" };
-constexpr int kRobotLoopSteps = 8;
+
+// Loop 8's pattern, from Low (0) to High (1): eight places evenly apart, each once, so it uses the whole range and
+// every step is heard to move
+constexpr float kRobotLoop[] = { 5 / 7.0f, 1 / 7.0f, 3 / 7.0f, 1.0f, 0.0f, 4 / 7.0f, 2 / 7.0f, 6 / 7.0f };
+constexpr long long kRobotLoopSteps = 8;
 
 class RobotFilterBlock : public Block {
 public:
-    RobotFilterBlock() { fMix.snap(1.0f); }
+    RobotFilterBlock()
+    {
+        fLow.snap(std::log2(300.0f));
+        fHigh.snap(std::log2(3000.0f));
+    }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        fLfo.prepare(sampleRate);
-        fMix.prepare(sampleRate);
-        fEnvelope.prepare(sampleRate, 2.0, 100.0);
-        // the loop's pattern: fixed, so it sounds the same every time
-        uint32_t seed = 0x1b873593u;
-        for (float& v : fLoop)
-            v = 0.5f + 0.5f * random(seed);
+        fClock.prepare(sampleRate);
+        fFilter.prepare(sampleRate);
+        fLow.prepare(sampleRate, 0.03);
+        fHigh.prepare(sampleRate, 0.03);
+        fPeak.setWindow(sampleRate, 25.0); // a cycle of the lowest notes, so a held one gives steady steps
+        fEnvelope.prepare(sampleRate, 0.0, 100.0);
+        fHardRise = 1.0f - EnvelopeFollower::coef(sampleRate, 40.0);
+        fHardFall = static_cast<float>(std::pow(10.0, -0.5 / 20.0 / sampleRate));
         updateRate();
         reset();
     }
@@ -199,11 +305,11 @@ public:
     {
         switch (index)
         {
-        case kRobotParamType:      fBandPass = value >= 0.5f; break;
+        case kRobotParamType:      fFilter.setType(value >= 0.5f ? kBandPass : kLowPass); break;
         case kRobotParamSource:    fSource = std::clamp(static_cast<int>(value), 0, 2); break;
-        case kRobotParamLow:       fLow = value; break;
-        case kRobotParamHigh:      fHigh = value; break;
-        case kRobotParamResonance: fQ = value; break;
+        case kRobotParamLow:       fLow.setTarget(std::log2(value)); break;
+        case kRobotParamHigh:      fHigh.setTarget(std::log2(value)); break;
+        case kRobotParamResonance: fFilter.setResonance(value); break;
         case kRobotParamRate:
             fRateHz = value;
             updateRate();
@@ -216,7 +322,7 @@ public:
             fGlide = value / 100.0f;
             updateRate();
             break;
-        case kRobotParamMix: fMix.setTarget(value / 100.0f); break;
+        case kRobotParamMix: fFilter.setMix(value); break;
         }
     }
 
@@ -232,15 +338,8 @@ public:
     void setSongPosition(double beats) override
     {
         // synced: each step starts on the beat, and the loop counts from the song's start
-        if (fSync)
-        {
-            const ParamSpec& spec = kRobotFilterBlockDescriptor.params[kRobotParamRate];
-            const double cycle = rateNoteBeats(rateNoteIndex(spec.toNormalized(fRateHz)));
-            const double phase = songPhase(beats, cycle);
-            fLfo.syncTo(phase);
-            if (phase > 0.05 && phase < 0.95)
-                fStep = static_cast<long long>(std::floor(beats / cycle));
-        }
+        if (fSync && fClock.follow(beats, rateNoteBeats(note())))
+            hold();
     }
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
@@ -248,7 +347,10 @@ public:
         if (fSnap)
         {
             fSnap = false;
-            fMix.snap(fMix.target());
+            fLow.snap(fLow.target());
+            fHigh.snap(fHigh.target());
+            fFilter.reset();
+            hold();
             fValue = fHeld;
         }
         for (uint32_t i = 0; i < frames; ++i)
@@ -256,90 +358,81 @@ public:
             float in = std::fabs(io[0][i]);
             if (numChannels > 1)
                 in = std::max(in, std::fabs(io[1][i]));
-            const float env = fEnvelope.process(in);
+            const float level = fEnvelope.process(fPeak.process(in));
+            if (level > fHard)
+                fHard += (level - fHard) * fHardRise;
+            else if (level > fHard * 0.03f) // it waits while you don't play
+                fHard = std::max(kLeastHard, fHard * fHardFall);
 
-            const double previous = fLfo.phase();
-            if (fLfo.advance() < previous)
-            {
-                ++fStep;
-                switch (fSource)
-                {
-                case 1:
-                    fHeld = fLoop[static_cast<size_t>(fStep % kRobotLoopSteps)];
-                    break;
-                case 2: {
-                    // the playing level at the tick, over 40 dB
-                    const float db = env > 1e-7f ? 20.0f * std::log10(env) : -140.0f;
-                    fHeld = std::clamp((db + 50.0f) / 40.0f, 0.0f, 1.0f);
-                    break;
-                }
-                default:
-                    fHeld = 0.5f + 0.5f * random(fRandom);
-                    break;
-                }
-            }
+            if (fClock.advance())
+                hold();
             // the glide runs on the cutoff's octave position, so it sounds even
             fValue = fHeld + (fValue - fHeld) * fGlideCoef;
-            const double freq = fLow * std::pow(static_cast<double>(fHigh) / fLow, static_cast<double>(fValue));
-            const float mix = fMix.next();
-            for (uint32_t ch = 0; ch < numChannels; ++ch)
-            {
-                fFilter[ch].set(fSampleRate, std::min(freq, 0.45 * fSampleRate), fQ);
-                const float x = io[ch][i];
-                const Svf::Out out = fFilter[ch].process(x);
-                const float y = fBandPass ? out.band * fFilter[ch].k() : out.low;
-                io[ch][i] = x + (y - x) * mix;
-            }
+            const float low = fLow.next(), high = fHigh.next();
+            fFilter.process(io, numChannels, i, low + (high - low) * fValue);
         }
     }
 
     void reset() override
     {
-        fFilter[0].reset();
-        fFilter[1].reset();
+        fPeak.reset();
         fEnvelope.reset();
-        fLfo.reset();
-        fStep = 0;
-        fHeld = fValue = 0.5f;
+        fHard = kFirstHard;
+        fClock.reset();
         fSnap = true;
     }
 
 private:
-    // xorshift32, -1..1
-    static float random(uint32_t& state)
+    // A new step: takes its place between Low and High
+    void hold()
     {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        return static_cast<float>(state) / 2147483648.0f - 1.0f;
+        switch (fSource)
+        {
+        case 1:
+            fHeld = kRobotLoop[((fClock.step() % kRobotLoopSteps) + kRobotLoopSteps) % kRobotLoopSteps];
+            break;
+        case 2: {
+            // how hard you're playing: your hard picks lately reach High, whatever the guitar's level, and 24 dB
+            // under them is Low
+            const float db = 20.0f * std::log10(std::max(1e-6f, fEnvelope.value()) / fHard);
+            fHeld = std::clamp(1.0f + db / 24.0f, 0.0f, 1.0f);
+            break;
+        }
+        default:
+            fHeld = 0.5f + 0.5f * nextRandom(fRandom);
+            break;
+        }
+    }
+
+    int note() const
+    {
+        return rateNoteIndex(kRobotFilterBlockDescriptor.params[kRobotParamRate].toNormalized(fRateHz));
     }
 
     void updateRate()
     {
-        const ParamSpec& spec = kRobotFilterBlockDescriptor.params[kRobotParamRate];
-        const double hz = fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz;
-        fLfo.setRate(hz);
+        const double hz = fSync ? rateNoteHz(note(), fBpm) : fRateHz;
+        fClock.setRate(hz);
         // Glide 0: a jump smoothed over half a millisecond, so it doesn't click; 100%: most of a step
         const double ms = std::max(0.5, 300.0 * fGlide / hz);
         fGlideCoef = EnvelopeFollower::coef(fSampleRate, ms);
     }
 
+    static constexpr float kFirstHard = 0.063f, kLeastHard = 0.016f; // -24 and -36 dBFS
+
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
-    bool fBandPass = false;
     int fSource = 0;
-    float fLow = 300.0f, fHigh = 3000.0f;
-    float fQ = 6.0f;
     float fRateHz = 8.0f;
     bool fSync = false;
     float fGlide = 0.1f;
     float fGlideCoef = 0.0f;
-    Lfo fLfo;
-    Svf fFilter[2];
+    StepClock fClock;
+    SweptFilter fFilter;
+    Smoother fLow, fHigh; // log2 of Hz
+    PeakHold fPeak;
     EnvelopeFollower fEnvelope;
-    Smoother fMix;
-    float fLoop[kRobotLoopSteps] {};
-    long long fStep = 0;
+    float fHard = kFirstHard, fHardRise = 0.001f, fHardFall = 1.0f; // the level of your hard picks lately
     float fHeld = 0.5f, fValue = 0.5f;
     uint32_t fRandom = 0x2545f491u;
     bool fSnap = true;
