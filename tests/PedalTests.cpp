@@ -1097,25 +1097,55 @@ TEST_CASE("ring mod makes sum and difference tones")
 
 TEST_CASE("bitcrusher quantizes and holds")
 {
-    auto block = make(kBitcrusherBlockDescriptor);
-    block->setParam(kCrushParamBits, 2.0f); // steps of 0.5
-    block->setParam(kCrushParamRate, 6000.0f); // hold each value for 8 samples
-    block->setParam(kCrushParamTone, 20000.0f);
-    auto x = sine(100.0, 0.9f, 4800);
-    testing::runBlock(*block, x);
-    size_t lastChange = 0;
-    int changes = 0;
-    for (size_t i = 0; i < x[0].size(); ++i)
+    // the bits cover the input's own peak, so the same playing crumbles the same at any level
+    for (const float peak : { 0.02f, 0.9f })
     {
-        REQUIRE(std::fabs(x[0][i] * 2.0f - std::round(x[0][i] * 2.0f)) < 1e-6f);
-        if (i > 0 && x[0][i] != x[0][i - 1])
+        CAPTURE(peak);
+        auto block = make(kBitcrusherBlockDescriptor);
+        block->setParam(kCrushParamBits, 2.0f);    // steps of half the peak
+        block->setParam(kCrushParamRate, 2000.0f); // hold each value for 24 samples
+        block->setParam(kCrushParamTone, 20000.0f);
+        auto x = sine(100.0, peak, 9600);
+        testing::runBlock(*block, x);
+        // away from the steps' edges, which ring a little (nothing over half the sample rate is left in them)
+        int onLevel = 0, total = 0;
+        double largest = 0.0;
+        for (size_t i = 4800; i < x[0].size(); ++i, ++total)
         {
-            if (changes++ > 0)
-                REQUIRE(i - lastChange >= 8);
-            lastChange = i;
+            const double level = x[0][i] / (0.5 * peak);
+            onLevel += std::fabs(level - std::round(level)) < 0.03 ? 1 : 0;
+            largest = std::max(largest, std::fabs(std::round(level)));
+        }
+        CHECK(onLevel > 0.7 * total);
+        CHECK(largest == 2.0);
+    }
+}
+
+TEST_CASE("bitcrusher's aliasing is its own, whatever the host's sample rate")
+{
+    // 1 kHz held at 7 kHz: images at 7 k +- 1 k and so on, and nothing else. Sampling only on the host's samples
+    // left other tones 20 dB down
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        CAPTURE(rate);
+        auto block = testing::createWithDefaults(kBitcrusherBlockDescriptor, rate);
+        block->setParam(kCrushParamBits, 16.0f);
+        block->setParam(kCrushParamRate, 7000.0f);
+        block->setParam(kCrushParamTone, 20000.0f);
+        const size_t length = static_cast<size_t>(rate);
+        std::vector<std::vector<float>> x(1, std::vector<float>(length));
+        for (size_t i = 0; i < length; ++i)
+            x[0][i] = 0.2f * static_cast<float>(std::sin(2.0 * M_PI * 1000.0 * static_cast<double>(i) / rate));
+        testing::runBlock(*block, x);
+        const double toHere = kRate / rate; // toneAt() counts in 48 kHz samples
+        const double image = toneAt(x[0], 6000.0 * toHere, length / 2, length);
+        CHECK(image > 0.02);
+        for (const double hz : { 900.0, 2300.0, 3500.0, 4100.0, 5000.0, 9100.0 })
+        {
+            CAPTURE(hz);
+            CHECK(toneAt(x[0], hz * toHere, length / 2, length) < 1e-3 * image);
         }
     }
-    CHECK(changes > 10);
 }
 
 TEST_CASE("rotary speeds up gradually and its mix at zero is dry")

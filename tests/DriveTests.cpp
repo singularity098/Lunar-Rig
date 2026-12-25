@@ -84,12 +84,15 @@ TEST_CASE("drives add harmonics, more with more drive")
         block->setParam(0, 100.0f);
         auto high = sine(220.0, 0.3f, 48000);
         testing::runBlock(*block, high);
-        // third harmonic relative to the fundamental
-        const double lowRatio = amplitudeAt(low[0], 660.0, 24000, 48000) / amplitudeAt(low[0], 220.0, 24000, 48000);
-        const double highRatio =
-            amplitudeAt(high[0], 660.0, 24000, 48000) / amplitudeAt(high[0], 220.0, 24000, 48000);
-        CHECK(highRatio > 0.1);
-        CHECK(highRatio > lowRatio);
+        // the second to eighth harmonics relative to the fundamental
+        auto harmonics = [](const std::vector<float>& x) {
+            double sum = 0.0;
+            for (int k = 2; k <= 8; ++k)
+                sum += amplitudeAt(x, 220.0 * k, 24000, 48000);
+            return sum / amplitudeAt(x, 220.0, 24000, 48000);
+        };
+        CHECK(harmonics(high[0]) > 0.1);
+        CHECK(harmonics(high[0]) > harmonics(low[0]));
     }
 }
 
@@ -152,14 +155,136 @@ TEST_CASE("octave fuzz doubles the frequency")
     CHECK(amplitudeAt(x[0], 440.0, 24000, 48000) > 2.0 * amplitudeAt(x[0], 220.0, 24000, 48000));
 }
 
-TEST_CASE("starved fuzz gates small signals")
+TEST_CASE("octave fuzz has its octave at any playing level, and more fuzz isn't quieter")
 {
-    auto block = make(kFuzzBlockDescriptor);
-    block->setParam(kFuzzParamFuzz, 0.0f);
-    block->setParam(kFuzzParamBias, 0.0f);
-    auto quiet = sine(220.0, 0.005f, 48000);
-    testing::runBlock(*block, quiet);
-    CHECK(testing::rms(quiet[0], 24000, 48000) < 1e-4);
+    // (it was only there on signals hotter than a guitar's until 2026-12-24)
+    auto play = [](float fuzz, double hz, float amplitude) {
+        auto block = make(kFuzzBlockDescriptor);
+        block->setParam(kFuzzParamType, static_cast<float>(FuzzType::Octave));
+        block->setParam(kFuzzParamTone, 100.0f);
+        block->setParam(kFuzzParamFuzz, fuzz);
+        auto x = sine(hz, amplitude, 48000);
+        testing::runBlock(*block, x);
+        return x[0];
+    };
+    for (const float fuzz : { 10.0f, 60.0f, 100.0f })
+        for (const float amplitude : { 0.01f, 0.05f, 0.15f })
+        {
+            CAPTURE(fuzz);
+            CAPTURE(amplitude);
+            const auto x = play(fuzz, 220.0, amplitude);
+            CHECK(amplitudeAt(x, 440.0, 24000, 48000) > 1.4 * amplitudeAt(x, 220.0, 24000, 48000));
+            CHECK(testing::rms(x, 24000, 48000) > 0.7 * amplitude / std::sqrt(2.0));
+        }
+}
+
+TEST_CASE("starved fuzz gates small signals and lets loud ones through")
+{
+    auto level = [](float bias, float amplitude) {
+        auto block = make(kFuzzBlockDescriptor);
+        block->setParam(kFuzzParamBias, bias);
+        auto x = sine(220.0, amplitude, 48000);
+        testing::runBlock(*block, x);
+        return db(testing::rms(x[0], 24000, 48000));
+    };
+    // 0.01 is a note's tail; 0.15 a loud pick
+    CHECK(level(0.0f, 0.01f) < level(50.0f, 0.01f) - 30.0);
+    CHECK(level(0.0f, 0.15f) > level(50.0f, 0.15f) - 6.0);
+}
+
+TEST_CASE("overdrive's Mix doesn't comb: the dry share is in step with the wet")
+{
+    // at 5.5 kHz the oversampler is half a period late, which used to notch a half dry mix
+    for (int type = 0; type < 3; ++type)
+    {
+        CAPTURE(type);
+        auto level = [type](float mix) {
+            auto block = make(kOverdriveBlockDescriptor);
+            block->setParam(kOdParamType, static_cast<float>(type));
+            block->setParam(kOdParamTone, 100.0f);
+            block->setParam(kOdParamMix, mix);
+            auto x = sine(5500.0, 0.001f, 48000);
+            testing::runBlock(*block, x);
+            return amplitudeAt(x[0], 5500.0, 24000, 48000);
+        };
+        const double dry = level(0.0f), wet = level(100.0f);
+        CHECK(dry == doctest::Approx(0.001).epsilon(0.02));
+        // the wet's own phase turns some, but the two never cancel
+        CHECK(level(50.0f) > 0.7 * std::max(dry, wet) * 0.5);
+    }
+}
+
+TEST_CASE("changing a drive's type fades over, without a click")
+{
+    for (const auto* type : { &kOverdriveBlockDescriptor, &kDistortionBlockDescriptor, &kFuzzBlockDescriptor })
+    {
+        CAPTURE(type->typeId);
+        auto block = make(*type);
+        for (int t = 1; t <= 3; ++t)
+        {
+            auto part = sine(110.0, 0.0f, 9600); // silence: whatever comes out is the change's own
+            block->setParam(3, static_cast<float>(t % 3));
+            testing::runBlock(*block, part);
+            for (const float v : part[0])
+                REQUIRE(std::fabs(v) < 1e-5f);
+        }
+    }
+}
+
+TEST_CASE("treble boost has the Rangemaster's peak, not a shelf")
+{
+    auto level = [](double hz) {
+        auto block = make(kBoostBlockDescriptor);
+        block->setParam(kBoostParamType, static_cast<float>(BoostType::Treble));
+        block->setParam(kBoostParamGain, 24.0f);
+        auto x = sine(hz, 0.0001f, 48000);
+        testing::runBlock(*block, x);
+        return db(amplitudeAt(x[0], hz, 24000, 48000) / 0.0001);
+    };
+    const double peak = level(1500.0);
+    CHECK(peak > 25.0);
+    CHECK(peak < 34.0);
+    CHECK(level(165.0) < peak - 17.0);
+    CHECK(level(6000.0) < peak - 8.0);
+}
+
+TEST_CASE("drives sound the same at any sample rate")
+{
+    struct Case {
+        const BlockDescriptor* type;
+        int typeParam, choice;
+    };
+    for (const Case& c : { Case { &kOverdriveBlockDescriptor, kOdParamType, 0 },
+                           Case { &kDistortionBlockDescriptor, kDistParamType, 0 },
+                           Case { &kDistortionBlockDescriptor, kDistParamType, 2 },
+                           Case { &kFuzzBlockDescriptor, kFuzzParamType, 0 },
+                           Case { &kFuzzBlockDescriptor, kFuzzParamType, 1 },
+                           Case { &kGatedFuzzBlockDescriptor, kGatedFuzzParamGate, 0 } })
+    {
+        CAPTURE(c.type->typeId);
+        CAPTURE(c.choice);
+        auto levels = [&c](double rate) {
+            auto block = testing::createWithDefaults(*c.type, rate);
+            block->setParam(c.typeParam, static_cast<float>(c.choice));
+            const size_t length = static_cast<size_t>(rate);
+            std::vector<std::vector<float>> x(1, std::vector<float>(length));
+            for (size_t i = 0; i < length; ++i)
+                x[0][i] = 0.1f * static_cast<float>(std::sin(2.0 * M_PI * 200.0 * static_cast<double>(i) / rate));
+            testing::runBlock(*block, x);
+            std::vector<double> result;
+            for (const int k : { 1, 3, 9 }) // amplitudeAt() counts in 48 kHz samples
+                result.push_back(db(amplitudeAt(x[0], 200.0 * k * kRate / rate, length / 2, length)));
+            return result;
+        };
+        const auto at48 = levels(48000.0);
+        for (const double rate : { 44100.0, 96000.0 })
+        {
+            CAPTURE(rate);
+            const auto other = levels(rate);
+            for (size_t k = 0; k < other.size(); ++k)
+                CHECK(std::fabs(other[k] - at48[k]) < 0.5);
+        }
+    }
 }
 
 TEST_CASE("clean boost is clean and adds its gain")

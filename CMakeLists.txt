@@ -480,6 +480,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/DelayBlockTests.cpp
     tests/DiTests.cpp
     tests/DoppelgangerBlockTests.cpp
+    tests/CircuitTests.cpp
     tests/DriveTests.cpp
     tests/DspTests.cpp
     tests/EngineTests.cpp
