@@ -3,12 +3,15 @@
 
 #include <doctest/doctest.h>
 
+#include "RealTracking.hpp"
 #include "TestSupport.hpp"
 #include "engine/Engine.hpp"
 #include "engine/tuner/PitchDetector.hpp"
 #include "engine/tuner/Tuner.hpp"
+#include "engine/tuner/TunerDisplay.hpp"
 
 #include <cmath>
+#include <functional>
 #include <random>
 #include <thread>
 #include <vector>
@@ -198,6 +201,248 @@ TEST_CASE("the tuner stays accurate through a note's start and end: unsteady aud
         CHECK(readings > 100);
         CHECK(worst < 0.1);
     }
+}
+
+namespace {
+
+// Pushes `signal` in 240-sample buffers, analysing every 10 ms as the plugin does; calls back with the time and reading
+void readings(const std::vector<float>& signal, double rate,
+              const std::function<void(double, const PitchDetector::Result&)>& each)
+{
+    Tuner tuner;
+    tuner.prepare(rate);
+    for (size_t b = 0; (b + 1) * 240 <= signal.size(); ++b)
+    {
+        tuner.push(signal.data() + b * 240, nullptr, 240);
+        if (b % 2 == 1)
+            each(static_cast<double>((b + 1) * 240) / rate, tuner.analyze());
+    }
+}
+
+} // namespace
+
+// 2026-12-25: it waited for the full 85 ms window whatever the note
+TEST_CASE("the tuner reads a new note as soon as a few of its periods have sounded")
+{
+    const double rate = 48000.0;
+    for (const auto& [f, limit] : { std::pair { 329.63, 0.045 }, { 146.83, 0.045 }, { 82.41, 0.065 }, { 30.87, 0.12 } })
+    {
+        CAPTURE(f);
+        const std::vector<float> note = tone(f, rate, 48000, 8, 0.0001);
+        std::vector<float> x(4800, 0.0f);
+        x.insert(x.end(), note.begin(), note.end());
+        double first = 0.0, worst = 0.0;
+        readings(x, rate, [&](double t, const PitchDetector::Result& r) {
+            if (r.frequency <= 0.0)
+                return;
+            if (first == 0.0)
+                first = t - 0.1;
+            worst = std::max(worst, std::fabs(cents(r.frequency, f)));
+        });
+        CHECK(first > 0.0);
+        CHECK(first < limit);
+        CHECK(worst < 1.0);
+    }
+}
+
+TEST_CASE("the tuner's reading keeps up with a peg being turned")
+{
+    const double rate = 48000.0;
+    // still for a second, 30 cents up within the next, still again
+    auto pitch = [](double t) { return 30.0 * std::clamp(t - 1.0, 0.0, 1.0); };
+    std::vector<float> x(static_cast<size_t>(3 * rate));
+    double phase = 0.0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        phase += 2.0 * M_PI * 110.0 * std::exp2(pitch(i / rate) / 1200.0) / rate;
+        x[i] = static_cast<float>(0.2 * (std::sin(phase) + 0.6 * std::sin(2 * phase + 1) + 0.3 * std::sin(3 * phase + 2)));
+    }
+    TunerDisplay display;
+    double behind = 0.0, needleBehind = 0.0, settled = 0.0;
+    int count = 0;
+    readings(x, rate, [&](double t, const PitchDetector::Result& r) {
+        if (r.frequency > 0.0)
+            display.reading(r.frequency, t);
+        display.tick(t);
+        const double c = cents(r.frequency, 110.0);
+        if (t > 1.3 && t < 2.0)
+        {
+            behind += pitch(t) - c;
+            needleBehind += pitch(t) - display.needleCents(440.0);
+            ++count;
+        }
+        if (t > 2.2)
+            settled = std::max(settled, std::fabs(display.needleCents(440.0) - 30.0));
+    });
+    CHECK(behind / count / 30.0 < 0.06);       // seconds; was 0.17
+    CHECK(needleBehind / count / 30.0 < 0.09); // was 0.33
+    CHECK(settled < 0.5);
+}
+
+TEST_CASE("the tuner keeps a ringing note's octave when its fundamental has died away, and hears a new note there")
+{
+    const double rate = 48000.0;
+    // the odd partials die in under a second, the even ones ring on
+    std::vector<float> x(static_cast<size_t>(8 * rate));
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = i / rate;
+        double v = 0.0;
+        for (int h = 1; h <= 6; ++h)
+            v += std::exp(-t * (h % 2 ? 1.8 : 0.2)) * std::sin(2.0 * M_PI * 82.41 * h * t + h) / h;
+        x[i] = static_cast<float>(0.2 * v);
+    }
+    // then the 12th fret's harmonic is picked
+    const size_t pick = static_cast<size_t>(6 * rate);
+    for (size_t i = pick; i < x.size(); ++i)
+    {
+        const double t = (i - pick) / rate;
+        x[i] = static_cast<float>(0.2 * std::exp(-t * 0.3) * (std::sin(2.0 * M_PI * 164.82 * t) + 0.3 * std::sin(4.0 * M_PI * 164.82 * t)));
+    }
+    // and with dropouts in the audio, after which it used to forget what was ringing (found in a real host)
+    bool dropouts = false;
+    SUBCASE("clean") {}
+    SUBCASE("with dropouts") { dropouts = true; }
+    for (size_t at = 20000; dropouts && at + 512 < x.size(); at += 31000)
+        std::fill_n(x.begin() + static_cast<std::ptrdiff_t>(at), 512, 0.0f);
+    double low = 0.0, high = 0.0;
+    int readingsLow = 0, readingsHigh = 0;
+    readings(x, rate, [&](double t, const PitchDetector::Result& r) {
+        if (r.frequency <= 0.0)
+            return;
+        if (t < 6.0)
+        {
+            // in the first moments the short windows lean a little on partials that are dying this fast
+            const double error = std::fabs(cents(r.frequency, 82.41));
+            CHECK(error < (dropouts ? 50.0 : 1.0));
+            if (t > 0.1)
+                low = std::max(low, error);
+            ++readingsLow;
+        }
+        else if (t > 6.1)
+        {
+            high = std::max(high, std::fabs(cents(r.frequency, 164.82)));
+            ++readingsHigh;
+        }
+    });
+    CHECK(readingsLow > (dropouts ? 400 : 550));
+    CHECK(readingsHigh > (dropouts ? 130 : 180));
+    CHECK(low < (dropouts ? 50.0 : 0.3));
+    CHECK(high < (dropouts ? 50.0 : 0.3));
+}
+
+// What the synthetic notes didn't show (2026-12-25; docs/Architecture.md 4.9): the tuner before that day read these long
+// notes an octave high for 58% (bass) and 7% (guitar) of their time, and took 95 ms (median, from the list's start of
+// it, some 15 ms after the pick) to read a fretted note
+TEST_CASE("the tuner on the owner's recordings")
+{
+    std::vector<double> firsts;
+    int clipsHeard = 0;
+    for (const realtracking::Clip& clip : realtracking::clips())
+    {
+        const bool sustain = clip.name == "gtr-sustain" || clip.name == "bass-sustain";
+        if (!sustain && clip.name != "gtr-frets")
+            continue;
+        CAPTURE(clip.name);
+        ++clipsHeard;
+        // each note's stretch: lists split one where it may also sound as something else ("A1|A#1", "B0|B1")
+        struct Played { double start, end; realtracking::Notes notes; };
+        std::vector<Played> played;
+        for (const auto& segment : clip.segments)
+        {
+            const realtracking::Notes notes = segment.groups.empty() ? segment.played : segment.groups.front();
+            if (segment.any || notes.none())
+                continue;
+            if (!played.empty() && (played.back().notes & notes).any() && segment.start - played.back().end < 0.02)
+            {
+                played.back().end = segment.end;
+                played.back().notes &= notes;
+            }
+            else
+                played.push_back({ segment.start, segment.end, notes });
+        }
+        std::vector<double> first(played.size(), -1.0);
+        int right = 0, wrong = 0;
+        readings(clip.signal, realtracking::kRate, [&](double t, const PitchDetector::Result& r) {
+            for (size_t i = 0; i < played.size(); ++i)
+            {
+                const Played& p = played[i];
+                if (t <= p.start || t >= p.end || p.end - p.start < 0.35 || r.frequency <= 0.0)
+                    continue;
+                const bool ok = std::fabs(69.0 + 12.0 * std::log2(r.frequency / 440.0) - realtracking::lowestNote(p.notes)) < 0.8;
+                if (ok && first[i] < 0.0)
+                    first[i] = t - p.start;
+                if (t > p.start + 0.2)
+                    ++(ok ? right : wrong);
+            }
+        });
+        CHECK(right > 1000);
+        CHECK(wrong <= right / 200);
+        if (!sustain)
+            std::copy_if(first.begin(), first.end(), std::back_inserter(firsts), [](double f) { return f >= 0.0; });
+    }
+    if (clipsHeard == 0)
+    {
+        MESSAGE("no decoded recordings (tools/decode_recordings.sh): skipped");
+        return;
+    }
+    if (firsts.empty())
+        return;
+    std::sort(firsts.begin(), firsts.end());
+    MESSAGE("a fretted note's first reading: " << 1000.0 * firsts[firsts.size() / 2] << " ms after the list's start of it");
+    CHECK(firsts[firsts.size() / 2] < 0.05);
+}
+
+TEST_CASE("the tuner's display: still on a steady pitch, at once on a new note, unmoved by a stray reading")
+{
+    TunerDisplay d;
+    CHECK(!d.hasNote());
+    double t = 100.0;
+    auto feed = [&](double f, int frames) {
+        for (int i = 0; i < frames; ++i, t += 0.028)
+        {
+            d.reading(f, t);
+            d.tick(t);
+        }
+    };
+    feed(110.0 * std::exp2(7.0 / 1200.0), 1); // the first reading shows as it is, the needle too
+    CHECK(d.note(440.0) == 45);
+    CHECK(d.cents(440.0) == doctest::Approx(7.0));
+    CHECK(d.needleCents(440.0) == doctest::Approx(7.0));
+
+    // half a cent of noise from one reading to the next comes out as much less
+    double low = 1e9, high = -1e9;
+    for (int i = 0; i < 200; ++i)
+    {
+        feed(110.0 * std::exp2((7.0 + (i % 2 ? 0.25 : -0.25)) / 1200.0), 1);
+        if (i < 100)
+            continue;
+        low = std::min(low, d.needleCents(440.0));
+        high = std::max(high, d.needleCents(440.0));
+    }
+    CHECK(high - low < 0.25);
+
+    // one stray reading changes nothing; two that agree are a new note
+    feed(220.0, 1);
+    CHECK(d.note(440.0) == 45);
+    feed(110.0, 1);
+    CHECK(d.note(440.0) == 45);
+    feed(146.83, 2);
+    CHECK(d.note(440.0) == 50);
+    CHECK(std::fabs(d.needleCents(440.0)) < 0.1);
+
+    // the note's name doesn't flicker halfway between two
+    feed(146.83 * std::exp2(48.0 / 1200.0), 60);
+    CHECK(d.note(440.0) == 50);
+    feed(146.83 * std::exp2(52.0 / 1200.0), 60);
+    CHECK(d.note(440.0) == 50);
+    feed(146.83 * std::exp2(58.0 / 1200.0), 60);
+    CHECK(d.note(440.0) == 51);
+
+    // the reference pitch counts at once, and the last note goes after a second
+    CHECK(d.cents(415.3) != doctest::Approx(d.cents(440.0)));
+    CHECK(d.active(t + 0.5));
+    CHECK(!d.active(t + 1.1));
 }
 
 TEST_CASE("engine: the tuner reads the dry input, and mutes the guitar while on")

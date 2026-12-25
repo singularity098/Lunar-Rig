@@ -620,7 +620,7 @@ private:
             const bool on = fEngine.getParameter(kParamTuner) >= 0.5f;
             if (on || fEngine.getParameter(kParamTunerFrequency) != 0.0f)
                 fEngine.analyzeTuner();
-            std::this_thread::sleep_for(std::chrono::milliseconds(on ? 20 : 50));
+            std::this_thread::sleep_for(std::chrono::milliseconds(on ? 10 : 50));
         }
     }
 
