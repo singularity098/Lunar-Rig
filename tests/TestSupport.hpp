@@ -5,6 +5,7 @@
 
 #include "engine/Block.hpp"
 #include "engine/BlockRegistry.hpp"
+#include "state/ChainMigration.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -150,7 +151,10 @@ inline std::unique_ptr<lunarrig::Block> createWithDefaults(const lunarrig::Block
 {
     std::unique_ptr<lunarrig::Block> block = type.create();
     block->prepare(rate, maxFrames);
-    block->configure(nlohmann::json::object());
+    lunarrig::BlockState fresh; // as Add Block makes one: with every control it has now
+    fresh.typeId = type.typeId;
+    lunarrig::markMigrated(fresh);
+    block->configure(fresh.config.is_object() ? fresh.config : nlohmann::json::object());
     for (int p = 0; p < type.numParams; ++p)
         block->setParam(p, type.params[p].def);
     return block;

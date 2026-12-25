@@ -22,6 +22,8 @@ struct Migration {
     const BlockDescriptor* type;
     const char* key;
     int first, last; // the controls added
+    // A control's list changed as well: turns a block's old host values into the new ones' (once)
+    void (*remap)(std::array<float, kParamsPerSlot>& params) = nullptr;
 };
 
 // A block's migration: the slot and which one (a type can have several)
@@ -30,7 +32,8 @@ struct MigratedSlot {
     const Migration* migration;
 };
 
-// Sets a migrated block's new controls to their defaults (NAM tone: 0 dB, flat)
+// Sets a migrated block's new controls to their defaults (NAM tone: 0 dB, flat), and brings its old ones up to date
+// (Migration::remap): only ever on the values it was saved with
 void setMigratedDefaults(BlockState& block, const Migration& migration);
 
 // Blocks from before their type's later controls get them at their defaults, and the config marks them, so the DSP

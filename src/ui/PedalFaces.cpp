@@ -55,6 +55,7 @@ const std::vector<FaceParams>& allFaceParams()
         { "humeliminator", { "Amount", "Hiss" } },
         { "jawari", { "Buzz", "Bloom", "Mix" } },
         { "killswitch", { "Time", "Duty" } },
+        { "laserwhammy", { "Wait", "Time", "Depth" } }, // (the treadle is Position)
         { "looper", { "Level", "Feedback" } },
         { "midiout", { "Dynamics", "Focus" } },
         { "moderndrive", { "Drive", "Blend", "Level" } },
