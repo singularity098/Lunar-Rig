@@ -7,8 +7,8 @@
 
 namespace lunarrig {
 
-// Tremolo in six types: sine, triangle and square volume tremolo; opto (a square through a photocell's fast-on,
-// slow-off response, like a tube amp's tremolo); harmonic (lows and highs pulse in turns, like a brownface Fender);
+// Tremolo in six types: sine, triangle and square volume tremolo; opto (a lamp that flashes and a
+// photocell that shorts the sound while it's lit, quick to and slow from it, as in a blackface amp); harmonic (lows and highs pulse in turns, like a brownface Fender);
 // and pan (auto-pan in stereo, plain tremolo in mono). Tempo sync. No config.
 extern const BlockDescriptor kTremoloBlockDescriptor;
 

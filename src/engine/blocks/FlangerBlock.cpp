@@ -4,8 +4,8 @@
 #include "engine/blocks/FlangerBlock.hpp"
 
 #include "engine/TempoSync.hpp"
-#include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
 
 #include <algorithm>
@@ -31,8 +31,9 @@ public:
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(std::ceil(kMaxDelayMs / 1000.0 * sampleRate)) + 4);
+        for (FlangerLine& line : fLines)
+            line.prepare(sampleRate, kMaxDelayMs);
+        fNotches.prepare(sampleRate, NotchMix::Effect::Flanger);
         fLfo.prepare(sampleRate);
         fDepth.prepare(sampleRate, 0.05);
         fManual.prepare(sampleRate, 0.05);
@@ -103,40 +104,31 @@ public:
         }
 
         const float msToSamples = static_cast<float>(fSampleRate / 1000.0);
-        const float maxDelay = static_cast<float>(fLines[0].capacity() - 4);
         for (uint32_t i = 0; i < frames; ++i)
         {
             const double phase = fLfo.advance();
             const float depth = fDepth.next();
             const float manual = fManual.next();
             const float feedback = fFeedback.next();
-            const float mix = fMix.next();
-            // equal parts at 50%, like a classic flanger; the comb's notches take about 3 dB off there, which is
-            // made up, and feedback's boost is tamed
-            const float makeup = 1.0f + 1.66f * mix * (1.0f - mix);
-            const float wetGain = mix * (1.0f - 0.5f * std::fabs(feedback)) * makeup;
-            const float dryGain = (1.0f - mix) * makeup;
+            fNotches.set(fMix.next(), feedback);
 
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 const double p = phase + (ch == 1 ? 0.5 * fWidth : 0.0);
                 const float lfo = Lfo::shape(LfoShape::Triangle, p);
                 const float delayMs = manual * std::exp2(depth * kDepthOctaves * lfo);
-                const float delay = std::clamp(delayMs * msToSamples, 1.5f, maxDelay);
                 const float x = io[ch][i];
-                const float delayed = fLines[ch].readFractional(delay);
-                const float wet = x + feedback * delayed;
-                // keep runaway feedback bounded
-                fLines[ch].write(std::clamp(wet, -4.0f, 4.0f));
-                io[ch][i] = x * dryGain + delayed * wetGain;
+                io[ch][i] = fNotches.process(static_cast<int>(ch), x,
+                                             fLines[ch].process(x, delayMs * msToSamples, feedback));
             }
         }
     }
 
     void reset() override
     {
-        for (DelayLine& line : fLines)
+        for (FlangerLine& line : fLines)
             line.reset();
+        fNotches.reset();
         fLfo.reset(0.75); // start at the bottom of the sweep
         fSnap = true;
     }
@@ -153,7 +145,8 @@ private:
     float fRateHz = 0.3f;
     bool fSync = false;
     float fWidth = 0.5f;
-    DelayLine fLines[2];
+    FlangerLine fLines[2];
+    NotchMix fNotches;
     Lfo fLfo;
     Smoother fDepth, fManual, fFeedback, fMix;
     bool fSnap = true;

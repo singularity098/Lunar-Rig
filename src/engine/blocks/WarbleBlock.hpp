@@ -8,7 +8,8 @@
 namespace lunarrig {
 
 // Warble (worn tape, warped vinyl): a slow, uneven pitch wobble (wow) with a faster flutter, a darker tone and a
-// little saturation. Random makes the wobble drift instead of swing evenly. No config.
+// little saturation (at 4x the sample rate, as loud at any Drive). Random makes the wobble drift instead of swing
+// evenly; the flutter comes and goes a little. No config.
 extern const BlockDescriptor kWarbleBlockDescriptor;
 
 enum WarbleParam {

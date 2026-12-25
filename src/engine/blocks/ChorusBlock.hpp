@@ -7,9 +7,10 @@
 
 namespace lunarrig {
 
-// Chorus in four types: Classic (one voice, like a CE-2), Dimension (two subtle voices in quadrature, wide),
-// Tri (three voices 120 degrees apart, lush) and Vibrato (one voice, wet only: pitch vibrato). In stereo the
-// voices' LFOs are offset between the sides by Width. No config.
+// Chorus in four types: Classic (one voice, like a CE-2), Dimension (two lines swept opposite ways, each side one of
+// them less some of the other, like a Dimension D: wide and still), Tri (three voices a third of a cycle apart, lush)
+// and Vibrato (one voice, wet only, on a sine). In stereo the voices' LFOs are offset between the sides by Width. No
+// config.
 extern const BlockDescriptor kChorusBlockDescriptor;
 
 enum ChorusParam {

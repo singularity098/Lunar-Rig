@@ -6,6 +6,7 @@
 #include "engine/TempoSync.hpp"
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
 
 #include <algorithm>
@@ -54,8 +55,11 @@ public:
         for (int ch = 0; ch < 2; ++ch)
         {
             fInput[ch].prepare(static_cast<size_t>(std::ceil(kChorusMaxMs / 1000.0 * sampleRate)) + 4);
-            fFlangerLine[ch].prepare(static_cast<size_t>(std::ceil(kFlangerMaxMs / 1000.0 * sampleRate)) + 4);
+            fFlangerLine[ch].prepare(sampleRate, kFlangerMaxMs);
+            fPhaser[ch].prepare(sampleRate);
         }
+        fFlangerMix.prepare(sampleRate, NotchMix::Effect::Flanger);
+        fPhaserMix.prepare(sampleRate, NotchMix::Effect::Phaser);
         for (Lfo& lfo : fLfos)
             lfo.prepare(sampleRate);
         fDepth.prepare(sampleRate, 0.05);
@@ -153,9 +157,6 @@ public:
         }
 
         const float msToSamples = static_cast<float>(fSampleRate / 1000.0);
-        const float flangerMax = static_cast<float>(fFlangerLine[0].capacity() - 4);
-        const double piOverRate = M_PI / fSampleRate;
-        const double maxFreq = 0.45 * fSampleRate;
         const double sideOffset = 0.5 * fWidth;
 
         for (uint32_t i = 0; i < frames; ++i)
@@ -183,9 +184,8 @@ public:
             // each effect's own mix law, as in its single block
             const float chorusDry = std::cos(mix * static_cast<float>(M_PI / 2.0));
             const float chorusWet = std::sin(mix * static_cast<float>(M_PI / 2.0));
-            const float makeup = 1.0f + 1.66f * mix * (1.0f - mix);
-            const float flangerWet = mix * (1.0f - 0.5f * std::fabs(feedback)) * makeup;
-            const float notchDry = (1.0f - mix) * makeup;
+            fFlangerMix.set(mix, feedback);
+            fPhaserMix.set(mix, feedback);
 
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
@@ -203,22 +203,15 @@ public:
                 }
                 chorus *= static_cast<float>(M_SQRT1_2);
 
-                // flanger, with its feedback kept bounded
                 const float flangeLfo = Lfo::shape(LfoShape::Triangle, phase[1] + offset);
-                const float flangeDelay = std::clamp(
-                    kFlangerManualMs * std::exp2(depth * kFlangerDepthOctaves * flangeLfo) * msToSamples, 1.5f,
-                    flangerMax);
-                const float flanged = fFlangerLine[ch].readFractional(flangeDelay);
-                fFlangerLine[ch].write(std::clamp(x + feedback * flanged, -4.0f, 4.0f));
+                const float flanged = fFlangerLine[ch].process(
+                    x, kFlangerManualMs * std::exp2(depth * kFlangerDepthOctaves * flangeLfo) * msToSamples, feedback);
 
-                // phaser
                 const float phaseLfo = Lfo::shape(LfoShape::Triangle, phase[2] + offset);
-                const double freq = kPhaserCenterHz * std::exp2(depth * kPhaserDepthOctaves * phaseLfo);
-                const float a = coefficient(std::min(freq, maxFreq), piOverRate);
-                float phased = x + feedback * fPhaserLast[ch];
-                for (int s = 0; s < kPhaserStages; ++s)
-                    phased = allpass(ch, s, a, phased);
-                fPhaserLast[ch] = std::clamp(phased, -4.0f, 4.0f);
+                float a[kPhaserStages];
+                std::fill(a, a + kPhaserStages,
+                          fPhaser[ch].coefficient(kPhaserCenterHz * std::exp2(depth * kPhaserDepthOctaves * phaseLfo)));
+                const float phased = fPhaser[ch].process(x, a, kPhaserStages, feedback);
 
                 // vibrato: wet only
                 const float vibLfo = Lfo::shape(LfoShape::Sine, phase[3] + offset);
@@ -226,8 +219,8 @@ public:
                     std::max(1.0f, (kVibratoCenterMs + depth * kVibratoDepthMs * vibLfo) * msToSamples));
 
                 io[ch][i] = weight[0] * (x * chorusDry + chorus * chorusWet)
-                            + weight[1] * (x * notchDry + flanged * flangerWet)
-                            + weight[2] * (x * notchDry + phased * mix * makeup)
+                            + weight[1] * fFlangerMix.process(static_cast<int>(ch), x, flanged)
+                            + weight[2] * fPhaserMix.process(static_cast<int>(ch), x, phased)
                             + weight[3] * vibrato;
             }
         }
@@ -239,10 +232,10 @@ public:
         {
             fInput[ch].reset();
             fFlangerLine[ch].reset();
-            for (float& z : fPhaserState[ch])
-                z = 0.0f;
-            fPhaserLast[ch] = 0.0f;
+            fPhaser[ch].reset();
         }
+        fFlangerMix.reset();
+        fPhaserMix.reset();
         for (Lfo& lfo : fLfos)
             lfo.reset(0.75); // start at the bottom of each sweep
         fPos = 0.0;
@@ -292,20 +285,6 @@ private:
         fStep = fStepHz / fSampleRate;
     }
 
-    static float coefficient(double freq, double piOverRate)
-    {
-        const double t = std::tan(freq * piOverRate);
-        return static_cast<float>((t - 1.0) / (t + 1.0));
-    }
-
-    float allpass(uint32_t ch, int stage, float a, float x)
-    {
-        float& z = fPhaserState[ch][stage];
-        const float y = a * x + z;
-        z = x - a * y;
-        return y;
-    }
-
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
 
@@ -326,9 +305,9 @@ private:
     Lfo fLfos[kEffectCount]; // chorus, flanger, phaser, vibrato
     Smoother fDepth, fMix, fFeedback;
     DelayLine fInput[2];       // chorus and vibrato read the dry input
-    DelayLine fFlangerLine[2]; // the flanger's has its feedback in it
-    float fPhaserState[2][kPhaserStages] {};
-    float fPhaserLast[2] {};
+    FlangerLine fFlangerLine[2]; // the flanger's has its feedback in it
+    PhaserChain fPhaser[2];
+    NotchMix fFlangerMix, fPhaserMix;
     bool fSnap = true;
 };
 

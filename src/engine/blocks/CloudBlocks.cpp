@@ -5,6 +5,7 @@
 
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -203,16 +204,26 @@ private:
 constexpr const char* kSwarmVoiceNames[] = { "4", "8", "12", "16" };
 constexpr int kMaxSwarm = 16;
 constexpr double kMaxSpreadMs = 40.0;
+constexpr double kMaxWanderMs = 20.0;  // the furthest a voice's delay strays each way
+constexpr int kSwarmTick = 16;         // samples between a voice's updates; its delay and level glide in between
+// How steeply a RandomLfo of 1 Hz and height 1 climbs when it climbs fast (twice its average slope, rms)
+constexpr double kWanderSlope = 1.9;
 
 class SwarmBlock : public Block {
 public:
-    SwarmBlock() { fMix.snap(0.5f); }
+    SwarmBlock()
+    {
+        fMix.snap(0.5f);
+        fTone.set(6000.0f);
+    }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
-        fLine.prepare(static_cast<size_t>(2.0 * kMaxSpreadMs / 1000.0 * sampleRate) + 8);
+        fTone.prepare(sampleRate);
+        fLine.prepare(static_cast<size_t>((kMaxSpreadMs + 2.0 * kMaxWanderMs + 1.0) / 1000.0 * sampleRate) + 8);
+        fFollow = static_cast<float>(1.0 - std::exp(-kSwarmTick / (0.03 * sampleRate)));
         Random random(0x5eed1234u);
         for (int v = 0; v < kMaxSwarm; ++v)
         {
@@ -221,7 +232,7 @@ public:
             voice.wingHz = 25.0f + 85.0f * random.next();
             voice.wingPhase = random.next();
             voice.pan = (v % 2 == 0 ? -1.0f : 1.0f) * (0.3f + 0.7f * random.next());
-            voice.drift.prepare(sampleRate, fSpeed, 0x1000u + 977u * static_cast<uint32_t>(v));
+            voice.drift.prepare(sampleRate / kSwarmTick, fSpeed, 0x1000u + 977u * static_cast<uint32_t>(v));
         }
         updateVoices();
         reset();
@@ -236,7 +247,7 @@ public:
         case kSwarmParamDrift:  fDriftCents = value; break;
         case kSwarmParamSpeed:  fSpeed = value; break;
         case kSwarmParamBuzz:   fBuzz = value / 100.0f; break;
-        case kSwarmParamTone:   fToneHz = value; break;
+        case kSwarmParamTone:   fTone.set(value); return;
         case kSwarmParamWidth:  fWidth = value / 100.0f; break;
         case kSwarmParamMix:    fMix.setTarget(value / 100.0f); return;
         }
@@ -251,30 +262,45 @@ public:
         {
             fSnap = false;
             fMix.snap(fMix.target());
+            fTone.snap();
+            fAt = 0;
+            for (Voice& voice : fVoices)
+            {
+                voice.now = voice.wanted;
+                moveVoice(voice);
+                voice.delay += voice.delayStep * kSwarmTick;
+                voice.left += voice.leftStep * kSwarmTick;
+                voice.right += voice.rightStep * kSwarmTick;
+            }
         }
-        const float norm = 1.0f / std::sqrt(static_cast<float>(fCount));
         for (uint32_t i = 0; i < frames; ++i)
         {
+            if (fAt == 0)
+            {
+                fAt = kSwarmTick;
+                for (Voice& voice : fVoices)
+                    moveVoice(voice);
+            }
+            --fAt;
             const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
             fLine.write(mono);
             float left = 0.0f, right = 0.0f;
-            for (int v = 0; v < fCount; ++v)
+            for (Voice& voice : fVoices)
             {
-                Voice& voice = fVoices[v];
-                const float drift = voice.drift.next();
-                const float delay = std::max(2.0f, voice.base + voice.depth * drift);
-                // the wings: a flutter in level, its rate wandering with the drift
-                voice.wingPhase += voice.wingStep * (1.0f + 0.15f * drift);
-                voice.wingPhase -= std::floor(voice.wingPhase);
-                const float wing = 1.0f - fBuzz * 0.5f * (1.0f + std::sin(6.2831853f * voice.wingPhase));
-                const float y = fLine.readFractional(delay) * wing;
+                if (voice.silent)
+                    continue;
+                voice.delay += voice.delayStep;
+                voice.left += voice.leftStep;
+                voice.right += voice.rightStep;
+                const float y = fLine.readFractional(std::max(1.0f, voice.delay));
                 left += y * voice.left;
                 right += y * voice.right;
             }
             const float mix = fMix.next();
-            const float dry = dryGainForMix(mix), wet = wetGainForMix(mix) * norm;
-            left = fTone[0].lowPass(left) * wet;
-            right = fTone[1].lowPass(right) * wet;
+            const float dry = dryGainForMix(mix), wet = wetGainForMix(mix);
+            fTone.next();
+            left = fTone.process(0, left) * wet;
+            right = fTone.process(1, right) * wet;
             if (numChannels == 1)
             {
                 io[0][i] = io[0][i] * dry + 0.5f * (left + right);
@@ -290,51 +316,86 @@ public:
     void reset() override
     {
         fLine.reset();
-        fTone[0].reset();
-        fTone[1].reset();
+        fTone.reset();
+        for (Voice& voice : fVoices)
+        {
+            voice.delay = voice.left = voice.right = 0.0f;
+            voice.delayStep = voice.leftStep = voice.rightStep = 0.0f;
+        }
         fSnap = true;
     }
 
 private:
+    // What the knobs make of a voice: its shortest delay and how far it strays from the middle of its range (samples),
+    // and its level on each side and how much of it the wings take
+    struct Shape {
+        float base = 2.0f, wander = 0.0f, left = 0.0f, right = 0.0f, buzz = 0.0f;
+    };
+
     struct Voice {
         float place = 0.5f; // where in the spread its delay sits
-        float base = 100.0f, depth = 0.0f;
-        float wingHz = 50.0f, wingPhase = 0.0f, wingStep = 0.0f;
-        float pan = 0.0f, left = 0.7f, right = 0.7f;
+        float wingHz = 50.0f, wingPhase = 0.0f, pan = 0.0f;
         RandomLfo drift;
+        Shape wanted, now; // now follows wanted, so turning a knob glides
+        float delay = 0.0f, left = 0.0f, right = 0.0f;
+        float delayStep = 0.0f, leftStep = 0.0f, rightStep = 0.0f;
+        bool silent = false;
     };
+
+    // Every kSwarmTick samples: where a voice's delay and levels go over the next ones
+    void moveVoice(Voice& voice)
+    {
+        voice.now.base += (voice.wanted.base - voice.now.base) * fFollow;
+        voice.now.wander += (voice.wanted.wander - voice.now.wander) * fFollow;
+        voice.now.left += (voice.wanted.left - voice.now.left) * fFollow;
+        voice.now.right += (voice.wanted.right - voice.now.right) * fFollow;
+        voice.now.buzz += (voice.wanted.buzz - voice.now.buzz) * fFollow;
+        const float drift = voice.drift.next();
+        // the wings: a flutter in level, its rate wandering with the drift
+        voice.wingPhase += voice.wingHz * (1.0f + 0.15f * drift) * static_cast<float>(kSwarmTick / fSampleRate);
+        voice.wingPhase -= std::floor(voice.wingPhase);
+        voice.silent = voice.now.left + voice.now.right < 1e-5f && voice.left + voice.right < 1e-5f;
+        if (voice.silent)
+            return;
+        const float wing = 1.0f - voice.now.buzz * 0.5f * (1.0f + std::sin(6.2831853f * voice.wingPhase));
+        constexpr float kStep = 1.0f / kSwarmTick;
+        voice.delayStep = (voice.now.base + voice.now.wander * (1.0f + drift) - voice.delay) * kStep;
+        voice.leftStep = (voice.now.left * wing - voice.left) * kStep;
+        voice.rightStep = (voice.now.right * wing - voice.right) * kStep;
+    }
 
     void updateVoices()
     {
         fUpdate = false;
         const double spread = std::min(kMaxSpreadMs, static_cast<double>(fSpreadMs)) / 1000.0 * fSampleRate;
-        // a delay swinging by A samples at f Hz bends the pitch by about 2 pi f A / fs: Drift sets A for Speed
         const double bend = std::exp2(fDriftCents / 1200.0) - 1.0;
-        const double depth = bend * fSampleRate / (2.0 * M_PI * std::max(0.05f, fSpeed));
         for (int v = 0; v < kMaxSwarm; ++v)
         {
             Voice& voice = fVoices[v];
-            voice.base = static_cast<float>(3.0 + spread * voice.place);
-            voice.depth = static_cast<float>(std::min(depth, static_cast<double>(voice.base) - 2.0));
-            voice.wingStep = static_cast<float>(voice.wingHz / fSampleRate);
+            // each voice drifts at its own rate, around Speed, and far enough for it to bend by Drift
+            const double hz = fSpeed * (0.6 + 0.8 * voice.place);
+            voice.drift.setRate(fSampleRate / kSwarmTick, hz);
+            voice.wanted.wander = static_cast<float>(
+                std::min(kMaxWanderMs / 1000.0 * fSampleRate, bend * fSampleRate / (kWanderSlope * hz)));
+            voice.wanted.base = static_cast<float>(2.0 + spread * voice.place);
+            voice.wanted.buzz = fBuzz;
+            const float gain = v < fCount ? 1.0f / std::sqrt(static_cast<float>(fCount)) : 0.0f;
             const float pan = voice.pan * fWidth;
-            voice.left = std::sqrt(0.5f * (1.0f - pan));
-            voice.right = std::sqrt(0.5f * (1.0f + pan));
-            // each voice drifts at its own rate, around Speed
-            voice.drift.setRate(fSampleRate, fSpeed * (0.6 + 0.8 * voice.place));
+            voice.wanted.left = gain * std::sqrt(0.5f * (1.0f - pan));
+            voice.wanted.right = gain * std::sqrt(0.5f * (1.0f + pan));
         }
-        for (OnePole& tone : fTone)
-            tone.setLowPass(fSampleRate, std::min<double>(fToneHz, 0.45 * fSampleRate));
     }
 
     double fSampleRate = 48000.0;
     int fCount = 12;
-    float fSpreadMs = 15.0f, fDriftCents = 15.0f, fSpeed = 2.0f, fBuzz = 0.3f, fToneHz = 6000.0f, fWidth = 0.8f;
+    float fSpreadMs = 15.0f, fDriftCents = 15.0f, fSpeed = 2.0f, fBuzz = 0.3f, fWidth = 0.8f;
     bool fUpdate = true;
     Smoother fMix;
+    GlidingTone fTone;
     DelayLine fLine;
     std::array<Voice, kMaxSwarm> fVoices;
-    OnePole fTone[2];
+    float fFollow = 0.01f;
+    int fAt = 0;
     bool fSnap = true;
 };
 
