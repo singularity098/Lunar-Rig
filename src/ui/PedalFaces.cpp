@@ -106,6 +106,7 @@ const std::vector<FaceParams>& allFaceParams()
         { "whammy", { "Position" } },
         { "xylophone", { "Knock", "Decay", "Mix" } },
         { "banjo", { "Pick", "Decay", "Mix" } },
+        { "bass", { "Drive", "Tone", "Mix" } },
         { "harmonica", { "Hands", "Grit", "Mix" } },
     };
     return table;
@@ -522,6 +523,9 @@ const std::vector<PedalFace>& renderedPedalFaces()
         { "apedal-112",
           { { "", 0.5000f, 0.1996f, 0.0943f }, { "", 0.1908f, 0.2312f, 0.0592f }, { "", 0.8092f, 0.2312f, 0.0592f } },
           {}, { 0.5003f, 0.7879f, 0.0943f }, {} },
+        { "apedal-113",
+          { { "", 0.2339f, 0.1756f, 0.0757f }, { "", 0.4994f, 0.2104f, 0.0757f }, { "", 0.7650f, 0.1756f, 0.0757f } },
+          {}, { 0.7263f, 0.8516f, 0.1017f }, {} },
         { "pedal-1",
           { { "", 0.1913f, 0.1314f, 0.0797f }, { "", 0.5000f, 0.1314f, 0.0797f }, { "", 0.8087f, 0.1314f, 0.0797f } },
           {}, { 0.5002f, 0.8394f, 0.1201f }, {} },
@@ -1116,6 +1120,7 @@ const std::vector<AmpSprites>& allAmpSprites()
         { "apedal-110", 0.19792f, 0.3798f, 0.2424f, 0.2404f, 0.1140f, 0.1491f, 0.7576f, 0.7018f, 0.0441f, 0xdedcd6u, 0xff5f6eu, 0.1217f },
         { "apedal-111", 0.15865f, 0.4147f, 0.6492f, 0.1718f, 0.1265f, 0.1455f, 0.0878f, 0.7093f, 0.0489f, 0xdedcd6u, 0xc8e05au, 0.0971f },
         { "apedal-112", 0.19463f, 0.1502f, 0.7224f, 0.1645f, 0.1313f, 0.1370f, 0.8951f, 0.7264f, 0.0508f, 0xdedcd6u, 0x58d8e8u, 0.1194f },
+        { "apedal-113", 0.15650f, 0.2215f, 0.7183f, 0.2373f, 0.1740f, 0.0870f, 0.7050f, 0.8258f, 0.0480f, 0xdedcd6u, 0xc45cffu, 0.0958f },
         { "pedal-1", 0.16411f, 0.3953f, 0.6920f, 0.2095f, 0.1077f, 0.1298f, 0.9175f, 0.7408f, 0.0416f, 0xdedcd6u, 0xf27190u, 0.1009f },
         { "pedal-2", 0.16499f, 0.0865f, 0.7085f, 0.2161f, 0.1176f, 0.1110f, 0.9101f, 0.7781f, 0.0455f, 0xdedcd6u, 0x87d488u, 0.1007f },
         { "pedal-3", 0.17782f, 0.3768f, 0.2187f, 0.2465f, 0.1584f, 0.1491f, 0.9116f, 0.7023f, 0.0438f, 0xdedcd6u, 0x7e77fau, 0.1091f },
@@ -1302,6 +1307,7 @@ const std::vector<TypePedal>& alienTypePedals()
         { "xylophone", "apedal-110" },
         { "banjo", "apedal-111" },
         { "harmonica", "apedal-112" },
+        { "bass", "apedal-113" },
 // ALIEN-TYPE-PEDALS-END
     };
     return table;

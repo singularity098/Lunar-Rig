@@ -190,6 +190,34 @@ enum BanjoParam {
     kBanjoParamCount
 };
 
+// Bass (BassBlock.cpp; owner, 2026-12-25: "all kinds of basses"), one pedal for the family: Type. Real ones' samples plucked by your picks
+// (blocks/StruckSynth.hpp), a bowed double bass (dsp/PerformedTone.hpp) and thirteen synthesized ones. An octave down by default: a
+// guitar plays in a bass's range. The knobs from Drive to Decay, and Motion, stand for what suits the type at 50%.
+extern const BlockDescriptor kBassBlockDescriptor;
+
+enum BassParam {
+    kBassParamType,    // choice: Studio, Rock, Metal, Vintage, Slap, Muted, Fretless, Upright, Bowed, Acoustic, 808, Sub, Analog,
+                       // Acid, FM, Reese, Wobble, Growl, House, Pluck, Donk, Future, 8-Bit
+    kBassParamDrive,   // %, the amp; 0 clean
+    kBassParamTone,    // %, how bright
+    kBassParamPunch,   // %, how much of the pick, or of the filter's or the pitch's snap
+    kBassParamDecay,   // %, how long a note lasts
+    kBassParamSub,     // %, a sine at the note under it, past the amp
+    kBassParamMotion,  // %, the wobble's depth, the saws' detune, the bow's vibrato (bassUses())
+    kBassParamRate,    // Hz, the wobble's
+    kBassParamSync,    // toggle: a note value instead
+    kBassParamGlide,   // ms, the synthesized ones'
+    kBassParamRelease, // ms, how long it takes to stop when you let go
+    kBassParamOctave,  // choice: -2, -1 (the default), 0, +1
+    kBassParamMix,     // %
+    kBassParamPickFilter, // ms
+    kBassParamTrack,   // choice: Block In, Rig In
+    kBassParamCount
+};
+
+// Whether a control does anything with this type: the UI shows only those
+bool bassUses(int param, int type);
+
 // Piano (PianoBlock.cpp): samples of a Steinway B (resources/piano/), 20 notes struck softly and hard. Each note you pick
 // strikes one, up to twelve ringing at once, brighter the harder you pick. Letting go of a note damps it, unless Sustain
 // is on (the pedal down). Decay at its top lets notes ring as recorded; Detune sets a copy of each a little out of tune.

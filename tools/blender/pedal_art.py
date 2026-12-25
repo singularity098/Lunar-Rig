@@ -653,6 +653,14 @@ def _(a):   # the head with its hooks, the strings over the bridge and up the ne
     a.solid(rect(-1.9, -4.7, 1.9, -4.0, .3), B, .3)
     for y in (4.0, 5.3, 6.5): hbar(a, y, -1.6, 1.6, .3, S)
 
+@art("bass")
+def _(a):   # the clef of the low notes, on its staff
+    for y in span(-5.6, 5.6, 5): hbar(a, y, -7.2, 7.2, .28, S)
+    p = smooth([(-2.6, 2.6), (-4.6, 2.2), (-4.7, 4.9), (-1.8, 6.6), (1.7, 5.4), (2.6, 2.0), (1.2, -2.2), (-2.0, -5.2), (-5.6, -7.0)], n=24)
+    a.solid(taper(p, 0, f=lambda t: .35 + 1.5 * sin(pi * min(1, t * .98 + .02)) ** 1.6), B, .35)
+    a.solid(circ(-3.2, 2.9, 1.35), B, .35)
+    for y in (4.2, 1.4): a.solid(circ(5.3, y, .85), B, .35)
+
 @art("harmonica")
 def _(a):   # the holes, a row of them, and the breath through one
     g = rect(-7.4, -2.5, 7.4, 2.5, 1.2); a.fill(g.difference(g.buffer(-.55)), B)
