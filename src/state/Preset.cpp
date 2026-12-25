@@ -456,6 +456,30 @@ const std::vector<PresetEntry>& builtinPresets()
     return presets;
 }
 
+std::string neighbourPreset(const std::vector<PresetEntry>& mine, const std::string& current, int delta)
+{
+    for (const std::vector<PresetEntry>* list : { &mine, &builtinPresets() })
+    {
+        const auto at = std::find_if(list->begin(), list->end(),
+                                     [&](const PresetEntry& preset) { return preset.path == current; });
+        if (at == list->end())
+            continue;
+        std::vector<const PresetEntry*> folder;
+        size_t index = 0;
+        for (const PresetEntry& preset : *list)
+        {
+            if (&preset == &*at)
+                index = folder.size();
+            if (preset.folder == at->folder)
+                folder.push_back(&preset);
+        }
+        const size_t n = folder.size();
+        return n < 2 ? std::string() : folder[(index + (delta > 0 ? 1 : n - 1)) % n]->path;
+    }
+    const std::vector<PresetEntry>& list = mine.empty() ? builtinPresets() : mine;
+    return list.empty() ? std::string() : delta > 0 ? list.front().path : list.back().path;
+}
+
 std::string startupPreset(const std::string& userDefault)
 {
     std::error_code ec;
