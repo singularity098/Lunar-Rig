@@ -355,7 +355,7 @@ const BlockDescriptor kGrainCloudBlockDescriptor = {
         ParamSpec { "Feedback", "%", 0.0f, 90.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 80.0f, ParamScale::Linear },
         ParamSpec { "Freeze", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 20.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new GrainCloudBlock()); },
 };

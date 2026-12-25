@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "TestSupport.hpp"
+#include "engine/BlockRegistry.hpp"
 #include "engine/Params.hpp"
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
@@ -13,6 +14,7 @@
 
 #include <miniz.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -439,4 +441,58 @@ TEST_CASE("an exported preset never embeds a model from TONE3000, but keeps wher
     preset.chain.blocks[0].config["path"] = "/nowhere/Plexi.nam";
     preset.chain.blocks.resize(1); // the IR's file is gone too now
     CHECK(savePresetFile(exported, preset, true));
+}
+
+TEST_CASE("the built-in presets load with their models, and can't be changed")
+{
+    PresetFixture fixture;
+    const std::vector<PresetEntry>& presets = builtinPresets();
+    // shipped: projects, the default and Program Changes point at these by name, so never rename or remove one
+    for (const char* name : { "Magnetar 5420 Clean", "Magnetar 5420 Chugga", "Magnetar 5420 Dirty" })
+        CHECK(std::count_if(presets.begin(), presets.end(), [&](const PresetEntry& p) { return p.name == name; }) == 1);
+    REQUIRE(!presets.empty());
+    CHECK(presets.front().path == kFirstPreset);
+
+    for (const PresetEntry& entry : presets)
+    {
+        CAPTURE(entry.name);
+        CHECK(isBuiltinPreset(entry.path));
+        CHECK(entry.path == "builtin:/Presets/" + entry.name + ".lunar");
+        std::string error;
+        const std::optional<LoadedPreset> loaded = loadPresetFile(entry.path, nullptr, &error);
+        CAPTURE(error);
+        REQUIRE(loaded);
+        CHECK(readPresetFile(entry.path));
+        CHECK(loaded->preset.chain.preset == entry.path);
+        CHECK(loaded->preset.chain.validate(BlockRegistry::builtin(), &error));
+        CHECK(!loaded->preset.chain.blocks.empty());
+        for (const FileSource source : loaded->sources)
+            CHECK(source == FileSource::Original);
+        // on every computer, and up to date: the models are built in, under today's names, with their hashes
+        for (const BlockState& block : loaded->preset.chain.blocks)
+            if (const std::string file = block.config.value("path", std::string()); !file.empty())
+            {
+                CHECK(isBuiltinPath(file));
+                CHECK(builtinPathNow(file) == file);
+                CHECK(hashLibraryFile(file) == block.config.value("hash", std::string()));
+            }
+
+        CHECK_FALSE(savePresetFile(entry.path, loaded->preset, false, &error));
+        CHECK_FALSE(deletePreset(presetsDir(), entry.path));
+        CHECK(renamePreset(presetsDir(), entry.path, "Mine") == RenameResult::Failed);
+    }
+    CHECK_FALSE(readPresetFile("builtin:/Presets/No Such.lunar"));
+    CHECK_FALSE(isBuiltinPreset(pathToUtf8(presetsDir() / "Defaults" / "Mine.lunar")));
+}
+
+TEST_CASE("a new instance starts with the user's default preset, else the first built-in one")
+{
+    PresetFixture fixture;
+    const std::string mine = pathToUtf8(fixture.root / "Mine.lunar");
+    CHECK(startupPreset("") == kFirstPreset);
+    CHECK(startupPreset(mine) == kFirstPreset); // not there
+    REQUIRE(savePresetFile(mine, fixture.preset(), false));
+    CHECK(startupPreset(mine) == mine);
+    CHECK(startupPreset(builtinPresets().back().path) == builtinPresets().back().path);
+    CHECK(startupPreset("builtin:/Presets/Gone.lunar") == kFirstPreset);
 }

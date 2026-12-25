@@ -9,7 +9,7 @@
 
 ![Lunar Rig](docs/images/screenshot.png)
 
-> **Status: pre-release.** Everything below works and is tested, but v1.0 isn't out yet: there are no release downloads, so for now you build it yourself (it's easy, see [Building](#building)), or grab the latest build from the [Actions](https://github.com/singularity098/lunar-rig/actions) tab (open the latest successful run and download `LunarRig-<version>-<platform>-<architecture>`). Bug reports and ideas are welcome in [Issues](https://github.com/singularity098/lunar-rig/issues).
+> **Status: pre-release.** Everything below works and is tested, but v1.0 isn't out yet: for now, use the [development build](#download), or [build it yourself](#building). Bug reports and ideas are welcome in [Issues](https://github.com/singularity098/lunar-rig/issues).
 
 ## Download
 
@@ -18,10 +18,12 @@ No GitHub account needed:
 - [Latest release](https://github.com/singularity098/lunar-rig/releases/latest)
 - [Development build](https://github.com/singularity098/lunar-rig/releases/tag/dev): the latest build of main, newer and less tested
 
+On Windows, get the installer (`...-windows-x86_64-setup.exe`).
+
 ## Features
 
 **Amps and cabs**
-- Ready to play when it's installed: six NAM models of a two-channel combo amp are built in (**Add Block → NAM**).
+- Ready to play when it's installed: six NAM models of a two-channel combo amp are built in (**Add Block → NAM → Defaults**), with presets that use them.
 - NAM models, both A1 and the newer A2. One A2 file runs in Full or Lite mode (Lite costs less CPU), set globally or per block.
 - Cab IRs from `.wav` files, at any sample rate, with low and high cut, and zero latency.
 - Bass, middle and treble on every NAM block, to shape each side of a split.
@@ -73,7 +75,7 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 - **Looper**: always at hand from the top bar, and outside the chain, so a loop keeps playing when you change presets. Record a set number of bars after a count-in with a click, or freely; overdub, delete any pass, reverse, half speed, set where playback starts, compensate for your interface's latency, and save the loop as a WAV or FLAC file.
 
 **Everything else**
-- Presets: save them into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Lunar Rig finds it in your library by its content.
+- Presets: start from the built-in ones (**Defaults**, at the top of the preset menu), save your own into your own folders, set a default for new instances, and export a preset with its NAM files, IRs and images embedded to share it. If a file is missing when a preset loads, Lunar Rig finds it in your library by its content.
 - Undo and redo (200 steps) for every chain edit and block setting.
 - Every block control can be automated in your DAW and mapped to MIDI (right-click → MIDI Learn). Automation and MIDI follow the block when you move it.
 - MIDI footswitches that send Program Change work too: learn one onto any switch, or assign one to a preset in **Manage Presets** to load it, even with the plugin window closed.
@@ -89,12 +91,14 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 
 ## Installing
 
-Copy the plugin bundles (built below, in `build/bin/`) to your plugin folders:
+**Windows**: run the installer (`LunarRig-<version>-windows-x86_64-setup.exe`). It puts the plugin where your DAW looks for it, updates an older version, and can be uninstalled from Windows' list of apps. It isn't code-signed yet, so Windows may say it protected your PC: click **More info**, then **Run anyway**.
+
+**By hand**, on any system: copy the plugin bundles (from a download, or built below, in `build/bin/`) to your plugin folders:
 
 | | VST3 | LV2 | AU |
 | --- | --- | --- | --- |
 | Linux | `~/.vst3/lunar-rig.vst3` | `~/.lv2/lunar-rig.lv2` | |
-| Windows | `C:\Program Files\Common Files\VST3\lunar-rig.vst3` | `%APPDATA%\LV2\lunar-rig.lv2` | |
+| Windows | `C:\Program Files\Common Files\VST3\lunar-rig.vst3` | `C:\Program Files\Common Files\LV2\lunar-rig.lv2` | |
 | macOS | `~/Library/Audio/Plug-Ins/VST3/lunar-rig.vst3` | `~/Library/Audio/Plug-Ins/LV2/lunar-rig.lv2` | `~/Library/Audio/Plug-Ins/Components/lunar-rig.component` |
 
 Then rescan plugins in your DAW and add **Lunar Rig** to a track.

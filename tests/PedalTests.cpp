@@ -5,11 +5,14 @@
 
 #include <doctest/doctest.h>
 
+#include "GuitarSignals.hpp"
 #include "TestSupport.hpp"
+#include "engine/BlockRegistry.hpp"
 #include "engine/TempoSync.hpp"
 #include "engine/blocks/AmbientBlocks.hpp"
 #include "engine/blocks/BitcrusherBlock.hpp"
 #include "engine/blocks/ChorusBlock.hpp"
+#include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/DoublerBlock.hpp"
 #include "engine/blocks/EchoBlocks.hpp"
 #include "engine/blocks/EqBlocks.hpp"
@@ -23,6 +26,7 @@
 #include "engine/blocks/PhaserBlock.hpp"
 #include "engine/blocks/PickupSwapBlock.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
+#include "engine/blocks/ReverbBlock.hpp"
 #include "engine/blocks/RingModBlock.hpp"
 #include "engine/blocks/RotaryBlock.hpp"
 #include "engine/blocks/SpringReverbBlock.hpp"
@@ -1395,6 +1399,7 @@ TEST_CASE("tape echo plays its heads at 1x, 2x and 3x the time")
     block->setParam(kTapeParamWow, 0.0f);
     block->setParam(kTapeParamFeedback, 0.0f);
     block->setParam(kTapeParamTone, 20000.0f);
+    block->setParam(kTapeParamMix, 35.0f);
     block->setParam(kTapeParamHeads, 6.0f); // 1+2+3
     std::vector<std::vector<float>> x(1, std::vector<float>(19200, 0.0f));
     x[0][0] = 0.5f;
@@ -2352,4 +2357,41 @@ TEST_CASE("synced tremolo locks to the song position")
     const auto env = envelope(x[0], 240);
     const size_t peak = std::max_element(env.begin() + 40, env.begin() + 140) - env.begin(); // 0.2..0.7 s
     CHECK(std::abs(static_cast<int>(peak * 240 + 120) - 16800) < 480);
+}
+
+TEST_CASE("new delays and reverbs sit behind the guitar, all about as loud as the owner's presets have them")
+{
+    // (owner, 2026-12-25: "a little too drowning"; his presets have the Delay's Mix at 8% and the Reverb's at 16%)
+    CHECK(kDelayBlockDescriptor.params[kDelayParamMix].def == 8.0f);
+    CHECK(kReverbBlockDescriptor.params[kReverbParamMix].def == 16.0f);
+
+    // an arpeggio through an amp, as these pedals mostly come after one, with room for the tail
+    const guitar::Performance playing = guitar::perform(guitar::ringingArpeggio(), 8.0);
+    std::vector<float> dry = guitar::throughAmp(playing.signal);
+    dry.resize(dry.size() + 3 * 48000);
+    const auto wetDb = [&](const char* typeId) {
+        const BlockDescriptor* type = BlockRegistry::builtin().find(typeId);
+        REQUIRE(type);
+        auto block = testing::createWithDefaults(*type, 48000.0);
+        if (type == &kDuckingDelayBlockDescriptor)
+            block->setParam(kDuckParamDuck, 0.0f); // its echoes as they are between phrases
+        std::vector<std::vector<float>> signal { dry, dry };
+        testing::runBlock(*block, signal);
+        for (std::vector<float>& channel : signal)
+            for (size_t i = 0; i < dry.size(); ++i)
+                channel[i] -= dry[i]; // (the dry side is at full level up to a Mix of 50%)
+        const double l = testing::rms(signal[0], 0, dry.size()), r = testing::rms(signal[1], 0, dry.size());
+        return 20.0 * std::log10(std::sqrt((l * l + r * r) / 2.0) / testing::rms(dry, 0, dry.size()));
+    };
+    const double reverb = wetDb("reverb"), delay = wetDb("delay");
+    for (const char* typeId : { "reverb.spring", "shimmer", "bloomreverb", "gatedreverb" })
+    {
+        CAPTURE(std::string(typeId));
+        CHECK(std::abs(wetDb(typeId) - reverb) < 6.0); // (the gated one, its tail cut off, is that much less in all)
+    }
+    for (const char* typeId : { "doppelganger", "tapeecho", "duckdelay", "reversedelay", "pitchdelay", "graincloud", "bouncedelay", "patterndelay" })
+    {
+        CAPTURE(std::string(typeId));
+        CHECK(std::abs(wetDb(typeId) - delay) < 4.5);
+    }
 }
