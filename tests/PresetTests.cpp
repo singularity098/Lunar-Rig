@@ -457,6 +457,7 @@ TEST_CASE("the built-in presets load with their models, and can't be changed")
     {
         CAPTURE(entry.name);
         CHECK(isBuiltinPreset(entry.path));
+        CHECK(entry.folder == "Magnetar 5420");
         CHECK(entry.path == "builtin:/Presets/" + entry.name + ".lunar");
         std::string error;
         const std::optional<LoadedPreset> loaded = loadPresetFile(entry.path, nullptr, &error);

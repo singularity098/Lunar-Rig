@@ -94,6 +94,15 @@ std::string builtinPresetPath(const BuiltinNam& file)
     return std::string(kBuiltinPresets) + std::string(name.substr(0, name.rfind('.'))) + Preset::kExtension;
 }
 
+// The folder a built-in preset is listed in: its amp, which its name starts with
+std::string builtinPresetFolder(std::string_view name)
+{
+    for (const std::string_view amp : kBuiltinPresetAmps)
+        if (name.size() > amp.size() && name.starts_with(amp) && name[amp.size()] == ' ')
+            return std::string(amp);
+    return {};
+}
+
 // Zip writing through miniz's heap writer, saved atomically at the end
 class ZipWriter {
 public:
@@ -428,7 +437,8 @@ const std::vector<PresetEntry>& builtinPresets()
         {
             const std::string path = builtinPresetPath(file);
             const std::string_view name = file.file;
-            PresetEntry entry { path, {}, std::string(name.substr(0, name.rfind('.'))) };
+            const std::string stem(name.substr(0, name.rfind('.')));
+            PresetEntry entry { path, builtinPresetFolder(stem), stem };
             list.insert(path == kFirstPreset ? list.begin() : list.end(), std::move(entry));
         }
         return list;

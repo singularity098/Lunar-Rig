@@ -4761,8 +4761,21 @@ private:
             return item;
         };
         entries.push_back({ kDefaultsTitle, MenuAction::None });
+        std::set<std::string> shownAmps;
         for (const PresetEntry& preset : builtinPresets())
-            entries.push_back(presetItem(preset));
+        {
+            // in a folder per amp; its submenu's key is no user folder's
+            const std::string key = preset.folder.empty() ? std::string() : std::string(kBuiltinPresets) + preset.folder;
+            if (!key.empty() && shownAmps.insert(key).second)
+            {
+                MenuEntry folder { preset.folder, MenuAction::None };
+                folder.submenu = key;
+                entries.push_back(std::move(folder));
+            }
+            MenuEntry item = presetItem(preset);
+            item.parent = key;
+            entries.push_back(std::move(item));
+        }
 
         // the preset folder as it is on disk: top-level presets, then a folder entry per folder that opens a submenu
         // of its presets and subfolders when hovered
@@ -12904,9 +12917,16 @@ private:
 
         fPresetRows.clear();
         // the built-in ones pinned first (owner, 2026-12-25)
-        fPresetRows.push_back({ kDefaultsTitle, {}, {} });
+        std::string amp;
         for (const PresetEntry& entry : builtinPresets())
-            fPresetRows.push_back({ {}, entry.path, entry.name });
+        {
+            if (fPresetRows.empty() || entry.folder != amp)
+            {
+                amp = entry.folder;
+                fPresetRows.push_back({ std::string(kDefaultsTitle) + (amp.empty() ? "" : "/" + amp), {}, {} });
+            }
+            fPresetRows.push_back({ entry.folder, entry.path, entry.name });
+        }
         fPresetRows.push_back({ {}, {}, {}, true });
         std::string folder;
         for (const PresetEntry& entry : fPresetList)
