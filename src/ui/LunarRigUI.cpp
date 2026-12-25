@@ -7611,20 +7611,18 @@ private:
         }
 
         case Icon::Retune:
-            // Retune (owner, 2026-12-21, R3 of ten): semitone steps going down, as it's mostly used to tune down
-            beginPath();
-            moveTo(cx - 9.0f, cy - 7.0f);
-            lineTo(cx - 5.0f, cy - 7.0f);
-            lineTo(cx - 5.0f, cy - 3.0f);
-            lineTo(cx - 1.0f, cy - 3.0f);
-            lineTo(cx - 1.0f, cy + 1.0f);
-            lineTo(cx + 3.0f, cy + 1.0f);
-            lineTo(cx + 3.0f, cy + 5.0f);
-            lineTo(cx + 7.5f, cy + 5.0f);
-            moveTo(cx + 5.25f, cy + 3.7f);
-            lineTo(cx + 7.5f, cy + 5.0f);
-            lineTo(cx + 5.25f, cy + 6.3f);
-            stroke();
+            // Retune (owner, 2026-12-25, number 19 of twenty): higher, lower; its pedal's glyph too
+            for (const float k : { -1.0f, 1.0f })
+            {
+                const float x = cx + 3.2f * k;
+                beginPath();
+                moveTo(x, cy - 5.2f * k);
+                lineTo(x, cy + 6.4f * k);
+                moveTo(x - 2.5f, cy + 3.9f * k);
+                lineTo(x, cy + 6.4f * k);
+                lineTo(x + 2.5f, cy + 3.9f * k);
+                stroke();
+            }
             break;
 
         case Icon::Loop:
