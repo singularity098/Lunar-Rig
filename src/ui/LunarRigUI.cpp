@@ -36,6 +36,7 @@
 #include "engine/blocks/CompressorBlock.hpp"
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
+#include "engine/blocks/LaserWhammyBlock.hpp"
 #include "engine/blocks/SamplerBlock.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "state/HumProfiles.hpp"
@@ -828,6 +829,7 @@ protected:
         if (index >= kParamCount)
             return;
         const float before = std::exchange(fParams[index], value);
+        fHostTold[index] = true;
         if (index == kParamHumDefault && value != before)
             fHumDefaultTaken = value >= 1.0f;
         if (index == kParamLooperState || (index >= kParamLooperCellBase && index < kParamLooperCellEnd))
@@ -2008,10 +2010,7 @@ protected:
                 const int current = static_cast<int>(std::lround(spec->toValue(normalized(hit->index)) - spec->min));
                 const int next = std::clamp(current + static_cast<int>(hit->value), 0, last);
                 if (next != current)
-                {
-                    beginEdit();
-                    setNormalized(static_cast<uint32_t>(hit->index), spec->toNormalized(spec->min + next), true);
-                }
+                    pickChoice(static_cast<uint32_t>(hit->index), *spec, next);
             }
             return true;
 
@@ -2590,7 +2589,7 @@ protected:
             sendChain();
             showToast("The Poly Chip is gone: this project's is a Chip Synth with Tracking set to Poly now.");
         }
-        if (!fMigratedSlots.empty())
+        if (!fMigratedSlots.empty() && migrationReady())
         {
             // the host has the old blocks' unused values (0; -12 dB for NAM tone): the defaults first, then the chain
             // that turns them on
@@ -2601,9 +2600,18 @@ protected:
                 {
                     if (done.slot != block.slot || block.typeId != done.migration->type->typeId)
                         continue;
-                    setMigratedDefaults(block, *done.migration);
-                    for (int p = done.migration->first; p <= done.migration->last; ++p)
-                        setHostParameter(slotParam(block.slot, p), block.params[p]);
+                    // a changed list goes by what the host has (the chain's copy may be older); a host that never said
+                    // leaves what migrateBlocks() made of the copy
+                    const Migration& migration = *done.migration;
+                    const bool told = fHostTold[slotParam(block.slot, 0)];
+                    if (migration.remap != nullptr && told)
+                        for (int p = 0; p < kParamsPerSlot; ++p)
+                            block.params[p] = fParams[slotParam(block.slot, p)];
+                    if (migration.remap == nullptr || told)
+                        setMigratedDefaults(block, migration);
+                    for (int p = 0; p < migration.type->numParams; ++p)
+                        if (migration.remap != nullptr || (p >= migration.first && p <= migration.last))
+                            setHostParameter(slotParam(block.slot, p), block.params[p]);
                 }
             }
             fSavedChain = fChain;
@@ -2736,12 +2744,27 @@ private:
             if (param >= 0 && block >= 0)
                 if (const BlockDescriptor* type = BlockRegistry::builtin().find(fChain.blocks[block].typeId);
                     type && param < type->numParams)
+                {
+                    // a Laser Whammy's: the ones its mode comes with
+                    const int slot = fChain.blocks[block].slot;
+                    if (type == &kLaserWhammyBlockDescriptor && !hasUserDefault(*type, param)
+                        && laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick)
+                        for (const auto& [p, value] : laserModeSettings(laserChoice(slot, kLaserWhammyParamMode)))
+                            if (p == param)
+                                return type->params[p].toNormalized(value);
                     return blockDefault(*type, param);
+                }
             const ParamSpec* spec = slotSpec(index);
             return spec ? spec->toNormalized(spec->def) : 0.0f;
         }
         const GlobalParamSpec& spec = globalParamSpec(index);
         return (spec.def - spec.min) / (spec.max - spec.min);
+    }
+
+    bool hasUserDefault(const BlockDescriptor& type, int param) const
+    {
+        const auto defaults = fSettings.blockDefaults.find(type.typeId);
+        return defaults != fSettings.blockDefaults.end() && defaults->second.count(type.params[param].name) > 0;
     }
 
     // Control `param` of a new block of `type`, normalized: the user's default (Settings::blockDefaults) or the type's
@@ -2807,6 +2830,49 @@ private:
         if (isSlotParam(index))
             syncChainValue(index, n);
         repaint();
+    }
+
+    // Whether the migrated blocks' values can go to the host: where a list changed (Migration::remap) the old values must
+    // have come from it first. Hosts send them all as the window opens; one that hasn't in 3 seconds won't.
+    bool migrationReady()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (!fMigrationSince)
+            fMigrationSince = now;
+        for (const MigratedSlot& done : fMigratedSlots)
+            if (done.migration->remap != nullptr && !fHostTold[slotParam(done.slot, 0)]
+                && now - *fMigrationSince < std::chrono::seconds(3))
+                return false;
+        fMigrationSince.reset();
+        return true;
+    }
+
+    // A choice picked in its dropdown or with its arrows: one undo step
+    void pickChoice(uint32_t index, const ParamSpec& spec, int choice)
+    {
+        beginEdit();
+        setNormalized(index, spec.toNormalized(spec.min + static_cast<float>(choice)), true);
+        int param = -1;
+        const int slot = slotOfParam(index, param);
+        const BlockState* const block = blockInSlot(slot);
+        if (!block || block->typeId != kLaserWhammyBlockDescriptor.typeId
+            || (param != kLaserWhammyParamMode && param != kLaserWhammyParamSource) || laserChoice(slot, kLaserWhammyParamSource) != kLaserSourcePick)
+            return;
+        // a Laser Whammy's mode comes with the settings it's made for, where your picks play it: with the mode, or with
+        // Source if they've never been set (a block from before them)
+        if (param == kLaserWhammyParamSource)
+            for (const int p : { kLaserWhammyParamWait, kLaserWhammyParamTime, kLaserWhammyParamDepth, kLaserWhammyParamRandom })
+                if (const ParamSpec& own = kLaserWhammyBlockDescriptor.params[p];
+                    std::fabs(fParams[slotParam(slot, p)] - own.toNormalized(own.def)) > 1e-4f)
+                    return;
+        for (const auto& [p, value] : laserModeSettings(laserChoice(slot, kLaserWhammyParamMode)))
+            setNormalized(slotParam(slot, p), kLaserWhammyBlockDescriptor.params[p].toNormalized(value), true);
+    }
+
+    // A Laser Whammy's Mode or Source
+    int laserChoice(int slot, int param) const
+    {
+        return static_cast<int>(kLaserWhammyBlockDescriptor.params[param].toValue(fParams[slotParam(slot, param)]));
     }
 
     // Keeps the chain's copy of a slot parameter (for presets and undo) in step with the host's value
@@ -3005,6 +3071,18 @@ private:
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type && type->syncedParam == param && fParams[slotParam(slot, type->syncParam)] >= 0.5f)
                 return type->syncedIsRate ? rateNoteName(rateNoteIndex(fParams[index])) : noteName(timeNoteIndex(fParams[index]));
+            if (type == &kLaserWhammyBlockDescriptor && param == kLaserWhammyParamTime && v >= 1000.0f)
+            {
+                std::snprintf(buf, sizeof(buf), "%.2f s", v / 1000.0f);
+                return buf;
+            }
+            if (type == &kLaserWhammyBlockDescriptor && param == kLaserWhammyParamRate
+                && laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick
+                && laserMode(laserChoice(slot, kLaserWhammyParamMode)).move == LaserMove::Dips)
+            {
+                std::snprintf(buf, sizeof(buf), "every %.1f s", 1.0f / v); // the time between dips says more than Hz
+                return buf;
+            }
             if (spec->scale == ParamScale::Stepped)
             {
                 std::snprintf(buf, sizeof(buf), "%.0f %s", v, spec->unit);
@@ -4884,10 +4962,7 @@ private:
             break;
         case MenuAction::SetChoice:
             if (const ParamSpec* spec = slotSpec(fMenuParam))
-            {
-                beginEdit();
-                setNormalized(fMenuParam, spec->toNormalized(spec->min + static_cast<float>(entry.arg)), true);
-            }
+                pickChoice(fMenuParam, *spec, entry.arg);
             break;
         }
     }
@@ -10736,6 +10811,17 @@ private:
                 if (p != first)
                     controls.push_back({ Cell::Param, p });
         }
+        else if (type == &kLaserWhammyBlockDescriptor)
+        {
+            // only what does something with this Mode and Source (all sixteen are a lot), what a move is made of together
+            const int mode = laserChoice(block.slot, kLaserWhammyParamMode), source = laserChoice(block.slot, kLaserWhammyParamSource);
+            for (const int p : { kLaserWhammyParamMode, kLaserWhammyParamSource, kLaserWhammyParamPosition, kLaserWhammyParamSensitivity,
+                                 kLaserWhammyParamAttack, kLaserWhammyParamDecay, kLaserWhammyParamWait, kLaserWhammyParamTime,
+                                 kLaserWhammyParamRate, kLaserWhammyParamSync, kLaserWhammyParamShape, kLaserWhammyParamDepth,
+                                 kLaserWhammyParamRandom, kLaserWhammyParamDirection, kLaserWhammyParamMix, kLaserWhammyParamLevel })
+                if (laserUses(p, mode, source))
+                    controls.push_back({ Cell::Param, p });
+        }
         else if (type == &kLooperBlockDescriptor)
         {
             // Tap sits next to BPM, which it sets (owner, 2026-10-31); the slots keep their order
@@ -14339,6 +14425,7 @@ private:
     // ---------------------------------------------------------------------------------------------------------------
 
     float fParams[kParamCount] {};
+    bool fHostTold[kParamCount] {}; // the host has sent this one since the window opened
     ChainState fChain;
     int fSelected = -1;
     bool fMergeSelected = false;
@@ -14626,6 +14713,7 @@ private:
     bool fLogoTried = false;
     bool fDimControls = false; // drawing a bypassed block's controls (dimmed())
     std::vector<MigratedSlot> fMigratedSlots; // the host's chain had blocks without their later controls (slots; kMigrations)
+    std::optional<std::chrono::steady_clock::time_point> fMigrationSince; // waiting for the host's values since
     std::chrono::steady_clock::time_point fOpenedAt = std::chrono::steady_clock::now();
     std::vector<std::string> fPresetFolders;  // Save Preset dialog
     std::vector<std::string> fMenuPresets;    // the preset menu's presets, by MenuEntry::arg

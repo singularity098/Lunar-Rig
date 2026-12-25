@@ -375,6 +375,7 @@ TEST_CASE("midi out: Poly is the default, for blocks saved before it was too, an
     CHECK(together(*midiOut(0.0, false)) == 1);
     // a project from before, its window not opened yet: the host has Mono
     auto old = testing::createWithDefaults(kMidiOutBlockDescriptor, kRate);
+    old->configure(nlohmann::json::object()); // (without the key a new one has)
     old->setParam(kMidiOutParamMode, 0.0f);
     CHECK(together(*old) >= 2);
 

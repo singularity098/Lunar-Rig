@@ -13,6 +13,7 @@
 #include "engine/blocks/DriveBlocks.hpp"
 #include "engine/blocks/FilterBlock.hpp"
 #include "engine/blocks/OrganBlock.hpp"
+#include "engine/blocks/FeedbackBlock.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
 #include "engine/blocks/RhythmBlocks.hpp"
 #include "engine/blocks/TalkBoxBlock.hpp"
@@ -674,7 +675,7 @@ TEST_CASE("arpeggiator steps a held note through the chord")
     }
 }
 
-TEST_CASE("sustainer holds a fading note, and blooms into its harmonic")
+TEST_CASE("feedback holds a fading note, and blooms into its harmonic")
 {
     auto note = [] {
         std::vector<std::vector<float>> x(1, std::vector<float>(ms(1300)));
@@ -683,18 +684,18 @@ TEST_CASE("sustainer holds a fading note, and blooms into its harmonic")
                                                 * std::sin(2.0 * M_PI * 220.0 * i / kRate));
         return x;
     };
-    auto held = make(kSustainerBlockDescriptor);
-    held->setParam(kSustainParamSustain, 100.0f);
-    held->setParam(kSustainParamFeedback, 0.0f);
+    auto held = make(kFeedbackBlockDescriptor);
+    held->setParam(kFeedbackParamSustain, 100.0f);
+    held->setParam(kFeedbackParamFeedback, 0.0f);
     auto x = note();
     testing::runBlock(*held, x);
     // the input is 35 dB down by 1.2 s
     CHECK(testing::rms(x[0], ms(1100), ms(1200)) > 0.6 * testing::rms(x[0], ms(100), ms(200)));
 
-    auto bloom = make(kSustainerBlockDescriptor);
-    bloom->setParam(kSustainParamSustain, 100.0f);
-    bloom->setParam(kSustainParamFeedback, 100.0f);
-    bloom->setParam(kSustainParamBloom, 300.0f);
+    auto bloom = make(kFeedbackBlockDescriptor);
+    bloom->setParam(kFeedbackParamSustain, 100.0f);
+    bloom->setParam(kFeedbackParamFeedback, 100.0f);
+    bloom->setParam(kFeedbackParamBloom, 300.0f);
     auto y = note();
     testing::runBlock(*bloom, y);
     CHECK(bandAt(y[0], 220.0, ms(50), ms(150)) > 2.0 * bandAt(y[0], 440.0, ms(50), ms(150)));

@@ -5,8 +5,10 @@
 
 #include "state/Library.hpp"
 
+#include "engine/blocks/FeedbackBlock.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/InstrumentBlocks.hpp"
+#include "engine/blocks/LaserWhammyBlock.hpp"
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/MidiOutBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
@@ -31,12 +33,16 @@ constexpr Migration kMigrations[] = {
     { &kOrganBlockDescriptor, kOrganKeysKey, kOrganParamType, kOrganParamTrack }, // OrganBlock.hpp
     { &kTalkBoxBlockDescriptor, kTalkHumanKey, kTalkParamHuman, kTalkParamDrive }, // TalkBoxBlock.hpp
     { &kMidiOutBlockDescriptor, kMidiOutPolyKey, kMidiOutParamMode, kMidiOutParamMode }, // MidiOutBlock.hpp
+    { &kFeedbackBlockDescriptor, kFeedbackTrackKey, kFeedbackParamTrack, kFeedbackParamTrack }, // FeedbackBlock.hpp
+    { &kLaserWhammyBlockDescriptor, kLaserMovesKey, kLaserWhammyParamWait, kLaserWhammyParamRandom, laserMigrate }, // LaserWhammyBlock.hpp
 };
 
 } // namespace
 
 void setMigratedDefaults(BlockState& block, const Migration& migration)
 {
+    if (migration.remap != nullptr)
+        migration.remap(block.params);
     for (int p = migration.first; p <= migration.last; ++p)
     {
         const ParamSpec& spec = migration.type->params[static_cast<size_t>(p)];

@@ -58,7 +58,7 @@ No GitHub account needed:
 | Modulation | Chorus (and vibrato), Flanger, Phaser, Barber Pole, Modulation Sweeper, Tremolo, Rotary, Doubler, Ring Mod, Warble, Slicer, Swarm, Chaos Mod |
 | Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
 | Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
-| Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Sustainer |
+| Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Laser Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Feedback |
 | Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Brass (trumpet, flugelhorn, French horn, trombones, tuba), Woodwinds (saxophones, flutes, clarinets), Harmonica & Accordion, Violin (viola, cello), Plucked Strings (banjo, mandolin, ukulele, harp, zither), Piano, Mallets (xylophone, marimba, vibraphone, glockenspiel, tubular bells, balafon), Fart, Sampler, MIDI Out |
 | Filter | Filter, Robot Filter |
 | Wah | Wah, Auto Wah, Talk Box |

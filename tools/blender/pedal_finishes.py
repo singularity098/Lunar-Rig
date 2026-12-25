@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
-"""The pedals' paint (owner, 2026-12-22, picked from twenty samples): eleven finishes (ten worn: hammertone looked like
-leather, owner, 2026-12-23: "you don't ever see leather on pedals"), all black to charcoal, some tinted very slightly
+"""The pedals' paint (owner, 2026-12-22, picked from twenty samples): eleven finishes (nine worn: hammertone looked like
+leather, owner, 2026-12-23: "you don't ever see leather on pedals", and crinkle was "kinda ugly", 2026-12-25), all black to charcoal, some tinted very slightly
 towards the glyph's colour. A finish is maps over the pedal's face (colour, roughness, metal, height), made
 from the pedal's own seed, so no two pedals wear alike. Lengths are in cm of a stompbox (100 pixels), whatever the pedal's
 real size, so the grain looks the same on every one."""
