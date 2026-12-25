@@ -39,7 +39,8 @@ protected:
     static constexpr int kMaxPlayers = 5;
     static constexpr int kBlock = PerformedTone::kBlock;
     static constexpr float kFall = 9.0f; // dB a second
-    static constexpr float kCut = 0.014f; // s: the bow turns, the tongue stops the air
+    static constexpr float kCut = 0.009f; // s: the bow turns, the tongue stops the air (as deep in 0.014 until 2026-12-25)
+    static constexpr float kQuicker = 0.4f; // the attack's time while it catches up with the pick
     static constexpr float kMostBreath = 0.04f; // a start's breath against its note: 14 dB under it (power)
 
     // The note at a control update
@@ -81,7 +82,7 @@ protected:
         fCount = 0;
         fStroke = fWasOn = fSounding = false;
         fEnvelope = 0.0f;
-        fDip = 0.0f;
+        fDip = fHead = 0.0f;
         fAgain = false;
         fSince = fGap = 10.0f; // since the last pick, and between it and the one before
         fLevel = fPlayed = -60.0f;
@@ -173,6 +174,8 @@ private:
             if (fSince > 0.045f)
                 fGap = fSince;
             fAgain = !fresh;
+            // (the note was picked `late` ms ago: the attack catches up with where it would be by now, as TrackedSynth's CatchUp)
+            fHead = 1.0f - std::exp(-std::max(0.0f, std::min(60.0f, note.late) - (fresh ? 0.0f : 1000.0f * kCut)) / (fAttackMs / 2.5f));
             fDip = fresh ? 0.0f : kCut;
             fSince = 0.0f;
             fLevel = std::max(level, fresh ? -60.0f : fLevel - 6.0f);
@@ -200,7 +203,9 @@ private:
             fDip -= dt;
             target = 0.3f;
         }
-        fEnvelope += (target - fEnvelope) * slew(fDip > 0.0f ? 5.0f : (target > fEnvelope ? fAttackMs / 2.5f : fReleaseMs / 3.0f));
+        if (fDip <= 0.0f && fEnvelope >= fHead)
+            fHead = 0.0f;
+        fEnvelope += (target - fEnvelope) * slew(fDip > 0.0f ? 3.2f : target > fEnvelope ? (fHead > 0.0f ? kQuicker : 1.0f) * fAttackMs / 2.5f : fReleaseMs / 3.0f);
         fSounding = note.on || fEnvelope > 0.0005f;
         if (!fSounding)
             fEnvelope = 0.0f;
@@ -240,7 +245,7 @@ private:
     int fCount = 0;
     bool fStroke = false, fWasOn = false, fSounding = false, fAgain = false;
     double fTarget = 220.0, fPitch = 7.78; // Hz; log2 of Hz
-    float fGlide = 8.0f, fEnvelope = 0.0f, fDip = 0.0f, fSince = 10.0f, fGap = 10.0f, fLevel = -60.0f, fPlayed = -60.0f;
+    float fGlide = 8.0f, fEnvelope = 0.0f, fDip = 0.0f, fHead = 0.0f, fSince = 10.0f, fGap = 10.0f, fLevel = -60.0f, fPlayed = -60.0f;
     Fdn fRoom;
     float fRoomPercent = 0.0f, fRoomLevel = 0.0f;
     bool fHasRoom = true;
@@ -472,6 +477,8 @@ private:
     {
         for (PerformedTone& player : fPlayers)
             player.setInstrument(&PerformanceData::builtin(kViolinBodyIds[fBody]), &PerformanceData::builtin(fBody == 2 ? "bass" : "violin"));
+        // (a dB or so less on the bigger two since their attacks come sooner, on their loudest low notes: 2026-12-25)
+        fOut = fBody == 2 ? 0.087f : fBody == 1 ? 0.094f : 0.1f;
     }
 
     int fBody = 0;

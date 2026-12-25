@@ -66,6 +66,37 @@ private:
     double fSteadyCoef = 1.0;
 };
 
+// An amplitude's attack that began at the pick (2026-12-25). A note is only known some 10 to 40 ms after it was picked, so a
+// synth that starts its attack then is that much later still. This one catches up with where the attack would have been by
+// then, quickly (but no faster than a third of the attack, so nothing clicks), and goes on from there as slowly as it's set.
+class CatchUp {
+public:
+    void prepare(double sampleRate, float attackMs)
+    {
+        fAttackMs = std::max(1.0f, attackMs);
+        fMore = EnvelopeFollower::coef(sampleRate, fAttackMs) - EnvelopeFollower::coef(sampleRate, std::clamp(fAttackMs / 3.0f, 1.0f, 3.0f));
+    }
+    // A note starts that was picked `late` ms ago
+    void start(float late) { fHead = 1.0f - std::exp(-std::min(late, kMostMs) / fAttackMs); }
+    void reset() { fHead = 0.0f; }
+    // The step from `now` towards the note's level, which is higher: the attack's, or a bigger one while it's behind
+    float step(float now, float target, float attack)
+    {
+        if (fHead <= 0.0f)
+            return attack;
+        if (now >= fHead * target)
+        {
+            fHead = 0.0f;
+            return attack;
+        }
+        return attack + fMore * (fHead * target - now) / (target - now);
+    }
+
+private:
+    static constexpr float kMostMs = 60.0f;
+    float fAttackMs = 5.0f, fMore = 0.0f, fHead = 0.0f;
+};
+
 // What the synths share: the note tracker (TrackedInput: Track From, the Pick Filter and Lookahead) with glide and
 // the octave, and an amplitude that follows your playing with Attack and Release. A synth renders one stereo sample
 // per call from the current note.
@@ -145,8 +176,12 @@ public:
             note.reference = fReference;
             touch(fTouch, note, i);
             // the guitar's envelope, with Attack as a swell at the start of each note and Release as its tail
+            if (note.on && (note.onset || !fWasOn))
+                fCatchUp.start(tracked.late);
+            fWasOn = note.on;
+            note.late = tracked.late;
             const float target = note.on ? fTouch.level : 0.0f;
-            fAmp += (target - fAmp) * (target > fAmp ? fAmpAttack : fAmpRelease);
+            fAmp += (target - fAmp) * (target > fAmp ? fCatchUp.step(fAmp, target, fAmpAttack) : fAmpRelease);
             note.amp = fAmp;
 
             float left, right;
@@ -164,6 +199,8 @@ public:
         fPitch.jump(110.0);
         fTouch = Touch {};
         fAmp = 0.0f;
+        fCatchUp.reset();
+        fWasOn = false;
         fReference = kFirstReference;
         resetVoice();
         for (PolyVoice& voice : fPolyVoices)
@@ -171,6 +208,7 @@ public:
             voice = PolyVoice {};
             voice.pitch.prepare(fSampleRate);
         }
+        updateAmp();
         fSinceStart = 1e9;
         for (int v = 1; v < kVoices; ++v)
             if (fVoiceSynths[static_cast<size_t>(v)])
@@ -197,6 +235,7 @@ protected:
                                  // hard pick and down as the note dies away, at most kHardest
         float hard = 0.0f;       // how hard this note was picked: the highest that was in its first moments
         float full = 0.25f;      // the amp of a hard pick (or of this note, if it's harder than any lately)
+        float late = 0.0f;       // how long before its start (or its last onset) it was picked, ms: `amp`'s attack counts from there
     };
     static constexpr float kHardest = 1.25f;
 
@@ -367,6 +406,8 @@ private:
         int from = -1;         // the voice of the melody's note before, which it glided on from
         bool handed = false;   // its melody went on to another voice: it's gone at once, not over Release (oneLine())
         float carried = 0.0f;  // ... and that one takes up its level as fast, whatever the Attack
+        CatchUp catchUp;
+        float late = 0.0f;     // how long before its last start its note was picked, ms
         double since = 1e9;    // seconds since its note started, or ended
         bool together = false; // its note played along with others: a chord's, not a melody's
         float level = 0.0f; // its note's level in the chord
@@ -444,11 +485,12 @@ private:
                     loudest = std::max(loudest, note.envelope);
                 touch(voice.touch, note, i);
                 const float target = note.on ? voice.touch.level : 0.0f;
-                voice.amp += (target - voice.amp) * (target > voice.amp ? (voice.amp < voice.carried ? fHandOver : fAmpAttack)
+                voice.amp += (target - voice.amp) * (target > voice.amp ? (voice.amp < voice.carried ? fHandOver : voice.catchUp.step(voice.amp, target, fAmpAttack))
                                                                : voice.handed ? fHandOver : fAmpRelease);
                 if (!voice.on && voice.amp < 1e-5f)
                     voice.amp = 0.0f;
                 note.amp = voice.amp;
+                note.late = voice.late;
                 if (channel)
                 {
                     // (kept in order of pitch: there are six at most)
@@ -545,7 +587,11 @@ private:
             PolyVoice& voice = fPolyVoices[static_cast<size_t>(v)];
             const int before = fresh ? melodyVoice() : -1;
             if (voice.band != b || f.start[k])
+            {
                 voice.onset = true;
+                voice.late = f.late[k];
+                voice.catchUp.start(voice.late);
+            }
             if (voice.band != b)
             {
                 voice.since = 0.0;
@@ -649,6 +695,9 @@ private:
     {
         fAmpAttack = 1.0f - EnvelopeFollower::coef(fSampleRate, std::max(1.0f, fAttackMs));
         fAmpRelease = 1.0f - EnvelopeFollower::coef(fSampleRate, std::max(1.0f, fReleaseMs));
+        fCatchUp.prepare(fSampleRate, fAttackMs);
+        for (PolyVoice& voice : fPolyVoices)
+            voice.catchUp.prepare(fSampleRate, fAttackMs);
     }
 
     void updateGlide() { fGlideCoef = 1.0 - EnvelopeFollower::coef(fSampleRate, std::max(0.1f, fGlideMs)); }
@@ -665,6 +714,8 @@ private:
     float fFollow = 1.0f;
     double fGlideCoef = 1.0;
     float fAmp = 0.0f;
+    CatchUp fCatchUp;
+    bool fWasOn = false;
     float fAmpAttack = 1.0f, fAmpRelease = 1.0f, fHandOver = 1.0f;
     float fPlayRise = 1.0f, fPlayFall = 1.0f;
     float fReference = kFirstReference, fReferenceRise = 0.001f, fReferenceFall = 1.0f;

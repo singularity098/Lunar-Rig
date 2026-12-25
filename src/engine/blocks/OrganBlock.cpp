@@ -119,7 +119,7 @@ protected:
         }
         fCount = 0;
         fWasOn = fDown = false;
-        fSwell = fPercLevel = fPuff = fPuffLow = 0.0f;
+        fSwell = fSwelled = fPercLevel = fPuff = fPuffLow = 0.0f;
         fGapLeft = 0;
         fLevel = 0.0f;
         fSounding = 0.0f;
@@ -148,9 +148,11 @@ protected:
         }
         if (pressed || moved)
         {
-            // the same key again: up for a moment first
-            fGapLeft = pressed && fDown ? static_cast<int>(0.012 * fSampleRate) : 0;
+            // the same key again: up for a moment first (8 ms; 12 until 2026-12-25)
+            fGapLeft = pressed && fDown ? static_cast<int>(0.008 * fSampleRate) : 0;
             fStrike = true;
+            // (it was picked `late` ms ago: a slow Attack is that far on by now, but for its last 2 ms, or it would click)
+            fSwelled = pressed ? std::max(0.0f, std::min(note.late, fSwellMs - 2.0f)) / fSwellMs : 0.0f;
         }
         if (fGapLeft > 0)
             --fGapLeft;
@@ -311,7 +313,7 @@ private:
             fContact[static_cast<size_t>(stop)] = static_cast<int>(whim * spread * static_cast<float>(fSampleRate) / kBlock);
         }
         fPercLevel = 1.0f;
-        fSwell = 0.0f;
+        fSwell = fSwelled;
         const float hard = std::clamp(hardness, 0.3f, 1.2f);
         fPuff = fClick * hard * std::min(1.0f, *std::max_element(fDrawn.begin(), fDrawn.end())) * (fType == kTonewheel ? 0.05f : fType == kCombo ? 0.015f : 0.12f);
         fPuffFall = std::exp(-1.0f / (static_cast<float>(fSampleRate) * (fType == kPipe ? 0.022f : 0.0016f)));
@@ -395,7 +397,7 @@ private:
     std::array<int, kStops> fContact { -1, -1, -1, -1, -1 };
     int fCount = 0, fGapLeft = 0;
     double fHz = 110.0;
-    float fSwell = 0.0f, fPercLevel = 0.0f, fPuff = 0.0f, fPuffFall = 0.99f, fPuffLow = 0.0f, fNoiseCoef = 0.2f;
+    float fSwell = 0.0f, fSwelled = 0.0f, fPercLevel = 0.0f, fPuff = 0.0f, fPuffFall = 0.99f, fPuffLow = 0.0f, fNoiseCoef = 0.2f;
     float fGate = 0.0f, fLevel = 0.0f, fSounding = 0.0f, fScan = 0.0f;
     uint32_t fSeed = 0x0e6a9u;
     std::array<float, 4> fLow {};

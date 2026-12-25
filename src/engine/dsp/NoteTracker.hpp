@@ -60,6 +60,7 @@ public:
         float velocity = 0.0f; // how hard the note was picked: the input's peak from its pick until it was found
         bool back = false;     // the last note, just ended, sounds again and no pick was heard (for its first 50 ms):
                                // it may be a finger stopping the string, so what sends or strikes notes waits
+        float late = 0.0f;     // how long before it started here (or was picked again) it was picked, ms
     };
 
     // Non-RT, before prepare(): the note network another tracker runs on the same signal, which must have had each sample
@@ -145,7 +146,7 @@ public:
         fUnheard = fNext = -1;
         fUnheardTime = 0;
         fNextSum = 0.0f;
-        fPickPeak = fPickNeeded = 0.0f;
+        fPickPeak = fPickNeeded = fLate = 0.0f;
         fAwaitingPick = fBack = fPickedBefore = false;
     }
 
@@ -172,7 +173,7 @@ public:
         fEstimates = fTracker.estimates();
         if (estimated)
             fEstimateTime = fTime;
-        at(fTime) = Note { fOn, fSteadyHz, fEnvelope, false, fVelocity, isBack() };
+        at(fTime) = Note { fOn, fSteadyHz, fEnvelope, false, fVelocity, isBack(), fLate };
 
         if (!fSounding)
         {
@@ -200,7 +201,7 @@ public:
             hear();
 
         const Note& now = at(fTime);
-        fOut = fLookahead > 0 ? at(fTime - fLookahead) : Note { fOn, fSteadyHz, fEnvelope, now.onset, fVelocity, isBack() };
+        fOut = fLookahead > 0 ? at(fTime - fLookahead) : Note { fOn, fSteadyHz, fEnvelope, now.onset, fVelocity, isBack(), fLate };
         if (fOut.hz <= 0.0)
             fOut.hz = fSteadyHz;
         return fOut;
@@ -444,16 +445,21 @@ private:
         return level;
     }
 
+    // From one time to another, ms (0 if it's the other way round)
+    float since(int64_t from, int64_t to) const { return static_cast<float>(1000.0 * static_cast<double>(std::max<int64_t>(0, to - from)) / fSampleRate); }
     int64_t milliseconds(double ms) const { return static_cast<int64_t>(0.001 * ms * fSampleRate); }
 
     // The note was picked: Note::onset, which what plays once a note (a sampler, a drum) goes by
     void trigger(int64_t t)
     {
+        if (fTime - fClickTime < fRecentClick)
+            fLate = since(fClickTime, t);
         at(t).onset = true;
         for (int64_t k = t; k <= fTime; ++k)
         {
             at(k).velocity = fVelocity;
             at(k).back = false;
+            at(k).late = fLate;
         }
         fLastTrigger = fTime;
         fAwaitingPick = fBack = false;
@@ -510,8 +516,9 @@ private:
         fBeganTime = fTime;
         fPeak = fEnvelope;
         fVelocity = click ? std::max(fPickPeak, fEnvelope) : fEnvelope;
+        fLate = since(click ? fClickTime : first, begin);
         for (int64_t t = begin; t <= fTime; ++t)
-            at(t) = Note { true, fHz, at(t).envelope, false, fVelocity, again };
+            at(t) = Note { true, fHz, at(t).envelope, false, fVelocity, again, fLate };
         fPickNeeded = again ? kPickedAgain : kPicked;
         fAwaitingPick = true;
         fPickedBefore = false;
@@ -577,7 +584,7 @@ private:
     float fNextSum = 0.0f;
     // its picks
     int64_t fClickTime = -1000000, fRecentClick = 2880, fLastTrigger = -1000000;
-    float fPickPeak = 0.0f, fPickNeeded = 0.0f;
+    float fPickPeak = 0.0f, fPickNeeded = 0.0f, fLate = 0.0f;
     bool fAwaitingPick = false, fBack = false, fPickedBefore = false;
 };
 
