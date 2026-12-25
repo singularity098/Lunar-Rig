@@ -27,22 +27,4 @@ enum ChaosModParam {
     kChaosParamCount
 };
 
-// Acoustic Simulator: makes an electric guitar sound like an acoustic one. It undoes the pickup's colour (Pickup:
-// the mid hump and treble peak of a single coil or humbucker), adds the body's resonances (Body: the air and top
-// resonances of a dreadnought, jumbo, parlor or classical guitar; Resonance scales them), the strings' sparkle
-// (Top), and a little width from short reflections. Biquads only: no latency. No config.
-extern const BlockDescriptor kAcousticBlockDescriptor;
-
-enum AcousticParam {
-    kAcousticParamBody,      // choice: Dreadnought, Jumbo, Parlor, Classical
-    kAcousticParamPickup,    // choice: Single Coil, Humbucker, Neutral
-    kAcousticParamResonance, // %
-    kAcousticParamTop,       // dB
-    kAcousticParamBass,      // dB
-    kAcousticParamWidth,     // %
-    kAcousticParamMix,       // %
-    kAcousticParamLevel,     // dB
-    kAcousticParamCount
-};
-
 } // namespace lunarrig

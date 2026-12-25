@@ -9,6 +9,7 @@
 #include "TestSupport.hpp"
 
 #include "engine/CpuHints.hpp"
+#include "engine/blocks/AcousticBlock.hpp"
 #include "engine/blocks/CloudBlocks.hpp"
 #include "engine/blocks/FartSamples.hpp"
 #include "engine/blocks/InstrumentBlocks.hpp"
@@ -25,6 +26,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cmath>
+#include <complex>
+#include <initializer_list>
+#include <random>
+#include <utility>
 #include <vector>
 
 using namespace lunarrig;
@@ -168,6 +173,40 @@ TEST_CASE("jawari buzzes: harmonics grow with Buzz, and Bloom makes the buzz gro
     // Bloom: more buzz late in the note than early
     CHECK(buzz(60.0f, 0.0f, 1000, 1400) == doctest::Approx(buzz(60.0f, 0.0f, 100, 300)).epsilon(0.1));
     CHECK(buzz(60.0f, 100.0f, 1000, 1400) > 1.3 * buzz(60.0f, 100.0f, 100, 300));
+
+    // folding one side of the wave leaves no DC
+    auto block = make(kJawariBlockDescriptor);
+    auto held = sine(110.0, 0.2f, ms(2000));
+    testing::runBlock(*block, held);
+    double mean = 0.0;
+    for (size_t i = ms(1000); i < ms(2000); ++i)
+        mean += held[0][i] / static_cast<double>(ms(1000));
+    CHECK(std::fabs(mean) < 0.002);
+
+    // with no buzz the highs come through as they are (the oversampler's phase shift used to add some of its own)
+    auto clear = make(kJawariBlockDescriptor);
+    clear->setParam(kJawariParamBuzz, 0.0f);
+    auto high = sine(5400.0, 0.2f, ms(2000));
+    testing::runBlock(*clear, high);
+    CHECK(testing::rms(high[0], ms(1000), ms(2000)) == doctest::Approx(0.2 / std::sqrt(2.0)).epsilon(0.05));
+}
+
+TEST_CASE("jawari's buzz slides down as the note fades, with Bloom")
+{
+    auto ring = [](float bloom, double from, double to) {
+        auto block = make(kJawariBlockDescriptor);
+        block->setParam(kJawariParamBloom, bloom);
+        std::vector<std::vector<float>> x(1, std::vector<float>(ms(1500)));
+        for (size_t i = 0; i < x[0].size(); ++i)
+        {
+            const double t = static_cast<double>(i) / kRate;
+            x[0][i] = static_cast<float>(0.4 * std::exp(-t / 0.4) * std::sin(2.0 * M_PI * 110.0 * t));
+        }
+        testing::runBlock(*block, x);
+        return highShare(x[0], 3000.0, ms(from), ms(to)) / highShare(x[0], 1000.0, ms(from), ms(to));
+    };
+    CHECK(ring(100.0f, 1000, 1400) < 0.8 * ring(100.0f, 50, 250));
+    CHECK(ring(0.0f, 1000, 1400) == doctest::Approx(ring(0.0f, 50, 250)).epsilon(0.1));
 }
 
 TEST_CASE("grain cloud plays on after the input stops, and Pitch shifts the grains")
@@ -345,18 +384,158 @@ TEST_CASE("chaos mod moves the sound without repeating, and Width splits the cha
     CHECK(diff > 0.02);
 }
 
-TEST_CASE("acoustic sim adds the body's low resonance and takes off the pickup's treble peak")
+namespace {
+
+// The Acoustic Sim's level in dB around a frequency (a twelfth of an octave either way), from an impulse
+double acousticDb(double hz, std::initializer_list<std::pair<int, float>> settings, double rate = kRate)
 {
-    auto gain = [](double hz) {
-        auto block = make(kAcousticBlockDescriptor);
-        block->setParam(kAcousticParamWidth, 0.0f);
-        auto x = sine(hz, 0.1f, ms(400));
-        testing::runBlock(*block, x);
-        return testing::rms(x[0], ms(200), ms(400)) / (0.1 / std::sqrt(2.0));
-    };
-    // the dreadnought's air resonance near 100 Hz against the boxy dip, and the humbucker's peak at 2.5 kHz
-    CHECK(gain(100.0) > 2.0 * gain(450.0));
-    CHECK(gain(2500.0) < gain(1500.0));
+    auto block = testing::createWithDefaults(kAcousticBlockDescriptor, rate);
+    block->setParam(kAcousticParamWidth, 0.0f);
+    for (const auto& [param, value] : settings)
+        block->setParam(param, value);
+    std::vector<std::vector<float>> x(1, std::vector<float>(static_cast<size_t>(rate * 0.75)));
+    x[0][0] = 1.0f;
+    testing::runBlock(*block, x);
+    double power = 0.0;
+    int count = 0;
+    for (double f = hz * 0.944; f <= hz * 1.06; f *= 1.01, ++count)
+    {
+        std::complex<double> sum = 0.0, turn = 1.0;
+        const std::complex<double> step = std::polar(1.0, -2.0 * M_PI * f / rate);
+        for (const float v : x[0])
+        {
+            sum += static_cast<double>(v) * turn;
+            turn *= step;
+        }
+        power += std::norm(sum);
+    }
+    return 10.0 * std::log10(power / count);
+}
+
+} // namespace
+
+TEST_CASE("acoustic sim: a body's resonances low down, a scoop, and an acoustic's treble")
+{
+    // the dreadnought: the air at 103 Hz and the top at 196 stand up, with a dip between them and the mids scooped
+    const double air = acousticDb(103.0, {}), dip = acousticDb(140.0, {}), top = acousticDb(196.0, {});
+    const double mids = acousticDb(600.0, {}), at1k = acousticDb(1100.0, {});
+    CHECK(air > dip + 5.0);
+    CHECK(top > dip + 7.0);
+    CHECK(top > mids + 8.0);
+    CHECK(at1k > mids);
+    // nothing much under the air resonance
+    CHECK(acousticDb(50.0, {}) < air - 15.0);
+    // an acoustic is far brighter than a pickup, most of all than a humbucker (it used to be cut at 2.5 kHz)
+    CHECK(acousticDb(3000.0, {}) > at1k + 3.0);
+    CHECK(acousticDb(7000.0, {}) > at1k + 8.0);
+    const float neutral = 2.0f;
+    CHECK(acousticDb(5000.0, {}) > acousticDb(5000.0, { { kAcousticParamPickup, neutral } }) + 3.0);
+    // a small body's resonances are higher up; nylon strings are darker
+    CHECK(acousticDb(103.0, { { kAcousticParamBody, 2.0f } }) < air - 8.0);
+    CHECK(acousticDb(7000.0, { { kAcousticParamBody, 3.0f } }) < acousticDb(7000.0, {}) - 6.0);
+    // Resonance: none at 0%, the low ones louder at 150%
+    CHECK(std::fabs(acousticDb(103.0, { { kAcousticParamResonance, 0.0f } })
+                    - acousticDb(140.0, { { kAcousticParamResonance, 0.0f } })) < 0.5);
+    CHECK(acousticDb(196.0, { { kAcousticParamResonance, 150.0f } }) > top + 4.0);
+    // the same guitar at every sample rate
+    for (const double rate : { 44100.0, 96000.0 })
+        for (const double hz : { 103.0, 196.0, 600.0, 3000.0, 7000.0 })
+        {
+            CAPTURE(rate);
+            CAPTURE(hz);
+            CHECK(std::fabs(acousticDb(hz, {}, rate) - acousticDb(hz, {})) < 1.0);
+        }
+    // and steady where there's no room for its treble
+    for (const double rate : { 8000.0, 22050.0 })
+        CHECK(std::fabs(acousticDb(196.0, {}, rate) - top) < 1.5);
+}
+
+TEST_CASE("acoustic sim: the body rings on after the string stops, as loud as the guitar was")
+{
+    auto block = make(kAcousticBlockDescriptor);
+    block->setParam(kAcousticParamWidth, 0.0f);
+    auto x = sine(196.0, 0.1f, ms(600));
+    std::fill(x[0].begin() + static_cast<std::ptrdiff_t>(ms(400)), x[0].end(), 0.0f);
+    testing::runBlock(*block, x);
+    const double playing = testing::rms(x[0], ms(300), ms(400));
+    CHECK(testing::rms(x[0], ms(410), ms(430)) > 0.2 * playing);
+    CHECK(testing::rms(x[0], ms(560), ms(600)) < 0.01 * playing);
+
+    // over the neck, no body makes the guitar much louder or softer, though single notes land on a resonance or beside
+    // it (levelled on the owner's recordings, 0.2 dB off on average; the synthetic guitar has more up high)
+    double change[4] = {};
+    int notes = 0;
+    for (double midi = 40.0; midi <= 76.0; midi += 1.0, ++notes)
+    {
+        const auto note = picked(midi, 0.5, 0.6);
+        const double in = testing::rms(note[0], ms(60), ms(500));
+        for (int body = 0; body < 4; ++body)
+        {
+            auto each = make(kAcousticBlockDescriptor);
+            each->setParam(kAcousticParamBody, static_cast<float>(body));
+            auto y = note;
+            testing::runBlock(*each, y);
+            change[body] += 20.0 * std::log10(testing::rms(y[0], ms(60), ms(500)) / in);
+        }
+    }
+    for (int body = 0; body < 4; ++body)
+    {
+        CAPTURE(body);
+        CHECK(std::fabs(change[body] / notes) < 6.0);
+    }
+}
+
+TEST_CASE("acoustic sim: Width adds up to the plain sound in mono, and another body fades in without a click")
+{
+    auto wide = make(kAcousticBlockDescriptor), plain = make(kAcousticBlockDescriptor);
+    wide->setParam(kAcousticParamWidth, 100.0f);
+    plain->setParam(kAcousticParamWidth, 0.0f);
+    std::mt19937 rng(9);
+    std::normal_distribution<float> noise(0.0f, 0.05f);
+    std::vector<std::vector<float>> x(2, std::vector<float>(ms(300)));
+    for (size_t i = 0; i < x[0].size(); ++i)
+        x[0][i] = x[1][i] = noise(rng);
+    auto y = x;
+    testing::runBlock(*wide, x);
+    testing::runBlock(*plain, y);
+    double worst = 0.0, side = 0.0, mid = 0.0;
+    for (size_t i = 0; i < x[0].size(); ++i)
+    {
+        worst = std::max<double>(worst, std::fabs(0.5f * (x[0][i] + x[1][i]) - y[0][i]));
+        side += std::pow(0.5 * (x[0][i] - x[1][i]), 2.0);
+        mid += std::pow(y[0][i], 2.0);
+    }
+    CHECK(worst < 1e-5);
+    CHECK(side > 0.1 * mid);
+    CHECK(side < mid);
+
+    // a low chord, another body every quarter of a second: no step in the output (its own curve is 0.0001 a sample)
+    auto block = make(kAcousticBlockDescriptor);
+    float before[2] = {};
+    double jump = 0.0;
+    for (size_t t = 0; t < 400; ++t)
+    {
+        if (t > 100 && t % 50 == 0)
+            block->setParam(kAcousticParamBody, static_cast<float>((t / 50) % 4));
+        float buffer[240];
+        for (int i = 0; i < 240; ++i)
+        {
+            const double at = 2.0 * M_PI * static_cast<double>(t * 240 + static_cast<size_t>(i)) / kRate;
+            buffer[i] = static_cast<float>(0.1 * (std::sin(110.0 * at) + std::sin(164.8 * at)));
+        }
+        float* io[1] = { buffer };
+        testing::AllocationGuard guard;
+        block->process(io, 1, 240);
+        CHECK(guard.count() == 0);
+        for (const float v : buffer)
+        {
+            if (t > 100)
+                jump = std::max<double>(jump, std::fabs(v - 2.0f * before[1] + before[0]));
+            before[0] = before[1];
+            before[1] = v;
+        }
+    }
+    CHECK(jump < 0.001);
 }
 
 TEST_CASE("strum machine strums the chord: the notes come in one after another, low to high")
