@@ -1729,3 +1729,33 @@ M2–M3 and M4 can overlap, as can M8 and M9.
 110. **The note network looks half a hop early where a note may start** (2026-12-25, for the synths' latency, log 109): one more evaluation,
     not remembered, near a click or a likely note, and it must be sure by itself. About 1 ms sooner on average with no recording worse. The
     network itself is unchanged: a retrained one was 2 ms sooner still, but worse at chords. Section 4.11, "Looking half a hop early".
+111. **Retune: fast picking, and splices before the last moment** (owner, 2026-12-25: "any opportunities for improving the quality and or
+    latency of the retune pedal? ... If any part of it regresses significantly ... we probably don't want to do it"). In `CapoShifter`,
+    so the pitch pedals have it too.
+    - **What was wrong**: played fast, a pick is little brighter than the one before still was up to 40 ms ago, so `PickDetector` missed it;
+      and the 35 ms a splice compares then always reach back over that last pick, so nothing matched, the delay grew to its 55 ms and a
+      splice was forced there, however bad. Picks came 20 to 47 ms late.
+    - **Picks**: the shifter's detector is a keen one (`prepare(rate, true)`; the Auto Swell, the Feedback, the Auto Whammy and the Freeze keep the
+      plain one, unchanged to the bit). It also takes a smaller burst if it's news: a linear predictor (`Surprise`, order 20, fitted to the last
+      40 ms every 4) didn't foretell it, by enough that the burst's jump times the predictor's error's is 3.2. The highs mustn't have fallen (1.0;
+      shifting up they must have risen by 1.2), the error must have risen, and 12 ms after the last pick will do (a plain burst: 20, or a low
+      string's second edge is one). The crossfade to a pick is 2.5 ms (was 3).
+    - **Splices, shifting down**: past 30 ms of delay what a splice takes goes on falling, to a match of 0.4 at 55 ms: a fair one on the way beats
+      the forced one at the end.
+    - **A fault in Classic**: a pick found while a crossfade ran was lost if the crossfade ended within a chunk of 32 samples (`ChordVoice::decide()`).
+    - Measured, before -> now, at -5 / -2 / +2 semitones, on seconds 6 to 14 of the recordings (280 picks), by which nothing was set but the 1.0.
+      Sound that shouldn't be there: Poly 0.28 / 0.16 / 0.23% -> 0.22 / 0.13 / 0.10%, Classic 0.31 / 0.16 / 0.24% -> 0.22 / 0.12 /
+      0.13%. How late a pick comes, in Poly: 4.9 / 3.2 / 5.8 ms -> 4.0 / 2.8 / 5.4 ms, one in ten later than 9.9 / 6.4 / 11.9 -> 6.7 / 4.7 / 10.6 ms.
+      Its brightness (2 to 8 kHz, the first 5 ms), the worst tenth: 1.1 / 1.7 / 0.1 dB down -> 0.3 / 0.6 / 0. Scenes with a known answer: -12
+      semitones 1.0 -> 0.7% in Poly, 1.2 -> 0.8% in Classic, the rest as they were. CPU: 0.2 points of a core more (Poly 7.5 -> 7.7%, Classic
+      0.9 -> 1.0%), Classic's worst 64-sample buffer half of what it was shifting down.
+    - *What got worse*: no clip by 0.1 points; a lead on the high frets by 0.07 at -5 (to 0.09%), gtr-frets by 0.05. Some clips' picks come 0.5 to 1.5 ms
+      later on average (slow arpeggios at -5 3.7 -> 4.8, a bass walk with a pick at -2 2.6 -> 4.2, 8 to 10 picks each): where a splice happened to
+      leave the tap has changed. The reported latency is as it was.
+    - *Tried and dropped*: starting the tap 1.0 or 0.7 ms back (0.3 to 0.5 ms sooner, but high chords twice as bad); comparing only the note's own
+      time (no gain); three bands above 1.5 kHz instead of one, with and without the predictor; unsure picks moving only a tap that's far behind
+      (power chords 0.29 -> 0.46%); the chord model ready sooner (no change), or less sure of itself (high chords 0.04 -> 0.25%). *Not tried*: a third
+      tap, so that a pick in the first of a splice's 10 ms needn't wait for its end.
+    - Measuring it: the note lists' times are 20 ms or more off the picks (the onsets were found afresh, offline); two strings nearly in unison beat,
+      which is no error; a deep bass note needs longer windows. A splice's place is luck, so one clip's score jumps: judge by the total and the
+      worst clip, on a part of the recordings nothing was set by.

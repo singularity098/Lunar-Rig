@@ -274,11 +274,13 @@ TEST_CASE("the taps read between samples without losing highs or folding any bac
 
 TEST_CASE("picks are found at once, also over ringing strings, and a steady low note has none")
 {
+    for (const bool keen : { false, true })
     for (const double rate : { 44100.0, 48000.0, 96000.0 })
     {
+        CAPTURE(keen);
         CAPTURE(rate);
         PickDetector picks;
-        picks.prepare(rate);
+        picks.prepare(rate, keen);
         // a drop A string ringing on, its overtones dying down as a string's do; at 1 s a quieter one is picked over it
         // (a string let go moves with its edge first: its overtones start together)
         std::vector<double> found;
@@ -302,6 +304,106 @@ TEST_CASE("picks are found at once, also over ringing strings, and a steady low 
         CHECK(found[0] == doctest::Approx(0.1015).epsilon(0.02));
         CHECK(found[1] - 1.0 < 0.003);
         CHECK(found[1] >= 1.0);
+    }
+}
+
+namespace {
+
+// A low A picked every 55 ms: each pick is little brighter than the one before still was up to 40 ms ago, but it's sudden,
+// with the pick's own scratch, as on the owner's recordings
+std::vector<float> fastPicking(double rate, int picks)
+{
+    std::vector<float> x(static_cast<size_t>((0.1 + 0.055 * picks) * rate));
+    std::mt19937 rng(9);
+    std::uniform_real_distribution<double> any(0.0, 2.0 * M_PI);
+    for (int n = 0; n < picks; ++n)
+    {
+        const double at = 0.1 + 0.055 * n;
+        for (int h = 1; h <= 90; ++h)
+        {
+            const double phase = any(rng), hz = h * 55.0 * std::sqrt(1.0 + 5e-5 * h * h);
+            for (auto i = static_cast<size_t>(std::ceil(at * rate)); i < x.size(); ++i)
+            {
+                const double t = static_cast<double>(i) / rate - at;
+                if (t > 0.058)
+                    break; // (the next pick stops it)
+                x[i] += static_cast<float>(0.15 / h * std::min(t / 0.0003, 1.0) * std::min((0.058 - t) / 0.003, 1.0)
+                                           * std::exp(-(4.0 + 0.15 * h) * t) * std::sin(2.0 * M_PI * hz * t + phase));
+            }
+        }
+        std::normal_distribution<double> scratch(0.0, 0.012);
+        for (auto i = static_cast<size_t>(std::ceil(at * rate)); i < static_cast<size_t>((at + 0.006) * rate); ++i)
+            x[i] += static_cast<float>(scratch(rng) * std::exp(-(static_cast<double>(i) / rate - at) / 0.0012));
+    }
+    return x;
+}
+
+} // namespace
+
+TEST_CASE("fast picking: a keen detector finds picks hardly brighter than the last")
+{
+    constexpr int kPicks = 12;
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        CAPTURE(rate);
+        const std::vector<float> x = fastPicking(rate, kPicks);
+        int found[2] = {}, strays = 0;
+        for (const bool keen : { false, true })
+        {
+            PickDetector picks;
+            picks.prepare(rate, keen);
+            for (size_t i = 0; i < x.size(); ++i)
+                if (picks.process(x[i]))
+                {
+                    const double since = std::fmod(static_cast<double>(i) / rate - 0.1 + 1e-9, 0.055);
+                    if (since < 0.003)
+                        ++found[keen ? 1 : 0];
+                    else if (keen)
+                        ++strays;
+                }
+        }
+        CAPTURE(found[0]);
+        CAPTURE(found[1]);
+        CHECK(found[1] >= kPicks * 3 / 4);
+        CHECK(found[0] <= kPicks / 3); // (what the plain one makes of it, or this tests nothing)
+        CHECK(strays == 0);
+    }
+}
+
+TEST_CASE("capo: fast picking doesn't fall behind")
+{
+    // (35 ms of waveform always reach back over the last pick, so nothing matched, and it waited for the end of its
+    // range: 18 to 30 ms behind here on average, 56 at worst)
+    constexpr int kPicks = 20;
+    const std::vector<float> picked = fastPicking(kRate, kPicks);
+    for (const int semitones : { -7, -5, -2 })
+    {
+        CAPTURE(semitones);
+        CapoShifter capo;
+        capo.prepare(kRate);
+        capo.setRatio(std::exp2(semitones / 12.0));
+        std::vector<float> x = picked;
+        double sum = 0.0, longest = 0.0;
+        int next = 1;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            float* io[1] = { x.data() + i };
+            capo.process(io, 1, 1);
+            const double delay = capo.delay() / kRate * 1000.0;
+            longest = std::max(longest, delay);
+            // 4 ms into each pick but the first
+            if (next < kPicks && static_cast<double>(i) / kRate >= 0.104 + 0.055 * next)
+            {
+                sum += delay;
+                ++next;
+            }
+        }
+        const double mean = sum / (kPicks - 1);
+        CAPTURE(mean);
+        CAPTURE(longest);
+        REQUIRE(next == kPicks);
+        CHECK(mean < 8.0);
+        CHECK(longest < 45.0);
     }
 }
 
