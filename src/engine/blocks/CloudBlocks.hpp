@@ -27,7 +27,7 @@ enum GrainCloudParam {
     kGrainParamCount
 };
 
-// Swarm: a dozen or so very short delays (up to Spread), each drifting randomly in pitch (Drift, at Speed) and
+// Swarm: a dozen or so very short delays (up to Spread), each drifting randomly in pitch (by up to about Drift cents, at Speed) and
 // fluttering in level (Buzz, at 25-110 Hz like wings), spread across the stereo field. A little gives a 12-string or
 // choir shimmer; all the way, a swarm of bees. No config.
 extern const BlockDescriptor kSwarmBlockDescriptor;

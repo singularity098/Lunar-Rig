@@ -18,8 +18,17 @@ namespace {
 constexpr const char* kTypeNames[] = { "Sine", "Triangle", "Square", "Opto", "Harmonic", "Pan" };
 
 constexpr double kHarmonicCrossoverHz = 750.0;
-constexpr double kOptoOnMs = 3.0;
-constexpr double kOptoOffMs = 40.0;
+constexpr double kSquareEdgeMs = 5.0; // however slow the rate: with edges a share of the cycle, a slow one was mushy
+
+// Opto, a blackface Fender's: a neon lamp lights over part of the LFO's cycle, and a photocell next to it lets the
+// signal through to ground while it's lit. The volume drops at once, stays down, and comes back once the cell has
+// darkened again (its conductance falls exponentially, so the volume rises along an S).
+constexpr double kLampLitFrom = 0.45, kLampLitTo = 0.85; // of the cycle: the beat, at 0.25, is loud
+constexpr double kCellOnMs = 3.0;
+constexpr double kCellOffMs = 10.0;
+constexpr float kCellFloor = 0.02f; // what's left at 100% Depth
+
+constexpr double kGlideMs = 1.0; // the gain's own smoothing, for when the song or the type jumps
 
 class TremoloBlock : public Block {
 public:
@@ -36,8 +45,10 @@ public:
         fLevel.prepare(sampleRate);
         for (OnePole& filter : fCrossover)
             filter.setLowPass(sampleRate, kHarmonicCrossoverHz);
-        fOptoOn = EnvelopeFollower::coef(sampleRate, kOptoOnMs);
-        fOptoOff = EnvelopeFollower::coef(sampleRate, kOptoOffMs);
+        fCellOn = EnvelopeFollower::coef(sampleRate, kCellOnMs);
+        fCellOff = EnvelopeFollower::coef(sampleRate, kCellOffMs);
+        fGlide = EnvelopeFollower::coef(sampleRate, kGlideMs);
+        fEdgeStep = static_cast<float>(1000.0 / (kSquareEdgeMs * sampleRate));
         updateRate();
         reset();
     }
@@ -108,19 +119,25 @@ public:
                 mod = 0.5f + 0.5f * Lfo::shape(LfoShape::Triangle, phase);
                 break;
             case TremoloType::Square:
-                mod = 0.5f + 0.5f * Lfo::shape(LfoShape::Square, phase);
+                fEdge = std::clamp(fEdge + (phase < 0.5 ? fEdgeStep : -fEdgeStep), 0.0f, 1.0f);
+                mod = fEdge * fEdge * (3.0f - 2.0f * fEdge);
                 break;
             case TremoloType::Opto: {
-                // a lamp switched by a square, lighting a photocell: on fast, off slowly
-                const float lamp = phase < 0.5 ? 1.0f : 0.0f;
-                fOpto = lamp + (fOpto - lamp) * (lamp > fOpto ? fOptoOn : fOptoOff);
-                mod = fOpto;
+                const float lamp = phase >= kLampLitFrom && phase < kLampLitTo ? 1.0f : 0.0f;
+                fCell = lamp + (fCell - lamp) * (lamp > fCell ? fCellOn : fCellOff);
+                // the cell against what's before it: down to 1 - Depth while it's lit
+                const float floor = std::max(kCellFloor, 1.0f - depth);
+                const float gain = floor / (floor + (1.0f - floor) * fCell);
+                mod = depth > 0.001f ? 1.0f - (1.0f - gain) / depth : 1.0f;
                 break;
             }
             default:
                 mod = 0.5f + 0.5f * Lfo::shape(LfoShape::Sine, phase);
                 break;
             }
+            fMod = fFirst ? mod : mod + (fMod - mod) * fGlide;
+            fFirst = false;
+            mod = fMod;
 
             if (fType == TremoloType::Harmonic)
             {
@@ -156,7 +173,9 @@ public:
     void reset() override
     {
         fLfo.reset();
-        fOpto = 0.0f;
+        fCell = 0.0f;
+        fEdge = 0.5f;
+        fFirst = true;
         for (OnePole& filter : fCrossover)
             filter.reset();
         fSnap = true;
@@ -176,8 +195,11 @@ private:
     Lfo fLfo;
     Smoother fDepth, fLevel;
     OnePole fCrossover[2];
-    float fOptoOn = 0.0f, fOptoOff = 0.0f;
-    float fOpto = 0.0f;
+    float fCellOn = 0.0f, fCellOff = 0.0f, fGlide = 0.0f, fEdgeStep = 0.004f;
+    float fCell = 0.0f; // Opto: how much the photocell lets through to ground, 0..1
+    float fEdge = 0.5f; // Square: where its edge is
+    float fMod = 1.0f;
+    bool fFirst = true;
     bool fSnap = true;
 };
 

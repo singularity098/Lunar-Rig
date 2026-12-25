@@ -34,7 +34,7 @@ namespace lunarrig {
 // The voices share one analysis of the input (it's most of the work), and it only runs while one of them wants it.
 //
 // Tuned on scenes with a known answer (strings made partial by partial, then again at the new pitch) and the owner's
-// recordings against themselves at another tape speed; docs/Architecture.md, decisions log 66, 75 and 97.
+// recordings against themselves at another tape speed; docs/Architecture.md, decisions log 66, 75 and 98.
 
 // The analysis the voices share: a model per channel, the second only while the channels differ
 struct ChordModel {

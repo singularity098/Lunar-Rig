@@ -16,8 +16,8 @@ namespace lunarrig {
 namespace {
 
 constexpr int kChaosTick = 16;          // samples per attractor step
-constexpr double kChaosPitchMs = 3.0;   // the vibrato's widest swing
-constexpr double kChaosDelayMs = 4.0;   // ... around this delay
+constexpr double kChaosPitchMs = 3.0;   // the vibrato's widest swing each way
+constexpr double kChaosWarmUp = 20.0;   // how long the attractors run before the first sound, to be on their paths
 
 // The Lorenz system, stepped with a few Euler steps per tick (its steps are tiny at audio rates)
 struct Lorenz {
@@ -46,15 +46,30 @@ struct Lorenz {
 
 class ChaosModBlock : public Block {
 public:
-    ChaosModBlock() { fMix.snap(1.0f); }
+    ChaosModBlock()
+    {
+        fMix.snap(1.0f);
+        fFilter.snap(0.6f);
+        fCutoff.snap(std::log2(1200.0f));
+        fQ.snap(2.0f);
+    }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
         for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>((kChaosDelayMs + kChaosPitchMs + 1.0) / 1000.0 * sampleRate) + 8);
+            line.prepare(static_cast<size_t>((2.0 * kChaosPitchMs + 1.0) / 1000.0 * sampleRate) + 8);
+        for (Smoother* s : { &fFilter, &fCutoff, &fQ, &fVolume, &fPitch })
+            s->prepare(sampleRate, 0.03);
         fSmooth = 1.0f - EnvelopeFollower::coef(sampleRate, 5.0);
+        // The two sides start far apart. (They used to start 0.001 apart, and it took them 10 s at the default Speed to
+        // part, minutes at a slow one: until then Width did nothing.)
+        fStart[0] = Lorenz {};
+        fStart[1] = Lorenz { -7.0, -2.0, 31.0 };
+        for (Lorenz& start : fStart)
+            for (int k = 0; k < static_cast<int>(kChaosWarmUp / 0.01); ++k)
+                start.step(0.01, fRho);
         reset();
     }
 
@@ -64,11 +79,11 @@ public:
         {
         case kChaosParamSpeed:     fSpeed = value; break;
         case kChaosParamChaos:     fRho = 25.0 + 20.0 * value / 100.0; break;
-        case kChaosParamFilter:    fFilter = value / 100.0f; break;
-        case kChaosParamCutoff:    fCutoff = value; break;
-        case kChaosParamResonance: fQ = value; break;
-        case kChaosParamVolume:    fVolume = value / 100.0f; break;
-        case kChaosParamPitch:     fPitch = value / 100.0f; break;
+        case kChaosParamFilter:    fFilter.setTarget(value / 100.0f); break;
+        case kChaosParamCutoff:    fCutoff.setTarget(std::log2(value)); break;
+        case kChaosParamResonance: fQ.setTarget(value); break;
+        case kChaosParamVolume:    fVolume.setTarget(value / 100.0f); break;
+        case kChaosParamPitch:     fPitch.setTarget(value / 100.0f); break;
         case kChaosParamWidth:     fWidth = value / 100.0f; break;
         case kChaosParamMix:       fMix.setTarget(value / 100.0f); break;
         }
@@ -79,10 +94,10 @@ public:
         if (fSnap)
         {
             fSnap = false;
-            fMix.snap(fMix.target());
+            for (Smoother* s : { &fMix, &fFilter, &fCutoff, &fQ, &fVolume, &fPitch })
+                s->snap(s->target());
         }
-        const double base = kChaosDelayMs / 1000.0 * fSampleRate;
-        const double swing = kChaosPitchMs / 1000.0 * fSampleRate * fPitch;
+        const auto widest = static_cast<float>(kChaosPitchMs / 1000.0 * fSampleRate);
         for (uint32_t i = 0; i < frames; ++i)
         {
             if (--fUntilTick <= 0)
@@ -99,6 +114,8 @@ public:
                 }
             }
             const float mix = fMix.next();
+            const float filter = fFilter.next(), cutoff = fCutoff.next(), q = fQ.next();
+            const float volume = fVolume.next(), swing = fPitch.next() * widest;
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 // the right channel blends from the first attractor to its own with Width
@@ -111,14 +128,16 @@ public:
                 }
                 const float x = io[ch][i];
                 fLines[ch].write(x);
-                float y = swing > 0.0 ? fLines[ch].readFractional(static_cast<float>(base + swing * m[2])) : x;
-                if (fFilter > 0.0f)
+                // the delay is as long as the swing needs: none (1 is the sample just written) at 0% Pitch
+                float y = fLines[ch].readFractional(1.0f + swing * (1.0f + m[2]));
+                if (filter > 0.0005f)
                 {
-                    const double cutoff = fCutoff * std::exp2(3.0 * fFilter * m[0]);
-                    fFilters[ch].set(fSampleRate, std::clamp(cutoff, 30.0, 0.45 * fSampleRate), fQ);
-                    y = fFilters[ch].process(y).low;
+                    const double hz = std::exp2(static_cast<double>(cutoff + 3.0f * filter * m[0]));
+                    fFilters[ch].set(fSampleRate, std::clamp(hz, 30.0, 0.45 * fSampleRate), q);
+                    // faded in over the first few percent, so Filter comes and goes without a click
+                    y += (fFilters[ch].process(y).low - y) * std::min(1.0f, filter * 20.0f);
                 }
-                y *= 1.0f - fVolume * 0.5f * (1.0f + m[1]);
+                y *= 1.0f - volume * 0.5f * (1.0f + m[1]);
                 io[ch][i] = x + (y - x) * mix;
             }
         }
@@ -126,8 +145,8 @@ public:
 
     void reset() override
     {
-        fAttractor[0] = Lorenz {};
-        fAttractor[1] = Lorenz { 1.001, 1.0, 20.0 };
+        for (int a = 0; a < 2; ++a)
+            fAttractor[a] = fStart[a];
         for (int ch = 0; ch < 2; ++ch)
         {
             fLines[ch].reset();
@@ -143,9 +162,9 @@ private:
     double fSampleRate = 48000.0;
     float fSpeed = 0.8f;
     double fRho = 37.0;
-    float fFilter = 0.6f, fCutoff = 1200.0f, fQ = 2.0f, fVolume = 0.0f, fPitch = 0.0f, fWidth = 0.5f;
-    Smoother fMix;
-    Lorenz fAttractor[2];
+    float fWidth = 0.5f;
+    Smoother fMix, fFilter, fCutoff, fQ, fVolume, fPitch; // Cutoff in octaves
+    Lorenz fStart[2], fAttractor[2];
     float fTarget[2][3] = {};
     float fValue[2][3] = {};
     float fSmooth = 0.01f;

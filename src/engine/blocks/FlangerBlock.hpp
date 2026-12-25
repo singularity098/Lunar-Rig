@@ -7,7 +7,8 @@
 
 namespace lunarrig {
 
-// Flanger: a short swept delay with feedback (negative feedback gives the hollow sound, high feedback the jet).
+// Flanger: a short swept delay with feedback (high feedback gives the jet; below zero the delayed sound is turned over,
+// in the mix as well as in what's fed back: the hollow sound). What's fed back has a headroom, so it rings, not clips.
 // The sweep is exponential around the Manual delay, so the comb notches move evenly in pitch. Tempo sync. In
 // stereo, the right side's LFO is offset by Width. No config.
 extern const BlockDescriptor kFlangerBlockDescriptor;

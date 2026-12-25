@@ -10,8 +10,8 @@ namespace lunarrig {
 // Chaos Mod: a Lorenz attractor (the "butterfly" of chaos theory) moves a resonant low-pass (Filter, around
 // Cutoff), the volume (Volume) and the pitch (Pitch, a vibrato from a moving delay). The motion is smooth but never
 // repeats: somewhere between an LFO and a random sample-and-hold. Chaos sets how wild it is (the attractor's rho, 25
-// to 45), Speed how fast it runs; the right channel follows a second attractor, started a hair apart, which drifts
-// away from the first (Width). No config.
+// to 45), Speed how fast it runs; the right channel follows a second attractor, started far from the first
+// (Width). No config.
 extern const BlockDescriptor kChaosModBlockDescriptor;
 
 enum ChaosModParam {

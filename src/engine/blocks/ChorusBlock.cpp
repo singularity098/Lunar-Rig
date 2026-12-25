@@ -5,6 +5,7 @@
 
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -19,20 +20,27 @@ constexpr const char* kTypeNames[] = { "Classic", "Dimension", "Tri", "Vibrato" 
 
 struct Voicing {
     int voices;
-    float centerMs;   // average delay
-    float depthMs;    // modulation at 100% depth (each way)
-    float spacing;    // LFO phase between voices, in cycles
-    bool wetOnly;
+    float centerMs; // average delay
+    float depthMs;  // modulation at 100% depth (each way)
 };
 
 constexpr Voicing kVoicings[] = {
-    { 1, 7.0f, 3.0f, 0.0f, false },        // Classic
-    { 2, 5.0f, 1.2f, 0.25f, false },       // Dimension
-    { 3, 9.0f, 3.0f, 1.0f / 3.0f, false }, // Tri
-    { 1, 5.0f, 2.5f, 0.0f, true },         // Vibrato
+    { 1, 5.0f, 2.2f }, // Classic: a CE-2's delay (measured ones sweep 2.2 to 4.5 ms and 4.5 to 6.8 ms at most)
+    { 2, 5.0f, 1.2f }, // Dimension
+    { 3, 9.0f, 3.0f }, // Tri
+    { 1, 5.0f, 2.3f }, // Vibrato
 };
 
 constexpr double kMaxDelayMs = 20.0;
+constexpr float kDimensionCross = 0.5f;      // how much of the other side's line is taken away from each side
+constexpr double kDimensionCrossHz = 300.0;  // ... above this, so the lows stay whole
+
+// Dimension's LFO: it rests at each end and glides between them
+float trapezoid(double phase)
+{
+    const float t = std::clamp(1.5f * Lfo::shape(LfoShape::Sine, phase), -1.0f, 1.0f);
+    return t * (1.5f - 0.5f * t * t);
+}
 
 class ChorusBlock : public Block {
 public:
@@ -40,6 +48,7 @@ public:
     {
         fDepth.snap(0.5f);
         fMix.snap(0.5f);
+        fTone.set(8000.0f);
     }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
@@ -50,7 +59,10 @@ public:
         fLfo.prepare(sampleRate);
         fDepth.prepare(sampleRate, 0.05);
         fMix.prepare(sampleRate);
-        updateTone();
+        fTone.prepare(sampleRate);
+        fType.prepare(sampleRate);
+        for (OnePole& filter : fCross)
+            filter.setLowPass(sampleRate, kDimensionCrossHz);
         reset();
     }
 
@@ -65,14 +77,13 @@ public:
             fDepth.setTarget(value / 100.0f);
             break;
         case kChorusParamMix:
-            fMix.setTarget(value / 100.0f);
+            fMixKnob = value / 100.0f;
             break;
         case kChorusParamType:
-            fType = static_cast<ChorusType>(std::clamp(static_cast<int>(value), 0, 3));
+            fType.set(static_cast<ChorusType>(std::clamp(static_cast<int>(value), 0, 3)));
             break;
         case kChorusParamTone:
-            fTone = value;
-            updateTone();
+            fTone.set(value);
             break;
         case kChorusParamWidth:
             fWidth = value / 100.0f;
@@ -86,39 +97,62 @@ public:
         {
             fSnap = false;
             fDepth.snap(fDepth.target());
-            fMix.snap(fMix.target());
+            fTone.snap();
+            fType.snap();
+            fMix.snap(fType.now() == ChorusType::Vibrato ? 1.0f : fMixKnob);
         }
 
-        const Voicing& v = kVoicings[static_cast<int>(fType)];
         const float msToSamples = static_cast<float>(fSampleRate / 1000.0);
-        const float voiceGain = 1.0f / std::sqrt(static_cast<float>(v.voices));
-        // the right side's LFO offset: up to half a cycle (a quarter for multi-voice types, which are already wide)
-        const double sideOffset = fWidth * (v.voices > 1 ? 0.25 : 0.5);
-
         for (uint32_t i = 0; i < frames; ++i)
         {
+            const float fade = fType.next();
+            const ChorusType type = fType.now();
+            const Voicing& v = kVoicings[static_cast<int>(type)];
             const double phase = fLfo.advance();
-            const float depth = fDepth.next();
-            const float mix = v.wetOnly ? 1.0f : fMix.next();
+            const float depth = fDepth.next() * v.depthMs;
+            // Vibrato is all wet
+            fMix.setTarget(type == ChorusType::Vibrato ? 1.0f : fMixKnob);
+            const float mix = fMix.next();
+            fTone.next();
             // equal power, so the chorus doesn't jump in level when it's switched in
-            const float dryGain = v.wetOnly ? 0.0f : std::cos(mix * static_cast<float>(M_PI / 2.0));
-            const float wetGain = v.wetOnly ? 1.0f : std::sin(mix * static_cast<float>(M_PI / 2.0));
+            const float dryGain = std::cos(mix * static_cast<float>(M_PI / 2.0));
+            const float wetGain = std::sin(mix * static_cast<float>(M_PI / 2.0)) * fade;
 
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 const float x = io[ch][i];
                 fLines[ch].write(x);
+                const auto voice = [&](float lfo) {
+                    return fLines[ch].readFractional(std::max(1.0f, (v.centerMs + depth * lfo) * msToSamples));
+                };
+                const bool right = ch == 1;
                 float wet = 0.0f;
-                for (int k = 0; k < v.voices; ++k)
+                switch (type)
                 {
-                    const double p = phase + k * v.spacing + (ch == 1 ? sideOffset : 0.0);
-                    const float delayMs = v.centerMs + depth * v.depthMs * Lfo::shape(LfoShape::Triangle, p);
-                    wet += fLines[ch].readFractional(std::max(1.0f, delayMs * msToSamples));
+                case ChorusType::Classic:
+                    // the right side's LFO up to half a cycle off
+                    wet = voice(Lfo::shape(LfoShape::Triangle, phase + (right ? 0.5 * fWidth : 0.0)));
+                    break;
+                case ChorusType::Dimension: {
+                    // two lines swept opposite ways, so one goes up as the other goes down. Each side has its own
+                    // line and some of the other one turned over; at full Width the two sides swap them.
+                    const double p = phase + (right ? 0.5 * fWidth : 0.0);
+                    const float own = voice(trapezoid(p)), other = voice(trapezoid(p + 0.5));
+                    wet = (own - kDimensionCross * fCross[ch].highPass(other)) * 0.92f;
+                    break;
                 }
-                wet *= voiceGain;
-                if (fToneOn)
-                    wet = fToneFilter[ch].lowPass(wet);
-                io[ch][i] = x * dryGain + wet * wetGain;
+                case ChorusType::Tri:
+                    // a third of a cycle apart; the right side's voices up to halfway between the left's
+                    for (int k = 0; k < 3; ++k)
+                        wet += voice(Lfo::shape(LfoShape::Triangle, phase + k / 3.0 + (right ? fWidth / 6.0 : 0.0)));
+                    wet *= 0.57735f;
+                    break;
+                case ChorusType::Vibrato:
+                    // a sine, as in the CE-1: with a triangle the pitch jumps between two notes
+                    wet = voice(Lfo::shape(LfoShape::Sine, phase + (right ? 0.5 * fWidth : 0.0)));
+                    break;
+                }
+                io[ch][i] = x * dryGain + fTone.process(static_cast<int>(ch), wet) * wetGain;
             }
         }
     }
@@ -128,27 +162,21 @@ public:
         for (int ch = 0; ch < 2; ++ch)
         {
             fLines[ch].reset();
-            fToneFilter[ch].reset();
+            fCross[ch].reset();
         }
+        fTone.reset();
         fLfo.reset();
         fSnap = true;
     }
 
 private:
-    void updateTone()
-    {
-        fToneOn = fTone < 19900.0f;
-        for (OnePole& filter : fToneFilter)
-            filter.setLowPass(fSampleRate, fTone);
-    }
-
     double fSampleRate = 48000.0;
-    ChorusType fType = ChorusType::Classic;
-    float fTone = 8000.0f;
-    bool fToneOn = true;
+    FadedSwitch<ChorusType> fType { ChorusType::Classic };
+    float fMixKnob = 0.5f;
     float fWidth = 1.0f;
     DelayLine fLines[2];
-    OnePole fToneFilter[2];
+    OnePole fCross[2];
+    GlidingTone fTone;
     Lfo fLfo;
     Smoother fDepth, fMix;
     bool fSnap = true;

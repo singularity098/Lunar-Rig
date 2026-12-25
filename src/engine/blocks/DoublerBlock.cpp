@@ -5,6 +5,7 @@
 
 #include "engine/dsp/DelayLine.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -30,6 +31,7 @@ public:
         fDrift.snap(0.4f);
         fWidth.snap(1.0f);
         fMix.snap(0.5f);
+        fTone.set(9000.0f);
     }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
@@ -38,7 +40,10 @@ public:
         fLine.prepare(static_cast<size_t>(std::ceil(kMaxDelayMs / 1000.0 * sampleRate)) + 4);
         for (Smoother* s : { &fDelay, &fDrift, &fWidth, &fMix })
             s->prepare(sampleRate, 0.05);
-        updateTone();
+        fTone.prepare(sampleRate);
+        fVoices.prepare(sampleRate);
+        for (OnePole& filter : fHighPass)
+            filter.setLowPass(sampleRate, 80.0); // used as a high-pass: keeps the doubles out of the lows
         reset();
     }
 
@@ -47,7 +52,7 @@ public:
         switch (index)
         {
         case kDoublerParamVoices:
-            fVoices = value >= 0.5f ? 2 : 1;
+            fVoices.set(value >= 0.5f ? 2 : 1);
             break;
         case kDoublerParamDelay:
             fDelay.setTarget(value);
@@ -56,8 +61,7 @@ public:
             fDrift.setTarget(value / 100.0f);
             break;
         case kDoublerParamTone:
-            fTone = value;
-            updateTone();
+            fTone.set(value);
             break;
         case kDoublerParamWidth:
             fWidth.setTarget(value / 100.0f);
@@ -75,6 +79,8 @@ public:
             fSnap = false;
             for (Smoother* s : { &fDelay, &fDrift, &fWidth, &fMix })
                 s->snap(s->target());
+            fTone.snap();
+            fVoices.snap();
         }
 
         const float msToSamples = static_cast<float>(fSampleRate / 1000.0);
@@ -85,45 +91,50 @@ public:
             const float drift = fDrift.next() * kMaxDriftMs;
             const float width = fWidth.next();
             const float mix = fMix.next();
+            const float fade = fVoices.next();
+            const int voices = fVoices.now();
+            fTone.next();
 
             // the doubles come from the mono sum: they're new takes of the part, not copies of each side
             const float x = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
             fLine.write(x);
 
-            float takes[2];
-            for (int v = 0; v < fVoices; ++v)
+            float takes[2] {};
+            for (int v = 0; v < voices; ++v)
             {
                 const float ms = delayMs * (v == 0 ? 1.0f : kSecondVoiceRatio) + drift * fWander[v].next();
-                float take = fLine.readFractional(std::clamp(ms * msToSamples, 1.0f, maxDelay));
-                if (fToneOn)
-                    take = fToneFilter[v].lowPass(take);
-                takes[v] = fHighPass[v].highPass(take);
+                const float take = fLine.readFractional(std::clamp(ms * msToSamples, 1.0f, maxDelay));
+                takes[v] = fHighPass[v].highPass(fTone.process(v, take)) * fade;
             }
 
             const float wetGain = wetGainForMix(mix);
             const float dryGain = dryGainForMix(mix);
             if (numChannels == 1)
             {
-                const float wet = fVoices == 2 ? 0.7071f * (takes[0] + takes[1]) : takes[0];
+                const float wet = voices == 2 ? 0.7071f * (takes[0] + takes[1]) : takes[0];
                 io[0][i] = io[0][i] * dryGain + wet * wetGain;
                 continue;
             }
 
-            // pan the takes out: one take goes to one side; two go one each way
-            float left, right;
+            // pan the takes out: two go one each way; a single one goes right, and your part leaves that side by as
+            // much, so the two stay as loud as each other: at full Width, you on the left and the take on the right
             const float side = 0.5f + 0.5f * width; // the near side's share
-            if (fVoices == 2)
+            float left, right, dryRight = dryGain;
+            if (voices == 2)
             {
-                left = takes[0] * side + takes[1] * (1.0f - side);
-                right = takes[1] * side + takes[0] * (1.0f - side);
+                left = 1.4142f * (takes[0] * side + takes[1] * (1.0f - side));
+                right = 1.4142f * (takes[1] * side + takes[0] * (1.0f - side));
             }
             else
             {
-                left = takes[0] * (1.0f - side);
-                right = takes[0] * side;
+                left = takes[0] * std::sqrt(1.0f - side);
+                right = takes[0] * std::sqrt(side);
+                dryRight = std::sqrt(std::max(0.0f, dryGain * dryGain - wetGain * wetGain * width));
             }
-            io[0][i] = io[0][i] * dryGain + left * wetGain * 1.4142f;
-            io[1][i] = io[1][i] * dryGain + right * wetGain * 1.4142f;
+            // (only what both sides have in common is panned: a stereo sound keeps its sides)
+            const float sides = 0.5f * (io[0][i] - io[1][i]) * dryGain;
+            io[0][i] = x * dryGain + sides + left * wetGain;
+            io[1][i] = x * dryRight - sides + right * wetGain;
         }
     }
 
@@ -132,30 +143,19 @@ public:
         fLine.reset();
         for (int v = 0; v < 2; ++v)
         {
-            fToneFilter[v].reset();
             fHighPass[v].reset();
             fWander[v].prepare(fSampleRate, kDriftHz * (v == 0 ? 1.0 : 1.31), 0x9e3779b9u + 7919u * v);
         }
+        fTone.reset();
         fSnap = true;
     }
 
 private:
-    void updateTone()
-    {
-        fToneOn = fTone < 19900.0f;
-        for (int v = 0; v < 2; ++v)
-        {
-            fToneFilter[v].setLowPass(fSampleRate, fTone);
-            fHighPass[v].setLowPass(fSampleRate, 80.0); // used as a high-pass: keeps the doubles out of the lows
-        }
-    }
-
     double fSampleRate = 48000.0;
-    int fVoices = 1;
-    float fTone = 9000.0f;
-    bool fToneOn = true;
+    FadedSwitch<int> fVoices { 1 };
+    GlidingTone fTone;
     DelayLine fLine;
-    OnePole fToneFilter[2], fHighPass[2];
+    OnePole fHighPass[2];
     RandomLfo fWander[2];
     Smoother fDelay, fDrift, fWidth, fMix;
     bool fSnap = true;

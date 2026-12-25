@@ -7,9 +7,10 @@
 
 namespace lunarrig {
 
-// Rotary speaker (Leslie): the highs go to a spinning horn, the lows to a slower drum, each with its Doppler pitch
-// shift and level swing; two virtual microphones Width apart make the stereo image. Switching Speed makes the
-// horn and drum speed up or slow down at their own rates, scaled by Ramp. Drive overdrives the amp in front.
+// Rotary speaker (Leslie): the highs go to a spinning horn, the lows to a slower drum. Each is loudest and brightest
+// where it faces the microphone, and there its Doppler pitch shift goes through zero; the horn is heard off the
+// cabinet's walls too. Two virtual microphones Width apart make the stereo image. Switching Speed makes the horn and
+// drum speed up or slow down at their own rates, scaled by Ramp. Drive overdrives the amp in front, at the same level.
 // No config.
 extern const BlockDescriptor kRotaryBlockDescriptor;
 
