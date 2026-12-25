@@ -5044,7 +5044,7 @@ private:
 
     // Once a second: starts the daily update check when it's due (a few seconds after opening, so it doesn't compete
     // with loading), stops it when it's turned off, and picks up the result, also when another instance checked. A check
-    // the user asked for (Settings' Check Now) starts as soon as no other runs, due or not, the daily one on or off.
+    // the user asked for (About's Check Now) starts as soon as no other runs, due or not, the daily one on or off.
     void pollUpdateCheck()
     {
         const bool enabled = updateCheckOn(fSettings.updateCheck, kAppChannel);
@@ -9176,7 +9176,7 @@ private:
         }
         const Rect open { x, y, textW + 24.0f, h };
         if (open.x + open.w + closeW > maxX)
-            return x - 16.0f; // no room at all on a narrow window; Settings still has the toggle
+            return x - 16.0f; // no room at all on a narrow window; About still has the toggle
         const Rect close { open.x + open.w, y, closeW, h };
         const Rect all { x, y, open.w + close.w, h };
         surface(all.x, all.y, all.w, all.h, 6.0f, Surface::Button, all.contains(fMouseX, fMouseY));
@@ -13971,36 +13971,6 @@ private:
               11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
-        rowLabel("Check for updates");
-        const bool checking = updateCheckOn(fSettings.updateCheck, kAppChannel);
-        drawButton({ controlX, row, 72.0f, 28.0f }, checking ? "On" : "Off", checking, theme::accent,
-                   Hit::SettingsUpdates, 0);
-        drawButton({ controlX + 88.0f, row, 72.0f, 28.0f }, "Release", updateChannel() == Channel::Release,
-                   theme::accent, Hit::SettingsChannel, 0);
-        drawButton({ controlX + 166.0f, row, 72.0f, 28.0f }, "Dev", updateChannel() == Channel::Dev, theme::accent,
-                   Hit::SettingsChannel, 1);
-        // Check Now, and what's known: a newer build's page (one whose notice was hidden too), or how the check went
-        drawButton({ controlX + 254.0f, row, 92.0f, 28.0f }, "Check Now", false, theme::accent, Hit::SettingsCheckNow, 0);
-        const float answerX = controlX + 358.0f;
-        const std::optional<PublishedBuild> newer = updateChannel() == fUpdateCacheChannel
-            ? updateToShow(fUpdateCache, kAppVersion, kAppBuild, 0) : std::nullopt;
-        if (fUpdateAsked || fUpdateChecking)
-            label(answerX, row + 14.0f, "Checking…", theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        else if (fUpdateAnswer == UpdateAnswer::Failed)
-            label(answerX, row + 14.0f, "No answer, or no build there yet", theme::warn, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        else if (newer)
-            drawButton({ answerX, row, 132.0f, 28.0f }, ("Get Build " + std::to_string(newer->build)).c_str(), true,
-                       theme::accent, Hit::UpdateOpen, 0);
-        else if (fUpdateAnswer == UpdateAnswer::Checked)
-            label(answerX, row + 14.0f,
-                  kAppBuild > 0 ? "You have the latest build"
-                                : ("The latest is build " + std::to_string(fUpdateCache.latest.build)).c_str(),
-                  theme::text, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        else
-            label(answerX, row + 14.0f, checking ? "also once a day by itself" : "only when you ask", theme::textDim, 11.0f,
-                  ALIGN_LEFT | ALIGN_MIDDLE);
-        row += rowH;
-
         rowLabel("Export with files");
         drawButton({ controlX, row, 72.0f, 28.0f }, fSettings.embedFiles ? "On" : "Off", fSettings.embedFiles,
                    theme::accent, Hit::SettingsEmbed, 0);
@@ -14095,7 +14065,7 @@ private:
         fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
-        const float w = 400.0f, h = 370.0f;
+        const float w = 400.0f, h = 448.0f;
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2, cx = x + w / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -14121,9 +14091,56 @@ private:
         label(cx, y + 160.0f, "Free software by", theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         constexpr float kMakerW = 230.0f;
         drawLunarMagma(cx - kMakerW / 2, y + 182.0f, kMakerW);
-        label(cx, y + h - 60.0f, "Under the MIT license.", theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-        label(cx, y + h - 40.0f, "Built with DPF and Neural Amp Modeler Core.", theme::textDim, 11.0f,
+        drawUpdateControls(cx, y + 296.0f);
+        label(cx, y + h - 44.0f, "Under the MIT license.", theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, y + h - 24.0f, "Built with DPF and Neural Amp Modeler Core.", theme::textDim, 11.0f,
               ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
+    // The update check, in About (owner, 2026-12-25): on or off and which builds, then how the last check went with
+    // Check Now and a later build's page (one whose notice was hidden too). Centred on cx from top.
+    void drawUpdateControls(float cx, float top)
+    {
+        const bool checking = updateCheckOn(fSettings.updateCheck, kAppChannel);
+        float left = cx - (130.0f + 6.0f + 82.0f + 6.0f + 92.0f) / 2;
+        drawButton({ left, top, 130.0f, 28.0f }, checking ? "Update check: on" : "Update check: off", false,
+                   theme::accent, Hit::SettingsUpdates, 0);
+        drawButton({ left + 136.0f, top, 82.0f, 28.0f }, "Releases", updateChannel() == Channel::Release, theme::accent,
+                   Hit::SettingsChannel, 0);
+        drawButton({ left + 224.0f, top, 92.0f, 28.0f }, "Dev builds", updateChannel() == Channel::Dev, theme::accent,
+                   Hit::SettingsChannel, 1);
+
+        const std::optional<PublishedBuild> newer = updateChannel() == fUpdateCacheChannel
+            ? updateToShow(fUpdateCache, kAppVersion, kAppBuild, 0) : std::nullopt;
+        std::string status = checking ? "Also once a day by itself" : "Only when you ask";
+        Color color = theme::textDim;
+        bool get = false;
+        if (fUpdateAsked || fUpdateChecking)
+            status = "Checking…";
+        else if (fUpdateAnswer == UpdateAnswer::Failed)
+        {
+            status = "No answer, or no build there yet";
+            color = theme::warn;
+        }
+        else if (newer)
+        {
+            status = "Build " + std::to_string(newer->build) + " is out";
+            color = theme::text;
+            get = true;
+        }
+        else if (fUpdateAnswer == UpdateAnswer::Checked)
+        {
+            status = kAppBuild > 0 ? "You have the latest build"
+                                   : "The latest is build " + std::to_string(fUpdateCache.latest.build);
+            color = theme::text;
+        }
+        top += 36.0f;
+        label(cx, top + 8.0f, status.c_str(), color, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        top += 22.0f;
+        left = cx - (get ? 92.0f + 6.0f + 72.0f : 92.0f) / 2;
+        drawButton({ left, top, 92.0f, 28.0f }, "Check Now", false, theme::accent, Hit::SettingsCheckNow, 0);
+        if (get)
+            drawButton({ left + 98.0f, top, 72.0f, 28.0f }, "Get it", true, theme::accent, Hit::UpdateOpen, 0);
     }
 
     // Lunar Magma's logo, w wide from its top left corner, in the theme's colours: the moon from top to bottom, "Magma"
