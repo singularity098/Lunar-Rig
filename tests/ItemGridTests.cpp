@@ -62,5 +62,5 @@ TEST_CASE("the synth page's sampled instruments are those made from recordings")
             sampled.insert(type->typeId);
         }
     CHECK(sampled
-          == std::set<std::string> { "trumpet", "saxophone", "violin", "piano", "harmonica", "xylophone", "banjo", "fart", "sampler" });
+          == std::set<std::string> { "trumpet", "saxophone", "violin", "piano", "harmonica", "xylophone", "banjo", "bass", "fart", "sampler" });
 }

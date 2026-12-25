@@ -2420,6 +2420,48 @@ constexpr BlockHelp kBlockHelp[] = {
     { "banjo", "Mix", SYNTH_MIX_HELP },
     { "banjo", "Pick Filter", SYNTH_PICK_FILTER_HELP },
     { "banjo", "Track", TRACK_HELP },
+    { "bass", "Type",
+      "Which bass plays. Real ones: Studio (a clean electric), Rock (picked, through a driven tube amp), Metal (clean lows "
+      "under heavy distortion), Vintage (old flatwound strings), Slap, Muted (flatwounds under the palm), Fretless, "
+      "Upright (plucked), Bowed (an upright with the bow) and Acoustic (a steel-string bass guitar). Electronic ones: 808 "
+      "(a long, booming kick), Sub (pure low end), Analog, Acid (squelchy, slides), FM, Reese (detuned and dark), Wobble "
+      "and Growl (dubstep), House (an organ bass), Pluck, Donk, Future (wide saws) and 8-Bit." },
+    { "bass", "Drive",
+      "How hard the bass drives its amp. 50% is what suits each Type: next to nothing on Upright or Studio, a lot on Rock and "
+      "Metal. 0% is always clean and 100% always fuzzy." },
+    { "bass", "Tone",
+      "How bright the bass is. 50% is each Type as it is; lower is rounder and darker, higher brings out the strings, or "
+      "opens the synth's filter." },
+    { "bass", "Punch",
+      "How much each note jumps out at its start: the finger or pick on the real basses, the snap of the filter or the pitch "
+      "on the electronic ones. 50% is each Type as it is; lower is softer, higher hits harder." },
+    { "bass", "Decay",
+      "How long notes last. At 50% they ring like the real string, or as suits the synth. Lower makes them short and tight; "
+      "higher holds them up for longer." },
+    { "bass", "Sub",
+      "Adds a clean, deep sine wave at the note underneath the bass, past its amp, for weight you feel. 0% is off." },
+    { "bass", "Motion",
+      "How much the sound moves by itself: how far Wobble and Growl open and close, how far apart the saws of Reese and Future "
+      "are tuned, how much vibrato Bowed has. 50% suits each; 0% keeps it still." },
+    { "bass", "Rate",
+      "How fast Wobble and Growl open and close, in cycles a second, or as a note value with Sync on. Each note you pick starts "
+      "it afresh, open." },
+    { "bass", "Sync",
+      "Locks the wobble to your project's tempo: Rate then picks a note value. While the song plays, it opens on the beat." },
+    { "bass", "Glide",
+      "How long the electronic basses slide from one note to the next, in milliseconds. Short times jump straight to each "
+      "note; try 60 or more with Acid or 808. The real basses follow your own slides and bends instead." },
+    { "bass", "Release",
+      "How long a note takes to stop once your string does. Short is tight, like a player's hand on the strings; long lets "
+      "notes fade away." },
+    { "bass", "Octave",
+      "How far below your guitar the bass plays. -1 (the default) is exactly one octave down, which puts a guitar in standard "
+      "tuning in a bass's range. 0 plays the note you play: use it if you're playing a bass, or a guitar tuned very low. -2 is "
+      "very deep, +1 an octave up." },
+    { "bass", "Mix",
+      "Blends the bass with your guitar. 100% is the bass only; lower it to play both at once, as if a bassist doubled you." },
+    { "bass", "Pick Filter", SYNTH_PICK_FILTER_HELP },
+    { "bass", "Track", TRACK_HELP },
     { "harmonica", "Type",
       "Which instrument plays: Harmonica (a ten-hole blues harp), Chromatic (the bigger, sweeter one with the button) "
       "or Accordion." },
@@ -2961,6 +3003,11 @@ constexpr TypeHelp kTypeHelp[] = {
       "Real plucked strings, sampled, playing your notes: pick a banjo, a mandolin, a ukulele, a harp or a zither "
       "with Type. Bends and slides carry over, Tremolo picks a held note over and over like a mandolin player. Plays "
       "chords and arpeggios too." },
+    { "bass",
+      "Turns your guitar into a bass, one octave down by default. Pick one with Type: real electric basses from studio to "
+      "metal and slap, uprights plucked or bowed, an acoustic bass, or the synth basses of electronic music, from 808 and acid to "
+      "dubstep wobbles. The real ones are sampled, and follow your picking, bends and slides. Put it before the amps, or in "
+      "one branch of a split to play bass and guitar at once." },
     { "harmonica",
       "A harmonica or an accordion playing your notes, made from recordings of real players: pick a blues harp, a "
       "chromatic harmonica or an accordion with Type. Notes bend up into pitch, hands cup and flutter around the harp, "
