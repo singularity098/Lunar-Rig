@@ -870,9 +870,9 @@ TEST_CASE("auto wah: a wah type sets the range in place of Low and High")
     block->setParam(kAutoWahParamType, static_cast<float>(AutoWahType::Classic)); // the toe at 2200 Hz
     const double classic = sineGainDb(*block, 2200.0);
     CHECK(classic - custom > 10.0);
-    // Bass tops out at 1200 Hz
+    // Bass tops out at 1800 Hz (a 105Q's; 1200 until 2026-12-25)
     block->setParam(kAutoWahParamType, static_cast<float>(AutoWahType::Bass));
-    CHECK(sineGainDb(*block, 1200.0) - sineGainDb(*block, 2200.0) > 6.0);
+    CHECK(sineGainDb(*block, 1800.0) - sineGainDb(*block, 3600.0) > 6.0);
 }
 
 TEST_CASE("auto wah: blocks from before Type and Source sound as they did")

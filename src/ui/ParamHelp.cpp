@@ -1268,21 +1268,25 @@ constexpr BlockHelp kBlockHelp[] = {
       "The pedal position, from heel (0%, dark) to toe (100%, bright). Map an expression pedal to it with MIDI learn "
       "and rock it as you play. Parked halfway, it's a 'cocked wah' tone." },
     { "wah", "Type",
-      "The voicing. Classic is the famous Cry Baby. Vox is smoother and vocal. Wide sweeps further. Bass is tuned "
-      "lower for bass guitar." },
+      "The voicing. Classic is the famous Cry Baby. Vox has a shorter, softer sweep and keeps more of the lows. Wide "
+      "sweeps further both ways and is sharper. Bass reaches lower and lets the low notes through untouched, for bass "
+      "guitar and low tunings." },
     { "wah", "Resonance",
       "How sharp and vocal the wah's peak is. 50% is the type's own setting; higher values give a more "
-      "pronounced, quacky wah, lower values a smoother one." },
+      "pronounced, quacky wah, lower values a smoother one. As in a real wah, the peak is always sharpest with the heel "
+      "down and broader towards the toe." },
     { "wah", "Level",
       "The output volume of the block. A wah can change the level as it sweeps; use this to match the volume "
       "with bypass." },
 
     // Auto Wah
     { "autowah", "Sensitivity",
-      "How strongly your playing moves the filter. Raise it until your picking opens the wah the way you want." },
+      "How strongly your playing moves the filter. Raise it until your picking opens the wah the way you want; lower it "
+      "if the filter stays open. Quiet playing doesn't move it at all, so a note that rings out closes it again." },
     { "autowah", "Decay",
-      "How quickly the filter falls back after each note. Short decays give a snappy, percussive quack on every "
-      "pick; long decays make the filter glide down slowly, for a smoother, more vocal sweep." },
+      "How quickly the filter falls back after each note: it's halfway back after about this long. Short decays give a "
+      "snappy, percussive quack on every pick; long decays make the filter glide down slowly, for a smoother, more vocal "
+      "sweep." },
     { "autowah", "Low",
       "Where the filter sits when you play softly (or don't play). Low settings start dark and muffled, higher "
       "settings start brighter. The sweep moves between Low and High." },
@@ -1295,13 +1299,14 @@ constexpr BlockHelp kBlockHelp[] = {
     { "autowah", "Direction",
       "Up opens the filter as you play harder, the classic envelope filter. Down closes it instead." },
     { "autowah", "Filter",
-      "The filter's voicing: Wah like a wah pedal, Low-pass for a bubbly, synth-like sound, Band-pass for a vocal "
-      "sound, or High-pass for a thin, quirky one." },
+      "The filter's voicing: Wah is a wah pedal's own circuit, Low-pass is the round, bubbly sound of the first envelope "
+      "filters and keeps all the lows, Band-pass is vocal and High-pass thin and quirky." },
     { "autowah", "Mix", MIX_HELP("filtered sound") },
     { "autowah", "Type",
-      "A wah pedal's voicing, like the Wah block's: Classic (the familiar pedal), Vox (smoother), Wide (sweeps "
-      "further) or Bass (for low notes). Each sets its own sweep range, so Low and High do nothing, and Resonance "
-      "makes it sharper or softer than the type's own. Custom uses Low, High and Resonance as they are." },
+      "A wah pedal's voicing, like the Wah block's: Classic (the familiar pedal), Vox (shorter and softer), Wide (sweeps "
+      "further) or Bass (lower, and with Filter on Wah it lets the low notes through). Each sets its own sweep range, so "
+      "Low and High do nothing, and Resonance makes it sharper or softer than the type's own. Custom uses Low, High and "
+      "Resonance as they are." },
     { "autowah", "Source",
       "What moves the filter: Envelope (your playing: harder picking opens it, the classic envelope filter), LFO "
       "(a steady sweep from Low to High and back, at Rate) or Pedal (the Position knob: map an expression pedal to "
@@ -2704,7 +2709,8 @@ constexpr TypeHelp kTypeHelp[] = {
     { "wah",
       "A wah pedal: a sweeping, vocal-like filter you control with Position. Map Position to an expression pedal "
       "with MIDI learn to rock it like a real wah, or leave it fixed for a cocked-wah tone. Classic is the familiar "
-      "pedal, Vox is smoother, Wide sweeps further and Bass suits low notes. Put it before drive." },
+      "pedal, Vox is softer, Wide sweeps further and Bass keeps the low notes. Play hard into it and it growls a little, "
+      "as the real circuit does. Put it before drive." },
     { "autowah",
       "A wah that sweeps by itself as you play: the harder you pick, the further it opens, for funky, quacking "
       "rhythms. Sensitivity sets how much your picking moves it, Decay how fast it falls back. Down reverses the "

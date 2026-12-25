@@ -944,6 +944,48 @@ TEST_CASE("talk box speaks by itself: a syllable a turn, the lips closing betwee
     CHECK(depth(even) > depth(spoken) * 1.4f);
 }
 
+TEST_CASE("talk box: an ee has its upper formants as loud as speech has them")
+{
+    // F2 and F3 against F1: -20 and -24 dB in speech (Wells' table), but on a sawtooth, whose harmonics fall 6 dB an
+    // octave as a voice's do once it has left the lips
+    auto block = make(kTalkBoxBlockDescriptor);
+    block->setParam(kTalkParamSource, 0.0f);
+    block->setParam(kTalkParamVowels, 1.0f);
+    block->setParam(kTalkParamPosition, 0.0f);
+    auto x = saw(90.0, 0.2f, 48000);
+    testing::runBlock(*block, x);
+    auto level = [&](double formant) {
+        double loudest = 0.0;
+        for (double hz = 90.0; hz < 4000.0; hz += 90.0)
+            if (std::fabs(hz - formant) < 0.12 * formant)
+                loudest = std::max(loudest, toneAt(x[0], hz, 24000, 48000));
+        return 20.0 * std::log10(loudest);
+    };
+    CHECK(level(2290.0) - level(270.0) > -26.0);
+    CHECK(level(2290.0) - level(270.0) < -12.0);
+    CHECK(level(3010.0) - level(270.0) > -30.0);
+    CHECK(level(3010.0) - level(270.0) < -12.0);
+}
+
+TEST_CASE("talk box: the driver's grit doesn't alias on high notes")
+{
+    auto block = make(kTalkBoxBlockDescriptor);
+    block->setParam(kTalkParamSource, 0.0f);
+    block->setParam(kTalkParamPosition, 50.0f);
+    block->setParam(kTalkParamVowels, 2.0f);
+    constexpr double kNote = 1320.0;
+    std::vector<std::vector<float>> x(1, std::vector<float>(48000));
+    for (size_t i = 0; i < 48000; ++i)
+        for (int k = 1; k * kNote < 20000.0; ++k)
+            x[0][i] += static_cast<float>(0.06 / k * std::sin(2.0 * M_PI * k * kNote * static_cast<double>(i) / 48000.0));
+    testing::runBlock(*block, x);
+    // 48 kHz isn't a multiple of the note, so what folds back lands between its harmonics
+    const double note = toneAt(x[0], kNote, 24000, 48000);
+    for (double hz = 120.0; hz < 6000.0; hz += 120.0)
+        if (std::fabs(std::remainder(hz, kNote)) > 1.0)
+            REQUIRE(20.0 * std::log10(toneAt(x[0], hz, 24000, 48000) / note + 1e-9) < -50.0);
+}
+
 TEST_CASE("talk box: loud and soft playing are both understood, and it's about as loud as the guitar")
 {
     const auto level = [](float amplitude, float position) {
