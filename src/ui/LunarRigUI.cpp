@@ -7435,6 +7435,31 @@ private:
         fHits.push_back({ r, kind, index });
     }
 
+    // A value with its − and + in one outline: hits `index` (down) and `index` + 1 (up)
+    void drawStepper(const Rect& r, const char* value, Hit kind, int index)
+    {
+        const float endW = r.h;
+        const Rect ends[2] = { { r.x, r.y, endW, r.h }, { r.x + r.w - endW, r.y, endW, r.h } };
+        surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Button, false);
+        for (int i = 0; i < 2; ++i)
+        {
+            const Rect& end = ends[i];
+            if (end.contains(fMouseX, fMouseY))
+                fillRect(end.x + 1.0f, end.y + 1.0f, end.w - 2.0f, end.h - 2.0f, theme::tileHover, 5.0f);
+            label(end.x + end.w / 2, end.y + end.h / 2, i == 0 ? "−" : "+", theme::text, 15.0f,
+                  ALIGN_CENTER | ALIGN_MIDDLE);
+            const float dx = std::round(i == 0 ? end.x + end.w : end.x) + 0.5f;
+            beginPath();
+            moveTo(dx, r.y + 5.0f);
+            lineTo(dx, r.y + r.h - 5.0f);
+            strokeColor(Color(1.0f, 1.0f, 1.0f, 0.16f));
+            strokeWidth(1.0f);
+            stroke();
+            fHits.push_back({ end, kind, index + i });
+        }
+        label(r.x + r.w / 2, r.y + r.h / 2, value, theme::text, 13.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+    }
+
     // One button split in two by a divider (owner, 2026-12-21): the icon on the left (an on/off: lit while `on`), a
     // chevron on the right that opens a panel (in the highlight while `open`)
     void drawSplitButton(const Rect& r, float leftW, Icon icon, bool on, bool open, Hit leftKind, int leftIndex,
@@ -13923,21 +13948,25 @@ private:
               ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
-        // The levels normalized blocks are brought to (owner, 2026-11-25), 1 dB a click
+        // The levels normalized blocks are brought to (owner, 2026-11-25), 1 dB a click: each name right beside its own
+        // stepper, and the defaults spelled out (owner, 2026-12-25: hard to read at a glance)
         rowLabel("Normalized levels");
-        auto levelControl = [&](float left, const char* name, float value, int hitBase) {
-            label(left, row + 14.0f, name, theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-            drawButton({ left + 34.0f, row, 28.0f, 28.0f }, "−", false, theme::accent, Hit::SettingsLevel, hitBase);
+        const auto levelText = [](float value) {
             char text[16];
-            std::snprintf(text, sizeof(text), "%+.0f dB", static_cast<double>(value));
-            if (value == 0.0f)
-                std::snprintf(text, sizeof(text), "0 dB");
-            label(left + 100.0f, row + 14.0f, text, theme::text, 13.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-            drawButton({ left + 138.0f, row, 28.0f, 28.0f }, "+", false, theme::accent, Hit::SettingsLevel, hitBase + 1);
+            std::snprintf(text, sizeof(text), value > 0.0f ? "+%.0f dB" : value < 0.0f ? "−%.0f dB" : "%.0f dB",
+                          static_cast<double>(std::abs(value)));
+            return std::string(text);
         };
-        levelControl(controlX, "NAM", fSettings.namLevel, 0);
-        levelControl(controlX + 190.0f, "IR", fSettings.irLevel, 2);
-        label(controlX + 380.0f, row + 14.0f, "for every project", theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(controlX, row + 14.0f, "NAM", theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawStepper({ controlX + 42.0f, row, 124.0f, 28.0f }, levelText(fSettings.namLevel).c_str(),
+                    Hit::SettingsLevel, 0);
+        label(controlX + 194.0f, row + 14.0f, "IR", theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawStepper({ controlX + 216.0f, row, 124.0f, 28.0f }, levelText(fSettings.irLevel).c_str(),
+                    Hit::SettingsLevel, 2);
+        const Settings defaults;
+        label(controlX + 356.0f, row + 14.0f,
+              ("defaults: NAM " + levelText(defaults.namLevel) + ", IR " + levelText(defaults.irLevel)).c_str(),
+              theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         row += rowH;
 
         rowLabel("Multi-core splits");
