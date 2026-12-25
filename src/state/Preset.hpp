@@ -115,6 +115,20 @@ enum class RenameResult { Renamed, InvalidName, Exists, Failed };
 RenameResult renamePreset(const std::filesystem::path& dir, const std::string& path, const std::string& newName,
                           std::string* newPath = nullptr);
 
+// Moves the preset file `path` (UTF-8), a preset somewhere inside `dir`, to `folder` ('/'-separated, relative to `dir`;
+// "" for the top), which must be there already (Manage Presets; owner, 2026-12-25). Never over another preset. On
+// Renamed, *newPath (if given) is the file's new path; its own folder is Renamed with nothing changed.
+RenameResult movePreset(const std::filesystem::path& dir, const std::string& path, const std::string& folder,
+                        std::string* newPath = nullptr);
+
+// Makes the folder `folder` ('/'-separated, relative to `dir`), with the folders above it, its names checked like
+// presetPath()'s. The folder as listPresetFolders() has it, also when it was there already; nullopt otherwise.
+std::optional<std::string> createPresetFolder(const std::filesystem::path& dir, const std::string& folder);
+
+// Removes the folder `folder` (as listPresetFolders() has it) if there's nothing in it at all. False, with nothing
+// removed, otherwise.
+bool deletePresetFolder(const std::filesystem::path& dir, const std::string& folder);
+
 // Whether `path` is somewhere inside `dir`
 bool isInsideDir(const std::filesystem::path& dir, const std::filesystem::path& path);
 

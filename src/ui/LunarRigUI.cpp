@@ -301,11 +301,16 @@ enum class Hit {
     UseLibraryMatch, // index = position in the chain
     SaveFolder,     // Save Preset dialog: index = folder in fPresetFolders, -1 for the top level
     SaveConfirm,
-    PresetRow,      // Presets dialog: index = row in fPresetRows
-    PresetDefault,  // index = row in fPresetRows: make it the default (again: no default)
-    PresetDelete,   // index = row in fPresetRows: the first click asks, the second deletes
-    PresetRename,   // index = row in fPresetRows: edit its name in place
-    PresetProgram,  // index = row in fPresetRows: learn the Program Change that loads it (again: none)
+    PresetPlace,    // Presets dialog: index = folder in fPresetPlaces: show it, or move the preset there (fPresetMoving)
+    PresetRow,      // index = row in fPresetRows: pick it (twice: load it), or drag it to a folder
+    PresetLoad,     // these act on the picked preset (fPresetPick)
+    PresetMove,     // the next folder clicked is where it goes
+    PresetDefault,  // make it the default (again: no default)
+    PresetDelete,   // the first click asks, the second deletes
+    PresetRename,   // edit its name in place
+    PresetProgram,  // learn the Program Change that loads it (again: none)
+    PresetNewFolder, // type a new folder's name
+    PresetDeleteFolder, // remove the folder shown, which is empty
     BlockImage,     // the block panel's Image button: index = position in the chain
     SetDefaults,    // the block panel's Set as Default: index = position in the chain
     SamplerFile,    // the Sampler's Sample… button: index = position in the chain; opens the sample browser
@@ -412,6 +417,16 @@ struct MenuEntry {
 };
 
 // Editable text fields
+// What Manage Presets calls the preset folder itself
+constexpr const char* kPresetTopLevel = "Top level";
+
+// A folder in the Presets dialog's left pane: one of the built-in presets' or one in the preset folder ("" the top)
+struct PresetPlace {
+    bool builtin = false;
+    std::string folder;
+    bool operator==(const PresetPlace&) const = default;
+};
+
 enum Field {
     kFieldSearch,
     kFieldNamDir,
@@ -419,6 +434,8 @@ enum Field {
     kFieldPresetName,   // Save Preset dialog
     kFieldPresetFolder,
     kFieldPresetRename, // Manage Presets: the name of the preset being renamed
+    kFieldPresetSearch, // Manage Presets
+    kFieldPresetNewFolder, // Manage Presets: the folder being made
     kFieldHumProfileName, // Hum Profiles: the name to save the block's profile under
     // the looper page's numbers (owner, 2026-11-01: typed as well as stepped)
     kFieldLooperBpm,
@@ -1165,6 +1182,10 @@ protected:
         // a Delete waiting for its second click is called off by any other click
         if (!(hit && hit->kind == Hit::PresetDelete))
             fPresetDeleteArmed.clear();
+        // so is Move, by anything but a folder
+        if (!(hit && (hit->kind == Hit::PresetPlace || hit->kind == Hit::PresetMove)))
+            fPresetMoving = false;
+        const std::string clickedPreset = std::exchange(fPresetClicked, std::string());
         if (!(hit && hit->kind == Hit::LooperDeletePass))
             fLooperDeleteArmed = -1;
 
@@ -1614,7 +1635,7 @@ protected:
         case Hit::FieldClear:
             fFields[hit->index].clear();
             focusField(static_cast<Field>(hit->index));
-            if (hit->index == kFieldSearch)
+            if (hit->index == kFieldSearch || hit->index == kFieldPresetSearch)
                 fListScroll = 0.0f;
             repaint();
             return true;
@@ -1718,30 +1739,87 @@ protected:
             confirmSavePreset();
             return true;
 
-        case Hit::PresetRow:
-            if (hit->index < static_cast<int>(fPresetRows.size()) && !fPresetRows[hit->index].path.empty())
+        case Hit::PresetPlace:
+            if (hit->index < static_cast<int>(fPresetPlaces.size()))
             {
-                const std::string path = fPresetRows[hit->index].path;
-                closeDialog();
-                openPreset(path);
+                const PresetPlace place = fPresetPlaces[hit->index];
+                if (fPresetMoving && !place.builtin)
+                {
+                    fPresetMoving = false;
+                    movePickedPreset(fPresetPick, place.folder);
+                }
+                else if (!fPresetMoving)
+                {
+                    showPresetPlace(place);
+                }
+                repaint();
             }
             return true;
 
-        case Hit::PresetDefault:
+        case Hit::PresetRow:
             if (hit->index < static_cast<int>(fPresetRows.size()))
             {
                 const std::string path = fPresetRows[hit->index].path;
+                pickPreset(path);
+                if (doubleClick && clickedPreset == path)
+                {
+                    loadPickedPreset();
+                    return true;
+                }
+                fPresetClicked = path;
+                if (!isBuiltinPreset(path))
+                {
+                    fPressPreset = path; // it may be dragged to a folder
+                    fPressX = x;
+                    fPressY = y;
+                }
+            }
+            return true;
+
+        case Hit::PresetLoad:
+            loadPickedPreset();
+            return true;
+
+        case Hit::PresetMove:
+            fPresetMoving = !fPresetMoving && !fPresetPick.empty() && !isBuiltinPreset(fPresetPick);
+            repaint();
+            return true;
+
+        case Hit::PresetNewFolder: {
+            // inside the user's folder that's shown, which the field says so it can be taken out
+            const std::string inside = fPresetPlace.builtin ? std::string() : fPresetPlace.folder;
+            fPresetNewFolder = true;
+            fFields[kFieldPresetNewFolder] = inside.empty() ? inside : inside + "/";
+            focusField(kFieldPresetNewFolder);
+            repaint();
+            return true;
+        }
+
+        case Hit::PresetDeleteFolder: {
+            const std::string folder = fPresetPlace.folder;
+            if (!deletePresetFolder(presetsDir(), folder))
+                showToast("Couldn't delete the folder " + folder + ": there are other files in it");
+            else // on to the folder it was in
+                fPresetPlace.folder = folder.substr(0, folder.rfind('/') == std::string::npos ? 0 : folder.rfind('/'));
+            refreshPresetList();
+            repaint();
+            return true;
+        }
+
+        case Hit::PresetDefault:
+            if (const std::string path = fPresetPick; !path.empty())
+            {
                 updateSettings([&path](Settings& settings) {
                     // (the first built-in one is what none means: startupPreset())
                     settings.defaultPreset = settings.defaultPreset == path || path == kFirstPreset ? std::string() : path;
                 });
+                repaint();
             }
             return true;
 
         case Hit::PresetProgram:
-            if (hit->index < static_cast<int>(fPresetRows.size()))
+            if (const std::string path = fPresetPick; !path.empty())
             {
-                const std::string path = fPresetRows[hit->index].path;
                 if (fLearnPreset == path)
                 {
                     // a second click: no Program Change for it
@@ -1757,24 +1835,15 @@ protected:
             return true;
 
         case Hit::PresetRename:
-            if (hit->index < static_cast<int>(fPresetRows.size()) && !fPresetRows[hit->index].path.empty())
-            {
-                if (fFocusedField == kFieldPresetRename)
-                {
-                    // the button again: done, as Enter
-                    const bool same = fPresetRows[hit->index].path == fPresetRenaming;
-                    blurField(true);
-                    if (same)
-                        return true;
-                }
-                startPresetRename(fPresetRows[hit->index].path, fPresetRows[hit->index].name);
-            }
+            if (fFocusedField == kFieldPresetRename)
+                blurField(true); // the button again: done, as Enter
+            else if (!fPresetPick.empty() && !isBuiltinPreset(fPresetPick))
+                startPresetRename(fPresetPick, fileStem(fPresetPick));
             return true;
 
         case Hit::PresetDelete:
-            if (hit->index < static_cast<int>(fPresetRows.size()))
+            if (const std::string path = fPresetPick; !path.empty() && !isBuiltinPreset(path))
             {
-                const std::string path = fPresetRows[hit->index].path;
                 if (fPresetDeleteArmed != path)
                 {
                     fPresetDeleteArmed = path;
@@ -1786,6 +1855,7 @@ protected:
                 {
                     if (fLearnPreset == path)
                         cancelPresetLearn();
+                    fPresetPick = presetBeside(path);
                     updateSettings([&path](Settings& settings) {
                         if (settings.defaultPreset == path)
                             settings.defaultPreset.clear();
@@ -1796,7 +1866,7 @@ protected:
                 {
                     showToast("Couldn't delete the preset " + fileStem(path));
                 }
-                fPresetList = listPresets(presetsDir());
+                refreshPresetList();
                 repaint();
             }
             return true;
@@ -2227,8 +2297,18 @@ protected:
                 return true;
             fTouchPending = false;
             repaint(); // the long-press ring goes
+            // (Manage Presets' folders scroll on their own)
+            if (fDialog == Dialog::Presets && fPresetFolderPane.contains(fTouchX, fTouchY))
+            {
+                if (fPresetFolderMaxScroll > 0.0f && std::fabs(dy) > std::fabs(dx))
+                {
+                    fTouchFolderScroll = true;
+                    fListGrabY = fTouchY;
+                    fListGrabValue = fPresetFolderScroll;
+                }
+            }
             // a vertical drag over a dialog's scrolling list scrolls it, wherever it starts in the list
-            if (fDialog != Dialog::None && fListMaxScroll > 0.0f && std::fabs(dy) > std::fabs(dx)
+            else if (fDialog != Dialog::None && fListMaxScroll > 0.0f && std::fabs(dy) > std::fabs(dx)
                 && fTouchY >= fListTrack.y && fTouchY <= fListTrack.y + fListTrack.h && fTouchX < fListTrack.x)
             {
                 fTouchListScroll = true;
@@ -2243,6 +2323,12 @@ protected:
                 fDragStartY = y;
                 fTreadleLastY = y;
             }
+        }
+        if (fTouchFolderScroll)
+        {
+            fPresetFolderScroll = std::clamp(fListGrabValue - (y - fListGrabY), 0.0f, fPresetFolderMaxScroll);
+            repaint();
+            return true;
         }
         if (fTouchListScroll)
         {
@@ -2318,9 +2404,11 @@ protected:
 
         if (fPressTile >= 0 && (std::fabs(x - fPressX) > 6.0f || std::fabs(y - fPressY) > 6.0f))
             fDraggingTile = true;
+        if (!fPressPreset.empty() && (std::fabs(x - fPressX) > 6.0f || std::fabs(y - fPressY) > 6.0f))
+            fDraggingPreset = true;
 
         repaint();
-        return fDraggingTile;
+        return fDraggingTile || fDraggingPreset;
     }
 
     bool onKeyboard(const KeyboardEvent& ev) override
@@ -2364,6 +2452,13 @@ protected:
                 movePick(0, ev.key == kKeyUp ? -1 : 1);
             else if (fDialog == Dialog::AddBlock && ev.key == kKeyEnter)
                 commitPreview();
+            else if (fFocusedField == kFieldPresetSearch && presetsKey(ev.key))
+                return true;
+            else if (fFocusedField == kFieldPresetSearch && ev.key == kKeyEscape && !edit.text.empty())
+            {
+                edit.selectAll(); // Esc empties the search first, then leaves it
+                edit.deleteSelection();
+            }
             else if (ev.key == kKeyEnter)
                 blurField(true);
             else if (ev.key == kKeyEscape
@@ -2392,7 +2487,7 @@ protected:
             if (fFocusedField < 0)
                 return true; // Enter or Escape left the field: its text is settled
             fFields[fFocusedField] = edit.text;
-            if (fFocusedField == kFieldSearch)
+            if (fFocusedField == kFieldSearch || fFocusedField == kFieldPresetSearch)
                 fListScroll = 0.0f;
             repaint();
             return true;
@@ -2401,6 +2496,13 @@ protected:
         if (ev.key == kKeyEscape && fLearnParam >= 0)
         {
             cancelMidiLearn();
+            return true;
+        }
+        if (ev.key == kKeyEscape && fDialog == Dialog::Presets && (fPresetMoving || fDraggingPreset))
+        {
+            fPresetMoving = fDraggingPreset = false;
+            fPressPreset.clear();
+            repaint();
             return true;
         }
         if (ev.key == kKeyEscape && !fLearnPreset.empty())
@@ -2414,6 +2516,8 @@ protected:
             return true;
         }
         if (fDialog == Dialog::Samples && samplesKey(ev.key))
+            return true;
+        if (fDialog == Dialog::Presets && presetsKey(ev.key))
             return true;
         if (fDialog == Dialog::AddBlock)
         {
@@ -2462,7 +2566,7 @@ protected:
             TextEdit& edit = focusedEdit();
             edit.insert(str);
             fFields[fFocusedField] = edit.text;
-            if (fFocusedField == kFieldSearch)
+            if (fFocusedField == kFieldSearch || fFocusedField == kFieldPresetSearch)
                 fListScroll = 0.0f;
             repaint();
         }
@@ -2488,6 +2592,12 @@ protected:
         }
         const float x = static_cast<float>(ev.pos.getX() / uiScale());
         const float y = static_cast<float>(ev.pos.getY() / uiScale());
+        if (fDialog == Dialog::Presets && fPresetFolderPane.contains(x, y))
+        {
+            fPresetFolderScroll = std::max(0.0f, fPresetFolderScroll - static_cast<float>(ev.delta.getY()) * 40.0f);
+            repaint();
+            return true;
+        }
         if (fDialog != Dialog::None && fDialog != Dialog::Pedal)
         {
             fListScroll = std::max(0.0f, fListScroll - static_cast<float>(ev.delta.getY()) * 40.0f);
@@ -3602,31 +3712,184 @@ private:
         }
         if (renamed == path)
             return;
-        // everything that names the preset by its path follows it
-        updateSettings([&path, &renamed](Settings& settings) {
+        presetFileMoved(path, renamed);
+        showToast("Renamed to " + fileStem(renamed));
+    }
+
+    // A preset's file is at another path now (renamed or moved): everything that names it by its path follows it
+    void presetFileMoved(const std::string& path, const std::string& now)
+    {
+        updateSettings([&path, &now](Settings& settings) {
             if (settings.defaultPreset == path)
-                settings.defaultPreset = renamed;
+                settings.defaultPreset = now;
             if (const int program = settings.programFor(path); program >= 0)
-                settings.assignProgram(renamed, program); // takes it from the old path
-            std::replace(settings.recentPresets.begin(), settings.recentPresets.end(), path, renamed);
+                settings.assignProgram(now, program); // takes it from the old path
+            std::replace(settings.recentPresets.begin(), settings.recentPresets.end(), path, now);
         });
         if (fLearnPreset == path)
-            fLearnPreset = renamed;
-        for (PresetRow& row : fPresetRows) // this frame's hits still point at them
+            fLearnPreset = now;
+        if (fPresetPick == path)
+            fPresetPick = now;
+        for (PresetEntry& row : fPresetRows) // this frame's hits still point at them
         {
             if (row.path == path)
             {
-                row.path = renamed;
-                row.name = fileStem(renamed);
+                row.path = now;
+                row.name = fileStem(now);
             }
         }
-        fPresetList = listPresets(presetsDir());
+        refreshPresetList();
         if (fChain.preset == path)
         {
-            fChain.preset = renamed;
+            fChain.preset = now;
             sendChain();
         }
-        showToast("Renamed to " + fileStem(renamed));
+    }
+
+    // ---- Manage Presets (owner, 2026-12-25: three panes, picked from mockups): the folders, the presets in the one
+    // shown, and the picked preset with what can be done to it
+
+    void openPresetsDialog()
+    {
+        refreshPresetList();
+        fPresetDeleteArmed.clear();
+        fPresetRenaming.clear();
+        fPresetClicked.clear();
+        fPressPreset.clear();
+        fDraggingPreset = fPresetMoving = fPresetNewFolder = false;
+        fFields[kFieldPresetSearch].clear();
+        fPresetFolderScroll = 0.0f;
+        // on the open preset, in its folder; without one, on the user's own, or the built-in ones while they have none
+        fPresetPick = fChain.preset;
+        const auto find = [&](const std::vector<PresetEntry>& presets) {
+            return std::find_if(presets.begin(), presets.end(), [&](const PresetEntry& p) { return p.path == fPresetPick; });
+        };
+        if (const auto own = find(fPresetList); own != fPresetList.end())
+            fPresetPlace = { false, own->folder };
+        else if (const auto builtin = find(builtinPresets()); builtin != builtinPresets().end())
+            fPresetPlace = { true, builtin->folder };
+        else if (fPresetList.empty())
+            fPresetPlace = { true, builtinPresets().front().folder };
+        else
+            fPresetPlace = { false, fPresetList.front().folder };
+        fPresetShowPick = fPresetShowPlace = true;
+        openDialog(Dialog::Presets);
+    }
+
+    // Reads the preset folder again
+    void refreshPresetList()
+    {
+        fPresetList = listPresets(presetsDir());
+        fPresetFolders = listPresetFolders(presetsDir());
+        fPresetPreviewPath.clear();
+        fPresetPreview.reset();
+    }
+
+    void showPresetPlace(const PresetPlace& place)
+    {
+        cancelPresetLearn();
+        fPresetPlace = place;
+        fPresetPick.clear(); // drawPresetsDialog() picks the open preset if it's here, else the first
+        fFields[kFieldPresetSearch].clear();
+        fListScroll = 0.0f;
+        fPresetShowPick = true;
+        repaint();
+    }
+
+    void pickPreset(const std::string& path)
+    {
+        if (path != fPresetPick)
+            cancelPresetLearn();
+        fPresetPick = path;
+        repaint();
+    }
+
+    void loadPickedPreset()
+    {
+        const std::string path = fPresetPick;
+        if (path.empty())
+            return;
+        closeDialog();
+        openPreset(path);
+    }
+
+    // The preset listed after this one, or before it if it's the last; "" if it's the only one
+    std::string presetBeside(const std::string& path) const
+    {
+        for (size_t i = 0; i < fPresetRows.size(); ++i)
+        {
+            if (fPresetRows[i].path == path)
+                return i + 1 < fPresetRows.size() ? fPresetRows[i + 1].path : i > 0 ? fPresetRows[i - 1].path : std::string();
+        }
+        return {};
+    }
+
+    void movePickedPreset(const std::string& path, const std::string& folder)
+    {
+        const std::string name = fileStem(path), where = folder.empty() ? std::string(kPresetTopLevel) : folder;
+        std::string moved;
+        switch (movePreset(presetsDir(), path, folder, &moved))
+        {
+        case RenameResult::Renamed:
+            break;
+        case RenameResult::Exists:
+            showToast("There's already a preset called " + name + " in " + where);
+            return;
+        default:
+            showToast("Couldn't move the preset " + name);
+            refreshPresetList(); // the folder may be gone
+            return;
+        }
+        if (moved == path)
+            return;
+        // the next one is picked, so several can be sorted one after another (a search still lists the one moved)
+        const std::string next = fFields[kFieldPresetSearch].empty() ? presetBeside(path) : moved;
+        presetFileMoved(path, moved);
+        fPresetPick = next;
+        showToast("Moved " + name + " to " + where);
+    }
+
+    void commitPresetNewFolder()
+    {
+        std::string text = fFields[kFieldPresetNewFolder];
+        const std::string inside = fPresetPlace.builtin || fPresetPlace.folder.empty() ? std::string() : fPresetPlace.folder + "/";
+        if (text == inside || text.find_first_not_of(" \t/") == std::string::npos)
+            return; // nothing typed
+        const std::optional<std::string> folder = createPresetFolder(presetsDir(), text);
+        if (!folder)
+        {
+            showToast(presetPath(presetsDir(), text, "preset")
+                          ? std::string("Couldn't make the folder ") + text
+                          : std::string("Folder names can't contain < > : \" \\ | ? * or end with a dot"));
+            return;
+        }
+        refreshPresetList();
+        showPresetPlace({ false, *folder });
+        fPresetShowPlace = true;
+    }
+
+    // Up and down pick another preset, Enter loads it (in the search field too)
+    bool presetsKey(uint key)
+    {
+        if (key == kKeyEnter)
+        {
+            loadPickedPreset();
+            return true;
+        }
+        if (key != kKeyUp && key != kKeyDown)
+            return false;
+        const auto at = std::find_if(fPresetRows.begin(), fPresetRows.end(),
+                                     [&](const PresetEntry& row) { return row.path == fPresetPick; });
+        const int n = static_cast<int>(fPresetRows.size());
+        if (n > 0)
+        {
+            const int i = at == fPresetRows.end() ? 0 : static_cast<int>(at - fPresetRows.begin()) + (key == kKeyUp ? -1 : 1);
+            fPresetDeleteArmed.clear();
+            fPresetMoving = false;
+            pickPreset(fPresetRows[static_cast<size_t>(std::clamp(i, 0, n - 1))].path);
+            fPresetShowPick = true;
+        }
+        return true;
     }
 
     void confirmSavePreset()
@@ -3721,23 +3984,26 @@ private:
     // first block
     void selectAmp()
     {
+        if (const int amp = ampIn(fChain.blocks); amp >= 0)
+            fSelected = amp;
+    }
+
+    // Where the amp is in a chain: the first NAM block that says it's an amp, else the first NAM block, else -1
+    int ampIn(const std::vector<BlockState>& blocks) const
+    {
         int firstNam = -1;
-        for (int i = 0; i < static_cast<int>(fChain.blocks.size()); ++i)
+        for (int i = 0; i < static_cast<int>(blocks.size()); ++i)
         {
-            const BlockState& block = fChain.blocks[static_cast<size_t>(i)];
+            const BlockState& block = blocks[static_cast<size_t>(i)];
             if (block.typeId != kNamBlockDescriptor.typeId)
                 continue;
             const NamGear gear = namGear(namFileInfo(block).gearType, block.config.value("path", std::string()));
             if (gear == NamGear::Amp || gear == NamGear::AmpCab)
-            {
-                fSelected = i;
-                return;
-            }
+                return i;
             if (firstNam < 0)
                 firstNam = i;
         }
-        if (firstNam >= 0)
-            fSelected = firstNam;
+        return firstNam;
     }
 
     void newPreset()
@@ -4977,10 +5243,7 @@ private:
             newPreset();
             break;
         case MenuAction::PresetBrowse:
-            fPresetList = listPresets(presetsDir());
-            fPresetDeleteArmed.clear();
-            fPresetRenaming.clear();
-            openDialog(Dialog::Presets);
+            openPresetsDialog();
             break;
         case MenuAction::PresetOpen:
             browse(BrowseTarget::OpenPreset, "Open a Lunar Rig preset (.lunar)", presetDir());
@@ -5227,6 +5490,8 @@ private:
             cancelPreview();
         cancelPresetLearn();
         blurField(true);
+        fPressPreset.clear();
+        fDraggingPreset = fPresetMoving = false;
         if (fDialog == Dialog::CabImages && fCabReturn != Dialog::None)
         {
             // back to Add Block, as it was
@@ -5312,6 +5577,8 @@ private:
             commitField(static_cast<Field>(field));
         if (field == kFieldPresetRename)
             fPresetRenaming.clear(); // done or called off
+        if (field == kFieldPresetNewFolder)
+            fPresetNewFolder = false;
         repaint();
     }
 
@@ -5320,6 +5587,11 @@ private:
         if (field == kFieldPresetRename)
         {
             commitPresetRename();
+            return;
+        }
+        if (field == kFieldPresetNewFolder)
+        {
+            commitPresetNewFolder();
             return;
         }
         if (field == kFieldNamDir || field == kFieldIrDir)
@@ -7042,8 +7314,22 @@ private:
 
     bool onRelease(float x, float y)
     {
-        if (fTouchListScroll)
+        if (!fPressPreset.empty())
         {
+            const std::string path = std::exchange(fPressPreset, std::string());
+            if (std::exchange(fDraggingPreset, false))
+            {
+                fPresetClicked.clear();
+                if (const HitArea* hit = hitAt(x, y); hit && hit->kind == Hit::PresetPlace
+                    && hit->index < static_cast<int>(fPresetPlaces.size()) && !fPresetPlaces[hit->index].builtin)
+                    movePickedPreset(path, fPresetPlaces[hit->index].folder);
+            }
+            repaint();
+            return true;
+        }
+        if (fTouchListScroll || fTouchFolderScroll)
+        {
+            fTouchFolderScroll = false;
             fTouchListScroll = false;
             return true;
         }
@@ -7466,7 +7752,7 @@ private:
     }
 
     enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Rescan, Hum, Retune,
-                      New, Save, SaveAs, Export, List };
+                      New, Save, SaveAs, Export, List, Search, Pencil, Move, Trash, Footswitch, NewFolder };
 
     // A square button with an icon instead of a label
     void drawIconButton(const Rect& r, Icon icon, bool on, Hit kind, int index)
@@ -7790,6 +8076,49 @@ private:
                 drawIconLines(cx, cy, { { -3, row }, { 7.5f, row } });
                 drawIconLines(cx, cy, { { -7, row }, { -6, row } });
             }
+            break;
+
+        case Icon::Search:
+            beginPath();
+            circle(cx - 1.5f, cy - 1.5f, 5.0f);
+            stroke();
+            drawIconLines(cx, cy, { { 2.2f, 2.2f }, { 7, 7 } });
+            break;
+
+        case Icon::Pencil:
+            drawIconLines(cx, cy, { { -7, 7 }, { -6, 3 }, { 4, -7 }, { 7, -4 }, { -3, 6 }, { -7, 7 } });
+            drawIconLines(cx, cy, { { 1.8f, -4.8f }, { 4.8f, -1.8f } });
+            break;
+
+        case Icon::Move:
+            // a folder with an arrow into it
+            drawIconLines(cx, cy, { { -8, -1.5f }, { -8, -6 }, { -3, -6 }, { -1, -4 }, { 8, -4 }, { 8, 6.5f }, { -8, 6.5f }, { -8, 4 } });
+            drawIconLines(cx, cy, { { -8, 1.3f }, { 3.5f, 1.3f } });
+            drawIconLines(cx, cy, { { 0.7f, -1.5f }, { 3.5f, 1.3f }, { 0.7f, 4.1f } });
+            break;
+
+        case Icon::NewFolder:
+            drawIconLines(cx, cy, { { -8, 6.5f }, { -8, -6 }, { -3, -6 }, { -1, -4 }, { 8, -4 }, { 8, 6.5f }, { -8, 6.5f } });
+            drawIconLines(cx, cy, { { 0, -1.7f }, { 0, 4.3f } });
+            drawIconLines(cx, cy, { { -3, 1.3f }, { 3, 1.3f } });
+            break;
+
+        case Icon::Trash:
+            drawIconLines(cx, cy, { { -7, -5 }, { 7, -5 } });
+            drawIconLines(cx, cy, { { -2.5f, -5 }, { -2.5f, -7.5f }, { 2.5f, -7.5f }, { 2.5f, -5 } });
+            drawIconLines(cx, cy, { { -5.3f, -5 }, { -4.6f, 7.5f }, { 4.6f, 7.5f }, { 5.3f, -5 } });
+            drawIconLines(cx, cy, { { -1.7f, -2 }, { -1.7f, 4.5f } });
+            drawIconLines(cx, cy, { { 1.7f, -2 }, { 1.7f, 4.5f } });
+            break;
+
+        case Icon::Footswitch:
+            // a stomp switch from above
+            beginPath();
+            circle(cx, cy, 7.5f);
+            stroke();
+            beginPath();
+            circle(cx, cy, 4.0f);
+            stroke();
             break;
         }
         lineCap(BUTT);
@@ -8220,6 +8549,24 @@ private:
             return { hit.value > 0.0f ? "Next Preset" : "Previous Preset",
                      "Opens the next or previous preset in the same folder, going round at the end. Changes you haven't "
                      "saved are replaced; Undo brings them back." };
+        case Hit::PresetMove:
+            return { "Move", "Moves this preset to another of your folders: press this, then the folder on the left. "
+                             "With a mouse you can also drag the preset onto the folder. Its footswitch and being the "
+                             "default go with it." };
+        case Hit::PresetDefault:
+            return { "Start new instances with it",
+                     "Lunar Rig opens with this preset each time you add it to a track. Projects you've saved keep their "
+                     "own sound. Without one of your own, it's Magnetar 5420 Clean." };
+        case Hit::PresetProgram:
+            return { "Footswitch",
+                     "Loads this preset from a MIDI footswitch, even with this window closed. Click, then press the "
+                     "switch: it must send Program Changes, and your host must send its MIDI to this track. Click, then "
+                     "click again, to take the switch away." };
+        case Hit::PresetDelete:
+            return { "Delete", "Deletes this preset's file. Click again to confirm. The sound that's open stays." };
+        case Hit::PresetNewFolder:
+            return { "New folder", "Makes a folder for your presets, inside the one that's open. Type / between names for "
+                                   "a folder in a folder: Songs/Live." };
         case Hit::PresetAction: // with a mouse, the name alone shows at once (drawPresetActions())
             if (fSettings.touchMode)
                 return { kPresetActions[hit.index].name, kPresetActions[hit.index].help };
@@ -8256,7 +8603,7 @@ private:
     // Is a mouse button held on something (a knob drag, a tile drag)?
     bool mouseBusy() const
     {
-        return fDragParam >= 0 || fPressTile >= 0;
+        return fDragParam >= 0 || fPressTile >= 0 || fDraggingPreset;
     }
 
     // Frame-rate readout (LUNAR_RIG_SHOW_FPS=1 in the host's environment), to see how often the host lets the UI run
@@ -12275,6 +12622,8 @@ private:
             fToast.clear();
             return;
         }
+        if (fDialog == Dialog::Presets)
+            return; // its foot shows it
         fontSize(13.0f);
         Rectangle<float> bounds;
         const float w = textBounds(0, 0, fToast.c_str(), nullptr, bounds) + 32.0f;
@@ -13218,158 +13567,481 @@ private:
               theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
-    // The saved presets, by folder: click one to load it; Default marks the one new plugin instances start with
+    // An icon at another size than drawIcon()'s 18 px
+    void drawSmallIcon(Icon icon, float cx, float cy, float scaleBy, const Color& color)
+    {
+        save();
+        translate(cx, cy);
+        scale(scaleBy, scaleBy);
+        drawIcon(icon, 0.0f, 0.0f, color);
+        restore();
+    }
+
+    // A button with an icon before its label
+    void drawIconTextButton(const Rect& r, Icon icon, const char* str, bool on, const Color& onColor, Hit kind)
+    {
+        if (on)
+            onSurface(r, onColor, 6.0f);
+        else
+            surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Button, r.contains(fMouseX, fMouseY));
+        const Color color = on ? onColor : theme::text;
+        fontSize(13.0f);
+        Rectangle<float> bounds;
+        constexpr float iconW = 14.0f, gap = 8.0f;
+        const float x = r.x + (r.w - iconW - gap - textBounds(0, 0, str, nullptr, bounds)) / 2;
+        drawSmallIcon(icon, x + iconW / 2, r.y + r.h / 2, 0.8f, color);
+        label(x + iconW + gap, r.y + r.h / 2, str, color, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        fHits.push_back({ r, kind, 0 });
+    }
+
+    void drawPaneOutline(const Rect& r)
+    {
+        beginPath();
+        roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, 8.0f);
+        strokeColor(theme::border);
+        strokeWidth(1.0f);
+        stroke();
+    }
+
+    // Manage Presets (owner, 2026-12-25, mockup 3): the folders, the presets of the one shown, and the picked preset
     void drawPresetsDialog()
     {
         fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
-        const float w = std::min(700.0f, fWidth - 64.0f);
-        const float h = std::min(480.0f, fHeight - 48.0f);
-        const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
+        const float w = std::min(800.0f, fWidth - 64.0f);
+        const float h = std::min(520.0f, fHeight - 40.0f);
+        const float x = std::round((fWidth - w) / 2), y = std::round((fHeight - h) / 2);
         surface(x, y, w, h, 12.0f, Surface::Dialog);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
 
-        label(x + 20.0f, y + 26.0f, "Presets", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        const Rect close { x + w - 40.0f, y + 10.0f, 30.0f, 30.0f };
+        label(x + 20.0f, y + 29.0f, "Presets", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const Rect close { x + w - 40.0f, y + 14.0f, 30.0f, 30.0f };
         label(close.x + 15.0f, close.y + 15.0f, "×", theme::textDim, 22.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         fHits.push_back({ close, Hit::DialogClose, 0 });
-        const std::string folderText = pathToUtf8(presetsDir());
-        label(x + 20.0f, y + 48.0f, folderText.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const Rect search { close.x - 218.0f, y + 15.0f, 210.0f, 28.0f };
+        drawTextField(search, kFieldPresetSearch, "Search all presets", true);
+        fontSize(11.0f);
+        label(x + 106.0f, y + 31.0f, fitText(shortenHomePath(pathToUtf8(presetsDir())), search.x - x - 124.0f).c_str(),
+              theme::textFaint, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
 
+        const float top = y + 56.0f, paneH = h - 56.0f - 38.0f;
+        const Rect folders { x + 16.0f, top, 184.0f, paneH };
+        const Rect list { folders.x + folders.w + 12.0f, top, 212.0f, paneH };
+        const Rect detail { list.x + list.w + 12.0f, top, x + w - 16.0f - list.x - list.w - 12.0f, paneH };
+
+        // what's listed: the shown folder's presets, or what the search finds in all of them
+        const std::string& query = fFields[kFieldPresetSearch];
+        const bool searching = query.find_first_not_of(" \t") != std::string::npos;
         fPresetRows.clear();
-        // the built-in ones pinned first (owner, 2026-12-25)
-        std::string amp;
-        for (const PresetEntry& entry : builtinPresets())
-        {
-            if (fPresetRows.empty() || entry.folder != amp)
-            {
-                amp = entry.folder;
-                fPresetRows.push_back({ std::string(kDefaultsTitle) + (amp.empty() ? "" : "/" + amp), {}, {} });
-            }
-            fPresetRows.push_back({ entry.folder, entry.path, entry.name });
-        }
-        fPresetRows.push_back({ {}, {}, {}, true });
-        std::string folder;
-        for (const PresetEntry& entry : fPresetList)
-        {
-            if (entry.folder != folder)
-            {
-                folder = entry.folder;
-                fPresetRows.push_back({ folder, {}, {} });
-            }
-            fPresetRows.push_back({ entry.folder, entry.path, entry.name });
-        }
-
-        const float listX = x + 16.0f, listY = y + 66.0f, listH = h - 66.0f - 40.0f;
-        float listW = w - 32.0f;
-
-        constexpr float rowH = 38.0f, headingH = 28.0f, dividerH = 13.0f;
-        const auto heightOf = [&](const PresetRow& row) {
-            return row.divider ? dividerH : row.path.empty() ? headingH : rowH;
+        for (const bool builtin : { true, false })
+            for (const PresetEntry& entry : builtin ? builtinPresets() : fPresetList)
+                if (searching ? matchesWords(entry.name + " " + entry.folder, query)
+                              : fPresetPlace == PresetPlace { builtin, entry.folder })
+                    fPresetRows.push_back(entry);
+        const auto listed = [&](const std::string& path) {
+            return std::any_of(fPresetRows.begin(), fPresetRows.end(), [&](const PresetEntry& p) { return p.path == path; });
         };
-        float contentH = 0.0f;
-        for (const PresetRow& row : fPresetRows)
-            contentH += heightOf(row);
-        if (fPresetList.empty())
-            label(listX + 4.0f, listY + contentH + 16.0f,
-                  "No saved presets yet. Choose Save in the preset menu to keep a sound here.", theme::textDim, 13.0f,
-                  ALIGN_LEFT | ALIGN_MIDDLE);
-        fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
-        if (contentH > listH)
+        if (!listed(fPresetPick))
         {
-            listW -= kListBarWidth + 4.0f;
-            drawListScrollBar(listX + listW + 4.0f, listY, listH, contentH);
+            fPresetPick = fPresetRows.empty() ? std::string()
+                        : listed(fChain.preset) ? fChain.preset : fPresetRows.front().path;
+            fPresetShowPick = true;
         }
 
-        const std::string startup = startupPreset(fSettings.defaultPreset);
-        save();
-        scissor(listX, listY, listW, listH);
-        float ry = listY - fListScroll;
-        for (int i = 0; i < static_cast<int>(fPresetRows.size()) && ry < listY + listH; ++i)
-        {
-            const PresetRow& row = fPresetRows[i];
-            const float y0 = ry;
-            ry += heightOf(row);
-            if (ry < listY)
-                continue;
-            if (row.divider)
-            {
-                drawDivider(listX, y0 + (dividerH - 4.0f) / 2, listW);
-                continue;
-            }
-            if (row.path.empty())
-            {
-                label(listX + 4.0f, y0 + headingH - 9.0f, row.folder.c_str(), theme::accent, 11.0f,
-                      ALIGN_LEFT | ALIGN_MIDDLE);
-                continue;
-            }
-            const Rect r { listX, y0, listW, rowH - 4.0f };
-            const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
-            surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Tile, hover);
-            const bool current = row.path == fChain.preset;
-            const bool renaming = row.path == fPresetRenaming;
-            constexpr float buttonsW = 376.0f; // the four buttons on the right
-            if (renaming)
-                drawTextField({ r.x + 6.0f, r.y + 4.0f, std::max(80.0f, r.w - buttonsW - 12.0f), r.h - 8.0f },
-                              kFieldPresetRename, "Preset name");
-            else
-                label(r.x + 14.0f, r.y + r.h / 2, row.name.c_str(), current ? theme::accent : theme::text, 13.0f,
-                      ALIGN_LEFT | ALIGN_MIDDLE);
-
-            const bool builtin = isBuiltinPreset(row.path); // no renaming or deleting those
-            const bool isDefault = row.path == startup;
-            const bool armed = row.path == fPresetDeleteArmed;
-            const int program = fSettings.programFor(row.path);
-            const bool learning = row.path == fLearnPreset;
-            const Rect def { r.x + r.w - 92.0f, r.y + 5.0f, 84.0f, r.h - 10.0f };
-            const Rect del { def.x - 92.0f, def.y, 84.0f, def.h };
-            const Rect pc { (builtin ? def.x : del.x) - 92.0f, def.y, 84.0f, def.h };
-            const Rect ren { pc.x - 92.0f, def.y, 84.0f, def.h };
-            const bool showProgram = program >= 0 || learning || hover;
-            if (!builtin && (renaming || hover))
-                drawButton(ren, "Rename", renaming, theme::accent, Hit::PresetRename, i);
-            if (isDefault || hover)
-                drawButton(def, "Default", isDefault, theme::accent, Hit::PresetDefault, i);
-            if (!builtin && (armed || hover))
-                drawButton(del, armed ? "Delete?" : "Delete", armed, theme::bad, Hit::PresetDelete, i);
-            if (showProgram)
-            {
-                const std::string text = learning ? "Press…" : program >= 0 ? "PC " + std::to_string(program) : "Program";
-                drawButton(pc, text.c_str(), learning || program >= 0, theme::accent, Hit::PresetProgram, i);
-            }
-            const float top = std::max(r.y, listY), bottom = std::min(r.y + r.h, listY + listH);
-            // a button's hit area, cut to the list
-            const auto buttonHit = [&](const Rect& b, Hit kind) {
-                fHits.push_back({ { b.x, std::max(b.y, listY), b.w,
-                                    std::min(b.y + b.h, listY + listH) - std::max(b.y, listY) },
-                                  kind, i });
-            };
-            if (bottom > top)
-            {
-                if (!renaming) // the name's field takes clicks instead
-                    fHits.push_back({ { r.x, top, r.w - buttonsW, bottom - top }, Hit::PresetRow, i });
-                if (!builtin && (renaming || hover))
-                    buttonHit(ren, Hit::PresetRename);
-                if (isDefault || hover)
-                    buttonHit(def, Hit::PresetDefault);
-                if (!builtin && (armed || hover))
-                    buttonHit(del, Hit::PresetDelete);
-                if (showProgram)
-                    buttonHit(pc, Hit::PresetProgram);
-            }
-        }
-        restore();
+        drawPresetFolders(folders, searching);
+        drawPresetList(list, searching);
+        drawPresetDetail(detail);
 
         const std::string hint =
             !fLearnPreset.empty()
                 ? "Press the footswitch that should load " + fileStem(fLearnPreset)
-                      + " (it sends a MIDI Program Change). Click the button again to remove it; Esc cancels."
-                : !fPresetRenaming.empty()
-                ? std::string("Type the preset's new name and press Enter (or click elsewhere). Esc keeps the old one.")
-                : std::string("Click a preset to load it. Default: new instances load it. Program: a footswitch "
-                              "loads it. Delete asks again.");
-        label(x + 20.0f, y + h - 20.0f, hint.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                      + " (a MIDI Program Change). Click again for none; Esc cancels."
+            : !fPresetRenaming.empty() ? std::string("Type the new name and press Enter. Esc keeps the old one.")
+            : fPresetNewFolder ? std::string("Type the folder's name and press Enter. Esc cancels.")
+            : fPresetMoving ? "Click the folder to move " + fileStem(fPresetPick) + " to. Esc cancels."
+            : !fToast.empty() ? fToast // (drawToast() leaves it to this dialog, which would cover it)
+            : fSettings.touchMode ? std::string("Tap twice to load. Drag a preset sideways onto a folder to move it.")
+                                  : std::string("Double-click loads. Drag a preset onto a folder to move it.");
+        fontSize(11.0f);
+        label(x + 20.0f, y + h - 19.0f, fitText(hint, w - 40.0f).c_str(),
+              fPresetMoving || !fLearnPreset.empty() || hint == fToast ? theme::accent : theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        if (fDraggingPreset)
+        {
+            fontSize(13.0f);
+            const std::string name = fitText(fileStem(fPressPreset), 200.0f);
+            Rectangle<float> bounds;
+            const Rect r { fMouseX + 12.0f, fMouseY + 6.0f, textBounds(0, 0, name.c_str(), nullptr, bounds) + 24.0f, 28.0f };
+            fillRect(r.x, r.y, r.w, r.h, theme::popupFill, 6.0f);
+            onSurface(r, theme::accent, 6.0f);
+            label(r.x + 12.0f, r.y + r.h / 2, name.c_str(), theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+    }
+
+    // The folders: the built-in presets' under Defaults, the user's under My presets, each with how many it holds
+    void drawPresetFolders(const Rect& pane, bool searching)
+    {
+        drawPaneOutline(pane);
+        fPresetFolderPane = pane;
+
+        const auto count = [&](const PresetPlace& place) {
+            const std::vector<PresetEntry>& presets = place.builtin ? builtinPresets() : fPresetList;
+            return std::count_if(presets.begin(), presets.end(), [&](const PresetEntry& p) { return p.folder == place.folder; });
+        };
+        fPresetPlaces.clear();
+        for (const PresetEntry& entry : builtinPresets())
+            if (fPresetPlaces.empty() || fPresetPlaces.back().folder != entry.folder)
+                fPresetPlaces.push_back({ true, entry.folder });
+        const size_t own = fPresetPlaces.size();
+        fPresetPlaces.push_back({ false, std::string() });
+        for (const std::string& folder : fPresetFolders)
+            fPresetPlaces.push_back({ false, folder });
+        if (std::find(fPresetPlaces.begin(), fPresetPlaces.end(), fPresetPlace) == fPresetPlaces.end())
+            fPresetPlace = fPresetPlaces[own]; // its folder is gone
+
+        constexpr float rowH = 30.0f, headingH = 28.0f, dividerH = 11.0f, footH = 40.0f;
+        const float listY = pane.y + 6.0f, listH = pane.h - 6.0f - footH;
+        const auto rowTop = [&](size_t i) {
+            return headingH + static_cast<float>(i) * rowH + (i >= own ? dividerH + headingH : 0.0f);
+        };
+        fPresetFolderMaxScroll = std::max(0.0f, rowTop(fPresetPlaces.size()) - listH);
+        if (std::exchange(fPresetShowPlace, false))
+        {
+            const size_t at = std::find(fPresetPlaces.begin(), fPresetPlaces.end(), fPresetPlace) - fPresetPlaces.begin();
+            if (rowTop(at) + rowH > fPresetFolderScroll + listH)
+                fPresetFolderScroll = rowTop(at) + rowH - listH;
+            else if (rowTop(at) < fPresetFolderScroll)
+                fPresetFolderScroll = rowTop(at);
+        }
+        fPresetFolderScroll = std::clamp(fPresetFolderScroll, 0.0f, fPresetFolderMaxScroll);
+
+        const bool scrolls = fPresetFolderMaxScroll > 0.0f;
+        const float y0 = listY - fPresetFolderScroll;
+        const bool inside = fMouseY >= listY && fMouseY < listY + listH;
+        save();
+        scissor(pane.x + 1.0f, listY, pane.w - 2.0f, listH);
+        label(pane.x + 14.0f, y0 + headingH / 2 + 1.0f, kDefaultsTitle, theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawDivider(pane.x + 12.0f, y0 + rowTop(own) - headingH - dividerH / 2, pane.w - 24.0f);
+        label(pane.x + 14.0f, y0 + rowTop(own) - headingH / 2 + 1.0f, "My presets", theme::textDim, 11.0f,
+              ALIGN_LEFT | ALIGN_MIDDLE);
+        for (size_t i = 0; i < fPresetPlaces.size(); ++i)
+        {
+            const PresetPlace& place = fPresetPlaces[i];
+            const Rect r { pane.x + 6.0f, y0 + rowTop(i), pane.w - (scrolls ? 18.0f : 12.0f), rowH - 2.0f };
+            if (r.y + r.h < listY || r.y > listY + listH)
+                continue;
+            const bool hover = inside && r.contains(fMouseX, fMouseY);
+            const bool target = fDraggingPreset || fPresetMoving; // a preset is on its way to one of them
+            const bool takes = !target || !place.builtin;
+            if (place == fPresetPlace && !searching)
+                fillRect(r.x, r.y, r.w, r.h, theme::accent.withAlpha(0.3f), 5.0f);
+            else if (hover && takes)
+                fillRect(r.x, r.y, r.w, r.h, theme::tileHover, 5.0f);
+            if (target && takes && hover)
+                onSurface(r, theme::accent, 5.0f);
+            const size_t slash = place.folder.rfind('/');
+            const float depth = static_cast<float>(std::min<std::ptrdiff_t>(
+                4, std::count(place.folder.begin(), place.folder.end(), '/')));
+            const float ix = r.x + 8.0f + depth * 14.0f;
+            const Color color = !takes ? theme::textFaint : theme::text;
+            drawFolderIcon(ix, r.y, 16.0f, r.h, takes ? theme::textDim : theme::textFaint);
+            const std::string n = std::to_string(count(place));
+            label(r.x + r.w - 8.0f, r.y + r.h / 2, n.c_str(), theme::textDim, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            fontSize(13.0f);
+            const std::string name = place.folder.empty() ? std::string(kPresetTopLevel)
+                                   : slash == std::string::npos ? place.folder : place.folder.substr(slash + 1);
+            label(ix + 23.0f, r.y + r.h / 2, fitText(name, r.x + r.w - 32.0f - ix - 23.0f).c_str(), color, 13.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+            const float hitTop = std::max(r.y, listY), hitBottom = std::min(r.y + r.h, listY + listH);
+            if (hitBottom > hitTop)
+                fHits.push_back({ { r.x, hitTop, r.w, hitBottom - hitTop }, Hit::PresetPlace, static_cast<int>(i) });
+        }
+        restore();
+        if (scrolls) // how far down it is (the wheel or a finger scrolls it)
+        {
+            const float thumb = std::max(24.0f, listH * listH / (listH + fPresetFolderMaxScroll));
+            fillRect(pane.x + pane.w - 8.0f, listY + (listH - thumb) * fPresetFolderScroll / fPresetFolderMaxScroll, 3.0f,
+                     thumb, theme::textDim.withAlpha(0.5f), 1.5f);
+        }
+
+        const Rect foot { pane.x + 6.0f, pane.y + pane.h - 34.0f, pane.w - 12.0f, 28.0f };
+        if (fPresetNewFolder)
+        {
+            drawTextField(foot, kFieldPresetNewFolder, "Folder name");
+        }
+        else
+        {
+            const bool hover = foot.contains(fMouseX, fMouseY);
+            if (hover)
+                fillRect(foot.x, foot.y, foot.w, foot.h, theme::tileHover, 5.0f);
+            const Color color = hover ? theme::text : theme::textDim;
+            drawSmallIcon(Icon::NewFolder, foot.x + 16.0f, foot.y + foot.h / 2, 0.8f, color);
+            label(foot.x + 31.0f, foot.y + foot.h / 2, "New folder", color, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            fHits.push_back({ foot, Hit::PresetNewFolder, 0 });
+        }
+    }
+
+    // The presets: the open one in the highlight colour, a star on the default, the Program Change that loads one
+    void drawPresetList(const Rect& pane, bool searching)
+    {
+        drawPaneOutline(pane);
+        const float listX = pane.x + 6.0f, listY = pane.y + 6.0f, listH = pane.h - 12.0f;
+        if (fPresetRows.empty())
+        {
+            const char* text = searching ? "No preset has that in its name or folder."
+                             : fPresetList.empty() ? "No saved presets yet. Choose Save in the preset menu to keep a sound here."
+                                                   : "Nothing in this folder yet. Drag presets onto it, or save one here.";
+            fontSize(12.0f);
+            textLineHeight(1.3f);
+            textAlign(ALIGN_LEFT | ALIGN_TOP);
+            fillColor(theme::textDim);
+            textBox(pane.x + 14.0f, pane.y + 14.0f, pane.w - 28.0f, text, nullptr);
+            textLineHeight(1.0f);
+            drawListScrollBar(0.0f, 0.0f, 0.0f, 0.0f); // none
+            // an empty folder can go
+            const std::string& folder = fPresetPlace.folder;
+            if (!searching && !fPresetPlace.builtin && !folder.empty()
+                && std::none_of(fPresetFolders.begin(), fPresetFolders.end(),
+                                [&](const std::string& f) { return f.starts_with(folder + "/"); }))
+                drawIconTextButton({ pane.x + 14.0f, pane.y + pane.h - 44.0f, pane.w - 28.0f, 30.0f }, Icon::Trash,
+                                   "Delete Folder", false, theme::bad, Hit::PresetDeleteFolder);
+            return;
+        }
+        // a search says which folder each is in
+        const float rowH = searching ? 46.0f : 34.0f;
+        const float contentH = static_cast<float>(fPresetRows.size()) * rowH;
+        if (std::exchange(fPresetShowPick, false))
+        {
+            const size_t at = std::find_if(fPresetRows.begin(), fPresetRows.end(),
+                                           [&](const PresetEntry& row) { return row.path == fPresetPick; }) - fPresetRows.begin();
+            const float rowTop = static_cast<float>(at) * rowH;
+            if (rowTop < fListScroll)
+                fListScroll = rowTop;
+            else if (rowTop + rowH > fListScroll + listH)
+                fListScroll = rowTop + rowH - listH;
+        }
+        fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
+        const bool scrolls = contentH > listH;
+        const float listW = pane.w - 12.0f - (scrolls ? kListBarWidth : 0.0f);
+        drawListScrollBar(listX + listW + 2.0f, listY, listH, contentH);
+
+        const std::string startup = startupPreset(fSettings.defaultPreset);
+        const bool inside = fMouseY >= listY && fMouseY < listY + listH;
+        save();
+        scissor(listX, listY, listW, listH);
+        for (size_t i = 0; i < fPresetRows.size(); ++i)
+        {
+            const PresetEntry& row = fPresetRows[i];
+            const Rect r { listX, listY + static_cast<float>(i) * rowH - fListScroll, listW, rowH - 2.0f };
+            if (r.y + r.h < listY || r.y > listY + listH)
+                continue;
+            if (row.path == fPresetPick)
+                fillRect(r.x, r.y, r.w, r.h, theme::accent.withAlpha(0.3f), 5.0f);
+            else if (inside && r.contains(fMouseX, fMouseY) && !fDraggingPreset)
+                fillRect(r.x, r.y, r.w, r.h, theme::tileHover, 5.0f);
+            const float cy = searching ? r.y + 15.0f : r.y + r.h / 2;
+            float right = r.x + r.w - 9.0f;
+            if (const int program = fSettings.programFor(row.path); program >= 0)
+            {
+                const std::string text = "PC " + std::to_string(program);
+                fontSize(11.0f);
+                Rectangle<float> bounds;
+                label(right, cy, text.c_str(), theme::accent, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+                right -= textBounds(0, 0, text.c_str(), nullptr, bounds) + 8.0f;
+            }
+            if (row.path == startup)
+            {
+                drawFilledStar(right - 6.0f, cy, 6.5f, theme::accent);
+                right -= 20.0f;
+            }
+            fontSize(13.0f);
+            label(r.x + 10.0f, cy, fitText(row.name, right - r.x - 12.0f).c_str(),
+                  row.path == fChain.preset ? theme::accent : theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            if (searching)
+            {
+                const std::string where = isBuiltinPreset(row.path) ? std::string(kDefaultsTitle) + "/" + row.folder
+                                        : row.folder.empty() ? std::string(kPresetTopLevel) : row.folder;
+                fontSize(10.0f);
+                label(r.x + 10.0f, r.y + 33.0f, fitText(where, r.w - 20.0f).c_str(), theme::textDim, 10.0f,
+                      ALIGN_LEFT | ALIGN_MIDDLE);
+            }
+            const float hitTop = std::max(r.y, listY), hitBottom = std::min(r.y + r.h, listY + listH);
+            if (hitBottom > hitTop)
+                fHits.push_back({ { r.x, hitTop, r.w, hitBottom - hitTop }, Hit::PresetRow, static_cast<int>(i) });
+        }
+        restore();
+    }
+
+    void drawFilledStar(float cx, float cy, float radius, const Color& color)
+    {
+        beginPath();
+        for (int k = 0; k < 10; ++k)
+        {
+            const float a = static_cast<float>(M_PI) * (-0.5f + static_cast<float>(k) / 5.0f);
+            const float r = k % 2 == 0 ? radius : radius * 0.42f;
+            if (k == 0)
+                moveTo(cx + r * std::cos(a), cy + r * std::sin(a));
+            else
+                lineTo(cx + r * std::cos(a), cy + r * std::sin(a));
+        }
+        closePath();
+        fillColor(color);
+        fill();
+    }
+
+    // The picked preset: its amp, its pedals and what can be done to it. Only its chain is read (readPresetFile()):
+    // nothing is loaded, extracted or added to the user's libraries by looking
+    void drawPresetDetail(const Rect& pane)
+    {
+        drawPaneOutline(pane);
+        if (fPresetPick.empty())
+        {
+            label(pane.x + pane.w / 2, pane.y + pane.h / 2, "No preset picked", theme::textDim, 12.0f,
+                  ALIGN_CENTER | ALIGN_MIDDLE);
+            return;
+        }
+        if (fPresetPreviewPath != fPresetPick)
+        {
+            fPresetPreviewPath = fPresetPick;
+            fPresetPreview = readPresetFile(fPresetPick);
+        }
+        const float left = pane.x + 14.0f, width = pane.w - 28.0f;
+        const bool builtin = isBuiltinPreset(fPresetPick);
+
+        // from the bottom up: what stays the same height; the amp's picture gets the rest
+        const float footY = pane.y + pane.h - 36.0f;
+        const float defaultY = footY - 29.0f;
+        const float buttonsY = defaultY - 74.0f;
+        const float pedalsY = buttonsY - 68.0f;
+        const float nameY = pedalsY - 48.0f;
+        const Rect picture { left, pane.y + 10.0f, width, nameY - pane.y - 16.0f };
+
+        const std::vector<BlockState> none;
+        const std::vector<BlockState>& blocks = fPresetPreview ? fPresetPreview->chain.blocks : none;
+        const int amp = ampIn(blocks);
+        const int main = amp >= 0 || blocks.empty() ? amp : 0;
+        const auto drawGear = [&](const BlockState& block, const Rect& r) {
+            const BlockDescriptor* type = BlockRegistry::builtin().find(block.typeId);
+            const Led led = block.bypass ? Led::Off : Led::On;
+            globalAlpha(block.bypass ? 0.35f : 1.0f);
+            if (NanoImage* img = blockImage(block, true))
+                drawBlockImage(*img, type, -1, r.x, r.y, r.w, r.h, 4.0f, false, led, -1, imageTitle(block),
+                               block.config.value("path", std::string()), block.config.value("hash", std::string()));
+            else
+                drawBlockArt(type, r.x, r.y, r.w, r.h, false, fileLookKey(block), led);
+            globalAlpha(1.0f);
+        };
+        if (main >= 0)
+            drawGear(blocks[static_cast<size_t>(main)], picture);
+
+        if (fPresetPick == fPresetRenaming)
+        {
+            drawTextField({ left - 4.0f, nameY - 3.0f, width + 8.0f, 27.0f }, kFieldPresetRename, "Preset name");
+        }
+        else
+        {
+            fontSize(15.0f);
+            label(left, nameY + 10.0f, fitText(fileStem(fPresetPick), width).c_str(),
+                  fPresetPick == fChain.preset ? theme::accent : theme::text, 15.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        // "5 pedals · Magnetar 5420 Combo Red II": the amp by its file's name, cabs not counted
+        std::string about = "This file can't be read as a preset";
+        if (fPresetPreview)
+        {
+            const auto pedals = std::count_if(blocks.begin(), blocks.end(), [&](const BlockState& block) {
+                return block.typeId != kIrBlockDescriptor.typeId;
+            }) - (amp >= 0 ? 1 : 0);
+            about = blocks.empty() ? std::string("Empty")
+                  : pedals == 0 ? std::string("No pedals") : std::to_string(pedals) + (pedals == 1 ? " pedal" : " pedals");
+            if (amp >= 0)
+                if (const std::string name = blockFileName(blocks[static_cast<size_t>(amp)]); !name.empty())
+                    about += " · " + name;
+        }
+        fontSize(11.0f);
+        label(left, nameY + 32.0f, fitText(about, width).c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // the rest of the chain, in order, what's switched on first; the last place says how many don't fit
+        std::vector<int> rest;
+        for (int i = 0; i < static_cast<int>(blocks.size()); ++i)
+            if (i != main)
+                rest.push_back(i);
+        std::stable_partition(rest.begin(), rest.end(), [&](int i) { return !blocks[static_cast<size_t>(i)].bypass; });
+        constexpr float gap = 6.0f, cellH = 60.0f;
+        constexpr int kCells = 6;
+        const float cellW = (width - gap * (kCells - 1)) / kCells;
+        const int shown = static_cast<int>(rest.size()) > kCells ? kCells - 1 : static_cast<int>(rest.size());
+        for (int k = 0; k < shown + (shown < static_cast<int>(rest.size()) ? 1 : 0); ++k)
+        {
+            const Rect cell { left + static_cast<float>(k) * (cellW + gap), pedalsY, cellW, cellH };
+            beginPath();
+            roundedRect(cell.x + 0.5f, cell.y + 0.5f, cell.w - 1.0f, cell.h - 1.0f, 5.0f);
+            strokeColor(theme::border);
+            strokeWidth(1.0f);
+            stroke();
+            if (k < shown)
+                drawGear(blocks[static_cast<size_t>(rest[static_cast<size_t>(k)])],
+                         { cell.x + 4.0f, cell.y + 4.0f, cell.w - 8.0f, cell.h - 8.0f });
+            else
+                label(cell.x + cell.w / 2, cell.y + cell.h / 2,
+                      ("+" + std::to_string(static_cast<int>(rest.size()) - shown)).c_str(), theme::textDim, 13.0f,
+                      ALIGN_CENTER | ALIGN_MIDDLE);
+        }
+
+        const float half = (width - 8.0f) / 2;
+        drawButton({ left, buttonsY, builtin ? width : half, 30.0f }, "Load", true, theme::accent, Hit::PresetLoad, 0);
+        if (builtin)
+        {
+            fontSize(11.0f);
+            label(left, buttonsY + 51.0f, fitText("Comes with Lunar Rig. Save As keeps your own copy.", width).c_str(),
+                  theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        }
+        else
+        {
+            const bool renaming = fPresetPick == fPresetRenaming, armed = fPresetPick == fPresetDeleteArmed;
+            drawIconTextButton({ left + half + 8.0f, buttonsY, half, 30.0f }, Icon::Pencil, "Rename", renaming,
+                               theme::accent, Hit::PresetRename);
+            drawIconTextButton({ left, buttonsY + 36.0f, half, 30.0f }, Icon::Move, "Move…", fPresetMoving, theme::accent,
+                               Hit::PresetMove);
+            drawIconTextButton({ left + half + 8.0f, buttonsY + 36.0f, half, 30.0f }, Icon::Trash,
+                               armed ? "Delete?" : "Delete", armed, theme::bad, Hit::PresetDelete);
+        }
+
+        // the default, a checkbox; the footswitch, what loads it
+        const bool isDefault = fPresetPick == startupPreset(fSettings.defaultPreset);
+        const Rect defaultRow { left - 4.0f, defaultY, width + 8.0f, 27.0f }, footRow { left - 4.0f, footY, width + 8.0f, 27.0f };
+        for (const Rect& r : { defaultRow, footRow })
+            if (r.contains(fMouseX, fMouseY))
+                fillRect(r.x, r.y, r.w, r.h, theme::tileHover, 5.0f);
+        const float cy = defaultY + 13.5f, right = left + width;
+        drawSmallIcon(Icon::Star, left + 8.0f, cy - 0.5f, 0.8f, theme::textDim);
+        label(left + 24.0f, cy, "Start new instances with it", theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        beginPath();
+        roundedRect(right - 16.5f, cy - 8.0f, 16.0f, 16.0f, 4.0f);
+        if (isDefault)
+        {
+            fillColor(theme::accent.withAlpha(0.25f));
+            fill();
+        }
+        strokeColor(isDefault ? theme::accent : theme::textDim);
+        strokeWidth(1.0f);
+        stroke();
+        if (isDefault)
+        {
+            strokeColor(theme::accent);
+            strokeWidth(1.6f);
+            drawIconLines(right - 8.5f, cy, { { -4, 0 }, { -1.2f, 3 }, { 4, -3.2f } });
+        }
+        fHits.push_back({ defaultRow, Hit::PresetDefault, 0 });
+
+        const int program = fSettings.programFor(fPresetPick);
+        const bool learning = fPresetPick == fLearnPreset;
+        const std::string pc = learning ? "Press it now…" : program >= 0 ? "PC " + std::to_string(program) : "None";
+        drawSmallIcon(Icon::Footswitch, left + 8.0f, footY + 13.5f, 0.8f, theme::textDim);
+        label(left + 24.0f, footY + 13.5f, "Footswitch", theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        label(right, footY + 13.5f, pc.c_str(), learning || program >= 0 ? theme::accent : theme::textDim, 12.0f,
+              ALIGN_RIGHT | ALIGN_MIDDLE);
+        fHits.push_back({ footRow, Hit::PresetProgram, 0 });
     }
 
     // ---- TONE3000 (owner, 2026-12-07; docs/Architecture.md, "TONE3000"). Their API terms and design guidelines,
@@ -15047,13 +15719,21 @@ private:
     std::vector<PresetEntry> fPresetList;     // Presets dialog
     std::string fPresetDeleteArmed;           // the preset whose Delete was clicked once (Presets dialog)
     std::string fPresetRenaming;              // the preset whose name is being edited (Presets dialog); empty: none
-    struct PresetRow {
-        std::string folder; // a heading when path is empty
-        std::string path;
-        std::string name;
-        bool divider = false; // only a line, between the built-in presets and the user's
-    };
-    std::vector<PresetRow> fPresetRows;       // drawn last, for hit indices
+    std::vector<PresetPlace> fPresetPlaces;   // drawn last, for hit indices
+    PresetPlace fPresetPlace;                 // the one shown
+    std::vector<PresetEntry> fPresetRows;     // the presets listed, drawn last, for hit indices
+    std::string fPresetPick;                  // the picked preset's path, "" for none
+    std::string fPresetClicked;               // the preset the last click was on: a second one loads it
+    std::string fPressPreset;                 // the preset under a press, which a drag moves to a folder
+    bool fDraggingPreset = false;
+    bool fPresetMoving = false;               // Move was pressed: the next folder clicked is where it goes
+    bool fPresetNewFolder = false;            // typing a new folder's name
+    bool fPresetShowPick = false, fPresetShowPlace = false; // scroll to them at the next draw
+    float fPresetFolderScroll = 0.0f, fPresetFolderMaxScroll = 0.0f;
+    Rect fPresetFolderPane {};
+    bool fTouchFolderScroll = false;          // touch mode: dragging the folders
+    std::string fPresetPreviewPath;           // the preset fPresetPreview was read from
+    std::optional<Preset> fPresetPreview;
     // Images dialog: the user's images for the block at fImagesBlock (its kind's library)
     int fImagesBlock = -1;
     ImageKind fImageKind = ImageKind::Pedal;
