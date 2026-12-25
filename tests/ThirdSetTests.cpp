@@ -337,14 +337,14 @@ TEST_CASE("pattern delay plays its taps on the grid at their levels, and Pitch s
     block->setParam(kPatternParamSpread, 0.0f);
     auto x = impulse(ms(1200));
     testing::runBlock(*block, x);
-    // the default pattern: taps 3, 6 and 8, at 70%, 50% and 35% (of the centre's equal-power pan, 0.707)
+    // the default pattern: taps 3, 6 and 8, at 70%, 50% and 35% (Tone's low-pass takes 12% off a click's peak)
     const auto found = peaks(x[0], 0.05f, ms(20));
     REQUIRE(found.size() == 4);
     CHECK(found[1] == doctest::Approx(ms(300)).epsilon(0.01));
     CHECK(found[2] == doctest::Approx(ms(600)).epsilon(0.01));
     CHECK(found[3] == doctest::Approx(ms(800)).epsilon(0.01));
-    CHECK(std::fabs(x[0][found[1]]) == doctest::Approx(0.7f * std::sqrt(0.5f)).epsilon(0.05));
-    CHECK(std::fabs(x[0][found[3]]) == doctest::Approx(0.35f * std::sqrt(0.5f)).epsilon(0.05));
+    CHECK(std::fabs(x[0][found[1]]) == doctest::Approx(0.88f * 0.7f).epsilon(0.05));
+    CHECK(std::fabs(x[0][found[3]]) == doctest::Approx(0.88f * 0.35f).epsilon(0.05));
 
     // Oct Up: an even tap (6) plays an octave up, an odd one (3) as it was
     auto pitched = make(kPatternDelayBlockDescriptor);
