@@ -826,7 +826,7 @@ TEST_CASE("auto wah: Pedal follows Position, whatever the playing")
     CHECK(toe - heelQuiet > 10.0);
 }
 
-TEST_CASE("auto wah and laser whammy report where their treadle is, for the UI to rock it")
+TEST_CASE("auto wah and auto whammy report where their treadle is, for the UI to rock it")
 {
     // the auto wah: heel down in silence, toward the toe with loud playing; at Position with Pedal
     auto wah = make(kAutoWahBlockDescriptor);
@@ -842,7 +842,7 @@ TEST_CASE("auto wah and laser whammy report where their treadle is, for the UI t
     testing::runBlock(*wah, loud);
     CHECK(wah->meter() == doctest::Approx(0.3f).epsilon(0.01));
 
-    // the laser whammy with Pedal: at Position
+    // the auto whammy with Pedal: at Position
     auto laser = make(kLaserWhammyBlockDescriptor);
     laser->setParam(kLaserWhammyParamSource, static_cast<float>(kLaserSourcePedal));
     laser->setParam(kLaserWhammyParamPosition, 70.0f);
@@ -1237,7 +1237,7 @@ int laserModeIndex(const char* name)
 
 } // namespace
 
-TEST_CASE("laser whammy: the modes match their names, and every choice has one")
+TEST_CASE("auto whammy: the modes match their names, and every choice has one")
 {
     const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamMode];
     REQUIRE(static_cast<int>(spec.max) + 1 == laserModeCount());
@@ -1247,12 +1247,16 @@ TEST_CASE("laser whammy: the modes match their names, and every choice has one")
         if (laserMode(m).ringAtHeel > 0.0f || laserMode(m).ringAtToe > 0.0f)
             CHECK((laserMode(m).ringHeel > 0.0f && laserMode(m).ringToe > 0.0f));
     }
-    // the defaults (owner, 2026-12-11): Scream, Sensitivity 15 dB
-    CHECK(static_cast<int>(spec.def) == laserModeIndex("Scream"));
+    // the defaults: Dips (owner, 2026-12-25), with the settings picking it would give, played by the notes; Sensitivity
+    // 15 dB (owner, 2026-12-11)
+    CHECK(static_cast<int>(spec.def) == laserModeIndex("Dips"));
+    CHECK(static_cast<int>(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSource].def) == kLaserSourcePick);
+    for (const auto& [param, value] : laserModeSettings(static_cast<int>(spec.def)))
+        CHECK(kLaserWhammyBlockDescriptor.params[param].def == value);
     CHECK(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity].def == 15.0f);
 }
 
-TEST_CASE("laser whammy: the pedal position from the source")
+TEST_CASE("auto whammy: the pedal position from the source")
 {
     CHECK(laserPedalPosition(0.0f, 0.0f, false) == 0.0f);
     CHECK(laserPedalPosition(0.0f, 1.0f, false) == 1.0f);
@@ -1263,7 +1267,7 @@ TEST_CASE("laser whammy: the pedal position from the source")
     CHECK(laserPedalPosition(0.0f, 1.0f, true) == 0.0f);
 }
 
-TEST_CASE("laser whammy: Pedal bends from heel to toe")
+TEST_CASE("auto whammy: Pedal bends from heel to toe")
 {
     auto block = make(kLaserWhammyBlockDescriptor);
     block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream"))); // +2 oct at the toe
@@ -1277,7 +1281,7 @@ TEST_CASE("laser whammy: Pedal bends from heel to toe")
     CHECK(bandAt(y[0], 1760.0, 24000, 48000) > 4.0 * bandAt(y[0], 440.0, 24000, 48000));
 }
 
-TEST_CASE("laser whammy: Envelope fires on loud playing, Reverse the other way")
+TEST_CASE("auto whammy: Envelope fires on loud playing, Reverse the other way")
 {
     for (const bool down : { false, true })
     {
@@ -1306,7 +1310,7 @@ TEST_CASE("laser whammy: Envelope fires on loud playing, Reverse the other way")
     }
 }
 
-TEST_CASE("laser whammy: the ring modes make sidebands")
+TEST_CASE("auto whammy: the ring modes make sidebands")
 {
     auto block = make(kLaserWhammyBlockDescriptor);
     block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Ray Gun"))); // 80 Hz at the heel
@@ -1320,7 +1324,7 @@ TEST_CASE("laser whammy: the ring modes make sidebands")
     CHECK(testing::rms(x[0], 24000, 48000) == doctest::Approx(0.3 / std::sqrt(2.0)).epsilon(0.15));
 }
 
-TEST_CASE("laser whammy: the LFO moves the pedal by itself")
+TEST_CASE("auto whammy: the LFO moves the pedal by itself")
 {
     auto block = make(kLaserWhammyBlockDescriptor);
     block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream")));
@@ -2159,7 +2163,7 @@ TEST_CASE("pitch blocks shift with the chord shifter")
         maxError = std::max(maxError, static_cast<double>(std::abs(x[0][i] - expected[i])));
     CHECK(maxError < 1e-5);
 
-    // so is a Laser Whammy's at the toe of Scream (two octaves up, no ring modulator, no dry note), even though its
+    // so is an Auto Whammy's at the toe of Scream (two octaves up, no ring modulator, no dry note), even though its
     // pedal moves every sample: the shift follows it a chunk at a time
     auto laser = make(kLaserWhammyBlockDescriptor);
     laser->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream")));
@@ -2215,9 +2219,9 @@ TEST_CASE("whammy at the heel passes the guitar straight through, and dives thre
     CHECK(bandAt(y[0], 110.0, 24000, 48000) > 4.0 * bandAt(y[0], 880.0, 24000, 48000));
 }
 
-TEST_CASE("laser whammy's Zap reaches three octaves up on the capo's shifter")
+TEST_CASE("auto whammy's Zap reaches three octaves up on the capo's shifter")
 {
-    // the capo's shifter took ratios up to 4 until the Laser Whammy moved to it (2026-12-20); Zap's toe is +36
+    // the capo's shifter took ratios up to 4 until the Auto Whammy moved to it (2026-12-20); Zap's toe is +36
     auto block = make(kLaserWhammyBlockDescriptor);
     block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Zap")));
     block->setParam(kLaserWhammyParamSource, static_cast<float>(kLaserSourcePedal)); // Pedal

@@ -13,7 +13,7 @@
 
 namespace lunarrig {
 
-// When a new note starts, for what should begin again with each one (the Feedback's harmonic, the Laser Whammy's
+// When a new note starts, for what should begin again with each one (the Feedback's harmonic, the Auto Whammy's
 // moves; 2026-12-25). None of the detectors will do alone: the PickDetector is 3 ms late but also hears a pick in every
 // scrape and squeak, the note tracker knows its notes but not for 15 to 40 ms. So:
 // - A pick with a jump in the level is a new note at once; but not a finger touching the string before it's picked, some

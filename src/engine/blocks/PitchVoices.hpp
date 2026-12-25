@@ -124,6 +124,8 @@ inline double movingRatio(double semitones) { return std::fabs(semitones) < 0.00
 class RestingRatio {
 public:
     void reset() { fThrough = true; }
+    // Off the direct sound now, before anything moves
+    void leave() { fThrough = false; }
     double next(double semitones, bool mayRest)
     {
         if (std::fabs(semitones) >= 0.005)

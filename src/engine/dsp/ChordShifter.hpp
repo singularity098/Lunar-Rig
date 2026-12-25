@@ -14,7 +14,7 @@
 namespace lunarrig {
 
 // The shifter for chords: Retune's (dsp/RetuneShifter.hpp; owner, 2026-12-23: "can we do the same with the retuning
-// feature"), and since 2026-12-25 the Poly Octave's, Pitch Shifter's, Whammy's, Laser Whammy's and Harmonizer's, as
+// feature"), and since 2026-12-25 the Poly Octave's, Pitch Shifter's, Whammy's, Auto Whammy's and Harmonizer's, as
 // many voices of one input as they have. It's the CapoShifter with a way out of its bad splices.
 //
 // The CapoShifter resamples, which is exact for whatever is played, until its tap runs out of room and splices. In a

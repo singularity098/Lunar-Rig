@@ -31,6 +31,7 @@ constexpr LaserMode kModes[] = {
     { "Dive Bomb",    LaserMove::Sweep,    0.0f, -36.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.0f, 1800.0f, 1.0f, 0, 0.0f },
     { "Liftoff",      LaserMove::Rise,     0.0f, -36.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.0f, 1200.0f, 1.0f, 0, 0.0f },
     { "Dips",         LaserMove::Dips,     0.0f,  -1.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 1.0f, 350.0f,  0.8f, 0, 30.0f },
+    { "Flutter",      LaserMove::Flutter, -0.8f,  0.8f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.12f, 700.0f, 22.0f, 0, 20.0f },
     { "Scoop",        LaserMove::Rise,     0.0f,  -2.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.0f, 140.0f,  1.0f, 0, 0.0f },
     { "Vibrato",      LaserMove::Wobble,  -0.35f,  0.35f,    0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.4f, 500.0f,  5.5f, 0, 10.0f },
     { "Siren",        LaserMove::Cycle,    0.0f,   7.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.0f,  10.0f,  0.7f, 0, 0.0f },
@@ -48,20 +49,28 @@ constexpr LaserMode kModes[] = {
 };
 constexpr int kModeCount = sizeof(kModes) / sizeof(kModes[0]);
 constexpr const char* kModeNames[] = { "Laser",   "Pew Pew",  "Zap",          "Ray Gun", "Scream",   "Dive Bomb",
-                                       "Liftoff", "Dips",     "Scoop",        "Vibrato", "Siren",    "Sci-Fi",
-                                       "Warp",    "Tractor Beam", "Droid",    "Robot",   "Ring Low", "Ring High",
-                                       "Octave Up", "Octave Down", "Fifth Up", "Doubler" };
+                                       "Liftoff", "Dips",     "Flutter",      "Scoop",   "Vibrato",  "Siren",
+                                       "Sci-Fi",  "Warp",     "Tractor Beam", "Droid",   "Robot",    "Ring Low",
+                                       "Ring High", "Octave Up", "Octave Down", "Fifth Up", "Doubler" };
 static_assert(sizeof(kModeNames) / sizeof(kModeNames[0]) == kModeCount);
-// Scream is the default mode (owner, 2026-12-11)
-constexpr int kDefaultMode = 4;
+// Dips is the default mode (owner, 2026-12-25; was Scream), with its own settings: the descriptor's defaults
+constexpr int kDefaultMode = 7;
+static_assert(kModes[kDefaultMode].move == LaserMove::Dips);
 
 // The modes until 2026-12-25, in their order, as they are now; and the sources
-constexpr int kOldModes[] = { 0, 1, 3, 13, 11, 2, 12, 15, 16, 17, 4, 5, 18, 19, 20, 21 };
+constexpr int kOldModes[] = { 0, 1, 3, 14, 12, 2, 13, 16, 17, 18, 4, 5, 19, 20, 21, 22 };
 constexpr int kOldModeCount = sizeof(kOldModes) / sizeof(kOldModes[0]);
 constexpr int kOldSources[] = { kLaserSourceEnvelope, kLaserSourceLfo, kLaserSourcePedal };
 int fromOldMode(float normalized)
 {
     return kOldModes[std::clamp(static_cast<int>(std::lround(normalized * (kOldModeCount - 1))), 0, kOldModeCount - 1)];
+}
+// Rate went up to 10 Hz (a flutter is faster): its old values as new ones. Synced, they're places among the note values,
+// which stayed
+constexpr float kMinRate = 0.05f, kMaxRate = 40.0f, kOldMaxRate = 10.0f;
+float fromOldRate(float normalized, bool synced)
+{
+    return synced ? normalized : normalized * std::log(kOldMaxRate / kMinRate) / std::log(kMaxRate / kMinRate);
 }
 int fromOldSource(float normalized) { return kOldSources[std::clamp(static_cast<int>(std::lround(normalized * 2.0f)), 0, 2)]; }
 
@@ -78,7 +87,7 @@ constexpr double kMaxShift = 36.0; // semitones either way (CapoShifter::kMaxRat
 bool turnsAbout(LaserMove move)
 {
     return move == LaserMove::Dips || move == LaserMove::Cycle || move == LaserMove::Wobble || move == LaserMove::Steps
-           || move == LaserMove::Hold;
+           || move == LaserMove::Flutter || move == LaserMove::Hold;
 }
 bool repeats(LaserMove move)
 {
@@ -91,6 +100,7 @@ class NoteMove {
 public:
     struct Knobs {
         double wait = 0.0, time = 0.25, rate = 1.0; // s, s, Hz
+        double shake = 1.0;                         // Hz: Rate, never synced (a bar shakes as fast as its springs do)
         LfoShape shape = LfoShape::Sine;
         float random = 0.0f;
     };
@@ -104,29 +114,25 @@ public:
     void start(LaserMove move, const Knobs& knobs)
     {
         fPlaying = true;
-        fAge = 0.0;
         fSince = -knobs.wait;
         fEvent = -1.0;
         // a cycle begins at the heel, or in the middle, on the note; a falling ramp at the toe
-        fPhase = move == LaserMove::Wobble || knobs.shape == LfoShape::SawUp || knobs.shape == LfoShape::SawDown ? 0.0 : -0.25;
+        fPhase = move == LaserMove::Wobble || move == LaserMove::Flutter || knobs.shape == LfoShape::SawUp || knobs.shape == LfoShape::SawDown ? 0.0 : -0.25;
         draw(knobs);
     }
     // the note is over: back to where it starts, so a pick that isn't heard as one never comes out three octaves down
     void stop() { fPlaying = false; }
     bool playing() const { return fPlaying; }
-    // Within the pick itself, where a splice isn't heard
-    bool justStarted() const { return fPlaying && fAge < 0.006; }
 
     // `dt` seconds on: where the pedal is now
     float advance(LaserMove move, const Knobs& knobs, double dt)
     {
         if (move == LaserMove::Hold)
             return 1.0f;
-        const float home = move == LaserMove::Wobble ? 0.5f : 0.0f;
+        const float home = move == LaserMove::Wobble || move == LaserMove::Flutter ? 0.5f : 0.0f;
         if (!fPlaying)
             return home;
         fSince += dt;
-        fAge += dt;
         if (fSince < 0.0)
             return home;
         const double time = std::max(knobs.time, 0.001);
@@ -145,6 +151,13 @@ public:
             event(dt, std::max(fGap / knobs.rate, 1.1 * time * fLength), knobs);
             const double x = std::min(fEvent / (time * fLength), 1.0);
             return static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * x)) * fSize;
+        }
+        case LaserMove::Flutter: {
+            // a floating bridge flicked: down first, then about the note as its springs swing it, until it's still
+            const double x = std::min(fSince / (time * fLength), 1.0);
+            const double left = (std::exp(-3.5 * x) - std::exp(-3.5)) / (1.0 - std::exp(-3.5));
+            fPhase += dt * knobs.shake * (1.0 + 0.25 * (fGap - 1.0));
+            return 0.5f - 0.5f * static_cast<float>(std::sin(2.0 * M_PI * fPhase) * left) * fSize;
         }
         case LaserMove::Cycle:
         case LaserMove::Wobble: {
@@ -204,7 +217,6 @@ private:
 
     bool fPlaying = false;
     double fSince = 0.0; // since the wait was over
-    double fAge = 0.0;   // since the pick
     double fEvent = -1.0;
     double fPhase = 0.0;
     double fLength = 1.0, fGap = 1.0;
@@ -223,6 +235,7 @@ public:
     bool configure(const nlohmann::json& config) override
     {
         fMoves = config.is_object() && config.contains(kLaserMovesKey);
+        updateRate();
         fInput.configure({ { "poly", false } });
         fInput.setTrackRig(1.0f);
         applyChoices();
@@ -360,8 +373,12 @@ public:
             }
 
             const double semitones = heel + (toe - heel) * fPosition;
-            // at rest only between the moves of a note: Dips and Vibrato come back to the note without a splice
-            const bool mayRest = fSource == kLaserSourcePick ? !fMove.playing() || fMove.justStarted() : restsAt(semitones, n);
+            // At rest only between notes. From a note's start its voice is on the tap, though it may wait a second for its
+            // move: getting there is a splice, which isn't heard in the pick but is in a ringing note, and the moves
+            // that come back to the note do so without another
+            const bool mayRest = fSource == kLaserSourcePick ? !fMove.playing() : restsAt(semitones, n);
+            if (fSource == kLaserSourcePick && fMove.playing())
+                fRatio.leave();
             fVoices.set(0, fRatio.next(semitones, mayRest), shifts || detuned);
             fVoices.set(1, semitonesToRatio(std::min(semitones + mode.detune / 100.0, kMaxShift)), detuned);
             fVoices.run(io, numChannels, start, n);
@@ -493,7 +510,10 @@ private:
     void updateRate()
     {
         const ParamSpec& spec = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamRate];
-        fKnobs.rate = fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : fRateHz;
+        // (a block not brought up to date yet has the old range's value)
+        const float hz = fMoves ? fRateHz : spec.toValue(fromOldRate(spec.toNormalized(fRateHz), false));
+        fKnobs.rate = fSync ? rateNoteHz(rateNoteIndex(spec.toNormalized(fRateHz)), fBpm) : hz;
+        fKnobs.shake = hz;
         fLfo.setRate(fKnobs.rate);
     }
 
@@ -537,6 +557,7 @@ void laserMigrate(std::array<float, kParamsPerSlot>& params)
 {
     params[kLaserWhammyParamMode] = static_cast<float>(fromOldMode(params[kLaserWhammyParamMode])) / (kModeCount - 1);
     params[kLaserWhammyParamSource] = static_cast<float>(fromOldSource(params[kLaserWhammyParamSource])) / 3.0f;
+    params[kLaserWhammyParamRate] = fromOldRate(params[kLaserWhammyParamRate], params[kLaserWhammyParamSync] >= 0.5f);
 }
 
 int laserModeCount()
@@ -555,6 +576,7 @@ std::vector<std::pair<int, float>> laserModeSettings(int index)
     return { { kLaserWhammyParamWait, mode.waitS },
              { kLaserWhammyParamTime, mode.timeMs },
              { kLaserWhammyParamRate, mode.rateHz },
+             { kLaserWhammyParamSync, 0.0f }, // (synced, that Rate would be some note value)
              { kLaserWhammyParamShape, static_cast<float>(mode.shape) },
              { kLaserWhammyParamDepth, 100.0f },
              { kLaserWhammyParamRandom, mode.random },
@@ -570,13 +592,13 @@ bool laserUses(int param, int mode, int source)
     case kLaserWhammyParamSensitivity:
     case kLaserWhammyParamAttack:
     case kLaserWhammyParamDecay:     return source == kLaserSourceEnvelope;
-    case kLaserWhammyParamRate:
+    case kLaserWhammyParamRate:      return source == kLaserSourceLfo || (pick && (repeats(move) || move == LaserMove::Flutter));
     case kLaserWhammyParamSync:      return source == kLaserSourceLfo || (pick && repeats(move));
     case kLaserWhammyParamShape:     return source == kLaserSourceLfo || (pick && (move == LaserMove::Cycle || move == LaserMove::Wobble));
     case kLaserWhammyParamDirection: return source != kLaserSourcePedal;
     case kLaserWhammyParamWait:
     case kLaserWhammyParamTime:      return pick && move != LaserMove::Hold;
-    case kLaserWhammyParamRandom:    return pick && (repeats(move) || move == LaserMove::Shot);
+    case kLaserWhammyParamRandom:    return pick && (repeats(move) || move == LaserMove::Shot || move == LaserMove::Flutter);
     default:                         return true;
     }
 }
@@ -589,7 +611,7 @@ float laserPedalPosition(float rest, float amount, bool reverse)
 
 const BlockDescriptor kLaserWhammyBlockDescriptor = {
     "laserwhammy",
-    "Laser Whammy",
+    "Auto Whammy",
     Category::Pitch,
     kLaserWhammyParamCount,
     {
@@ -601,7 +623,7 @@ const BlockDescriptor kLaserWhammyBlockDescriptor = {
         ParamSpec { "Attack", "ms", 1.0f, 500.0f, 10.0f, ParamScale::Log },
         ParamSpec { "Decay", "ms", 20.0f, 2000.0f, 300.0f, ParamScale::Log },
         ParamSpec { "Direction", "", 0.0f, 1.0f, 0.0f, ParamScale::Choice, kDirectionNames },
-        ParamSpec { "Rate", "Hz", 0.05f, 10.0f, 1.0f, ParamScale::Log },
+        ParamSpec { "Rate", "Hz", kMinRate, kMaxRate, kModes[kDefaultMode].rateHz, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Shape", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kShapeNames },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
@@ -609,7 +631,7 @@ const BlockDescriptor kLaserWhammyBlockDescriptor = {
         ParamSpec { "Wait", "s", 0.0f, 5.0f, kModes[kDefaultMode].waitS, ParamScale::Linear },
         ParamSpec { "Time", "ms", 5.0f, 5000.0f, kModes[kDefaultMode].timeMs, ParamScale::Log },
         ParamSpec { "Depth", "%", 0.0f, 200.0f, 100.0f, ParamScale::Linear },
-        ParamSpec { "Random", "%", 0.0f, 100.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Random", "%", 0.0f, 100.0f, kModes[kDefaultMode].random, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new LaserWhammyBlock()); },
     kLaserWhammyParamSync,
@@ -621,7 +643,7 @@ const BlockDescriptor kLaserWhammyBlockDescriptor = {
     false,
     false,
     false,
-    "dive bomb dips vibrato scoop ray gun", // alsoFoundBy
+    "laser whammy dive bomb dips vibrato scoop ray gun", // alsoFoundBy
 };
 
 } // namespace lunarrig

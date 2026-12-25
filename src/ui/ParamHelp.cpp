@@ -1167,11 +1167,12 @@ constexpr BlockHelp kBlockHelp[] = {
     { "whammy", "Mode",
       "Whammy plays only the shifted sound, for bends. Harmony adds your dry signal, for a fixed harmony." },
 
-    // Laser Whammy
+    // Auto Whammy
     { "laserwhammy", "Mode",
       "What the pedal does. Shots that land on your note: Laser, Pew Pew, Zap. Dives and bends: Dive Bomb (starts on "
       "the note you play and falls), Liftoff (climbs up to it from far below), Scream (climbs away from it), Scoop, "
-      "Tractor Beam, Warp. Gentle: Dips and Vibrato. Going round: Siren, Ray Gun, Sci-Fi, Droid, Ring Low. Steady: "
+      "Tractor Beam, Warp. A hand on the bar: Dips, Flutter (the bar flicked, so the note shakes fast and settles) and "
+      "Vibrato. Going round: Siren, Ray Gun, Sci-Fi, Droid, Ring Low. Steady: "
       "Robot, Ring High, Octave Up, Octave Down, Fifth Up, Doubler. Picking one also sets Wait, Time, Rate, Shape, "
       "Depth, Random and Direction to what it's made for." },
     { "laserwhammy", "Position",
@@ -1195,7 +1196,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "instead of down. With Envelope and LFO the pedal rests at the toe instead of at Position." },
     { "laserwhammy", "Rate",
       "How often it happens: a dip, a shot, a step or a whole cycle, in times per second. 0.5 Hz is one every two "
-      "seconds. With LFO: how fast the pedal sweeps." },
+      "seconds. For Flutter, how fast the bar shakes: a real bridge at somewhere around 20 Hz. With LFO: how fast the "
+      "pedal sweeps." },
     { "laserwhammy", "Sync",
       SYNC_HELP("rate") " With LFO each cycle starts on the beat while the DAW plays; with Pick, on your note." },
     { "laserwhammy", "Shape",
@@ -1208,7 +1210,8 @@ constexpr BlockHelp kBlockHelp[] = {
       "How many seconds pass between your note and the move. For Dips and Vibrato, how long the note is left alone "
       "first; for a dive, how long it hangs before it falls. A new note starts the wait again." },
     { "laserwhammy", "Time",
-      "How long the move takes: the whole dive or climb, one shot, or how wide one dip is. For the modes that go back "
+      "How long the move takes: the whole dive or climb, one shot, how wide one dip is, or how long a flutter takes to "
+      "settle. For the modes that go back "
       "and forth, how long they take to come in. Longer is slower and smoother." },
     { "laserwhammy", "Depth",
       "How far the pitch goes, against what the mode is made for: 100% is all of it, 50% half as many semitones, 200% "
