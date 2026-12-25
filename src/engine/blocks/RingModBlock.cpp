@@ -4,6 +4,8 @@
 #include "engine/blocks/RingModBlock.hpp"
 
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/Oscillator.hpp"
+#include "engine/dsp/Oversampler.hpp"
 #include "engine/dsp/Smoother.hpp"
 
 #include <algorithm>
@@ -22,6 +24,7 @@ public:
         fFrequency.snap(300.0f);
         fMix.snap(1.0f);
         fDepth.snap(0.0f);
+        fSquare.snap(0.0f);
     }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
@@ -30,7 +33,10 @@ public:
         fFrequency.prepare(sampleRate, 0.03);
         fMix.prepare(sampleRate);
         fDepth.prepare(sampleRate, 0.05);
+        fSquare.prepare(sampleRate, 0.005);
         fLfo.prepare(sampleRate);
+        for (Oversampler4x& product : fProduct)
+            product.prepare();
         reset();
     }
 
@@ -42,7 +48,7 @@ public:
         case kRingParamMix:       fMix.setTarget(value / 100.0f); break;
         case kRingParamRate:      fLfo.setRate(value); break;
         case kRingParamDepth:     fDepth.setTarget(value / 100.0f); break;
-        case kRingParamWave:      fSquare = value >= 0.5f; break;
+        case kRingParamWave:      fSquare.setTarget(value >= 0.5f ? 1.0f : 0.0f); break;
         }
     }
 
@@ -54,19 +60,33 @@ public:
             fFrequency.snap(fFrequency.target());
             fMix.snap(fMix.target());
             fDepth.snap(fDepth.target());
+            fSquare.snap(fSquare.target());
         }
         for (uint32_t i = 0; i < frames; ++i)
         {
             const double lfo = Lfo::shape(LfoShape::Sine, fLfo.advance());
             const double hz = fFrequency.next() * std::exp2(fDepth.next() * lfo);
-            fPhase += hz / fSampleRate;
-            fPhase -= std::floor(fPhase);
-            const float carrier = Lfo::shape(fSquare ? LfoShape::Square : LfoShape::Sine, fPhase);
+            const double step = hz / (4.0 * fSampleRate);
+            const float square = fSquare.next();
+            float carrier[4];
+            for (float& value : carrier)
+            {
+                fPhase += step;
+                fPhase -= std::floor(fPhase);
+                // the sine 3 dB up, so both waves give what comes in back as loud
+                const float sine = static_cast<float>(M_SQRT2) * Lfo::shape(LfoShape::Sine, fPhase);
+                value = square > 0.0f ? sine + (blepPulse(fPhase, step, 0.5) - sine) * square : sine;
+            }
+            // equal power: the new pitches have nothing in common with the dry ones
             const float mix = fMix.next();
+            const float dry = std::cos(mix * static_cast<float>(M_PI / 2.0));
+            const float wet = std::sin(mix * static_cast<float>(M_PI / 2.0));
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                const float x = io[ch][i];
-                io[ch][i] = x + (x * carrier - x) * mix;
+                // at 4x the rate: a square's harmonics times the note's reach far past half of it, and what folded back
+                // was tones that have nothing to do with either
+                int k = 0;
+                io[ch][i] = io[ch][i] * dry + wet * fProduct[ch].process(io[ch][i], [&](float x) { return x * carrier[k++]; });
             }
         }
     }
@@ -74,6 +94,8 @@ public:
     void reset() override
     {
         fPhase = 0.0;
+        for (Oversampler4x& product : fProduct)
+            product.reset();
         fLfo.reset();
         fSnap = true;
     }
@@ -81,9 +103,10 @@ public:
 private:
     double fSampleRate = 48000.0;
     double fPhase = 0.0;
-    bool fSquare = false;
+    Oversampler4x fProduct[2];
     Lfo fLfo;
     Smoother fFrequency, fMix, fDepth;
+    Smoother fSquare; // how much of the carrier is the square
     bool fSnap = true;
 };
 

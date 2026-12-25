@@ -8,8 +8,8 @@
 namespace lunarrig {
 
 // Phaser: a chain of swept first-order allpass stages mixed with the dry signal. Types: 4, 6, 8 and 12 stages,
-// and Vibe (four stages spread far apart, swept by a lamp-like LFO, as in a Uni-Vibe; Mix at 100% gives its
-// vibrato). Tempo sync. In stereo, the right side's LFO is offset by Width. No config.
+// and Vibe (four stages with a Uni-Vibe's capacitors, far apart, swept by a lamp-like LFO; no feedback; Mix at 100%
+// gives its vibrato). Tempo sync. In stereo, the right side's LFO is offset by Width. No config.
 extern const BlockDescriptor kPhaserBlockDescriptor;
 
 enum PhaserParam {
