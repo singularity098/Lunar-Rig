@@ -384,6 +384,7 @@ struct MenuEntry {
     MenuAction action;
     int arg = 0;
     bool current = false; // the open preset
+    bool divider = false; // a line above it
     // Submenus (the preset folders): the folder an entry is listed in ("" for the menu itself), and for a folder the
     // path its own entries name as their parent. A folder opens its submenu when hovered.
     std::string parent;
@@ -597,9 +598,15 @@ bool matchesWords(const std::string& text, const std::string& query)
     return true;
 }
 
+// A library folder (its path below the library's) as it's shown: "Defaults" for the built-in models' one
+std::string libraryFolderName(const std::string& folder)
+{
+    return folder == kBuiltinFolder ? std::string(kDefaultsTitle) : folder;
+}
+
 bool matchesSearch(const LibraryEntry& entry, const std::string& query)
 {
-    return matchesWords(entry.name + " " + entry.folder + " " + entry.info + " " +
+    return matchesWords(entry.name + " " + libraryFolderName(entry.folder) + " " + entry.info + " " +
                             namGearName(namGear(entry.gearType, entry.path)) + " " + entry.arch,
                         query);
 }
@@ -681,6 +688,7 @@ struct AddRow {
     std::string folder;      // a subfolder to open (its path relative to the library root), when not empty
     size_t files = 0;        // a subfolder: how many files it holds, all the way down
     bool showFolder = true;  // a file: show the folder it's in (not while browsing that folder)
+    bool divider = false;    // a line below it: the pinned Defaults folder, apart from the user's own
 };
 
 // One built-in block type in the Add Block dialog. (NAM and IR show the library instead.)
@@ -791,7 +799,7 @@ public:
         }
 
         fSettings = Settings::load();
-        fDefaultPending = !fSettings.defaultPreset.empty();
+        fDefaultPending = true;
         fSettingsTime = fileTime(Settings::defaultPath());
         applySettings();
         checkHumDefault();
@@ -1693,7 +1701,8 @@ protected:
             {
                 const std::string path = fPresetRows[hit->index].path;
                 updateSettings([&path](Settings& settings) {
-                    settings.defaultPreset = settings.defaultPreset == path ? std::string() : path;
+                    // (the first built-in one is what none means: startupPreset())
+                    settings.defaultPreset = settings.defaultPreset == path || path == kFirstPreset ? std::string() : path;
                 });
             }
             return true;
@@ -2338,6 +2347,8 @@ protected:
             }
             else
                 return true; // characters arrive through onCharacterInput
+            if (fFocusedField < 0)
+                return true; // Enter or Escape left the field: its text is settled
             fFields[fFocusedField] = edit.text;
             if (fFocusedField == kFieldSearch)
                 fListScroll = 0.0f;
@@ -3531,7 +3542,7 @@ private:
         fPresetFolders = listPresetFolders(dir);
         fFields[kFieldPresetName] = fChain.preset.empty() ? std::string() : fileStem(fChain.preset);
         fFields[kFieldPresetFolder].clear();
-        if (!fChain.preset.empty() && isInsideDir(dir, pathFromUtf8(fChain.preset)))
+        if (!fChain.preset.empty() && !isBuiltinPreset(fChain.preset) && isInsideDir(dir, pathFromUtf8(fChain.preset)))
         {
             std::string folder = pathToUtf8(pathFromUtf8(fChain.preset).parent_path().lexically_relative(dir));
             std::replace(folder.begin(), folder.end(), '\\', '/');
@@ -3615,14 +3626,14 @@ private:
         savePreset(pathToUtf8(*path));
     }
 
-    // New plugin instances load the default preset (Settings::defaultPreset). The UI does it, since presets set host
+    // New plugin instances load the default preset (startupPreset(): the user's, else the first built-in one). The UI does it, since presets set host
     // parameters: once it knows the instance, if the host gave it no chain (a new instance rather than a saved one).
     void loadDefaultPreset()
     {
         fDefaultPending = false;
-        const std::string path = fSettings.defaultPreset;
+        const std::string path = startupPreset(fSettings.defaultPreset);
         const std::optional<std::string> exchange = readChainExchange(fInstanceId);
-        if (path.empty() || fGotChainState || !fChain.blocks.empty() || fChain.split || !fileExists(path)
+        if (fGotChainState || !fChain.blocks.empty() || fChain.split
             || (exchange && !exchange->empty()))
             return;
         openPreset(path, false);
@@ -3681,7 +3692,8 @@ private:
         applyChain(loaded->preset.chain, true);
         selectAmp();
         fSavedChain = fChain;
-        updateSettings([&path](Settings& settings) { settings.addRecentPreset(path); });
+        if (!isBuiltinPreset(path))
+            updateSettings([&path](Settings& settings) { settings.addRecentPreset(path); });
 
         const auto missing = std::count(loaded->sources.begin(), loaded->sources.end(), FileSource::Missing);
         if (missing > 0)
@@ -4816,11 +4828,25 @@ private:
             { "Export…", MenuAction::PresetExport },
         };
 
+        // the built-in presets first (owner, 2026-12-25), with a line under them
+        fMenuPresets.clear();
+        const std::string startup = startupPreset(fSettings.defaultPreset);
+        const auto presetItem = [&](const PresetEntry& preset) {
+            MenuEntry item { preset.name + (preset.path == startup ? "  (default)" : ""), MenuAction::PresetLoad,
+                             static_cast<int>(fMenuPresets.size()) };
+            item.current = preset.path == fChain.preset;
+            fMenuPresets.push_back(preset.path);
+            return item;
+        };
+        entries.push_back({ kDefaultsTitle, MenuAction::None });
+        for (const PresetEntry& preset : builtinPresets())
+            entries.push_back(presetItem(preset));
+
         // the preset folder as it is on disk: top-level presets, then a folder entry per folder that opens a submenu
         // of its presets and subfolders when hovered
         const std::vector<PresetEntry> presets = listPresets(presetsDir());
-        fMenuPresets.clear();
         entries.push_back({ presets.empty() ? "Presets (none saved yet)" : "Presets", MenuAction::None });
+        entries.back().divider = true;
         std::set<std::string> shownFolders;
         for (const PresetEntry& preset : presets)
         {
@@ -4845,12 +4871,9 @@ private:
                     pos = slash + 1;
                 }
             }
-            MenuEntry item { preset.name + (preset.path == fSettings.defaultPreset ? "  (default)" : ""),
-                             MenuAction::PresetLoad, static_cast<int>(fMenuPresets.size()) };
+            MenuEntry item = presetItem(preset);
             item.parent = parent;
-            item.current = preset.path == fChain.preset;
             entries.push_back(std::move(item));
-            fMenuPresets.push_back(preset.path);
         }
         openMenu(fPresetButtonX, kTopBarHeight - 6.0f, std::move(entries));
         fPresetMenu = true;
@@ -4922,8 +4945,8 @@ private:
             browse(BrowseTarget::OpenPreset, "Open a Lunar Rig preset (.lunar)", presetDir());
             break;
         case MenuAction::PresetSave:
-            // presets opened from elsewhere are saved into the preset folder with Save As
-            if (!fChain.preset.empty() && isInsideDir(presetsDir(), pathFromUtf8(fChain.preset)))
+            // presets opened from elsewhere, and the built-in ones, are saved into the preset folder with Save As
+            if (!fChain.preset.empty() && !isBuiltinPreset(fChain.preset) && isInsideDir(presetsDir(), pathFromUtf8(fChain.preset)))
             {
                 savePreset(fChain.preset);
                 break;
@@ -4970,9 +4993,10 @@ private:
     // Where preset browsers start: the current preset's folder, else the last one used
     std::string presetDir() const
     {
-        const std::string path = !fChain.preset.empty() ? fChain.preset
-                               : !fSettings.recentPresets.empty() ? fSettings.recentPresets.front()
-                               : std::string();
+        std::string path = isBuiltinPreset(fChain.preset) ? std::string() : fChain.preset;
+        for (const std::string& recent : fSettings.recentPresets)
+            if (path.empty())
+                path = recent;
         return path.empty() ? std::string() : pathToUtf8(pathFromUtf8(path).parent_path());
     }
 
@@ -10984,7 +11008,7 @@ private:
         std::snprintf(slotText, sizeof(slotText), "Slot %02d", block.slot + 1);
         std::string detail = path.empty() ? categoryName(type->category) + std::string("  ·  ") + slotText
                                           : slotText + std::string("  ·  ")
-                                                + (isBuiltinPath(path) ? std::string(kBuiltinFolder) : shortenHomePath(path));
+                                                + (isBuiltinPath(path) ? std::string(kDefaultsTitle) : shortenHomePath(path));
         if (sampler)
             detail = samplerText(path) + "  ·  " + slotText;
         if (type == &kNamBlockDescriptor)
@@ -11511,7 +11535,7 @@ private:
                 for (int level = 1; start < dir.size(); ++level)
                 {
                     const size_t slash = std::min(dir.find('/', start), dir.size());
-                    crumbs.push_back({ dir.substr(start, slash - start), level });
+                    crumbs.push_back({ libraryFolderName(dir.substr(start, slash - start)), level });
                     start = slash + 1;
                 }
             }
@@ -11595,11 +11619,12 @@ private:
             if (listBuiltins)
             {
                 subfolders.clear();
-                fRows.push_back({ kBuiltinFolder, nullptr, nullptr });
+                fRows.push_back({ kDefaultsTitle, nullptr, nullptr });
             }
             else if (const auto it = subfolders.find(kBuiltinFolder); !ir && it != subfolders.end())
             {
                 folderRow(it->first, it->second);
+                fRows.back().divider = true; // pinned, apart from the user's own (owner, 2026-12-25)
                 subfolders.erase(it);
             }
             for (const auto& [path, count] : subfolders)
@@ -11632,6 +11657,7 @@ private:
             constexpr float noteH = 40.0f;
             listH -= noteH;
             const float noteY = listY + listH + noteH / 2 + 2.0f;
+            drawDivider(x, listY + listH + 1.0f, w);
             const char* const note = folder.empty() ? "Set your NAM folder in Settings to list your own models here."
                                    : fScanning      ? "Scanning your NAM folder…"
                                                     : "No .nam files found in your NAM folder.";
@@ -11750,13 +11776,16 @@ private:
     // Draws fRows as a scrolling list: headings, and rows to click (library files with a favorite star)
     void drawRows(float x, float listY, float w, float listH)
     {
-        constexpr float rowH = 76.0f, headingH = 28.0f, thumbW = 96.0f, textX = thumbW + 20.0f;
+        constexpr float rowH = 76.0f, headingH = 28.0f, dividerH = 13.0f, thumbW = 96.0f, textX = thumbW + 20.0f;
+        const auto heightOf = [&](const AddRow& row) {
+            return row.heading ? headingH : row.divider ? rowH + dividerH : rowH;
+        };
         float contentH = 0.0f, pickTop = -1.0f;
         for (const AddRow& row : fRows)
         {
             if (row.heading == nullptr && !fPickKey.empty() && pickKey(row) == fPickKey)
                 pickTop = contentH;
-            contentH += row.heading ? headingH : rowH;
+            contentH += heightOf(row);
         }
         if (std::exchange(fScrollToPick, false) && pickTop >= 0.0f)
             fListScroll = std::clamp(fListScroll, pickTop + rowH - listH, pickTop);
@@ -11773,7 +11802,7 @@ private:
         for (int i = 0; i < static_cast<int>(fRows.size()) && ry < listY + listH; ++i)
         {
             const AddRow& row = fRows[i];
-            const float rh = row.heading ? headingH : rowH;
+            const float rh = heightOf(row);
             const float y0 = ry;
             ry += rh;
             if (ry < listY)
@@ -11783,6 +11812,8 @@ private:
                 label(x + 4.0f, y0 + headingH - 9.0f, row.heading, theme::accent, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 continue;
             }
+            if (row.divider)
+                drawDivider(x, y0 + rowH - 4.0f + (dividerH + 4.0f) / 2, w);
 
             const Rect r { x, y0, w, rowH - 4.0f };
             const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
@@ -11795,7 +11826,7 @@ private:
             {
                 drawFolderIcon(r.x + 8.0f, r.y + 10.0f, thumbW, r.h - 20.0f, hover ? theme::accent : theme::textDim);
                 const size_t slash = row.folder.rfind('/');
-                const std::string name = slash == std::string::npos ? row.folder : row.folder.substr(slash + 1);
+                const std::string name = slash == std::string::npos ? libraryFolderName(row.folder) : row.folder.substr(slash + 1);
                 label(r.x + textX, r.y + r.h / 2 - 9.0f, name.c_str(), theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
                 char detail[48];
                 std::snprintf(detail, sizeof(detail), "%zu file%s", row.files, row.files == 1 ? "" : "s");
@@ -11835,7 +11866,7 @@ private:
             if (row.entry)
             {
                 if (row.showFolder)
-                    detail = row.entry->folder;
+                    detail = libraryFolderName(row.entry->folder);
                 if (!row.entry->info.empty())
                     detail += (detail.empty() ? "" : "  ·  ") + row.entry->info;
                 if (const std::string kind = namTypeText(row.entry->gearType, row.entry->path, row.entry->arch); !kind.empty())
@@ -11870,6 +11901,9 @@ private:
         }
         restore();
     }
+
+    // A hairline between the built-in items at the top of a list and the user's own
+    void drawDivider(float x, float y, float w) { fillRect(x, std::round(y), w, 1.0f, theme::textDim.withAlpha(0.35f)); }
 
     void drawMenu()
     {
@@ -11927,6 +11961,8 @@ private:
             const Rect r { x + 4.0f, y + 4.0f + k * itemH - scroll, itemsW - 8.0f, itemH };
             if (r.y + r.h < y || r.y > y + h)
                 continue;
+            if (entry.divider)
+                drawDivider(r.x + 6.0f, r.y, r.w - 12.0f);
             const bool folder = !entry.submenu.empty();
             const bool heading = entry.action == MenuAction::None && !folder;
             const bool hover = inside && r.contains(fMouseX, fMouseY);
@@ -12953,6 +12989,11 @@ private:
         label(x + 20.0f, y + 48.0f, folderText.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
 
         fPresetRows.clear();
+        // the built-in ones pinned first (owner, 2026-12-25)
+        fPresetRows.push_back({ kDefaultsTitle, {}, {} });
+        for (const PresetEntry& entry : builtinPresets())
+            fPresetRows.push_back({ {}, entry.path, entry.name });
+        fPresetRows.push_back({ {}, {}, {}, true });
         std::string folder;
         for (const PresetEntry& entry : fPresetList)
         {
@@ -12966,16 +13007,18 @@ private:
 
         const float listX = x + 16.0f, listY = y + 66.0f, listH = h - 66.0f - 40.0f;
         float listW = w - 32.0f;
-        if (fPresetRows.empty())
-        {
-            label(listX + 4.0f, listY + 16.0f, "No saved presets yet. Choose Save in the preset menu to keep a sound here.",
-                  theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        }
 
-        constexpr float rowH = 38.0f, headingH = 28.0f;
+        constexpr float rowH = 38.0f, headingH = 28.0f, dividerH = 13.0f;
+        const auto heightOf = [&](const PresetRow& row) {
+            return row.divider ? dividerH : row.path.empty() ? headingH : rowH;
+        };
         float contentH = 0.0f;
         for (const PresetRow& row : fPresetRows)
-            contentH += row.path.empty() ? headingH : rowH;
+            contentH += heightOf(row);
+        if (fPresetList.empty())
+            label(listX + 4.0f, listY + contentH + 16.0f,
+                  "No saved presets yet. Choose Save in the preset menu to keep a sound here.", theme::textDim, 13.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
         fListScroll = std::clamp(fListScroll, 0.0f, std::max(0.0f, contentH - listH));
         if (contentH > listH)
         {
@@ -12983,6 +13026,7 @@ private:
             drawListScrollBar(listX + listW + 4.0f, listY, listH, contentH);
         }
 
+        const std::string startup = startupPreset(fSettings.defaultPreset);
         save();
         scissor(listX, listY, listW, listH);
         float ry = listY - fListScroll;
@@ -12990,9 +13034,14 @@ private:
         {
             const PresetRow& row = fPresetRows[i];
             const float y0 = ry;
-            ry += row.path.empty() ? headingH : rowH;
+            ry += heightOf(row);
             if (ry < listY)
                 continue;
+            if (row.divider)
+            {
+                drawDivider(listX, y0 + (dividerH - 4.0f) / 2, listW);
+                continue;
+            }
             if (row.path.empty())
             {
                 label(listX + 4.0f, y0 + headingH - 9.0f, row.folder.c_str(), theme::accent, 11.0f,
@@ -13012,20 +13061,21 @@ private:
                 label(r.x + 14.0f, r.y + r.h / 2, row.name.c_str(), current ? theme::accent : theme::text, 13.0f,
                       ALIGN_LEFT | ALIGN_MIDDLE);
 
-            const bool isDefault = row.path == fSettings.defaultPreset;
+            const bool builtin = isBuiltinPreset(row.path); // no renaming or deleting those
+            const bool isDefault = row.path == startup;
             const bool armed = row.path == fPresetDeleteArmed;
             const int program = fSettings.programFor(row.path);
             const bool learning = row.path == fLearnPreset;
             const Rect def { r.x + r.w - 92.0f, r.y + 5.0f, 84.0f, r.h - 10.0f };
             const Rect del { def.x - 92.0f, def.y, 84.0f, def.h };
-            const Rect pc { del.x - 92.0f, def.y, 84.0f, def.h };
+            const Rect pc { (builtin ? def.x : del.x) - 92.0f, def.y, 84.0f, def.h };
             const Rect ren { pc.x - 92.0f, def.y, 84.0f, def.h };
             const bool showProgram = program >= 0 || learning || hover;
-            if (renaming || hover)
+            if (!builtin && (renaming || hover))
                 drawButton(ren, "Rename", renaming, theme::accent, Hit::PresetRename, i);
             if (isDefault || hover)
                 drawButton(def, "Default", isDefault, theme::accent, Hit::PresetDefault, i);
-            if (armed || hover)
+            if (!builtin && (armed || hover))
                 drawButton(del, armed ? "Delete?" : "Delete", armed, theme::bad, Hit::PresetDelete, i);
             if (showProgram)
             {
@@ -13043,11 +13093,11 @@ private:
             {
                 if (!renaming) // the name's field takes clicks instead
                     fHits.push_back({ { r.x, top, r.w - buttonsW, bottom - top }, Hit::PresetRow, i });
-                if (renaming || hover)
+                if (!builtin && (renaming || hover))
                     buttonHit(ren, Hit::PresetRename);
                 if (isDefault || hover)
                     buttonHit(def, Hit::PresetDefault);
-                if (armed || hover)
+                if (!builtin && (armed || hover))
                     buttonHit(del, Hit::PresetDelete);
                 if (showProgram)
                     buttonHit(pc, Hit::PresetProgram);
@@ -14722,9 +14772,10 @@ private:
     std::string fPresetDeleteArmed;           // the preset whose Delete was clicked once (Presets dialog)
     std::string fPresetRenaming;              // the preset whose name is being edited (Presets dialog); empty: none
     struct PresetRow {
-        std::string folder; // a folder heading when path is empty
+        std::string folder; // a heading when path is empty
         std::string path;
         std::string name;
+        bool divider = false; // only a line, between the built-in presets and the user's
     };
     std::vector<PresetRow> fPresetRows;       // drawn last, for hit indices
     // Images dialog: the user's images for the block at fImagesBlock (its kind's library)

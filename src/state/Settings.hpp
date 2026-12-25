@@ -38,7 +38,7 @@ struct Settings {
     // pedals with real amps and cabinets only; their keys are ignored.)
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)
     bool embedFiles = true;      // exported presets carry the files they use (saved ones never do)
-    std::string defaultPreset;   // loaded into new plugin instances; empty for none
+    std::string defaultPreset;   // loaded into new plugin instances; empty: the first built-in one (startupPreset())
     // The hum profile (its name in hum-profiles/) the Hum Eliminator takes whenever it's switched on, in every
     // project, instead of learning the hum afresh (owner, 2026-12-24); empty for none
     std::string defaultHumProfile;

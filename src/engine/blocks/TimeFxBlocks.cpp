@@ -3,9 +3,11 @@
 
 #include "engine/blocks/TimeFxBlocks.hpp"
 
-#include "engine/TempoSync.hpp"
+#include "engine/dsp/CapoShifter.hpp"
 #include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/EchoParts.hpp"
 #include "engine/dsp/PitchShifter.hpp"
+#include "engine/dsp/SincReader.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
 
@@ -17,15 +19,12 @@ namespace lunarrig {
 
 namespace {
 
-// A time knob in ms, or (synced) the note value the same knob picks, in ms at `bpm`
-double syncedMs(const ParamSpec& spec, float ms, bool sync, double bpm)
-{
-    return sync ? noteBeats(timeNoteIndex(spec.toNormalized(ms))) * 60000.0 / bpm : ms;
-}
-
 constexpr double kTapeBufferSeconds = 5.0;
 constexpr float kTapeFadeSpeed = 0.04f; // below this speed the sound fades out (a stopped reel is silent)
 constexpr double kTapeEdgeMs = 5.0;      // the crossfade back to the live signal
+constexpr double kTapeJumpMs = 15.0;     // ... and to where the reel starts from
+constexpr double kTapeRumbleHz = 20.0;   // slowed down, a low note becomes a thump: nothing below this is heard
+constexpr double kTapeSincFrom = SincReader::kHalf + 1.0; // the delay from which it's read with the better reader
 
 class TapeStopBlock : public Block {
 public:
@@ -35,6 +34,10 @@ public:
         for (DelayLine& line : fLines)
             line.prepare(static_cast<size_t>(kTapeBufferSeconds * sampleRate));
         fEdgeStep = static_cast<float>(1000.0 / (kTapeEdgeMs * sampleRate));
+        fJumpStep = static_cast<float>(1000.0 / (kTapeJumpMs * sampleRate));
+        fReader.prepare();
+        for (OnePole& rumble : fRumble)
+            rumble.setLowPass(sampleRate, kTapeRumbleHz);
         reset();
     }
 
@@ -84,32 +87,46 @@ public:
                 break;
             case State::Starting:
                 fElapsed += fStartStep;
-                fSpeed = fElapsed >= 1.0 ? 1.0 : fFrom + (1.0 - fFrom) * std::pow(fElapsed, power);
+                fSpeed = fElapsed >= 1.0 ? 1.0 : 1.0 - (1.0 - fFrom) * std::pow(1.0 - fElapsed, power);
                 if (fElapsed >= 1.0)
                     fState = State::Landing;
                 break;
             default:
                 break;
             }
-            fDelay = std::clamp(fDelay + 1.0 - fSpeed, 1.0, static_cast<double>(fLines[0].capacity()) - 4.0);
+            const double deepest = static_cast<double>(fLines[0].capacity()) - 4.0;
+            fDelay = std::clamp(fDelay + 1.0 - fSpeed, 1.0, deepest);
+            fOldDelay = std::clamp(fOldDelay + 1.0 - fOldSpeed, 1.0, deepest);
+            fJump = std::min(1.0f, fJump + fJumpStep);
 
             // the live signal returns over a few ms once the reel is back at full speed
             if (fState == State::Landing)
             {
                 fLive = std::min(1.0f, fLive + fEdgeStep);
                 if (fLive >= 1.0f)
+                {
                     fState = State::Running;
+                    fSpeed = 1.0;
+                }
             }
             else if (fState != State::Running)
             {
                 fLive = std::max(0.0f, fLive - fEdgeStep);
             }
-            const float gain = static_cast<float>(std::min(1.0, fSpeed / kTapeFadeSpeed));
+            if (fLive >= 1.0f)
+                continue;
+            float gain = gainAt(fSpeed), oldGain = 0.0f;
+            if (fJump < 1.0f)
+            {
+                oldGain = gainAt(fOldSpeed) * std::cos(0.5f * static_cast<float>(M_PI) * fJump);
+                gain *= std::sin(0.5f * static_cast<float>(M_PI) * fJump);
+            }
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                if (fLive >= 1.0f)
-                    continue;
-                const float played = fLines[ch].readFractional(static_cast<float>(fDelay)) * gain;
+                float played = gain > 0.0f ? sound(ch, fDelay) * gain : 0.0f;
+                if (oldGain > 0.0f)
+                    played += sound(ch, fOldDelay) * oldGain;
+                played = fRumble[ch].highPass(played);
                 io[ch][i] = io[ch][i] * fLive + played * (1.0f - fLive);
             }
         }
@@ -124,18 +141,31 @@ public:
         for (DelayLine& line : fLines)
             line.reset();
         fState = State::Running;
-        fSpeed = 1.0;
-        fDelay = 1.0;
-        fLive = 1.0f;
+        fSpeed = fOldSpeed = 1.0;
+        fDelay = fOldDelay = 1.0;
+        fLive = fJump = 1.0f;
+        for (OnePole& rumble : fRumble)
+            rumble.reset();
     }
 
 private:
     enum class State { Running, Stopping, Stopped, Starting, Landing };
 
+    static float gainAt(double speed) { return static_cast<float>(std::min(1.0, speed / kTapeFadeSpeed)); }
+
+    float sound(uint32_t ch, double delay) const
+    {
+        return delay >= kTapeSincFrom ? fLines[ch].readWith(fReader, delay) : fLines[ch].readFractional(delay);
+    }
+
     void beginStop()
     {
         if (fState == State::Running)
+        {
             fDelay = 1.0;
+            for (OnePole& rumble : fRumble)
+                rumble.reset();
+        }
         fState = State::Stopping;
         fFrom = fSpeed;
         fElapsed = 0.0;
@@ -150,16 +180,18 @@ private:
         if (fStartMs < 1.0f)
         {
             // straight back to the live signal
-            fSpeed = 1.0;
             fState = State::Landing;
             return;
         }
+        // the reel jumps to where it has to start from; what it was playing, at the speed it had, fades out under it
+        fOldDelay = fDelay;
+        fOldSpeed = fSpeed;
+        fJump = 0.0f;
         const double samples = fStartMs / 1000.0 * fSampleRate;
         fStartStep = 1.0 / samples;
-        // the rising speed averages from + (1 - from) / (power + 1): start that far behind the live signal and the
-        // reel catches it up exactly as it reaches full speed
-        const double mean = fFrom + (1.0 - fFrom) / (power + 1.0);
-        fDelay = std::clamp(1.0 + samples * (1.0 - mean), 1.0, static_cast<double>(fLines[0].capacity()) - 4.0);
+        // the rising speed (quick at first, then settling, as a motor's does) averages (1 - from) / (power + 1) short of
+        // full: start that far behind the live signal and the reel catches it up exactly as it reaches full speed
+        fDelay = std::clamp(1.0 + samples * (1.0 - fFrom) / (power + 1.0), 1.0, static_cast<double>(fLines[0].capacity()) - 4.0);
         fState = State::Starting;
     }
 
@@ -170,7 +202,11 @@ private:
     State fState = State::Running;
     double fSpeed = 1.0, fFrom = 1.0, fElapsed = 0.0, fStopStep = 0.0, fStartStep = 0.0;
     double fDelay = 1.0;
+    double fOldDelay = 1.0, fOldSpeed = 1.0; // what it played before a jump
+    float fJump = 1.0f, fJumpStep = 0.001f;
     float fLive = 1.0f, fEdgeStep = 0.004f;
+    SincReader fReader;
+    OnePole fRumble[2];
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -179,7 +215,7 @@ constexpr const char* kBounceDirectionNames[] = { "Fall", "Rise" };
 constexpr const char* kBounceCountNames[] = { "4", "6", "8", "12", "16", "24" };
 constexpr int kBounceCounts[] = { 4, 6, 8, 12, 16, 24 };
 constexpr int kMaxBounces = 24;
-constexpr double kBounceBufferSeconds = 8.0;
+constexpr double kBounceMaxSeconds = 10.0; // the last bounce comes this late at most
 
 class BounceDelayBlock : public Block {
 public:
@@ -189,8 +225,13 @@ public:
     {
         fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
-        for (DelayLine& line : fLines)
-            line.prepare(static_cast<size_t>(kBounceBufferSeconds * sampleRate));
+        fLine.prepare(static_cast<size_t>(kBounceMaxSeconds * sampleRate) + 8);
+        for (Tap& tap : fTaps)
+        {
+            tap.time.prepare(sampleRate);
+            tap.left.prepare(sampleRate);
+            tap.right.prepare(sampleRate);
+        }
         fUpdate = true;
         reset();
     }
@@ -227,21 +268,28 @@ public:
         {
             fSnap = false;
             fMix.snap(fMix.target());
+            for (Tap& tap : fTaps)
+            {
+                tap.time.snap();
+                tap.left.snap(tap.left.target());
+                tap.right.snap(tap.right.target());
+            }
         }
         for (uint32_t i = 0; i < frames; ++i)
         {
             const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
             float out[2] = { 0.0f, 0.0f };
-            for (int k = 0; k < fTapCount; ++k)
+            for (Tap& tap : fTaps)
             {
-                Tap& tap = fTaps[k];
-                // the delays glide to new settings instead of jumping
-                tap.delay += (tap.target - tap.delay) * 0.0005f;
-                const float y = tap.tone.lowPass(fLines[0].readFractional(tap.delay)) * tap.gain;
-                out[0] += y * tap.left;
-                out[1] += y * tap.right;
+                tap.time.advance();
+                const float left = tap.left.next(), right = tap.right.next();
+                if (left + right < 1e-6f)
+                    continue;
+                const float y = tap.tone.lowPass(tap.time.read([&](double at) { return fLine.readFractional(at); }));
+                out[0] += y * left;
+                out[1] += y * right;
             }
-            fLines[0].write(mono);
+            fLine.write(mono);
             const float mix = fMix.next();
             const float dry = dryGainForMix(mix), wet = wetGainForMix(mix);
             if (numChannels == 1)
@@ -258,54 +306,52 @@ public:
 
     void reset() override
     {
-        for (DelayLine& line : fLines)
-            line.reset();
+        fLine.reset();
         for (Tap& tap : fTaps)
-        {
             tap.tone.reset();
-            tap.delay = tap.target;
-        }
         fSnap = true;
     }
 
 private:
     struct Tap {
-        float delay = 1.0f, target = 1.0f;
-        float gain = 0.0f, left = 0.7f, right = 0.7f;
+        DelayTime time;
+        Smoother left, right;
         OnePole tone;
     };
 
     void updateTaps()
     {
         fUpdate = false;
-        const double time = std::max(10.0, syncedMs(kBounceDelayBlockDescriptor.params[kBounceParamTime], fTimeMs,
-                                                    fSync, fBpm)) / 1000.0 * fSampleRate;
+        const double time = std::max(10.0, echoMs(kBounceDelayBlockDescriptor.params[kBounceParamTime], fTimeMs, fSync, fBpm,
+                                                  kBounceMaxSeconds * 1000.0));
         // each gap is this much of the last: a light ball (0%) bounces on, a heavy one (100%) settles fast
         const double ratio = 0.93 - 0.45 * fGravity;
-        const double limit = static_cast<double>(fLines[0].capacity()) - 8.0;
-        double at = 0.0;
-        fTapCount = 0;
-        for (int k = 0; k < fBounces; ++k)
-        {
-            // Fall: the first gap is Time, then each shorter; Rise: the same gaps in reverse
-            const int n = fRise ? fBounces - 1 - k : k;
-            at += time * std::pow(ratio, n);
-            if (at > limit)
+        // the bounces that fit; what doesn't is left off at the quiet end, so Rise still builds up to its last
+        int fits = 0;
+        for (double end = 0.0; fits < fBounces; ++fits)
+            if ((end += time * std::pow(ratio, fits)) > kBounceMaxSeconds * 1000.0)
                 break;
-            Tap& tap = fTaps[fTapCount];
-            const bool first = tap.target <= 1.0f;
-            tap.target = static_cast<float>(at);
-            if (first)
-                tap.delay = tap.target;
-            // Fall: loud first, quieter each bounce; Rise: building up to the last
-            tap.gain = std::pow(fBounce, static_cast<float>(fRise ? fBounces - 1 - k : k));
+        double at = 0.0;
+        for (int k = 0; k < kMaxBounces; ++k)
+        {
+            Tap& tap = fTaps[k];
+            if (k >= fits)
+            {
+                tap.left.setTarget(0.0f);
+                tap.right.setTarget(0.0f);
+                continue;
+            }
+            // Fall: the first gap is Time, then each shorter, loud first and quieter each bounce; Rise: the same in
+            // reverse, building up to the last
+            const int n = fRise ? fits - 1 - k : k;
+            at += time * std::pow(ratio, n);
+            tap.time.setMs(at);
+            const float gain = std::pow(fBounce, static_cast<float>(n));
             const float pan = (k % 2 == 0 ? -1.0f : 1.0f) * fSpread;
-            tap.left = std::sqrt(0.5f * (1.0f - pan));
-            tap.right = std::sqrt(0.5f * (1.0f + pan));
+            tap.left.setTarget(gain * std::sqrt(0.5f * (1.0f - pan)));
+            tap.right.setTarget(gain * std::sqrt(0.5f * (1.0f + pan)));
             // each bounce a little darker than the last
-            const double hz = fToneHz / std::sqrt(1.0 + 0.35 * (fRise ? fBounces - 1 - k : k));
-            tap.tone.setLowPass(fSampleRate, std::min(hz, 0.45 * fSampleRate));
-            ++fTapCount;
+            tap.tone.setLowPass(fSampleRate, std::min(fToneHz / std::sqrt(1.0 + 0.35 * n), 0.45 * fSampleRate));
         }
     }
 
@@ -319,9 +365,8 @@ private:
     float fBounce = 0.85f, fToneHz = 8000.0f, fSpread = 0.5f;
     bool fUpdate = true, fSnap = true;
     Smoother fMix;
-    DelayLine fLines[1];
+    DelayLine fLine;
     std::array<Tap, kMaxBounces> fTaps;
-    int fTapCount = 0;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -329,21 +374,44 @@ private:
 constexpr const char* kPatternPitchNames[] = { "Off", "Oct Up", "Oct Down", "Fifth", "Up + Down" };
 constexpr float kPatternDefaults[kPatternTaps] = { 0.0f, 0.0f, 70.0f, 0.0f, 0.0f, 50.0f, 0.0f, 35.0f };
 constexpr double kPatternMaxStepMs = 1000.0;
-constexpr double kPatternWindowMs = 40.0;
+constexpr int kPatternShifts = 2;          // intervals sounding at once (Up + Down)
+constexpr uint32_t kPatternChunk = 32;
+constexpr double kPatternAheadMs = 10.0;  // how much sooner the shifted recordings are read
+constexpr double kPatternChangeMs = 7.5;  // a change of interval fades out and in, over this each
 
+// What you play is recorded as it is and, with Pitch, shifted on its way into a recording of its own (one per interval);
+// the taps read whichever is theirs. The shifting is the CapoShifter's, one for each interval however many taps play it,
+// and those taps read sooner by what it takes, so they stay on the grid. (Until 2026-12-25 the taps' sum was shifted, by
+// two taps always sounding together: a held note wavered by 6 to 8 dB, and they came 11 to 15 ms late.)
 class PatternDelayBlock : public Block {
 public:
-    PatternDelayBlock() { fMix.snap(0.4f); }
+    PatternDelayBlock()
+    {
+        fMix.snap(0.4f);
+        fFeedback.snap(0.0f);
+    }
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
         fMix.prepare(sampleRate);
-        fLine.prepare(static_cast<size_t>(kPatternTaps * kPatternMaxStepMs / 1000.0 * sampleRate) + 16);
-        fWindow = static_cast<float>(kPatternWindowMs / 1000.0 * sampleRate);
-        for (auto& bus : fBuses)
-            for (DelayLine& line : bus.lines)
-                line.prepare(static_cast<size_t>(fWindow) + 16);
+        fFeedback.prepare(sampleRate);
+        const auto longest = static_cast<size_t>(1.002 * kPatternTaps * kPatternMaxStepMs / 1000.0 * sampleRate) + 16;
+        fLine.prepare(longest);
+        for (Shifted& shifted : fShifted)
+        {
+            shifted.line.prepare(longest);
+            shifted.shifter.prepare(sampleRate);
+            shifted.step = static_cast<float>(1000.0 / (kPatternChangeMs * sampleRate));
+            shifted.ahead = static_cast<int>(kPatternAheadMs / 1000.0 * sampleRate);
+            shifted.pad.prepare(static_cast<size_t>(shifted.ahead) + 8);
+        }
+        for (Tap& tap : fTaps)
+        {
+            for (Smoother* gain : { &tap.left, &tap.right, &tap.level, &tap.plain, &tap.shifted[0], &tap.shifted[1] })
+                gain->prepare(sampleRate);
+        }
+        fStep.prepare(sampleRate, kPatternTaps);
         fUpdate = true;
         reset();
     }
@@ -352,14 +420,14 @@ public:
     {
         if (index >= kPatternParamTap1 && index < kPatternParamTap1 + kPatternTaps)
         {
-            fLevels[index - kPatternParamTap1] = value / 100.0f;
+            fTaps[index - kPatternParamTap1].level.setTarget(value / 100.0f);
             return;
         }
         switch (index)
         {
         case kPatternParamTime:     fTimeMs = value; break;
         case kPatternParamSync:     fSync = value >= 0.5f; break;
-        case kPatternParamFeedback: fFeedback = std::min(0.9f, value / 100.0f); break;
+        case kPatternParamFeedback: fFeedback.setTarget(std::min(0.9f, value / 100.0f)); return;
         case kPatternParamPitch:    fPitch = std::clamp(static_cast<int>(value), 0, 4); break;
         case kPatternParamSpread:   fSpread = value / 100.0f; break;
         case kPatternParamTone:     fToneHz = value; break;
@@ -383,92 +451,163 @@ public:
         {
             fSnap = false;
             fMix.snap(fMix.target());
-            fStep = fStepTarget;
+            fFeedback.snap(fFeedback.target());
+            fStep.snap();
+            for (Shifted& shifted : fShifted)
+                shifted.start();
+            for (Tap& tap : fTaps)
+                for (Smoother* gain : { &tap.left, &tap.right, &tap.level, &tap.plain, &tap.shifted[0], &tap.shifted[1] })
+                    gain->snap(gain->target());
         }
-        for (uint32_t i = 0; i < frames; ++i)
+        for (uint32_t from = 0; from < frames; from += kPatternChunk)
         {
-            fStep += (fStepTarget - fStep) * 0.0005f;
-            const float mono = numChannels > 1 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i];
-            // the taps, into the unshifted sum or one of the two shifting buses, by side
-            float plain[2] = { 0.0f, 0.0f };
-            float bus[2][2] = { { 0.0f, 0.0f }, { 0.0f, 0.0f } };
-            for (int k = 0; k < kPatternTaps; ++k)
-            {
-                if (fLevels[k] <= 0.0f)
-                    continue;
-                const float y = fLine.readFractional(fStep * static_cast<float>(k + 1)) * fLevels[k];
-                const int route = fRoutes[k];
-                float* to = route < 0 ? plain : bus[route];
-                to[0] += y * fLeft[k];
-                to[1] += y * fRight[k];
-            }
-            float out[2] = { plain[0], plain[1] };
-            for (int b = 0; b < 2; ++b)
-            {
-                if (fRatios[b] == 1.0)
-                    continue;
-                for (int ch = 0; ch < 2; ++ch)
-                {
-                    fBuses[b].lines[ch].write(bus[b][ch]);
-                    out[ch] += fBuses[b].voices[ch].read(fBuses[b].lines[ch], fRatios[b], fWindow);
-                }
-            }
-            for (int ch = 0; ch < 2; ++ch)
-                out[ch] = fTone[ch].lowPass(out[ch]);
-            // the pattern again: its last step, fed back in
-            const float again = fLine.readFractional(fStep * kPatternTaps) * fFeedback;
-            fLine.write(mono + again);
-            const float mix = fMix.next();
-            const float dry = dryGainForMix(mix), wet = wetGainForMix(mix);
-            if (numChannels == 1)
-            {
-                io[0][i] = io[0][i] * dry + 0.5f * (out[0] + out[1]) * wet;
-            }
-            else
-            {
-                io[0][i] = io[0][i] * dry + out[0] * wet;
-                io[1][i] = io[1][i] * dry + out[1] * wet;
-            }
+            const uint32_t count = std::min(kPatternChunk, frames - from);
+            float recorded[kPatternChunk];
+            for (uint32_t i = 0; i < count; ++i)
+                recorded[i] = tick(io, numChannels, from + i, i);
+            for (Shifted& shifted : fShifted)
+                shifted.record(recorded, count);
         }
     }
 
     void reset() override
     {
         fLine.reset();
-        for (auto& bus : fBuses)
-            for (int ch = 0; ch < 2; ++ch)
-            {
-                bus.lines[ch].reset();
-                bus.voices[ch].reset(fWindow, 0.5 * ch);
-            }
+        for (Shifted& shifted : fShifted)
+        {
+            shifted.line.reset();
+            shifted.pad.reset();
+            shifted.shifter.reset();
+        }
         fTone[0].reset();
         fTone[1].reset();
         fSnap = true;
     }
 
 private:
-    struct Bus {
-        DelayLine lines[2];
-        PitchVoice voices[2];
+    struct Tap {
+        Smoother level, left, right;
+        Smoother plain, shifted[kPatternShifts]; // how much of each recording it plays: all of one, but while Pitch changes
     };
+
+    // The recording of one interval. Its notes come `ahead` later than they were played, whatever the shifter takes
+    struct Shifted {
+        int wanted = 0, interval = 0; // semitones; 0: nothing plays it
+        float gain = 0.0f, step = 0.003f;
+        CapoShifter shifter;
+        DelayLine pad, line;
+        int ahead = 480;
+
+        // Before the first sound: with no fades
+        void start()
+        {
+            interval = wanted;
+            shifter.setRatio(semitonesToRatio(interval));
+            gain = 1.0f;
+        }
+
+        void record(const float* from, uint32_t count)
+        {
+            if (interval != wanted && gain <= 0.0f)
+            {
+                gain = 0.0f;
+                if (interval == 0)
+                {
+                    // it had stood still: it's heard once it has something to work with (three fades from now)
+                    shifter.reset();
+                    pad.reset();
+                    gain = -3.0f;
+                }
+                interval = wanted;
+                shifter.setRatio(semitonesToRatio(interval));
+            }
+            if (interval == 0)
+            {
+                gain = 0.0f;
+                for (uint32_t i = 0; i < count; ++i)
+                    line.write(0.0f);
+                return;
+            }
+            const float move = interval == wanted ? step : -step;
+            float chunk[kPatternChunk];
+            std::copy(from, from + count, chunk);
+            float* channels[1] = { chunk };
+            shifter.process(channels, 1, count);
+            const auto wait = static_cast<size_t>(std::max(1, ahead + 1 - static_cast<int>(std::lround(shifter.attackDelay()))));
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                pad.write(chunk[i]);
+                gain = std::min(1.0f, move > 0.0f ? gain + move : std::max(0.0f, gain + move));
+                line.write(pad.read(wait) * std::max(0.0f, gain));
+            }
+        }
+    };
+
+    // One sample, `i` into the chunk (the shifted recordings end where the chunk starts); returns what's recorded
+    float tick(float* const* io, uint32_t numChannels, uint32_t frame, uint32_t i)
+    {
+        fStep.advance();
+        const float mono = numChannels > 1 ? 0.5f * (io[0][frame] + io[1][frame]) : io[0][frame];
+        float out[2] = { 0.0f, 0.0f };
+        for (int k = 0; k < kPatternTaps; ++k)
+        {
+            Tap& tap = fTaps[k];
+            const float level = tap.level.next();
+            const float left = tap.left.next() * level, right = tap.right.next() * level;
+            const float plain = tap.plain.next();
+            const float shifted[kPatternShifts] = { tap.shifted[0].next(), tap.shifted[1].next() };
+            if (level < 1e-5f)
+                continue;
+            float y = 0.0f;
+            if (plain > 1e-5f)
+                y += plain * fStep.read([&](double step) { return fLine.readFractional(step * (k + 1)); });
+            for (int s = 0; s < kPatternShifts; ++s)
+                if (shifted[s] > 1e-5f)
+                    y += shifted[s] * fStep.read([&](double step) {
+                        return fShifted[s].line.readFractional(std::max(1.0, step * (k + 1) - fShifted[s].ahead - i));
+                    });
+            out[0] += y * left;
+            out[1] += y * right;
+        }
+        for (int ch = 0; ch < 2; ++ch)
+            out[ch] = fTone[ch].lowPass(out[ch]);
+        // the pattern again: its last step, fed back in
+        const float again = fStep.read([&](double step) { return fLine.readFractional(step * kPatternTaps); });
+        const float recorded = mono + limitFeedback(again * fFeedback.next());
+        fLine.write(recorded);
+        const float mix = fMix.next();
+        const float dry = dryGainForMix(mix), wet = wetGainForMix(mix);
+        if (numChannels == 1)
+        {
+            io[0][frame] = io[0][frame] * dry + 0.5f * (out[0] + out[1]) * wet;
+        }
+        else
+        {
+            io[0][frame] = io[0][frame] * dry + out[0] * wet;
+            io[1][frame] = io[1][frame] * dry + out[1] * wet;
+        }
+        return recorded;
+    }
 
     void update()
     {
         fUpdate = false;
-        const double ms = std::min(kPatternMaxStepMs, syncedMs(kPatternDelayBlockDescriptor.params[kPatternParamTime],
-                                                                fTimeMs, fSync, fBpm));
-        fStepTarget = static_cast<float>(std::max(1.0, ms / 1000.0 * fSampleRate));
-        // Pitch: every other tap (the even steps) goes through bus 0; with Up + Down the odd ones through bus 1
-        static constexpr double kShifts[5][2] = { { 0, 0 }, { 12, 0 }, { -12, 0 }, { 7, 0 }, { 12, -12 } };
-        for (int b = 0; b < 2; ++b)
-            fRatios[b] = semitonesToRatio(kShifts[fPitch][b]);
+        fStep.setMs(echoMs(kPatternDelayBlockDescriptor.params[kPatternParamTime], fTimeMs, fSync, fBpm, kPatternMaxStepMs));
+        // Pitch: every other tap (the even steps) plays the first interval; with Up + Down the odd ones the second
+        static constexpr int kShifts[5][kPatternShifts] = { { 0, 0 }, { 12, 0 }, { -12, 0 }, { 7, 0 }, { 12, -12 } };
+        for (int s = 0; s < kPatternShifts; ++s)
+            fShifted[s].wanted = kShifts[fPitch][s];
         for (int k = 0; k < kPatternTaps; ++k)
         {
+            Tap& tap = fTaps[k];
             const bool even = (k + 1) % 2 == 0;
-            fRoutes[k] = fPitch == 0 ? -1 : (even ? 0 : (fPitch == 4 ? 1 : -1));
+            const bool first = fPitch != 0 && even, second = fPitch == 4 && !even;
+            tap.shifted[0].setTarget(first ? 1.0f : 0.0f);
+            tap.shifted[1].setTarget(second ? 1.0f : 0.0f);
+            tap.plain.setTarget(first || second ? 0.0f : 1.0f);
             const float pan = (k % 2 == 0 ? -1.0f : 1.0f) * fSpread;
-            fLeft[k] = std::sqrt(0.5f * (1.0f - pan));
-            fRight[k] = std::sqrt(0.5f * (1.0f + pan));
+            tap.left.setTarget(std::sqrt(1.0f - pan));
+            tap.right.setTarget(std::sqrt(1.0f + pan));
         }
         for (OnePole& tone : fTone)
             tone.setLowPass(fSampleRate, std::min<double>(fToneHz, 0.45 * fSampleRate));
@@ -476,21 +615,16 @@ private:
 
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
-    std::array<float, kPatternTaps> fLevels {};
     float fTimeMs = 125.0f;
     bool fSync = false;
-    float fFeedback = 0.0f;
     int fPitch = 0;
     float fSpread = 0.6f, fToneHz = 9000.0f;
     bool fUpdate = true, fSnap = true;
-    Smoother fMix;
+    Smoother fMix, fFeedback;
+    DelayTime fStep;
+    std::array<Tap, kPatternTaps> fTaps;
     DelayLine fLine;
-    float fStep = 6000.0f, fStepTarget = 6000.0f;
-    float fWindow = 1920.0f;
-    Bus fBuses[2];
-    double fRatios[2] = { 1.0, 1.0 };
-    std::array<int, kPatternTaps> fRoutes {};
-    std::array<float, kPatternTaps> fLeft {}, fRight {};
+    std::array<Shifted, kPatternShifts> fShifted;
     OnePole fTone[2];
 };
 
@@ -525,7 +659,7 @@ const BlockDescriptor kBounceDelayBlockDescriptor = {
         ParamSpec { "Bounce", "%", 30.0f, 100.0f, 85.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 1000.0f, 16000.0f, 8000.0f, ParamScale::Log },
         ParamSpec { "Spread", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 40.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 7.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new BounceDelayBlock()); },
     kBounceParamSync,
@@ -553,7 +687,7 @@ const BlockDescriptor kPatternDelayBlockDescriptor = {
         ParamSpec { "Pitch", "", 0.0f, 4.0f, 0.0f, ParamScale::Choice, kPatternPitchNames },
         ParamSpec { "Spread", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 1000.0f, 16000.0f, 9000.0f, ParamScale::Log },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 40.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 9.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new PatternDelayBlock()); },
     kPatternParamSync,

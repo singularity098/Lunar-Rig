@@ -3,9 +3,8 @@
 
 #include "engine/blocks/DelayBlock.hpp"
 
-#include "engine/TempoSync.hpp"
-#include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/DelayLine.hpp"
+#include "engine/dsp/EchoParts.hpp"
 #include "engine/dsp/Smoother.hpp"
 
 #include <algorithm>
@@ -21,38 +20,30 @@ constexpr float kMinDelayMs = 1.0f;
 constexpr float kMaxDelayMs = 2000.0f;
 constexpr double kModRateHz = 0.6;
 constexpr double kModMaxMs = 3.0;
-constexpr double kTimeSmoothingSeconds = 0.12;
-
-// Keeps runaway feedback bounded (below 1.0): linear up to 0.5, then a smooth tanh knee
-float saturate(float x)
-{
-    const float a = std::fabs(x);
-    if (a <= 0.5f)
-        return x;
-    return std::copysign(0.5f + 0.5f * std::tanh(2.0f * (a - 0.5f)), x);
-}
+constexpr double kSpreadMaxMs = 50.0;
+constexpr double kLowCutHz = 20.0; // (40 Hz until 2026-12-25: a 5-string's low B lost 6 dB more than Feedback, every repeat)
 
 class DelayBlock : public Block {
 public:
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
-        const size_t maxDelay =
-            static_cast<size_t>(std::ceil((kDelayMaxSeconds + (kModMaxMs + 60.0) / 1000.0) * sampleRate));
-        for (DelayLine& line : fLines)
-            line.prepare(maxDelay);
-        fTime[0].prepare(sampleRate, kTimeSmoothingSeconds);
-        fTime[1].prepare(sampleRate, kTimeSmoothingSeconds);
+        const size_t maxDelay = static_cast<size_t>(
+            std::ceil((kDelayMaxSeconds * 1.002 + (kModMaxMs + kSpreadMaxMs + 10.0) / 1000.0) * sampleRate));
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            fLines[ch].prepare(maxDelay);
+            fTone[ch].prepare(sampleRate, kLowCutHz);
+        }
+        fTime.prepare(sampleRate);
+        fMode.prepare(sampleRate);
+        fSpread.prepare(sampleRate, 0.05);
+        fMod.prepare(sampleRate, 0.05);
         fMix.prepare(sampleRate);
         fFeedback.prepare(sampleRate);
         fLfo[0].prepare(sampleRate, kModRateHz, 0.0);
         fLfo[1].prepare(sampleRate, kModRateHz, M_PI / 2.0);
-        updateFilters();
-        updateTargets();
-        fTime[0].snap(fTime[0].target());
-        fTime[1].snap(fTime[1].target());
-        fMix.snap(fMixValue);
-        fFeedback.snap(fFeedbackValue);
+        updateTimes();
         fSnap = true;
     }
 
@@ -60,33 +51,19 @@ public:
     {
         switch (index)
         {
-        case kDelayParamTime:
-            fTimeMs = value;
-            break;
-        case kDelayParamSync:
-            fSync = value >= 0.5f;
-            break;
-        case kDelayParamFeedback:
-            fFeedbackValue = value / 100.0f;
-            break;
-        case kDelayParamMix:
-            fMixValue = value / 100.0f;
-            break;
+        case kDelayParamTime:     fTimeMs = value; break;
+        case kDelayParamSync:     fSync = value >= 0.5f; break;
+        case kDelayParamFeedback: fFeedback.setTarget(value / 100.0f); return;
+        case kDelayParamMix:      fMix.setTarget(value / 100.0f); return;
         case kDelayParamTone:
-            fTone = value;
-            updateFilters();
-            break;
-        case kDelayParamMode:
-            fMode = static_cast<DelayMode>(std::clamp(static_cast<int>(value), 0, 2));
-            break;
-        case kDelayParamSpread:
-            fSpreadMs = value;
-            break;
-        case kDelayParamMod:
-            fModDepth = value / 100.0f;
-            break;
+            for (RepeatTone& tone : fTone)
+                tone.setTone(value);
+            return;
+        case kDelayParamMode:   fMode.want(std::clamp(static_cast<int>(value), 0, 2)); return;
+        case kDelayParamSpread: fSpreadMs = value; break;
+        case kDelayParamMod:    fModDepth = value / 100.0f; break;
         }
-        updateTargets();
+        updateTimes();
     }
 
     void setTempo(double bpm) override
@@ -94,7 +71,7 @@ public:
         if (bpm != fBpm)
         {
             fBpm = bpm;
-            updateTargets();
+            updateTimes();
         }
     }
 
@@ -104,14 +81,15 @@ public:
         {
             // first buffer after prepare()/reset(): start at the parameter values instead of gliding to them
             fSnap = false;
-            fTime[0].snap(fTime[0].target());
-            fTime[1].snap(fTime[1].target());
-            fMix.snap(fMix.target());
-            fFeedback.snap(fFeedback.target());
+            fTime.snap();
+            fMode.snap();
+            for (Smoother* s : { &fSpread, &fMod, &fMix, &fFeedback })
+                s->snap(s->target());
+            for (RepeatTone& tone : fTone)
+                tone.snap();
         }
 
-        const float modSamples = static_cast<float>(fModDepth * kModMaxMs / 1000.0 * fSampleRate);
-        const float maxDelay = static_cast<float>(fLines[0].capacity() - 4);
+        const double maxDelay = static_cast<double>(fLines[0].capacity() - 4);
 
         for (uint32_t i = 0; i < frames; ++i)
         {
@@ -119,55 +97,68 @@ public:
             const float feedback = fFeedback.next();
             const float dryGain = dryGainForMix(mix);
             const float wetGain = wetGainForMix(mix);
+            const double depth = fMod.next();
+            const double spread = fSpread.next();
+            fTime.advance();
 
-            float delays[2];
+            double mod[2];
             for (int ch = 0; ch < 2; ++ch)
-            {
-                const float mod = modSamples > 0.0f ? (1.0f + fLfo[ch].next()) * 0.5f * modSamples : 0.0f;
-                delays[ch] = std::clamp(fTime[ch].next() + mod, 1.0f, maxDelay);
-            }
+                mod[ch] = (1.0 + fLfo[ch].next()) * 0.5 * depth;
+            // a line's sound one Time ago (and `more` samples, for the right side's Spread)
+            auto echo = [&](int ch, double more) {
+                return fTime.read([&](double at) {
+                    return fLines[ch].readFractional(std::clamp(at + mod[ch] + more, 1.0, maxDelay));
+                });
+            };
+            const float loopL = echo(0, 0.0);
 
             if (numChannels == 1)
             {
                 const float x = io[0][i];
-                const float wet = fLines[0].readFractional(delays[0]);
-                fLines[0].write(x + saturate(filter(0, wet) * feedback));
-                io[0][i] = x * dryGain + wet * wetGain;
+                fLines[0].write(x + limitFeedback(fTone[0].process(loopL) * feedback));
+                io[0][i] = x * dryGain + loopL * wetGain;
                 continue;
             }
 
             const float inL = io[0][i];
             const float inR = io[1][i];
-            const float wetL = fLines[0].readFractional(delays[0]);
-            const float wetR = fLines[1].readFractional(delays[1]);
-            const float fbL = filter(0, wetL) * feedback;
-            const float fbR = filter(1, wetR) * feedback;
-
-            switch (fMode)
+            // (a change of mode moves what's recorded and what's heard from side to side: both dip meanwhile)
+            const float up = fMode.next();
+            const float wet = wetGain * up;
+            const auto mode = static_cast<DelayMode>(fMode.value());
+            if (mode == DelayMode::Mono)
             {
-            case DelayMode::Mono: {
+                // one echo, in the middle (two lines wavering apart, added together, comb the sound); both lines get
+                // it, for a change of mode
                 const float x = 0.5f * (inL + inR);
-                fLines[0].write(x + saturate(fbL));
-                fLines[1].write(x + saturate(fbR));
-                const float wet = 0.5f * (wetL + wetR);
-                io[0][i] = inL * dryGain + wet * wetGain;
-                io[1][i] = inR * dryGain + wet * wetGain;
-                break;
+                const float again = limitFeedback(fTone[0].process(loopL) * feedback);
+                fTone[1].process(loopL);
+                fLines[0].write((x + again) * up);
+                fLines[1].write((x + again) * up);
+                io[0][i] = inL * dryGain + loopL * wet;
+                io[1][i] = inR * dryGain + loopL * wet;
+                continue;
             }
-            case DelayMode::Stereo:
-                fLines[0].write(inL + saturate(fbL));
-                fLines[1].write(inR + saturate(fbR));
-                io[0][i] = inL * dryGain + wetL * wetGain;
-                io[1][i] = inR * dryGain + wetR * wetGain;
-                break;
-            case DelayMode::PingPong:
-                // the input enters on the left; repeats bounce left -> right -> left
-                fLines[0].write(0.5f * (inL + inR) + saturate(fbR));
-                fLines[1].write(saturate(fbL));
-                io[0][i] = inL * dryGain + wetL * wetGain;
-                io[1][i] = inR * dryGain + wetR * wetGain;
-                break;
+
+            // Spread is where the right side is heard from, not how long its loop is: the sides stay that far apart
+            // and both repeat in time (in the loop, each repeat would drift further off the beat)
+            const float loopR = echo(1, 0.0);
+            const float outR = spread > 0.0 ? echo(1, spread) : loopR;
+            const float againL = limitFeedback(fTone[0].process(loopL) * feedback);
+            const float againR = limitFeedback(fTone[1].process(loopR) * feedback);
+            if (mode == DelayMode::Stereo)
+            {
+                fLines[0].write((inL + againL) * up);
+                fLines[1].write((inR + againR) * up);
             }
+            else
+            {
+                // Ping-Pong: the input enters on the left; repeats bounce left -> right -> left
+                fLines[0].write((0.5f * (inL + inR) + againR) * up);
+                fLines[1].write(againL * up);
+            }
+            io[0][i] = inL * dryGain + loopL * wet;
+            io[1][i] = inR * dryGain + outR * wet;
         }
     }
 
@@ -176,60 +167,30 @@ public:
         for (int ch = 0; ch < 2; ++ch)
         {
             fLines[ch].reset();
-            fToneFilter[ch].reset();
-            fLowCut[ch].reset();
+            fTone[ch].reset();
         }
         fSnap = true;
     }
 
 private:
-    float filter(int ch, float x)
+    void updateTimes()
     {
-        x = fLowCut[ch].process(x);
-        return fToneOn ? fToneFilter[ch].process(x) : x;
-    }
-
-    void updateFilters()
-    {
-        fToneOn = fTone < 19900.0f;
-        const double nyquistSafe = 0.45 * fSampleRate;
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            fToneFilter[ch].setLowPass(fSampleRate, std::min<double>(fTone, nyquistSafe));
-            fLowCut[ch].setHighPass(fSampleRate, 40.0);
-        }
-    }
-
-    void updateTargets()
-    {
-        double ms = fTimeMs;
-        if (fSync)
-        {
-            const ParamSpec& spec = kDelayBlockDescriptor.params[kDelayParamTime];
-            ms = delayNoteBeats(delayNoteIndex(spec.toNormalized(fTimeMs))) * 60000.0 / fBpm;
-        }
-        const double spread = fMode == DelayMode::Mono ? 0.0 : fSpreadMs;
-        const double maxMs = kDelayMaxSeconds * 1000.0;
-        fTime[0].setTarget(static_cast<float>(std::min(ms, maxMs) / 1000.0 * fSampleRate));
-        fTime[1].setTarget(static_cast<float>(std::min(ms + spread, maxMs) / 1000.0 * fSampleRate));
-        fMix.setTarget(fMixValue);
-        fFeedback.setTarget(fFeedbackValue);
+        fTime.setMs(echoMs(kDelayBlockDescriptor.params[kDelayParamTime], fTimeMs, fSync, fBpm, kDelayMaxSeconds * 1000.0));
+        fSpread.setTarget(static_cast<float>(fSpreadMs / 1000.0 * fSampleRate));
+        fMod.setTarget(static_cast<float>(fModDepth * kModMaxMs / 1000.0 * fSampleRate));
     }
 
     double fSampleRate = 48000.0;
     double fBpm = 120.0;
     DelayLine fLines[2];
-    Smoother fTime[2], fMix, fFeedback;
+    DelayTime fTime;
+    Switchover fMode;
+    RepeatTone fTone[2];
+    Smoother fSpread, fMod, fMix, fFeedback; // the first two in samples
     SineLfo fLfo[2];
-    Biquad fToneFilter[2], fLowCut[2];
 
     float fTimeMs = 400.0f;
     bool fSync = false;
-    float fFeedbackValue = 0.35f;
-    float fMixValue = 0.3f;
-    float fTone = 6000.0f;
-    bool fToneOn = true;
-    DelayMode fMode = DelayMode::Stereo;
     float fSpreadMs = 0.0f;
     float fModDepth = 0.0f;
     bool fSnap = true;
@@ -262,7 +223,7 @@ const BlockDescriptor kDelayBlockDescriptor = {
         ParamSpec { "Time", "ms", kMinDelayMs, kMaxDelayMs, 400.0f, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
         ParamSpec { "Feedback", "%", 0.0f, 100.0f, 35.0f, ParamScale::Linear },
-        ParamSpec { "Mix", "%", 0.0f, 100.0f, 30.0f, ParamScale::Linear },
+        ParamSpec { "Mix", "%", 0.0f, 100.0f, 8.0f, ParamScale::Linear },
         ParamSpec { "Tone", "Hz", 500.0f, 20000.0f, 6000.0f, ParamScale::Log },
         ParamSpec { "Mode", "", 0.0f, 2.0f, 1.0f, ParamScale::Choice, kModeNames },
         ParamSpec { "Spread", "ms", 0.0f, 50.0f, 0.0f, ParamScale::Linear },

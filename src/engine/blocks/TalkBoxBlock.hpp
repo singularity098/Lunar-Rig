@@ -10,7 +10,8 @@ namespace lunarrig {
 // Talk box: the guitar through a horn driver and a tube into a player's mouth (reworked 2026-12-24; owner: "sound more like a
 // real talk box, like a person is operating it"). Position moves through the chosen vowel path: it follows the Position knob
 // (an expression pedal through MIDI learn), your picking (Envelope), or the LFO, the default (owner), which speaks a syllable a
-// turn: Human is how much like a person.
+// turn: Human is how much like a person. The driver runs at 4x, and the lips give the upper formants what speech has of them
+// (2026-12-25).
 extern const BlockDescriptor kTalkBoxBlockDescriptor;
 
 enum TalkBoxParam {

@@ -13,6 +13,10 @@ constexpr int kNoteCount = 14;
 const char* noteName(int index);
 double noteBeats(int index); // length in quarter notes
 
+// A note's length in ms at `bpm`. One longer than `maxMs` is halved until it fits: cut off at `maxMs` instead, as it was
+// until 2026-12-25, the echo came out of time (a quarter note on the Tape Echo below 100 BPM)
+double noteMs(int index, double bpm, double maxMs);
+
 // The note a time knob's normalized position picks: the longest note at the top
 int timeNoteIndex(float normalized);
 

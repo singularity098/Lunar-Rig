@@ -5,8 +5,11 @@
 
 #include "engine/TempoSync.hpp"
 #include "engine/dsp/Lfo.hpp"
+#include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
+#include "engine/dsp/WahCircuit.hpp"
+#include "engine/dsp/Waveshapers.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,25 +18,31 @@ namespace lunarrig {
 
 namespace {
 
-// A wah's voice: a resonant peak over attenuated lows (about 12 dB below the peak at the default resonance), made
-// up to roughly the bypassed level
-float wahVoice(const Svf::Out& out, float k)
-{
-    return 2.0f * (k * out.band + 0.3f * out.low);
-}
-
 constexpr const char* kWahTypeNames[] = { "Classic", "Vox", "Wide", "Bass" };
 
+// The types: what differs from a Cry Baby in the circuit (dsp/WahCircuit.hpp). gainDb makes each about as loud as
+// bypass over its sweep, on the owner's recordings.
 struct WahVoicing {
-    float low, high, q;
+    double low, high; // Hz, heel and toe
+    double resonance; // against a Cry Baby's (Q 8 at the heel, 2 at the toe)
+    double coupling;  // F
+    double lows;
+    double gainDb;
 };
 
 constexpr WahVoicing kWahVoicings[] = {
-    { 350.0f, 2200.0f, 5.0f }, // Classic
-    { 450.0f, 1700.0f, 4.0f }, // Vox
-    { 250.0f, 3200.0f, 6.0f }, // Wide
-    { 150.0f, 1200.0f, 4.0f }, // Bass
+    { 400.0, 2200.0, 1.0, 10e-9, 0.0, -4.5 },  // Classic: a Cry Baby GCB-95
+    { 450.0, 1700.0, 0.8, 15e-9, 0.0, -5.0 },  // Vox: a V847, a shorter sweep, softer, with more of the lows
+    { 250.0, 3200.0, 1.25, 10e-9, 0.0, -3.0 }, // Wide: further than either, sharper
+    { 180.0, 1800.0, 0.8, 10e-9, 1.0, -1.0 },  // Bass: a 105Q's sweep, the lows going round it
 };
+
+WahCircuit::Voicing circuitVoicing(const WahVoicing& v, double sharper)
+{
+    // (a sharper peak is a higher one: most of how much louder that sounds is taken back)
+    return { v.low, v.high, v.resonance * sharper, v.coupling, v.lows,
+             std::pow(10.0, v.gainDb / 20.0) * std::pow(sharper, -0.3) };
+}
 
 class WahBlock : public Block {
 public:
@@ -45,9 +54,9 @@ public:
 
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
-        fSampleRate = sampleRate;
         fPosition.prepare(sampleRate, 0.015);
         fLevel.prepare(sampleRate);
+        fCircuit.prepare(sampleRate);
         reset();
     }
 
@@ -59,7 +68,7 @@ public:
             fPosition.setTarget(value / 100.0f);
             break;
         case kWahParamType:
-            fType = static_cast<WahType>(std::clamp(static_cast<int>(value), 0, 3));
+            fType = std::clamp(static_cast<int>(value), 0, 3);
             break;
         case kWahParamResonance:
             fResonance = value / 100.0f;
@@ -72,40 +81,34 @@ public:
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
+        // half to double the type's own resonance
+        fCircuit.setVoicing(circuitVoicing(kWahVoicings[fType], std::exp2(2.0 * (fResonance - 0.5))));
         if (fSnap)
         {
             fSnap = false;
             fPosition.snap(fPosition.target());
             fLevel.snap(fLevel.target());
+            fCircuit.snap();
         }
-
-        const WahVoicing& v = kWahVoicings[static_cast<int>(fType)];
-        const double q = v.q * std::exp2(2.0 * (fResonance - 0.5)); // half to double the type's
         for (uint32_t i = 0; i < frames; ++i)
         {
-            const float position = fPosition.next();
+            fCircuit.move(fPosition.next());
             const float level = fLevel.next();
-            const double freq = v.low * std::pow(static_cast<double>(v.high / v.low), position);
             for (uint32_t ch = 0; ch < numChannels; ++ch)
-            {
-                fFilter[ch].set(fSampleRate, freq, q);
-                io[ch][i] = wahVoice(fFilter[ch].process(io[ch][i]), fFilter[ch].k()) * level;
-            }
+                io[ch][i] = fCircuit.process(ch, io[ch][i]) * level;
         }
     }
 
     void reset() override
     {
-        fFilter[0].reset();
-        fFilter[1].reset();
+        fCircuit.reset();
         fSnap = true;
     }
 
 private:
-    double fSampleRate = 48000.0;
-    WahType fType = WahType::Classic;
+    int fType = 0;
     float fResonance = 0.5f;
-    Svf fFilter[2];
+    WahCircuit fCircuit;
     Smoother fPosition, fLevel;
     bool fSnap = true;
 };
@@ -115,9 +118,16 @@ constexpr const char* kFilterNames[] = { "Wah", "Low-pass", "Band-pass", "High-p
 constexpr const char* kAutoWahTypeNames[] = { "Custom", "Classic", "Vox", "Wide", "Bass" };
 constexpr const char* kAutoWahSourceNames[] = { "Envelope", "LFO", "Pedal" };
 
-constexpr double kAutoWahAttackMs = 4.0;
+constexpr double kAutoWahAttackMs = 5.0;
 constexpr float kAutoWahDefaultQ = 5.0f; // the Resonance knob's default: a type's own resonance
 
+// The lamp: at 20 dB of Sensitivity it's off under -36 dBFS and full on at -20, where a guitar straight into an
+// interface peaks. (Without the dark part a ringing note never lets the filter close.)
+constexpr float kLampDrive = 1.2f, kLampOff = 0.2f;
+
+// An envelope filter, after the first ones (a Mu-Tron III and its kind): the playing's level lights a lamp, dark until
+// there's enough of it, and the light turns down a resistor, so the filter's frequency, not its octave, goes with the
+// level. Filter Wah is a wah pedal's circuit in place of the state variable filter.
 class AutoWahBlock : public Block {
 public:
     AutoWahBlock()
@@ -134,6 +144,12 @@ public:
         updateEnvelope();
         // the filter position glides a little, so a fast envelope doesn't make the sweep buzz
         fPosition.prepare(sampleRate, 0.004);
+        fPedalGlide.prepare(sampleRate, 0.015);
+        for (Smoother* s : { &fLowOct, &fHighOct, &fSharp, &fWah, &fOut[0], &fOut[1], &fOut[2] })
+            s->prepare(sampleRate, 0.01);
+        fCircuit.prepare(sampleRate);
+        for (Oversampler2x& dry : fDry)
+            dry.prepare();
         reset();
     }
 
@@ -173,7 +189,7 @@ public:
             fSource = static_cast<AutoWahSource>(std::clamp(static_cast<int>(value), 0, 2));
             break;
         case kAutoWahParamPosition:
-            fPedal = std::clamp(value / 100.0f, 0.0f, 1.0f);
+            fPedalGlide.setTarget(std::clamp(value / 100.0f, 0.0f, 1.0f));
             break;
         case kAutoWahParamRate:
             fRateHz = value;
@@ -207,30 +223,45 @@ public:
 
     void process(float* const* io, uint32_t numChannels, uint32_t frames) override
     {
+        // a wah type sets the range, and Resonance scales its own resonance
+        const double sharper = fQ / kAutoWahDefaultQ;
+        WahVoicing v = kWahVoicings[0];
+        if (fType != AutoWahType::Custom)
+            v = kWahVoicings[static_cast<int>(fType) - 1];
+        else
+            v.low = fLow, v.high = fHigh;
+        const double q = fType == AutoWahType::Custom ? fQ : v.resonance * fQ;
+        fLowOct.setTarget(static_cast<float>(std::log2(v.low)));
+        fHighOct.setTarget(static_cast<float>(std::log2(v.high)));
+        fSharp.setTarget(static_cast<float>(std::log2(q)));
+        fCircuit.setVoicing(circuitVoicing(v, sharper));
+        fWah.setTarget(fFilterType == AutoWahFilter::Wah ? 1.0f : 0.0f);
+        const float root = static_cast<float>(std::sqrt(q / kAutoWahDefaultQ));
+        fOut[0].setTarget(fFilterType == AutoWahFilter::LowPass ? kLowGain : 0.0f);
+        fOut[1].setTarget(fFilterType == AutoWahFilter::BandPass ? kBandGain / root : 0.0f);
+        fOut[2].setTarget(fFilterType == AutoWahFilter::HighPass ? kHighGain / root : 0.0f);
         if (fSnap)
         {
             fSnap = false;
-            fMix.snap(fMix.target());
+            for (Smoother* s : { &fMix, &fPedalGlide, &fLowOct, &fHighOct, &fSharp, &fWah, &fOut[0], &fOut[1], &fOut[2] })
+                s->snap(s->target());
+            fCircuit.snap();
+            fPosition.snap(fSource == AutoWahSource::Pedal ? fPedalGlide.target() : fDown ? 1.0f : 0.0f);
         }
+        const double ratio = v.high / v.low;
+        const bool level = std::fabs(ratio - 1.0) < 1e-3; // (Low as High: nowhere to go)
+        const double perOctave = level ? 0.0 : 1.0 / std::log(ratio);
 
-        // a wah type sets the range, and Resonance scales its own resonance
-        double low = fLow, high = fHigh, q = fQ;
-        if (fType != AutoWahType::Custom)
-        {
-            const WahVoicing& v = kWahVoicings[static_cast<int>(fType) - 1];
-            low = v.low;
-            high = v.high;
-            q = v.q * fQ / kAutoWahDefaultQ;
-        }
-        const double ratio = high / low;
         for (uint32_t i = 0; i < frames; ++i)
         {
-            float in = io[0][i];
+            float in = std::fabs(io[0][i]);
             if (numChannels > 1)
-                in = 0.5f * (in + io[1][i]);
+                in = std::max(in, std::fabs(io[1][i]));
             // the envelope keeps following whatever the source, so switching to it doesn't start from silence
-            const float env = fEnvelope.process(in);
+            const float lamp = shaper::medium(std::max(0.0f, fPeak.process(in) * fSensitivity * kLampDrive - kLampOff));
+            fEnvelope += (lamp - fEnvelope) * (lamp > fEnvelope ? fAttack : fRelease);
             const double lfoPhase = fLfo.advance();
+            const float pedal = fPedalGlide.next();
             float target;
             switch (fSource)
             {
@@ -239,32 +270,44 @@ public:
                 target = static_cast<float>(0.5 - 0.5 * std::cos(2.0 * M_PI * lfoPhase));
                 break;
             case AutoWahSource::Pedal:
-                target = fPedal;
+                target = pedal;
                 break;
             default:
-                target = std::min(1.0f, env * fSensitivity);
+                // so many Hz above Low, as a position in octaves
+                target = level ? fEnvelope : static_cast<float>(std::log(1.0 + (ratio - 1.0) * fEnvelope) * perOctave);
                 break;
             }
-            fPosition.setTarget(target);
-            float position = fPosition.next();
-            if (fDown && fSource != AutoWahSource::Pedal)
-                position = 1.0f - position;
+            // (Down before the glide, or switching it would throw the filter across in one sample)
+            fPosition.setTarget(fDown && fSource != AutoWahSource::Pedal ? 1.0f - target : target);
+            const float position = fPosition.next();
             fShown = position;
-            const double freq = low * std::pow(ratio, static_cast<double>(position));
-            const float mix = fMix.next();
-
+            const float mix = fMix.next(), wah = fWah.next();
+            const float out[3] = { fOut[0].next(), fOut[1].next(), fOut[2].next() };
+            const float low = fLowOct.next(), high = fHighOct.next(), sharp = fSharp.next();
+            const bool circuit = wah > 1e-5f, svf = std::max({ out[0], out[1], out[2] }) > 1e-5f;
+            if (circuit)
+                fCircuit.move(position);
+            if (svf)
+            {
+                const double freq = std::exp2(low + (high - low) * position), qNow = std::exp2(sharp);
+                for (uint32_t ch = 0; ch < numChannels; ++ch)
+                    fFilter[ch].set(fSampleRate, freq, qNow);
+            }
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                fFilter[ch].set(fSampleRate, freq, q);
-                const float x = io[ch][i];
-                const Svf::Out out = fFilter[ch].process(x);
-                float wet;
-                switch (fFilterType)
+                float x = io[ch][i], wet = 0.0f;
+                if (svf)
                 {
-                case AutoWahFilter::LowPass:  wet = out.low; break;
-                case AutoWahFilter::BandPass: wet = out.band * fFilter[ch].k(); break;
-                case AutoWahFilter::HighPass: wet = out.high; break;
-                default:                      wet = wahVoice(out, fFilter[ch].k()); break;
+                    const Svf::Out f = fFilter[ch].process(x);
+                    wet = f.low * out[0] + f.band * out[1] + f.high * out[2];
+                }
+                if (circuit)
+                {
+                    wet += fCircuit.process(ch, x) * wah;
+                    // the circuit runs oversampled, which turns the highs a little: the dry sound beside it turns with
+                    // them, or the two would cancel up there
+                    if (mix < 0.9999f)
+                        x += (fDry[ch].process(x, [](float y) { return y; }) - x) * wah;
                 }
                 io[ch][i] = x + (wet - x) * mix;
             }
@@ -275,9 +318,12 @@ public:
     {
         fFilter[0].reset();
         fFilter[1].reset();
-        fEnvelope.reset();
+        fDry[0].reset();
+        fDry[1].reset();
+        fCircuit.reset();
+        fPeak.reset();
+        fEnvelope = 0.0f;
         fLfo.reset();
-        fPosition.snap(fSource == AutoWahSource::Pedal ? fPedal : 0.0f);
         fSnap = true;
     }
 
@@ -285,7 +331,17 @@ public:
     float meter() const override { return fShown; }
 
 private:
-    void updateEnvelope() { fEnvelope.prepare(fSampleRate, kAutoWahAttackMs, fDecayMs); }
+    // each as loud as bypass, about, at the default Resonance
+    static constexpr float kLowGain = 0.8f, kBandGain = 1.2f, kHighGain = 1.1f;
+
+    void updateEnvelope()
+    {
+        // (the peak is held for a low note's period, so the filter doesn't flutter with the wave)
+        fPeak.setWindow(fSampleRate, std::clamp(0.2 * fDecayMs, 6.0, 18.0));
+        fAttack = 1.0f - EnvelopeFollower::coef(fSampleRate, kAutoWahAttackMs);
+        // (the treadle is half way back after about Decay)
+        fRelease = 1.0f - EnvelopeFollower::coef(fSampleRate, 0.6 * fDecayMs);
+    }
 
     void updateRate()
     {
@@ -303,14 +359,18 @@ private:
     AutoWahFilter fFilterType = AutoWahFilter::Wah;
     AutoWahType fType = AutoWahType::Custom;
     AutoWahSource fSource = AutoWahSource::Envelope;
-    float fPedal = 0.5f;
     float fRateHz = 1.0f;
     bool fSync = false;
     double fBpm = 120.0;
     Svf fFilter[2];
-    EnvelopeFollower fEnvelope;
+    WahCircuit fCircuit;
+    Oversampler2x fDry[2];
+    PeakHold fPeak;
+    float fEnvelope = 0.0f, fAttack = 1.0f, fRelease = 1.0f;
     Lfo fLfo;
-    Smoother fPosition, fMix;
+    Smoother fPosition, fPedalGlide, fMix;
+    Smoother fLowOct, fHighOct, fSharp; // log2 of Hz and Q
+    Smoother fWah, fOut[3];             // how much of the wah circuit, and of the filter's low, band and high outputs
     float fShown = 0.0f;
     bool fSnap = true;
 };

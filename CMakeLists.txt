@@ -13,6 +13,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # DPF uses GNU extensions (typeof) in its UI code
 set(CMAKE_CXX_EXTENSIONS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Windows: the C++ runtime goes into the plugin, so nobody needs Microsoft's redistributable for it to load. The policy
+# makes DPF, which asks for an older CMake, follow it too.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -222,6 +226,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/SynthBlocks.cpp
   src/engine/blocks/TalkBoxBlock.cpp
   src/engine/blocks/TextureBlocks.cpp
+  src/engine/blocks/AcousticBlock.cpp
   src/engine/blocks/TimeFxBlocks.cpp
   src/engine/blocks/TremoloBlock.cpp
   src/engine/blocks/VolumeBlocks.cpp
@@ -320,7 +325,8 @@ lunar_rig_embed_samples(XylophoneSamples xylophone mp3 builtinXylophoneSample en
 lunar_rig_embed_samples(BanjoSamples banjo mp3 builtinBanjoSample engine/dsp/InstrumentFiles.hpp)
 
 # The built-in library files (state/BuiltinNams.hpp), embedded as byte arrays at build time: the NAM models in resources/nam/
-# (made by tools/prepare_builtin_nams.py) and the Sampler's sounds in resources/sounds/ (tools/prepare_sampler_sounds.py)
+# (made by tools/prepare_builtin_nams.py), the Sampler's sounds in resources/sounds/ (tools/prepare_sampler_sounds.py) and
+# the presets in resources/presets/
 function(lunar_rig_embed_library name folder ext function)
   file(GLOB ${name}Files CONFIGURE_DEPENDS resources/${folder}/*.${ext})
   lunar_rig_rebuild_on_removal(${name}Files)
@@ -336,6 +342,7 @@ function(lunar_rig_embed_library name folder ext function)
 endfunction()
 lunar_rig_embed_library(BuiltinNams nam nam builtinNams)
 lunar_rig_embed_library(BuiltinSounds sounds flac builtinSounds)
+lunar_rig_embed_library(BuiltinPresets presets json builtinPresetFiles)
 
 set(LUNAR_RIG_WARNINGS $<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall -Wextra -Wpedantic>)
 target_compile_options(lunar-rig-engine PRIVATE ${LUNAR_RIG_WARNINGS})
@@ -479,8 +486,10 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/CompPedalTests.cpp
     tests/CompressorBlockTests.cpp
     tests/DelayBlockTests.cpp
+    tests/DelayPedalTests.cpp
     tests/DiTests.cpp
     tests/DoppelgangerBlockTests.cpp
+    tests/CircuitTests.cpp
     tests/DriveTests.cpp
     tests/DspTests.cpp
     tests/EngineTests.cpp
@@ -504,6 +513,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/PhaseCheckTests.cpp
     tests/PedalTests.cpp
     tests/PitchPedalTests.cpp
+    tests/WahTests.cpp
     tests/PolyTrackingTests.cpp
     tests/PresetTests.cpp
     tests/RealTrackingTests.cpp

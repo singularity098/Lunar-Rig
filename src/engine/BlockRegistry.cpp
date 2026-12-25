@@ -3,6 +3,7 @@
 
 #include "engine/BlockRegistry.hpp"
 
+#include "engine/blocks/AcousticBlock.hpp"
 #include "engine/blocks/AmbientBlocks.hpp"
 #include "engine/blocks/BarberPoleBlock.hpp"
 #include "engine/blocks/BitcrusherBlock.hpp"
