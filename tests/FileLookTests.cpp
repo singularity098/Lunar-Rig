@@ -356,9 +356,9 @@ TEST_CASE("each NAM amp gets a head, with its cab a half stack or a combo of the
 
 TEST_CASE("the built-in models show the Magnetar, a combo")
 {
-    const std::string path = "builtin:/Magnetar 3844 Combo Red II.nam", name = "Magnetar 3844 Combo Red II";
+    const std::string path = "builtin:/Magnetar 5420 Combo Red II.nam", name = "Magnetar 5420 Combo Red II";
     CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), name) == "ltwin-29"); // its 2x12 (owner, 2026-12-24)
-    CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), "Magnetar 3844 1x12") == "lcombo-29");
+    CHECK(defaultStackImage(ampKeyOf(path, "h"), ampIds(), "Magnetar 5420 1x12") == "lcombo-29");
     CHECK(ampLabel("ltwin-29") == "T29");
 }
 

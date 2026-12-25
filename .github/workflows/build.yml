@@ -151,6 +151,41 @@ jobs:
         run: |
           pluginval\pluginval.exe --strictness-level 5 --validate-in-process --skip-gui-tests --timeout-ms 600000 build\bin\lunar-rig.vst3
           if %ERRORLEVEL% neq 0 exit /b 1
+      # The installer (installer/windows/lunar-rig.nsi; NSIS comes with the runner, else it's fetched), then a silent
+      # install, an update with the LV2 there, and an uninstall. The plugin mustn't need Microsoft's C++ runtime, which
+      # not every computer has
+      - name: Installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { choco install nsis -y --no-progress; if ($LASTEXITCODE) { exit 1 } }
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(LunarRig VERSION ([0-9.]+)').Groups[1].Value
+          New-Item -ItemType Directory -Force installer-out | Out-Null
+          $setup = "$PWD\installer-out\LunarRig-${{ steps.version.outputs.version }}-windows-x86_64-setup.exe"
+          & $makensis -V2 "-DVERSION=$version" "-DBUILD=$env:APP_BUILD" "-DBIN=$PWD\build\bin" "-DOUT=$setup" installer\windows\lunar-rig.nsi
+          if ($LASTEXITCODE) { exit 1 }
+
+          $vst3 = "$env:CommonProgramFiles\VST3\lunar-rig.vst3"
+          $lv2 = "$env:CommonProgramFiles\LV2\lunar-rig.lv2"
+          $dll = "$vst3\Contents\x86_64-win\lunar-rig.vst3"
+          function Setup { $p = Start-Process $setup '/S' -Wait -PassThru; if ($p.ExitCode) { throw "setup: $($p.ExitCode)" } }
+          Setup
+          if ((Get-FileHash $dll).Hash -ne (Get-FileHash build\bin\lunar-rig.vst3\Contents\x86_64-win\lunar-rig.vst3).Hash) { throw 'the VST3 is wrong' }
+          if (Test-Path $lv2) { throw 'the LV2 is only installed when asked for' }
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
+          if ($text -match '(?i)(vcruntime|msvcp)140[a-z0-9_]*\.dll') { throw "the plugin needs $($Matches[0])" }
+          New-Item -ItemType Directory -Force $lv2 | Out-Null
+          Setup
+          if (-not (Test-Path "$lv2\lunar-rig_dsp.dll")) { throw "the LV2 wasn't updated" }
+          # (_? makes the uninstaller run in place, so it can be waited for; it can't delete itself then)
+          $p = Start-Process "$env:ProgramFiles\Lunar Rig\Uninstall.exe" "/S _?=$env:ProgramFiles\Lunar Rig" -Wait -PassThru
+          if ($p.ExitCode -or (Test-Path $vst3) -or (Test-Path $lv2)) { throw 'uninstalling left something' }
+      # (not named like the plugins' artifacts, which other tools find by their names)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: installer-out/*.exe
       - uses: actions/upload-artifact@v4
         with:
           name: LunarRig-${{ steps.version.outputs.version }}-windows-x86_64
@@ -254,6 +289,7 @@ jobs:
           cd artifacts
           find . -type f \( -name '*.so' -o -name '*.dylib' -o -path '*/Contents/MacOS/*' \) -exec chmod +x {} +
           for name in *-linux-x86_64; do tar -C "$name" -czf "../dist/$name.tar.gz" .; done
+          mv windows-installer/*-windows-x86_64-setup.exe ../dist/
           for name in *-windows-x86_64 *-macos-universal; do (cd "$name" && zip -qr -9 "../../dist/$name.zip" .); done
       - name: Publish
         env:
@@ -264,6 +300,7 @@ jobs:
           APP_VERSION="$(sed -n 's/^project(LunarRig VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
           export APP_VERSION
           .github/scripts/publish-release.sh \
+            "Windows installer (start here on Windows)=dist/*-windows-x86_64-setup.exe" \
             "Linux (VST3, LV2)=dist/*-linux-x86_64.tar.gz" \
-            "Windows (VST3, LV2)=dist/*-windows-x86_64.zip" \
+            "Windows without the installer (VST3, LV2)=dist/*-windows-x86_64.zip" \
             "macOS (VST3, LV2, Audio Unit)=dist/*-macos-universal.zip"
