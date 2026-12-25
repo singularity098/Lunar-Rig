@@ -519,8 +519,14 @@ std::vector<std::string> listPresetFolders(const fs::path& dir)
         if (it->is_directory(ec))
             folders.push_back(relativeFolder(dir, it->path()));
     }
+    // each folder followed by its subfolders: the separator sorts before anything a name can have ("A/x" before "A b")
+    const auto key = [](const std::string& folder) {
+        std::string text = lowered(folder);
+        std::replace(text.begin(), text.end(), '/', '\x01');
+        return text;
+    };
     std::sort(folders.begin(), folders.end(),
-              [](const std::string& a, const std::string& b) { return lowered(a) < lowered(b); });
+              [&](const std::string& a, const std::string& b) { return key(a) < key(b); });
     return folders;
 }
 
@@ -585,6 +591,61 @@ RenameResult renamePreset(const fs::path& dir, const std::string& path, const st
     if (newPath)
         *newPath = pathToUtf8(target);
     return RenameResult::Renamed;
+}
+
+RenameResult movePreset(const fs::path& dir, const std::string& path, const std::string& folder, std::string* newPath)
+{
+    const fs::path file = pathFromUtf8(path);
+    std::error_code ec;
+    if (!isPresetFile(file) || !isInsideDir(dir, file) || !fs::is_regular_file(file, ec))
+        return RenameResult::Failed;
+    // presetPath() checks the folder's names; any preset name does for that
+    const std::optional<fs::path> checked = presetPath(dir, folder, "preset");
+    if (!checked)
+        return RenameResult::InvalidName;
+    const fs::path target = checked->parent_path() / file.filename();
+    if (!fs::is_directory(target.parent_path(), ec) || !isInsideDir(dir, target))
+        return RenameResult::Failed;
+    if (fs::equivalent(target.parent_path(), file.parent_path(), ec))
+    {
+        if (newPath)
+            *newPath = path;
+        return RenameResult::Renamed;
+    }
+    if (fs::exists(target, ec))
+        return RenameResult::Exists;
+    fs::rename(file, target, ec);
+    if (ec)
+        return RenameResult::Failed;
+    if (newPath)
+        *newPath = pathToUtf8(target);
+    return RenameResult::Renamed;
+}
+
+std::optional<std::string> createPresetFolder(const fs::path& dir, const std::string& folder)
+{
+    const std::optional<fs::path> checked = presetPath(dir, folder, "preset");
+    if (!checked || checked->parent_path() == dir || !isInsideDir(dir, *checked))
+        return std::nullopt;
+    const fs::path target = checked->parent_path();
+    std::error_code ec;
+    fs::create_directories(target, ec);
+    if (!fs::is_directory(target, ec))
+        return std::nullopt;
+    return relativeFolder(dir, target);
+}
+
+bool deletePresetFolder(const fs::path& dir, const std::string& folder)
+{
+    const std::optional<fs::path> checked = presetPath(dir, folder, "preset");
+    if (!checked || checked->parent_path() == dir || !isInsideDir(dir, *checked))
+        return false;
+    const fs::path target = checked->parent_path();
+    std::error_code ec;
+    // (remove() refuses a directory with something in it, too)
+    if (!fs::is_directory(target, ec) || !fs::is_empty(target, ec) || ec)
+        return false;
+    return fs::remove(target, ec) && !ec;
 }
 
 bool isInsideDir(const fs::path& dir, const fs::path& path)

@@ -278,6 +278,63 @@ TEST_CASE("renaming a preset: in its own folder, with a checked name, never over
     fs::remove_all(root);
 }
 
+TEST_CASE("moving a preset between the preset folder's folders, and making one")
+{
+    const fs::path root = fs::temp_directory_path() / "lunar-rig-test-preset-move";
+    fs::remove_all(root);
+    const fs::path dir = root / "presets";
+    const std::string twin = pathToUtf8(*presetPath(dir, "", "Twin"));
+    const std::string outside = pathToUtf8(root / "Outside.lunar");
+    REQUIRE(savePresetFile(twin, Preset(), false));
+    REQUIRE(savePresetFile(outside, Preset(), false));
+
+    CHECK(createPresetFolder(dir, " Clean / Fender/") == "Clean/Fender");
+    CHECK(createPresetFolder(dir, "Clean") == "Clean"); // there already
+    CHECK(createPresetFolder(dir, "Clean Two") == "Clean Two");
+    // a folder's subfolders come right after it
+    CHECK(listPresetFolders(dir) == std::vector<std::string> { "Clean", "Clean/Fender", "Clean Two" });
+    for (const char* bad : { "", " ", "/", "..", "../Escape", "Clean/../../Escape", "What?", "a:b" })
+    {
+        CAPTURE(bad);
+        CHECK_FALSE(createPresetFolder(dir, bad).has_value());
+    }
+    CHECK_FALSE(fs::exists(root / "Escape"));
+
+    std::string moved;
+    CHECK(movePreset(dir, twin, "Clean/Fender", &moved) == RenameResult::Renamed);
+    CHECK(pathFromUtf8(moved) == dir / "Clean" / "Fender" / "Twin.lunar");
+    CHECK_FALSE(fs::exists(pathFromUtf8(twin)));
+    CHECK(readPresetFile(moved).has_value());
+    // to where it is: nothing changes
+    std::string same;
+    CHECK(movePreset(dir, moved, "Clean/Fender", &same) == RenameResult::Renamed);
+    CHECK(same == moved);
+
+    // never over another preset, into a folder that isn't there, or out of the preset folder
+    REQUIRE(savePresetFile(twin, Preset(), false));
+    CHECK(movePreset(dir, moved, "") == RenameResult::Exists);
+    CHECK(movePreset(dir, moved, "Nowhere") == RenameResult::Failed);
+    CHECK(movePreset(dir, moved, "..") == RenameResult::InvalidName);
+    CHECK(movePreset(dir, moved, "Clean/../..") == RenameResult::InvalidName);
+    CHECK(movePreset(dir, outside, "Clean") == RenameResult::Failed);
+    CHECK(movePreset(dir, std::string(kFirstPreset), "Clean") == RenameResult::Failed); // a built-in one
+    CHECK(fs::exists(pathFromUtf8(moved)));
+    CHECK(fs::exists(pathFromUtf8(outside)));
+
+    // back to the top
+    REQUIRE(deletePreset(dir, twin));
+    CHECK_FALSE(deletePresetFolder(dir, "Clean/Fender")); // only an empty folder can go
+    CHECK(movePreset(dir, moved, "", &moved) == RenameResult::Renamed);
+    CHECK(moved == twin);
+    CHECK_FALSE(deletePresetFolder(dir, "Clean"));
+    CHECK_FALSE(deletePresetFolder(dir, ""));
+    CHECK_FALSE(deletePresetFolder(dir, "../presets/Clean Two"));
+    CHECK(deletePresetFolder(dir, "Clean/Fender"));
+    CHECK(deletePresetFolder(dir, "Clean"));
+    CHECK(listPresetFolders(dir) == std::vector<std::string> { "Clean Two" });
+    fs::remove_all(root);
+}
+
 TEST_CASE("exported presets carry the user's block images, which go into the library when loaded")
 {
     PresetFixture fixture;
