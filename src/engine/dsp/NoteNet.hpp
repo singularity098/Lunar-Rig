@@ -92,7 +92,8 @@ public:
     const float* lead() const { return fLead.data(); } // (compare with leadNone())
     float leadNone() const { return fLeadNone; }
 
-    void process(const std::array<float, NoteFeatures::kCount>& x)
+    // The next hop, or (`peek`) only a look: what it hears now, without remembering it
+    void process(const std::array<float, NoteFeatures::kCount>& x, bool peek = false)
     {
         constexpr int bins = NoteFeatures::kSpectrumBins;
         // the spectra, a third of a semitone each a row of its own, so that every place a note looks at is a run of 68
@@ -143,6 +144,8 @@ public:
         dense(fMix, mix, fMixed);
         rectify(fMixed);
 
+        if (peek)
+            fKept = fState;
         remember();
 
         std::array<const float*, kState> state;
@@ -167,6 +170,8 @@ public:
             fLeadNone += fNone.weight[static_cast<size_t>(i)] * fMost2[static_cast<size_t>(i)][0];
         for (int g = 0; g < NoteFeatures::kGlobals; ++g)
             fLeadNone += fNone.weight[static_cast<size_t>(kNarrow2 + g)] * globals[g];
+        if (peek)
+            fState = fKept;
     }
 
 private:
@@ -337,7 +342,7 @@ private:
     std::array<Row, kWide> fSeen {};
     std::array<Row, kNarrow> fTold {}, fMost {};
     std::array<LongRow, kNarrow> fAround {};
-    std::array<Row, kState> fMixed {}, fState {};
+    std::array<Row, kState> fMixed {}, fState {}, fKept {};
     std::array<Row, 3 * kState> fFromIn {}, fFromState {};
     std::array<Row, kNarrow2> fTold2 {}, fMost2 {};
     std::array<LongRow, kNarrow2> fAround2 {};

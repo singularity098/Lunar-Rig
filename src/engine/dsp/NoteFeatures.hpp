@@ -88,13 +88,15 @@ public:
         fPhase = fSinceHop = 0;
         fPeak = fClickPeak = 0.0f;
         fReference = kQuietest;
-        fLoudness.fill(kSilence);
-        fClicks.fill(kSilence);
+        fLoudness.fill(0.0f);
+        fClicks.fill(0.0f);
         fValues.fill(0.0f);
-        fHopCount = 0;
+        fHalf = 0;
+        fWhole = true;
     }
 
-    // One input sample; true when a hop is complete: compute() then gives its values
+    // One input sample; true when half a hop is complete: compute() then gives the values of the hop that ends there (of a
+    // whole one, whole(), the next in the row the network remembers; between two, a peek at what the next will show)
     bool process(float in)
     {
         const float x = fHighPass.process(in);
@@ -106,11 +108,18 @@ public:
         fPhase = 0;
         fRing[static_cast<size_t>(fWrite)] = filtered;
         fWrite = (fWrite + 1) % kLongest;
-        if (++fSinceHop < kHopSize)
+        if (++fSinceHop < kHopSize / 2)
             return false;
         fSinceHop = 0;
+        fWhole = !fWhole;
+        fHalf = (fHalf + 1) % kHalves;
+        fLoudness[static_cast<size_t>(fHalf)] = fPeak;
+        fClicks[static_cast<size_t>(fHalf)] = fClickPeak;
+        fPeak = fClickPeak = 0.0f;
         return true;
     }
+
+    bool whole() const { return fWhole; }
 
     int hopSamples() const { return kHopSize * fDecimation; }
 
@@ -139,9 +148,11 @@ public:
                 loudest = std::max(loudest, level);
             }
         }
-        fReference = std::max({ fReference - fRelease, decibels(loudest), kQuietest });
+        const float reference = std::max({ fReference - (fWhole ? fRelease : 0.5f * fRelease), decibels(loudest), kQuietest });
+        if (fWhole)
+            fReference = reference;
         for (int i = 0; i < kSpectra * kSpectrumBins; ++i)
-            fValues[static_cast<size_t>(i)] = std::max(0.0f, 1.0f + (decibels(fValues[static_cast<size_t>(i)]) - fReference) / kRange);
+            fValues[static_cast<size_t>(i)] = std::max(0.0f, 1.0f + (decibels(fValues[static_cast<size_t>(i)]) - reference) / kRange);
 
         // how far the signal differs from itself a period ago
         fSquares[0] = 0.0;
@@ -170,20 +181,19 @@ public:
         }
 
         // the level and the click band
-        const float level = decibels(fPeak), click = decibels(fClickPeak);
-        fPeak = fClickPeak = 0.0f;
-        auto ago = [&](const std::array<float, 8>& past, int hops) { return past[static_cast<size_t>((fHopCount - hops + 64) % 8)]; };
+        auto ago = [&](const std::array<float, kHalves>& past, int hops) {
+            const int half = fHalf - 2 * hops + 2 * kHalves;
+            return decibels(std::max(past[static_cast<size_t>(half % kHalves)], past[static_cast<size_t>((half - 1) % kHalves)]));
+        };
+        const float level = ago(fLoudness, 0), click = ago(fClicks, 0);
         float* globals = periods + kPeriodBins;
-        globals[0] = std::max(-1.0f, (level - fReference) / kRange);
+        globals[0] = std::max(-1.0f, (level - reference) / kRange);
         int g = 1;
         for (const int hops : { 1, 2, 4, 8 })
             globals[g++] = std::clamp((level - ago(fLoudness, hops)) / 20.0f, -2.0f, 2.0f);
-        globals[5] = std::max(-1.0f, (click - fReference) / kRange);
+        globals[5] = std::max(-1.0f, (click - reference) / kRange);
         globals[6] = std::clamp((click - std::max({ ago(fClicks, 1), ago(fClicks, 2), ago(fClicks, 3), ago(fClicks, 4) })) / 20.0f, -2.0f, 2.0f);
-        globals[7] = 1.0f + fReference / kRange;
-        fLoudness[static_cast<size_t>(fHopCount % 8)] = level;
-        fClicks[static_cast<size_t>(fHopCount % 8)] = click;
-        fHopCount = (fHopCount + 1) % (1 << 20);
+        globals[7] = 1.0f + reference / kRange;
         return fValues;
     }
 
@@ -201,7 +211,7 @@ private:
     static constexpr int kMinLag = 6, kMaxLag = 460, kMinWindow = 24;
     static constexpr float kRange = 60.0f;     // dB under the loudest that are seen
     static constexpr float kQuietest = -76.0f; // the reference never falls under this (dBFS, a sine's peak level)
-    static constexpr float kSilence = -120.0f;
+    static constexpr int kHalves = 18; // half hops: the last hop's level, and eight hops before it
 
     struct Read {
         int at = 0, from = 0, to = 0;
@@ -294,9 +304,10 @@ private:
     std::array<double, 2 * kMaxLag + 1> fSquares {};
     std::array<float, kMaxLag + 2> fDifference {};
     std::array<float, kCount> fValues {};
-    int fWrite = 0, fPhase = 0, fSinceHop = 0, fHopCount = 0;
+    int fWrite = 0, fPhase = 0, fSinceHop = 0, fHalf = 0;
+    bool fWhole = true;
     float fPeak = 0.0f, fClickPeak = 0.0f, fReference = kQuietest;
-    std::array<float, 8> fLoudness {}, fClicks {};
+    std::array<float, kHalves> fLoudness {}, fClicks {}; // each half hop's peaks
     std::array<std::array<float, kLongest / 2 + 1>, kSpectra> fLevels {};
 };
 

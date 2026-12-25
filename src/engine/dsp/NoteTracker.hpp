@@ -156,7 +156,7 @@ public:
         ++fTime;
         followLevel(in);
         if (fOwnHearing)
-            fOwnHearing->process(in);
+            fOwnHearing->process(in, eager());
         // a click: a jump in the level, or in the level of the pick's click (high-passed), which stands out even while a
         // loud note rings. A pick, or a finger stopping the string: which, the network tells.
         bool clicked = fOnsetDetector.process(std::fabs(in));
@@ -217,10 +217,15 @@ public:
     // a chord (for the poly note finder)
     bool clear() const { return fOn && (fClearNow || fOvertoneHeld); }
 
+    // A note may be about to start: just after a click, or one is likely but not yet sure (for NoteHearing::process())
+    bool eager() const { return fNext >= 0 || fTime - fClickTime < milliseconds(kEagerMs); }
+
 private:
     // The network's say (NoteHearing's shares: how sure it is of each note, or of none, 1 together)
     static constexpr float kLikely = 0.5f;    // a note this likely, and likelier than the playing one,
     static constexpr float kSure = 0.9f;      // plays once its shares, hop after hop, come to this
+    static constexpr float kSurePeek = 0.85f; // half a hop early it must be this likely as well: the two look at nearly the same
+    static constexpr double kEagerMs = 45.0;  // for this long after a click it looks half a hop early
     static constexpr float kEarly = 0.1f;     // with lookahead it starts where it was first this likely,
     static constexpr double kEarlyMs = 10.0;  // or at a click up to this long before
     static constexpr float kGone = 0.5f;      // none this likely: the note ends,
@@ -365,6 +370,11 @@ private:
     {
         const NoteHearing& h = hearing();
         const int lead = h.lead();
+        if (h.peeking())
+        {
+            peek(lead);
+            return;
+        }
         for (int n = 0; n < NoteHearing::kNotes; ++n)
             fLikelyHops[static_cast<size_t>(n)] = h.share(n) > kEarly ? fLikelyHops[static_cast<size_t>(n)] + 1 : 0;
         fPickedBefore = fPickedBefore && !(fOn && onsetOf(fNote) < kNotPicked);
@@ -397,6 +407,20 @@ private:
             end(fTime);
         else
             pickedAgain();
+    }
+
+    // Half a hop early: a note may start or be picked again, but nothing ends and no time is counted
+    void peek(int lead)
+    {
+        if (fOn && lead == fNote)
+        {
+            pickedAgain();
+            return;
+        }
+        const float share = hearing().share(lead);
+        if (fSounding && share > kSurePeek && !faint(lead) && !overtone(lead) && share + (lead == fNext ? fNextSum : 0.0f) >= kSure
+            && static_cast<int64_t>(fLikelyHops[static_cast<size_t>(lead)]) * hearing().hopSamples() >= fPickHold)
+            play(lead);
     }
 
     // Out of silence, very quiet, with no pick surely heard and no clear pitch: the strings brushed, not a note

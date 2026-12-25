@@ -81,6 +81,49 @@ TEST_CASE("the note network hears nothing in silence, and the same after a reset
     }
 }
 
+TEST_CASE("a peek between two hops changes nothing of what the network hears after it")
+{
+    NoteHearing plain, peeks;
+    plain.prepare(48000.0);
+    peeks.prepare(48000.0);
+    int hops = 0, looks = 0, sooner = 0;
+    std::vector<bool> sounds(2, false);
+    for (int t = 0; t < 48000; ++t)
+    {
+        const float in = pluck(82.4, t / 48000.0 - 0.1) + pluck(196.0, t / 48000.0 - 0.5);
+        const bool hop = plain.process(in), look = peeks.process(in, true);
+        if (hop)
+        {
+            ++hops;
+            REQUIRE(look);
+            REQUIRE_FALSE(peeks.peeking());
+            for (int n = 0; n < NoteHearing::kNotes; ++n)
+            {
+                REQUIRE(peeks.active(n) == plain.active(n));
+                REQUIRE(peeks.onset(n) == plain.onset(n));
+                REQUIRE(peeks.share(n) == plain.share(n));
+            }
+        }
+        else if (look)
+        {
+            ++looks;
+            REQUIRE(peeks.peeking());
+        }
+        // (and it's for this: a note is likely in a peek before it is in a hop, now and then)
+        if (look)
+            for (size_t k = 0; k < 2; ++k)
+            {
+                const bool likely = peeks.active((k == 0 ? 40 : 55) - NoteHearing::kFirstNote) > 0.0f;
+                sooner += likely && !sounds[k] && peeks.peeking() ? 1 : 0;
+                sounds[k] = likely;
+            }
+    }
+    CHECK(hops == 48000 / plain.hopSamples());
+    CHECK(looks >= hops);
+    CHECK(looks <= hops + 1);
+    MESSAGE("notes heard first in a peek: " << sooner << " of 2");
+}
+
 TEST_CASE("the note network doesn't allocate, and its numbers stay finite whatever comes in")
 {
     NoteHearing hearing;
@@ -93,7 +136,7 @@ TEST_CASE("the note network doesn't allocate, and its numbers stay finite whatev
         seed = seed * 1664525u + 1013904223u;
         const float noise = static_cast<float>(seed >> 8) / 8388608.0f - 1.0f;
         const float in = t < 12000 ? noise : t < 24000 ? 1000.0f * noise : t < 36000 ? 1e-30f * noise : (t & 1) ? 1.0f : -1.0f;
-        if (hearing.process(in))
+        if (hearing.process(in, t % 3000 < 1500))
         {
             for (int n = 0; n < NoteHearing::kNotes; ++n)
                 finite = finite && std::isfinite(hearing.active(n)) && std::isfinite(hearing.onset(n)) && std::isfinite(hearing.share(n));

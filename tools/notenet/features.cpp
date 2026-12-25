@@ -28,7 +28,7 @@ int main(int argc, char** argv)
         size_t n = 0;
         while ((n = std::fread(block.data(), 4, block.size(), in)) > 0)
             for (size_t i = 0; i < n; ++i)
-                if (features->process(block[i]))
+                if (features->process(block[i]) && features->whole())
                 {
                     const auto& values = features->compute();
                     for (size_t k = 0; k < halves.size(); ++k)

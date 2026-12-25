@@ -34,16 +34,18 @@ public:
         fNet.reset();
         fShare.fill(0.0f);
         fNone = 1.0f;
-        fFresh = false;
+        fFresh = fPeeking = false;
     }
 
-    // One input sample; true when a hop is complete and what follows is new
-    bool process(float in)
+    // One input sample; true when a hop is complete and what follows is new. With `eager` also halfway to the next: a peek
+    // (peeking()), so that a note is heard up to half a hop sooner; it takes as much CPU as a hop, so only when one may come
+    bool process(float in, bool eager = false)
     {
-        fFresh = fFeatures.process(in);
+        fFresh = fFeatures.process(in) && (eager || fFeatures.whole());
         if (fFresh)
         {
-            fNet.process(fFeatures.compute());
+            fPeeking = !fFeatures.whole();
+            fNet.process(fFeatures.compute(), fPeeking);
             float most = fNet.leadNone(), sum = 0.0f;
             for (int n = 0; n < kNotes; ++n)
                 most = std::max(most, fNet.lead()[n]);
@@ -58,7 +60,8 @@ public:
         return fFresh;
     }
 
-    bool fresh() const { return fFresh; } // the last sample completed a hop
+    bool fresh() const { return fFresh; } // the last sample completed a hop, or a peek
+    bool peeking() const { return fPeeking; }
     int hopSamples() const { return fFeatures.hopSamples(); }
 
     float active(int n) const { return fNet.active()[n]; } // over 0: it sounds, more likely than not (a logit)
@@ -128,7 +131,7 @@ private:
     NoteNet fNet;
     std::array<float, NoteFeatures::kNotes> fShare {};
     float fNone = 1.0f;
-    bool fFresh = false;
+    bool fFresh = false, fPeeking = false;
 };
 
 } // namespace lunarrig
