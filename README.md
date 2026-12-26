@@ -112,7 +112,7 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/*/lunar-rig.*
 
 ## Getting started
 
-1. Open **Settings** (the gear at the top right) and choose your NAM folder and IR folder.
+1. Choose your NAM folder and IR folder in the short tour that opens the first time, or later in **Settings** (the gear at the top right), where you can also take the tour again.
 2. Click **+** in the chain to add a block: pick **NAM** for an amp, **IR** for a cab, or any pedal category. The search box at the top searches all of them.
 3. Click a block to see its controls below the chain. Drag blocks to reorder them; right-click one to bypass, replace, remove, copy it, change its image or MIDI-learn its bypass.
 4. Hover the gap between two blocks for buttons to insert a block there or split the chain.
