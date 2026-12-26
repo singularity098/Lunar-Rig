@@ -83,7 +83,7 @@ public:
     static constexpr Node kGround = 0;
     static constexpr int kMaxUnknowns = 30;
     static constexpr int kMaxStates = 10;
-    static constexpr int kMaxPorts = 4;
+    static constexpr int kMaxPorts = 6;
     static constexpr int kMaxInputs = 4;
     static constexpr int kMaxOutputs = 3;
 

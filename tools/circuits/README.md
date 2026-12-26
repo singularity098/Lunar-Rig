@@ -13,8 +13,8 @@ tools/decode_recordings.sh
 python3 tools/circuits/compare.py --clip build/recordings/gtr-chords.wav --only face muff
 ```
 
-Metal, Octave and Gated Fuzz have no netlist here: they follow the plan of the pedals they are after, not a schematic.
+Metal, Octave, Gated Fuzz and the Chainsaw have no netlist here: they follow the plan of the pedals they are after, not a schematic.
 
 Parts and values: the circuits in LiveSPICE (MIT; Tube Screamer, RAT, Big Muff, Blues Breaker, Fuzz Face) and
 published schematics of the Klon, the DS-1 and the Rangemaster. The DS-1's come from the published analysis as
-remembered, not checked against a drawing.
+remembered, and the Tone Bender MkII's (`bender`) are the published ones as remembered; neither is checked against a drawing.

@@ -22,7 +22,8 @@ constexpr size_t kLength = 48000;
 
 const BlockDescriptor* const kPedals[] = { &kDiodeBridgeBlockDescriptor, &kConsoleCompBlockDescriptor,
                                            &kOptoLevelerBlockDescriptor, &kOptoStompBlockDescriptor,
-                                           &kFetLimiterBlockDescriptor,  &kSquashCompBlockDescriptor };
+                                           &kFetLimiterBlockDescriptor,  &kSquashCompBlockDescriptor,
+                                           &kMultiCompBlockDescriptor };
 
 std::vector<std::vector<float>> sine(double hz, float amplitude, size_t length = kLength)
 {
@@ -117,7 +118,8 @@ TEST_CASE("the compressor pedals don't allocate, Mix or Blend at 0 is the dry si
     };
     for (const Case c : { Case { &kDiodeBridgeBlockDescriptor, kBridgeMix }, Case { &kConsoleCompBlockDescriptor, kConsoleMix },
                           Case { &kOptoLevelerBlockDescriptor, kLevelerMix }, Case { &kOptoStompBlockDescriptor, kOptoStompBlend },
-                          Case { &kFetLimiterBlockDescriptor, kFetMix }, Case { &kSquashCompBlockDescriptor, kSquashBlend } })
+                          Case { &kFetLimiterBlockDescriptor, kFetMix }, Case { &kSquashCompBlockDescriptor, kSquashBlend },
+                          Case { &kMultiCompBlockDescriptor, kMultiBlend } })
     {
         CAPTURE(std::string(c.type->typeId));
         auto block = make(*c.type);
@@ -358,6 +360,81 @@ TEST_CASE("squash comp: a dying note stays level until the sustain runs out, and
         return testing::rms(y[0], 240, 960); // 5-20 ms in
     };
     CHECK(pick(1.0f) > pick(0.0f) * 1.3);
+}
+
+TEST_CASE("multiband comp: the bands add up flat, and a loud low string doesn't turn the highs down")
+{
+    // nothing compressed: every pitch as loud as it was, wherever the splits are, with some of it clean too
+    for (const float split : { 80.0f, 200.0f, 500.0f })
+        for (const float blend : { 100.0f, 50.0f })
+        {
+            CAPTURE(split);
+            CAPTURE(blend);
+            auto block = make(kMultiCompBlockDescriptor);
+            block->setParam(kMultiComp, 0.0f);
+            block->setParam(kMultiLowSplit, split);
+            block->setParam(kMultiHighSplit, 5.0f * split);
+            block->setParam(kMultiBlend, blend);
+            for (const double hz : { 41.0, 82.0, 196.0, 400.0, 1000.0, 2500.0, 8000.0 })
+            {
+                CAPTURE(hz);
+                CHECK(std::fabs(respond(*block, hz, 0.001f).gainDb) < 0.1);
+            }
+        }
+
+    // a quiet 4 kHz over a low E that's loud or not there: as loud either way, where the other compressors duck it
+    const auto highs = [](const BlockDescriptor& type, float low) {
+        auto block = make(type);
+        auto x = sine(82.4, low);
+        const auto top = sine(4000.0, 0.001f);
+        for (size_t i = 0; i < x[0].size(); ++i)
+            x[0][i] += top[0][i];
+        testing::runBlock(*block, x);
+        return 20.0 * std::log10(toneAt(x[0], 4000.0));
+    };
+    CHECK(std::fabs(highs(kMultiCompBlockDescriptor, 0.3f) - highs(kMultiCompBlockDescriptor, 0.0f)) < 0.5);
+    CHECK(highs(kConsoleCompBlockDescriptor, 0.3f) < highs(kConsoleCompBlockDescriptor, 0.0f) - 4.0);
+}
+
+TEST_CASE("multiband comp: each band's level is its own, and a held low note isn't distorted")
+{
+    const struct {
+        int param;
+        double hz;
+    } bands[] = { { kMultiLow, 60.0 }, { kMultiMid, 632.0 }, { kMultiHigh, 9000.0 } };
+    for (const auto& turned : bands)
+        for (const auto& heard : bands)
+        {
+            CAPTURE(turned.param);
+            CAPTURE(heard.hz);
+            auto block = make(kMultiCompBlockDescriptor);
+            const double before = respond(*block, heard.hz, 0.001f).gainDb;
+            block->setParam(turned.param, 9.0f);
+            const double rise = respond(*block, heard.hz, 0.001f).gainDb - before;
+            if (turned.param == heard.param)
+                CHECK(rise == doctest::Approx(9.0).epsilon(0.02));
+            else
+                CHECK(std::fabs(rise) < 0.3);
+        }
+
+    auto block = make(kMultiCompBlockDescriptor);
+    block->setParam(kMultiComp, 100.0f);
+    block->setParam(kMultiRelease, 40.0f);
+    const Response low = respond(*block, 41.2, 0.2f);
+    CHECK(block->meter() > 12.0f);
+    CHECK(low.secondDb < -60.0);
+    CHECK(low.thirdDb < -60.0);
+
+    // a hard hit out of silence, everything all the way up: the slow attack doesn't let it through with all the make-up on
+    for (int p = 0; p < kMultiParamCount; ++p)
+        block->setParam(p, kMultiCompBlockDescriptor.params[static_cast<size_t>(p)].max);
+    block->reset();
+    auto hit = sine(110.0, 0.5f);
+    testing::runBlock(*block, hit);
+    float peak = 0.0f;
+    for (const float v : hit[0])
+        peak = std::max(peak, std::fabs(v));
+    CHECK(peak < 8.0f);
 }
 
 // The pedals' levels, harmonics and reduction at their defaults: LUNAR_RIG_COMP_LEVELS=1 ./build/lunar-rig-tests -tc="compressor pedal levels*"

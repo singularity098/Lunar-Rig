@@ -5,6 +5,7 @@
 
 #include "engine/blocks/AcousticBlock.hpp"
 #include "engine/blocks/AmbientBlocks.hpp"
+#include "engine/blocks/AnalogDelayBlock.hpp"
 #include "engine/blocks/BarberPoleBlock.hpp"
 #include "engine/blocks/BitcrusherBlock.hpp"
 #include "engine/blocks/ChorusBlock.hpp"
@@ -18,6 +19,7 @@
 #include "engine/blocks/DoublerBlock.hpp"
 #include "engine/blocks/DriveBlocks.hpp"
 #include "engine/blocks/EchoBlocks.hpp"
+#include "engine/blocks/EnhancerBlock.hpp"
 #include "engine/blocks/EqBlocks.hpp"
 #include "engine/blocks/PickupSwapBlock.hpp"
 #include "engine/blocks/FeedbackBlock.hpp"
@@ -42,6 +44,7 @@
 #include "engine/blocks/ResonatorBlocks.hpp"
 #include "engine/blocks/ReverbBlock.hpp"
 #include "engine/blocks/RetuneBlock.hpp"
+#include "engine/blocks/ReverseReverbBlock.hpp"
 #include "engine/blocks/RhythmBlocks.hpp"
 #include "engine/blocks/RingModBlock.hpp"
 #include "engine/blocks/RotaryBlock.hpp"
@@ -103,7 +106,9 @@ const BlockRegistry& BlockRegistry::builtin()
         &kBoostBlockDescriptor,
         &kOverdriveBlockDescriptor,
         &kDistortionBlockDescriptor,
+        &kChainsawBlockDescriptor,
         &kFuzzBlockDescriptor,
+        &kBenderBlockDescriptor,
         &kGatedFuzzBlockDescriptor,
         &kEnvDriveBlockDescriptor,
         &kBitcrusherBlockDescriptor,
@@ -115,6 +120,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kOptoStompBlockDescriptor,
         &kFetLimiterBlockDescriptor,
         &kSquashCompBlockDescriptor,
+        &kMultiCompBlockDescriptor,
         &kGateBlockDescriptor,
         &kHumEliminatorBlockDescriptor,
         &kVolumeBlockDescriptor,
@@ -124,6 +130,7 @@ const BlockRegistry& BlockRegistry::builtin()
         &kGraphicEq10BlockDescriptor,
         &kGraphicEq15BlockDescriptor,
         &kParametricEqBlockDescriptor,
+        &kEnhancerBlockDescriptor,
         &kPickupSwapBlockDescriptor,
         &kAcousticBlockDescriptor,
         &kChorusBlockDescriptor,
@@ -145,10 +152,12 @@ const BlockRegistry& BlockRegistry::builtin()
         &kFreezeBlockDescriptor,
         &kBloomReverbBlockDescriptor,
         &kGatedReverbBlockDescriptor,
+        &kReverseReverbBlockDescriptor,
         &kSympatheticBlockDescriptor,
         &kDelayBlockDescriptor,
         &kDoppelgangerBlockDescriptor,
         &kTapeEchoBlockDescriptor,
+        &kAnalogDelayBlockDescriptor,
         &kDuckingDelayBlockDescriptor,
         &kReverseDelayBlockDescriptor,
         &kPitchDelayBlockDescriptor,

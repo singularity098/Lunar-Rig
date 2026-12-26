@@ -525,6 +525,123 @@ private:
     Circuit<1, 0>::State fTrebleState[2];
 };
 
+// Swedish death metal's chainsaw, after the Boss HM-2's plan (not its schematic): a transistor booster, an op-amp whose
+// diodes clip one side sooner than the other, two germanium diodes the sound must push through (they swallow whatever is
+// near zero: a crossover distortion, and a gate of sorts), two more diodes to ground, and then the part that makes it: an
+// equalizer after all the clipping, up to 20 dB at 87 Hz and at 900 and 1250 Hz together, strong enough to clip its own
+// op-amp all over again. All the way up, that's the sound.
+class Chainsaw {
+public:
+    // low, high: the colour knobs, flat in the middle
+    void design(double rate, double drive, double low, double high)
+    {
+        fRate = rate;
+        fBooster.design(booster(), rate);
+        {
+            Netlist n;
+            const int in = n.input(), minus = n.node(), out = n.node();
+            n.opAmp(in, minus, out);
+            n.series(minus, 0, 2.2e3, 150e-9);
+            n.resistor(minus, out, 4.7e3 + 220e3 * audioTaper(drive));
+            n.capacitor(minus, out, 100e-12);
+            n.diodes(minus, out, kSilicon, kTwoSilicon);
+            n.output(out);
+            fGain.design(n, rate);
+        }
+        {
+            Netlist n;
+            const int in = n.input(), a = n.node(), b = n.node(), k = n.node(), out = n.node();
+            n.capacitor(in, a, 1e-6);
+            n.resistor(a, b, 1e3);
+            n.diodes(b, k, kGermanium, kGermanium);
+            n.resistor(k, 0, 22e3);
+            n.diodes(k, 0, kSilicon, kSilicon);
+            n.resistor(k, out, 4.7e3);
+            n.capacitor(out, 0, 6.8e-9);
+            n.output(out);
+            fClip.design(n, rate);
+        }
+        {
+            Netlist n;
+            const int in = n.input(), plus = n.node(), minus = n.node(), end = n.node(), l = n.node(), h = n.node();
+            const int out = n.input();
+            n.resistor(in, plus, 10e3);
+            n.resistor(minus, out, 10e3);
+            // a wiper at the inverting input boosts, at the other one cuts
+            n.pot(minus, l, plus, 50e3, low);
+            n.pot(minus, h, plus, 50e3, high);
+            resonance(n, l, 87.0, 3.2, 1.0e3);
+            resonance(n, h, 900.0, 0.42, 1.5e3);
+            resonance(n, h, 1250.0, 0.34, 1.5e3);
+            n.resistor(out, end, 2.2e3);
+            n.capacitor(end, 0, 15e-9);
+            n.output(end);
+            n.output(plus, minus);
+            fColour.setOpAmp(kRailLow, kRailHigh);
+            fColour.design(n, rate);
+        }
+    }
+
+    void rest()
+    {
+        fBooster.rest(booster(), fRate, fBoosterState[0]);
+        fBoosterState[1] = fBoosterState[0];
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            fGainState[ch] = {};
+            fClipState[ch] = {};
+            fColourState[ch] = {};
+        }
+    }
+
+    double process(int ch, double in)
+    {
+        const double boosted = fBooster.process(fBoosterState[ch], in);
+        const double driven = circuit::railed(fGain.process(fGainState[ch], boosted), kRailLow, kRailHigh);
+        const double clipped = fClip.process(fClipState[ch], driven);
+        return -fColour.process(fColourState[ch], clipped);
+    }
+
+private:
+    // An inductor, a capacitor and what the inductor (a transistor that plays one) loses, to ground
+    static void resonance(Netlist& n, int from, double hz, double henries, double ohms)
+    {
+        const double w = 2.0 * M_PI * hz;
+        const int a = n.node(), b = n.node();
+        n.resistor(from, a, ohms);
+        n.inductor(a, b, henries);
+        n.capacitor(b, 0, 1.0 / (w * w * henries));
+    }
+
+    static Netlist booster()
+    {
+        Netlist n;
+        const int in = n.input(), vcc = n.supply(9.0);
+        const int base = n.node(), collector = n.node(), emitter = n.node(), out = n.node();
+        n.capacitor(in, base, 47e-9);
+        n.resistor(base, 0, 100e3);
+        n.resistor(base, collector, 470e3);
+        n.capacitor(base, collector, 220e-12);
+        n.resistor(vcc, collector, 10e3);
+        n.resistor(emitter, 0, 47.0);
+        n.transistor(collector, base, emitter, { 1e-14, 350.0, 2.0, false });
+        n.capacitor(collector, out, 68e-9);
+        n.resistor(out, 0, 100e3);
+        n.output(out);
+        return n;
+    }
+
+    double fRate = 192000.0;
+    Circuit<3, 2> fBooster;
+    Circuit<2, 1> fGain;
+    Circuit<2, 2> fClip;
+    OpAmpStage<7> fColour;
+    Circuit<3, 2>::State fBoosterState[2];
+    Circuit<2, 1>::State fGainState[2];
+    Circuit<2, 2>::State fClipState[2];
+    OpAmpStage<7>::State fColourState[2];
+};
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Fuzzes
 
@@ -912,6 +1029,74 @@ private:
     double fRate = 192000.0;
     Circuit<4, 2> fCircuit;
     Circuit<4, 2>::State fState[2];
+};
+
+// Tone Bender Professional MkII (Sola Sound, 1966), the OC75 version: a germanium transistor in front of a Fuzz Face's
+// pair, so there's far more fuzz, thinner in the lows and with more bite. Nothing biases the first transistor but its own
+// leakage, so it hardly conducts at rest: soft playing sputters and dies away sooner than on a Fuzz Face. All three are
+// solved as one circuit: the pair's input is no plain load to cut the first one off at.
+class ToneBender {
+public:
+    // `collector`: the last transistor's collector resistor, 8.2k on the pedal (see FuzzFace)
+    void design(double rate, double attack, double collector)
+    {
+        fRate = rate;
+        fAttack = std::clamp(attack, 0.001, 0.999);
+        fCollector = collector;
+        fLevel = (collector + 470.0) / (8.2e3 + 470.0);
+        fCircuit.design(netlist(), rate);
+    }
+
+    void rest()
+    {
+        fCircuit.rest(netlist(), fRate, fState[0]);
+        fState[1] = fState[0];
+    }
+
+    double process(int ch, double in) { return -fLevel * fCircuit.process(fState[ch], in); }
+
+private:
+    static constexpr circuit::Transistor kOc75 { 1e-6, 70.0, 10.0, true };
+    static constexpr circuit::Transistor kLast { 1e-6, 110.0, 10.0, true };
+
+    Netlist netlist() const
+    {
+        Netlist n;
+        const int in = n.input(), vcc = n.supply(-9.0);
+        const int p = n.node(), a = n.node(), b1 = n.node(), c1 = n.node();
+        n.resistor(in, p, kPickupOhms);
+        n.inductor(p, a, kPickupHenries);
+        n.capacitor(a, b1, 4.7e-6);
+        n.resistor(b1, 0, 10e3);
+        n.transistor(c1, b1, 0, kOc75);
+        n.resistor(c1, b1, 470e3); // the leakage
+        n.capacitor(c1, b1, 100e-12);
+        n.resistor(vcc, c1, 10e3);
+
+        const int b2 = n.node(), c2 = n.node(), c3 = n.node(), e3 = n.node();
+        const int out = n.node(), tap = n.node(), wiper = n.node();
+        n.capacitor(c1, b2, 100e-9);
+        n.resistor(e3, b2, 100e3);
+        n.resistor(vcc, c2, 47e3);
+        n.transistor(c2, b2, 0, kOc75);
+        n.transistor(c3, c2, e3, kLast);
+        n.capacitor(c2, b2, 100e-12);
+        n.capacitor(c3, c2, 100e-12);
+        n.resistor(vcc, tap, 470.0);
+        n.resistor(tap, c3, fCollector);
+        n.capacitor(tap, out, 10e-9);
+        n.resistor(out, 0, 100e3);
+        n.resistor(e3, wiper, 1e3 * (1.0 - fAttack));
+        n.resistor(wiper, 0, 1e3 * fAttack);
+        n.capacitor(wiper, 0, 4.7e-6);
+        n.output(out);
+        return n;
+    }
+
+    double fRate = 192000.0;
+    double fAttack = 0.5, fCollector = 8.2e3, fLevel = 1.0;
+    Circuit<8, 6> fCircuit;
+    Circuit<8, 6>::State fState[2];
 };
 
 } // namespace drives

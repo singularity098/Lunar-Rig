@@ -21,6 +21,13 @@ struct BlockHelp {
 #define MIX_HELP(what)                                                                                                \
     "Blends the " what " with your dry signal. 0% is dry only and 100% is the effect only; around 50% the two are "   \
     "equal. Lower it for a subtle touch, raise it for a bigger, more obvious effect."
+#define BLEND_HELP(what)                                                                                              \
+    "Mixes the " what " with your clean sound. 100% is the " what " only, 50% has both equally loud. The clean side "   \
+    "keeps its lows and its attack, so on bass, or with a low tuning, bring it down until the bottom end is back: "      \
+    "60-80% is a good place to start."
+#define DRY_LOWS_HELP(what)                                                                                           \
+    "Keeps the lows under this frequency out of the " what ", so they stay steady and solid while the rest moves, like " \
+    "a bass " what " pedal. On bass try 100-250 Hz. All the way down it's off."
 #define SYNC_HELP(knob)                                                                                               \
     "Locks the " knob " to your DAW's tempo. When it's on, the " knob " knob picks a note value (like 1/4 or a "      \
     "dotted 1/8) instead of a free value, and follows tempo changes. Without a DAW tempo it assumes 120 BPM."
@@ -322,6 +329,22 @@ constexpr BlockHelp kBlockHelp[] = {
       "The kind of distortion. RAT is a raw, hard-clipped classic that gets darker and thicker as Drive goes up. DS-1 "
       "is bright, buzzy and a little scooped. Metal has two gain stages, tight lows and scooped mids for heavy "
       "riffing." },
+    { "distortion", "Blend", BLEND_HELP("distortion") },
+
+    // Chainsaw
+    { "chainsaw", "Drive",
+      "How much distortion. The Swedish death metal sound has it all the way up; even the lowest settings are well "
+      "distorted." },
+    { "chainsaw", "Low",
+      "Boosts or cuts the lows around 90 Hz by up to 20 dB, after the distortion. 50% leaves them flat. All the way up is "
+      "part of the classic sound; back it off a little if a low tuning gets boomy." },
+    { "chainsaw", "High",
+      "Boosts or cuts the upper mids around 1 kHz by up to 20 dB, after the distortion. 50% leaves them flat. This is the "
+      "buzz: all the way up gives the chainsaw its name, down makes it an ordinary, thick distortion." },
+    { "chainsaw", "Level",
+      "The pedal's output volume. With everything up it's a loud pedal; use this to match it with bypass, or to push the "
+      "amp after it." },
+    { "chainsaw", "Blend", BLEND_HELP("distortion") },
 
     // Fuzz
     { "fuzz", "Fuzz",
@@ -342,6 +365,21 @@ constexpr BlockHelp kBlockHelp[] = {
       "Changes how the Face's second transistor is set up (the other types don't use it). 50% is normal. Lower "
       "settings starve it, so quiet notes and the ends of notes sputter and cut out, like a dying battery; higher "
       "settings give it less gain, so it's rounder and cleans up sooner when you play softly." },
+    { "fuzz", "Blend", BLEND_HELP("fuzz") },
+
+    // Bender Fuzz
+    { "bender", "Attack",
+      "How much fuzz. Even low settings are gritty; high ones sustain long and buzz like a hornet. It cleans up a little when you "
+      "turn down your guitar's volume, less than a Face does." },
+    { "bender", "Tone",
+      "Brightness of the fuzz. 50% is how the pedal sounds by itself, which has no tone knob; up is more cutting, down "
+      "woolier." },
+    { "bender", "Level",
+      "The pedal's output volume. Set it so the fuzz is as loud as bypass, or louder to push the amp after it." },
+    { "bender", "Bias",
+      "How the last transistor is set up. 50% is normal. Lower settings starve it, so notes come out thinner and "
+      "sputter as they fade; higher ones make it rounder." },
+    { "bender", "Blend", BLEND_HELP("fuzz") },
 
     // Bitcrusher
     { "bitcrusher", "Bits",
@@ -460,6 +498,39 @@ constexpr BlockHelp kBlockHelp[] = {
       "The output volume. Set it so the block is as loud as bypass, or a little louder for a solo boost." },
     { "squashcomp", "Blend",
       "Mixes the squashed sound with your dry guitar. Around 50% keeps your pick attack and adds the sustain under it." },
+
+    // Compressor pedals: Multiband Comp
+    { "multicomp", "Comp",
+      "How much all three bands are compressed: it takes their loud notes down and turns each band up by about what it "
+      "lost, so the level stays about the same. 30-50% evens out your playing; higher is squashed and solid." },
+    { "multicomp", "Low",
+      "The level of the low band after it's compressed. Up for a bigger bottom end that still stays put, down to make room "
+      "for a kick drum or a bass." },
+    { "multicomp", "Mid",
+      "The level of the middle band after it's compressed: the body and the growl of the notes. Up to be heard in a band, "
+      "down for a scooped sound." },
+    { "multicomp", "High",
+      "The level of the high band after it's compressed: pick, strings and fret noise. Up for clarity and clank, down for a "
+      "smoother, older sound." },
+    { "multicomp", "Low Split",
+      "Where the low band ends and the middle one starts. Around 200 Hz keeps a bass's fundamentals by themselves; for "
+      "guitar try 150-250 Hz." },
+    { "multicomp", "High Split",
+      "Where the middle band ends and the high one starts. Around 2 kHz has the pick and the string noise in the high "
+      "band; higher leaves only the sparkle there." },
+    { "multicomp", "Ratio",
+      "How firmly loud notes are held back in every band. 2:1 to 4:1 is natural; 8:1 and more is close to a limiter." },
+    { "multicomp", "Attack",
+      "How quickly it reacts to a loud note, in the middle band; the lows take a little longer and the highs less. Long "
+      "attacks let the pick or the slap through, short ones even it out." },
+    { "multicomp", "Release",
+      "How quickly it lets go again, in the middle band; the lows take a little longer and the highs less. Short is lively "
+      "and brings up the sustain, long is smoother." },
+    { "multicomp", "Blend",
+      "Mixes the compressed sound with your dry signal. Lower it to keep some of your own dynamics on top of a heavily "
+      "compressed sound." },
+    { "multicomp", "Level",
+      "The output volume. Comp already keeps the level about the same; use this for the last bit, or as a boost." },
 
     // Compressor
     { "compressor", "Threshold",
@@ -684,6 +755,23 @@ constexpr BlockHelp kBlockHelp[] = {
     { "eq.parametric", "Level",
       "Overall volume after the EQ. Use it to match the level with bypass after boosting or cutting." },
 
+    // Enhancer
+    { "enhancer", "Low Contour",
+      "Turns up the lows, which also come a couple of milliseconds after the highs, so they sound big without covering "
+      "them. Up for weight and fullness; go easy with a boomy cab or a low tuning." },
+    { "enhancer", "Process",
+      "Turns up the highs, more of them when your playing is dull and less when it's bright already, or when there's only "
+      "hiss. Up for clarity and definition; too much gets harsh and brings up noise." },
+    { "enhancer", "Harmonics",
+      "Makes new highs out of the ones you have and adds them: harmonics that weren't there, for an airy, sparkling edge an EQ "
+      "can't give a dark sound. A little goes a long way; 0% adds none." },
+    { "enhancer", "Tune",
+      "Only what's above this frequency makes harmonics. Lower settings (700 Hz-1.5 kHz) add bite and grit, and suit bass; "
+      "higher ones (3 kHz and up) add only air." },
+    { "enhancer", "Level",
+      "The output volume. Low Contour and Process make it louder; set this so switching the pedal on and off doesn't change "
+      "the volume, and then judge the sound." },
+
     // Single Coil
     { "singlecoil", "Pickup",
       "Which pickup you're playing: Bridge or Neck. Each was fitted to a humbucker and its single-coil sound recorded "
@@ -718,6 +806,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "chorus", "Tone",
       "Darkens the chorused sound. Turn it down for a warmer, more vintage chorus. All the way up it's off." },
     { "chorus", "Width", WIDTH_HELP("chorus") },
+    { "chorus", "Dry Lows", DRY_LOWS_HELP("chorus") },
 
     // Flanger
     { "flanger", "Rate",
@@ -736,6 +825,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "rings like metal." },
     { "flanger", "Mix", MIX_HELP("flanged sound") " 50% gives the deepest notches." },
     { "flanger", "Width", WIDTH_HELP("flanger") },
+    { "flanger", "Dry Lows", DRY_LOWS_HELP("flanger") },
 
     // Phaser
     { "phaser", "Rate",
@@ -1027,6 +1117,30 @@ constexpr BlockHelp kBlockHelp[] = {
     { "tapeecho", "Heads",
       "Which playback heads are on. Each head repeats at a different time (1x, 2x and 3x Time); combining heads "
       "gives rhythmic patterns of echoes." },
+
+    // Analog Delay
+    { "analogdelay", "Time",
+      "The time between repeats. With Sync on, it picks a note value instead. It's the clock of the delay chip: long times "
+      "are darker, and turning it while playing bends the repeats' pitch until what was in the chip has come out." },
+    { "analogdelay", "Sync", SYNC_HELP("time") },
+    { "analogdelay", "Feedback",
+      "How many repeats you hear, each darker and murkier than the one before. From about 85% the delay feeds itself and "
+      "builds up into self-oscillation, up to about the loudness of your playing; turn it down to let it die away." },
+    { "analogdelay", "Mix", MIX_HELP("echoes") },
+    { "analogdelay", "Type",
+      "Which pedal's chip and filters. Compact is a small 80s delay pedal: warm and dark. Memory is the big one with a preamp: "
+      "brighter, longer and a little gritty. Carbon is a modern dark one, whose repeats sink away behind your playing." },
+    { "analogdelay", "Tone",
+      "How dark the repeats are. 50% is how the pedal comes; turn it down for murkier repeats, up for clearer ones. Long times "
+      "stay darker whatever you set." },
+    { "analogdelay", "Drive",
+      "How hard your playing drives the delay chip. Low settings are clean; higher ones give the repeats a gritty, "
+      "compressed edge when you dig in. The repeats don't get louder." },
+    { "analogdelay", "Mod",
+      "How much the delay time wavers, which gives the repeats a chorus-like movement. Around 15% just keeps them "
+      "alive; high settings wobble. 0% is off." },
+    { "analogdelay", "Rate",
+      "How fast the repeats waver. Slow (under 1 Hz) is a gentle chorus, fast a vibrato. It does nothing with Mod at 0%." },
 
     // Ducking Delay
     { "duckdelay", "Time",
@@ -1365,6 +1479,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "gatedfuzz", "Level",
       "Output volume of the pedal, without changing its sound. Set it so switching the fuzz on doesn't jump "
       "the volume. 0 dB leaves the level as it is." },
+    { "gatedfuzz", "Blend", BLEND_HELP("fuzz") " The clean side isn't gated." },
 
     // Envelope Drive
     { "envdrive", "Drive",
@@ -1386,6 +1501,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "envdrive", "Level",
       "Output volume of the pedal, without changing its sound. The pedal already keeps soft notes soft and loud "
       "ones loud; use this to match it to the rest of the chain. 0 dB leaves the level as it is." },
+    { "envdrive", "Blend", BLEND_HELP("drive") },
 
     // Kill Switch
     { "killswitch", "Kill",
@@ -1530,6 +1646,24 @@ constexpr BlockHelp kBlockHelp[] = {
     { "gatedreverb", "Tone",
       "Brightness of the reverb. Turn it down for a darker burst; up for a brighter, splashier one." },
     { "gatedreverb", "Mix", MIX_HELP("reverb") },
+
+    // Reverse Reverb
+    { "reversereverb", "Time",
+      "How long the swell after each note takes to reach its top, where it stops. With Sync on it's a note value instead, so "
+      "the swell ends on the beat. Short times (150-300 ms) suck into the next note; long ones make a wash." },
+    { "reversereverb", "Sync", SYNC_HELP("time") },
+    { "reversereverb", "Rise",
+      "How far the swell climbs. Low settings are nearly as loud all the way, like a smear behind your notes; high ones are "
+      "silent at first and rush in at the end." },
+    { "reversereverb", "Tail",
+      "How long it takes to stop once it's at its top. Short is the sudden stop of a tape played backwards; longer lets it "
+      "fall away softly into the next swell." },
+    { "reversereverb", "Tone",
+      "Brightness of the reverb. It gets brighter as it swells by itself; turn this down for a darker, softer wash." },
+    { "reversereverb", "Low Cut",
+      "Takes the lows out of the reverb, so chords don't turn to mud, above all with a distortion after it. All the way "
+      "down keeps them." },
+    { "reversereverb", "Mix", MIX_HELP("reverb") " For the shoegaze sound, go up to 100% and put a fuzz after it." },
 
     // Reverse Delay
     { "reversedelay", "Time",
@@ -2625,11 +2759,19 @@ constexpr TypeHelp kTypeHelp[] = {
       "Hard-clipping distortion pedals with more gain than an overdrive. RAT is gritty and raw, DS-1 is bright and "
       "buzzy, and Metal is a tight, high-gain sound for heavy riffs. Put it before an amp model set fairly clean, "
       "or use it with a cab IR for a complete pedal-into-cab sound." },
+    { "chainsaw",
+      "The Swedish death metal distortion, in the style of the Heavy Metal pedal that made it: heaps of gain, then huge "
+      "boosts of the lows and the upper mids that buzz like a chainsaw. High, Low and Drive all the way up is the famous setting. Put "
+      "it in front of an amp set clean or slightly driven, or before a second drive." },
     { "fuzz",
       "A vintage fuzz pedal: thick, saturated and woolly. Face is the round, warm 60s fuzz, Muff is the big, "
       "sustaining wall of fuzz, and Octave adds a ringing upper octave, best on the neck pickup above the 12th fret. "
       "Bias starves the Face for a sputtery, gated sound. Put it first in the chain, and play softer or turn your "
       "guitar down to clean it up." },
+    { "bender",
+      "A 60s three-transistor fuzz in the style of the Tone Bender MkII: a buzzy, cutting, aggressive fuzz with long sustain, "
+      "harder and brighter than the Fuzz's Face. For snarling riffs and leads in the style of the first heavy records. Put it "
+      "first in the chain." },
     { "bitcrusher",
       "A lo-fi effect that lowers the bit depth and sample rate, for crunchy, broken, video-game sounds. Fewer Bits "
       "add grainy distortion, a lower Rate adds metallic, aliased tones. Use Mix to blend a little grit in, or go "
@@ -2659,6 +2801,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "The classic stompbox squash: quiet notes come up and loud ones are held back, for the bouncy, snappy sound of "
       "country chicken picking and funk. A little dark and squishy, like the originals. Put it first in the chain, "
       "before the drives." },
+    { "multicomp",
+      "Three compressors in one: the lows, the mids and the highs are each evened out by themselves, so a hard low note "
+      "doesn't turn down your pick and string noise with it. Tight and even without getting dull; made for bass, and good on "
+      "low-tuned and acoustic guitars. Put it first, or after an amp and cab." },
     { "compressor",
       "A studio compressor that evens out your level: it turns loud notes down so quiet ones sound fuller. Use it "
       "early in the chain for snappy, even clean tones and more sustain, or at the end to glue everything together. "
@@ -2702,6 +2848,11 @@ constexpr TypeHelp kTypeHelp[] = {
       "A precise studio EQ: low and high shelves, a sweepable mid band with adjustable width (Q), and low and high "
       "cuts. Use it after the cab to fix problems, like cutting a boomy low end, taming harsh highs or boosting "
       "the mids so a solo cuts through." },
+    { "enhancer",
+      "An enhancer and exciter, in the style of the Sonic Maximizer and the Aural Exciter: it lines up the highs ahead of the lows, "
+      "turns up what your sound lacks, and can add new harmonics on top. For a clearer, bigger sound out of a dull "
+      "cab, pickup or old strings, on bass above all. Put it after the amp and cab, at the end of the chain; before a drive it "
+      "makes the drive fizzy." },
     { "singlecoil",
       "Makes a humbucker sound like a single coil pickup, without a single coil's hum: brighter and glassier, with "
       "the humbucker's treble peak swapped for a single coil's higher one, and its thick lows and mids turned down. "
@@ -2763,6 +2914,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "A vintage tape echo: warm, darkening repeats with a little wobble and saturation, like the classic "
       "multi-head machines. Heads picks which playback heads sound, for rhythmic patterns. High Feedback makes it "
       "build into self-oscillation. Put it after the amp, before reverb." },
+    { "analogdelay",
+      "A bucket-brigade delay, the chip in every analog delay pedal: dark, warm repeats that get murkier and grittier as they "
+      "fade, and stay behind your playing. Turn Feedback up and it runs away into self-oscillation; turn Time then for "
+      "spaceship sounds. Put it after your drives, or before the amp for the way it was done." },
     { "duckdelay",
       "A delay that gets out of the way while you play: the echoes are turned down while you're playing and come "
       "back up when you stop. You get big, long delays on leads without the repeats cluttering fast phrases. Set "
@@ -2854,6 +3009,10 @@ constexpr TypeHelp kTypeHelp[] = {
       "The classic 80s gated reverb: every note or chord sets off a big, dense burst of reverb that is cut off abruptly, "
       "so it sounds huge without washing over the next note. Great for punchy chords and stabs. Put it at the end "
       "of the chain." },
+    { "reversereverb",
+      "The shoegaze swell: a reverb played backwards behind every note, coming in from nothing, getting louder and "
+      "brighter, and stopping. Your playing stays the right way round. Fully wet into a fuzz it's a wall of sound; with a "
+      "lower Mix it breathes behind clean chords. Put it after the amp, or before a drive for the wall." },
     { "reversedelay",
       "A delay whose repeats play backwards, swelling in like a tape played in reverse, for psychedelic, dreamlike "
       "leads. Time sets how long each reversed slice is. Put it after the amp, before reverb." },

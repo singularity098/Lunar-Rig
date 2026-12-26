@@ -39,6 +39,7 @@ public:
         fManual.prepare(sampleRate, 0.05);
         fFeedback.prepare(sampleRate);
         fMix.prepare(sampleRate);
+        fDryLows.prepare(sampleRate);
         updateRate();
         reset();
     }
@@ -69,6 +70,9 @@ public:
             break;
         case kFlangerParamWidth:
             fWidth = value / 100.0f;
+            break;
+        case kFlangerParamDryLows:
+            fDryLows.set(value);
             break;
         }
     }
@@ -101,6 +105,7 @@ public:
             fManual.snap(fManual.target());
             fFeedback.snap(fFeedback.target());
             fMix.snap(fMix.target());
+            fDryLows.snap();
         }
 
         const float msToSamples = static_cast<float>(fSampleRate / 1000.0);
@@ -111,15 +116,17 @@ public:
             const float manual = fManual.next();
             const float feedback = fFeedback.next();
             fNotches.set(fMix.next(), feedback);
+            fDryLows.next();
 
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 const double p = phase + (ch == 1 ? 0.5 * fWidth : 0.0);
                 const float lfo = Lfo::shape(LfoShape::Triangle, p);
                 const float delayMs = manual * std::exp2(depth * kDepthOctaves * lfo);
-                const float x = io[ch][i];
-                io[ch][i] = fNotches.process(static_cast<int>(ch), x,
-                                             fLines[ch].process(x, delayMs * msToSamples, feedback));
+                float x = io[ch][i];
+                const float lows = fDryLows.take(static_cast<int>(ch), x);
+                io[ch][i] = lows + fNotches.process(static_cast<int>(ch), x,
+                                                    fLines[ch].process(x, delayMs * msToSamples, feedback));
             }
         }
     }
@@ -134,6 +141,7 @@ public:
         for (FlangerLine& line : fLines)
             line.reset();
         fNotches.reset();
+        fDryLows.reset();
         fLfo.reset(0.75); // start at the bottom of the sweep
         fSnap = true;
     }
@@ -152,6 +160,7 @@ private:
     float fWidth = 0.5f;
     FlangerLine fLines[2];
     NotchMix fNotches;
+    DryLows fDryLows;
     Lfo fLfo;
     Smoother fDepth, fManual, fFeedback, fMix;
     bool fSnap = true;
@@ -172,6 +181,7 @@ const BlockDescriptor kFlangerBlockDescriptor = {
         ParamSpec { "Feedback", "%", -95.0f, 95.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Mix", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Dry Lows", "Hz", DryLows::kOffHz, DryLows::kTopHz, DryLows::kOffHz, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new FlangerBlock()); },
     kFlangerParamSync,

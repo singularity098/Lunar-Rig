@@ -66,6 +66,7 @@ piano stomp 3|drumtrigger stomp 3|fart stomp 3|midiout stomp 3|filter stomp 3
 robotfilter stomp 3|wah treadle 0|autowah sidetreadle 3|talkbox sidetreadle 3|sampler stomp 3
 eq.graphic10 eq10 3|eq.graphic15 rack 3|singlecoil stomp 3
 saxophone stomp 3|xylophone stomp 3|banjo stomp 3|harmonica stomp 3|bass stomp 3
+analogdelay stomp 3|chainsaw stomp 3|bender stomp 2|enhancer stomp 3|multicomp stomp 3|reversereverb stomp 3
 """.strip().replace("\n", "|").split("|")]
 LATER = {f"apedal-{i + 1}" for i in range(108, len(TYPES))}
 GONE = {"drumtrigger"}   # removed block types (owner, 2026-12-23): they keep their places here, so the others keep their looks
@@ -86,14 +87,14 @@ stomp 2
 COLOURS = {k: v for k, v in (p.split(":") for p in """
 studiodi:ff5a4d valvedi:ffc04a optodi:9be15d hifipreamp:46c8ff tubepreamp:ff7a2e britishpreamp:5b8cff driverdi:ffd83d
 dualdrive:c77dff moderndrive:35e0c0 crossoverdrive:ff6fa8
-boost:ffd23f overdrive:3fd06a distortion:ff7f1f fuzz:ff4a3d gatedfuzz:b06bff envdrive:38c6e8 bitcrusher:a4f03c jawari:e8a13a
-compressor:3aa8ff diodebridge:ff5f52 consolecomp:ffb84a optoleveler:6ee7a0 optostomp:ff8a5c fetlimiter:7f8cff squashcomp:ff78c0
+boost:ffd23f overdrive:3fd06a distortion:ff7f1f chainsaw:7fb6ff fuzz:ff4a3d bender:ffc24a gatedfuzz:b06bff envdrive:38c6e8 bitcrusher:a4f03c jawari:e8a13a
+compressor:3aa8ff diodebridge:ff5f52 consolecomp:ffb84a optoleveler:6ee7a0 optostomp:ff8a5c fetlimiter:7f8cff squashcomp:ff78c0 multicomp:b6e84c
 gate:4fe0d0 humeliminator:ffe14a volume:8fd0ff swell:b48cff killswitch:ff3b3b
-eq.graphic:ff5fb0 eq.parametric:ffab3d eq.graphic10:3fd4f0 eq.graphic15:ff4a44 singlecoil:7fe0a0 acoustic:e8c084
+eq.graphic:ff5fb0 eq.parametric:ffab3d eq.graphic10:3fd4f0 eq.graphic15:ff4a44 enhancer:a88cff singlecoil:7fe0a0 acoustic:e8c084
 chorus:4ab0ff flanger:c06bff phaser:ff9430 barberpole:ff5a64 modsweeper:ffd84a tremolo:3fe0b0 rotary:e09a58 doubler:8a9bff
 ringmod:ff6ad0 warble:5fe0e8 slicer:b5ee42 swarm:ffb52e chaosmod:9d7bff
-reverb:5f9dff reverb.spring:5fe08c shimmer:ffe28a freeze:9fe8ff bloomreverb:ff86b8 gatedreverb:ff7048 sympathetic:34c9b4
-delay:4fe08a doppelganger:b57aff tapeecho:ffae42 duckdelay:ffd640 reversedelay:ff5c8c pitchdelay:7aa0ff beatrepeat:ff8438
+reverb:5f9dff reverb.spring:5fe08c shimmer:ffe28a freeze:9fe8ff bloomreverb:ff86b8 gatedreverb:ff7048 reversereverb:c87bff sympathetic:34c9b4
+delay:4fe08a doppelganger:b57aff tapeecho:ffae42 analogdelay:4fc8e0 duckdelay:ffd640 reversedelay:ff5c8c pitchdelay:7aa0ff beatrepeat:ff8438
 graincloud:bcd8ff tapestop:ff4b42 bouncedelay:b4ee4a patterndelay:35d8d0 looper:e46bff
 octave:d8a066 polyoctave:58b6ff pitch:f070d8 whammy:ff3d38 laserwhammy:62ff5a harmonizer:c68cff strum:ffbf45 hardtune:44e6e0
 detune:ff8f7a retune:8fe36a sustainer:ff6a2a
@@ -114,6 +115,9 @@ hardtune:halftone pdsynth:brushed laser:flake singlecoil:stage pedal-12:scratche
 # Nor does any wear crinkle (owner, 2026-12-25, of the Sustainer, now Feedback: "it's kinda ugly. Can we do stage worn
 # instead?"): it's still dealt too, and those pedals are stage worn, smooth, each in the shade it had.
 NO_LONGER = {"crinkle": dict(finish="stage", smooth=True)}
+# The pedals of 2026-12-26 whose dealt finish looked like leather, or was too coloured
+LOOKS.update(analogdelay=dict(finish="burst", smooth=True), chainsaw=dict(finish="scratches", smooth=True), bender=dict(finish="flake", smooth=True),
+             enhancer=dict(finish="brushed", shade=1.05, tint=.08))
 # The EQs brushed charcoal, each its own shade (owner, 2026-12-23: near-black, as first asked, was "too dark"; "slightly
 # different shades, so they're not all the same"; then halfway back to it)
 EQS = {"eq.graphic": .98, "eq.parametric": 1.35, "eq.graphic10": 1.15, "eq.graphic15": .80}

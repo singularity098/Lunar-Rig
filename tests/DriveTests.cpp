@@ -6,6 +6,7 @@
 #include "TestSupport.hpp"
 #include "engine/blocks/DriveBlocks.hpp"
 #include "engine/dsp/Oversampler.hpp"
+#include "state/ChainMigration.hpp"
 
 #include <cmath>
 #include <complex>
@@ -74,7 +75,7 @@ TEST_CASE("half-band filters: flat passband, deep stopband")
 
 TEST_CASE("drives add harmonics, more with more drive")
 {
-    for (const auto* type : { &kOverdriveBlockDescriptor, &kDistortionBlockDescriptor, &kFuzzBlockDescriptor })
+    for (const auto* type : { &kOverdriveBlockDescriptor, &kDistortionBlockDescriptor, &kFuzzBlockDescriptor, &kBenderBlockDescriptor })
     {
         CAPTURE(type->typeId);
         auto block = make(*type);
@@ -125,6 +126,8 @@ TEST_CASE("drives don't leave DC, whatever their type")
     for (const Case& c : { Case { &kOverdriveBlockDescriptor, kOdParamType, 3 },
                            Case { &kDistortionBlockDescriptor, kDistParamType, 3 },
                            Case { &kFuzzBlockDescriptor, kFuzzParamType, 3 },
+                           Case { &kChainsawBlockDescriptor, kSawParamDrive, 1 },
+                           Case { &kBenderBlockDescriptor, kBenderParamAttack, 1 },
                            Case { &kBoostBlockDescriptor, kBoostParamType, 3 } })
     {
         for (int t = 0; t < c.types; ++t)
@@ -259,6 +262,8 @@ TEST_CASE("drives sound the same at any sample rate")
                            Case { &kDistortionBlockDescriptor, kDistParamType, 2 },
                            Case { &kFuzzBlockDescriptor, kFuzzParamType, 0 },
                            Case { &kFuzzBlockDescriptor, kFuzzParamType, 1 },
+                           Case { &kChainsawBlockDescriptor, kSawParamLow, 100 },
+                           Case { &kBenderBlockDescriptor, kBenderParamBias, 50 },
                            Case { &kGatedFuzzBlockDescriptor, kGatedFuzzParamGate, 0 } })
     {
         CAPTURE(c.type->typeId);
@@ -295,4 +300,119 @@ TEST_CASE("clean boost is clean and adds its gain")
     testing::runBlock(*block, x);
     CHECK(db(amplitudeAt(x[0], 1000.0, 24000, 48000) / 0.1) == doctest::Approx(12.0).epsilon(0.02));
     CHECK(db(amplitudeAt(x[0], 3000.0, 24000, 48000) / 0.1) < -80.0);
+}
+
+TEST_CASE("Blend keeps a bass's lows: clean at 0, and in between the two never cancel")
+{
+    struct Case {
+        const BlockDescriptor* type;
+        int blendParam, typeParam, choice;
+    };
+    for (const Case& c : { Case { &kDistortionBlockDescriptor, kDistParamBlend, kDistParamType, 0 },
+                           Case { &kDistortionBlockDescriptor, kDistParamBlend, kDistParamType, 1 },
+                           Case { &kDistortionBlockDescriptor, kDistParamBlend, kDistParamType, 2 },
+                           Case { &kFuzzBlockDescriptor, kFuzzParamBlend, kFuzzParamType, 0 },
+                           Case { &kFuzzBlockDescriptor, kFuzzParamBlend, kFuzzParamType, 1 },
+                           Case { &kFuzzBlockDescriptor, kFuzzParamBlend, kFuzzParamType, 2 },
+                           Case { &kGatedFuzzBlockDescriptor, kGatedFuzzParamBlend, -1, 0 },
+                           Case { &kEnvDriveBlockDescriptor, kEnvDriveParamBlend, -1, 0 },
+                           Case { &kChainsawBlockDescriptor, kSawParamBlend, -1, 0 },
+                           Case { &kBenderBlockDescriptor, kBenderParamBlend, -1, 0 } })
+    {
+        CAPTURE(c.type->typeId);
+        CAPTURE(c.choice);
+        auto through = [&c](float blend, double hz) {
+            auto block = make(*c.type);
+            if (c.typeParam >= 0)
+                block->setParam(c.typeParam, static_cast<float>(c.choice));
+            block->setParam(0, 100.0f); // the most drive
+            block->setParam(c.blendParam, blend);
+            auto x = sine(hz, 0.1f, 48000);
+            testing::runBlock(*block, x);
+            return std::pair { db(amplitudeAt(x[0], hz, 24000, 48000) / 0.1), db(amplitudeAt(x[0], 3.0 * hz, 24000, 48000) / 0.1) };
+        };
+        for (const double hz : { 41.0, 82.0, 440.0, 3000.0 })
+        {
+            CAPTURE(hz);
+            const auto [first, third] = through(0.0f, hz);
+            CHECK(std::fabs(first) < 0.1);
+            CHECK(third < -70.0);
+        }
+        // a bass's low strings, up to where a guitar's start: at worst 6 dB down (Metal lost 21, before the clean side's
+        // phase went with the circuit's), and there's dirt
+        for (const double hz : { 41.0, 55.0, 82.0, 110.0, 165.0 })
+        {
+            CAPTURE(hz);
+            const auto [first, third] = through(50.0f, hz);
+            CHECK(first > -6.0);
+            CHECK(first < 4.0);
+            CHECK(third > -45.0);
+        }
+    }
+}
+
+TEST_CASE("a drive saved before it had a Blend stays all driven")
+{
+    for (const auto& [type, param] : { std::pair { &kDistortionBlockDescriptor, static_cast<int>(kDistParamBlend) },
+                                       std::pair { &kFuzzBlockDescriptor, static_cast<int>(kFuzzParamBlend) },
+                                       std::pair { &kGatedFuzzBlockDescriptor, static_cast<int>(kGatedFuzzParamBlend) },
+                                       std::pair { &kEnvDriveBlockDescriptor, static_cast<int>(kEnvDriveParamBlend) } })
+    {
+        CAPTURE(type->typeId);
+        // its slot's unused parameter was saved as 0
+        auto run = [&](const nlohmann::json& config, float blend) {
+            auto block = type->create();
+            block->prepare(kRate, 64);
+            for (int p = 0; p < type->numParams; ++p)
+                block->setParam(p, type->params[static_cast<size_t>(p)].def);
+            block->setParam(param, blend);
+            REQUIRE(block->configure(config));
+            auto x = sine(110.0, 0.1f, 24000);
+            testing::runBlock(*block, x);
+            return x[0];
+        };
+        const auto old = run(nlohmann::json::object(), 0.0f), now = run({ { kDriveBlendKey, true } }, 100.0f);
+        CHECK(old == now);
+        CHECK(old != run({ { kDriveBlendKey, true } }, 0.0f));
+
+        // and the window's version of the chain gets the default
+        ChainState chain;
+        BlockState block;
+        block.typeId = type->typeId;
+        block.params[static_cast<size_t>(param)] = 0.0f;
+        chain.blocks.push_back(block);
+        CHECK(migrateBlocks(chain).size() == 1);
+        CHECK(chain.blocks[0].params[static_cast<size_t>(param)] == 1.0f);
+        CHECK(migrateBlocks(chain).empty());
+    }
+}
+
+TEST_CASE("the Gated Fuzz's gate leaves the clean side alone")
+{
+    auto level = [](float blend) {
+        auto block = make(kGatedFuzzBlockDescriptor);
+        block->setParam(kGatedFuzzParamGate, 100.0f); // -20 dB
+        block->setParam(kGatedFuzzParamBlend, blend);
+        auto x = sine(82.0, 0.02f, 48000);
+        testing::runBlock(*block, x);
+        return db(testing::rms(x[0], 24000, 48000));
+    };
+    CHECK(level(100.0f) < -90.0);
+    CHECK(level(50.0f) == doctest::Approx(db(0.02 / std::sqrt(2.0))).epsilon(0.1));
+}
+
+TEST_CASE("the Chainsaw's and the Bender's defaults are as loud as the other distortions'")
+{
+    auto level = [](const BlockDescriptor& type) {
+        auto block = make(type);
+        auto x = sine(110.0, 0.06f, 48000);
+        for (const double hz : { 220.0, 330.0, 550.0, 880.0, 1760.0 }) // a string's harmonics
+            for (size_t i = 0; i < x[0].size(); ++i)
+                x[0][i] += static_cast<float>(0.06 * 110.0 / hz * std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kRate + hz));
+        testing::runBlock(*block, x);
+        return db(testing::rms(x[0], 24000, 48000));
+    };
+    const double distortion = level(kDistortionBlockDescriptor);
+    CHECK(std::fabs(level(kChainsawBlockDescriptor) - distortion) < 6.0);
+    CHECK(std::fabs(level(kBenderBlockDescriptor) - distortion) < 6.0);
 }

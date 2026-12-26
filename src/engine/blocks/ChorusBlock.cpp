@@ -60,6 +60,7 @@ public:
         fDepth.prepare(sampleRate, 0.05);
         fMix.prepare(sampleRate);
         fTone.prepare(sampleRate);
+        fDryLows.prepare(sampleRate);
         fType.prepare(sampleRate);
         for (OnePole& filter : fCross)
             filter.setLowPass(sampleRate, kDimensionCrossHz);
@@ -88,6 +89,9 @@ public:
         case kChorusParamWidth:
             fWidth = value / 100.0f;
             break;
+        case kChorusParamDryLows:
+            fDryLows.set(value);
+            break;
         }
     }
 
@@ -98,6 +102,7 @@ public:
             fSnap = false;
             fDepth.snap(fDepth.target());
             fTone.snap();
+            fDryLows.snap();
             fType.snap();
             fMix.snap(fType.now() == ChorusType::Vibrato ? 1.0f : fMixKnob);
         }
@@ -114,13 +119,15 @@ public:
             fMix.setTarget(type == ChorusType::Vibrato ? 1.0f : fMixKnob);
             const float mix = fMix.next();
             fTone.next();
+            fDryLows.next();
             // equal power, so the chorus doesn't jump in level when it's switched in
             const float dryGain = std::cos(mix * static_cast<float>(M_PI / 2.0));
             const float wetGain = std::sin(mix * static_cast<float>(M_PI / 2.0)) * fade;
 
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                const float x = io[ch][i];
+                float x = io[ch][i];
+                const float lows = fDryLows.take(static_cast<int>(ch), x);
                 fLines[ch].write(x);
                 const auto voice = [&](float lfo) {
                     return fLines[ch].readFractional(std::max(1.0f, (v.centerMs + depth * lfo) * msToSamples));
@@ -152,7 +159,7 @@ public:
                     wet = voice(Lfo::shape(LfoShape::Sine, phase + (right ? 0.5 * fWidth : 0.0)));
                     break;
                 }
-                io[ch][i] = x * dryGain + fTone.process(static_cast<int>(ch), wet) * wetGain;
+                io[ch][i] = lows + x * dryGain + fTone.process(static_cast<int>(ch), wet) * wetGain;
             }
         }
     }
@@ -172,6 +179,7 @@ public:
             fCross[ch].reset();
         }
         fTone.reset();
+        fDryLows.reset();
         fLfo.reset();
         fSnap = true;
     }
@@ -184,6 +192,7 @@ private:
     DelayLine fLines[2];
     OnePole fCross[2];
     GlidingTone fTone;
+    DryLows fDryLows;
     Lfo fLfo;
     Smoother fDepth, fMix;
     bool fSnap = true;
@@ -203,6 +212,7 @@ const BlockDescriptor kChorusBlockDescriptor = {
         ParamSpec { "Type", "", 0.0f, 3.0f, 0.0f, ParamScale::Choice, kTypeNames },
         ParamSpec { "Tone", "Hz", 1000.0f, 20000.0f, 8000.0f, ParamScale::Log },
         ParamSpec { "Width", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Dry Lows", "Hz", DryLows::kOffHz, DryLows::kTopHz, DryLows::kOffHz, ParamScale::Log },
     },
     [] { return std::unique_ptr<Block>(new ChorusBlock()); },
 };

@@ -8,6 +8,7 @@
 
 #include "TestSupport.hpp"
 #include "engine/TempoSync.hpp"
+#include "engine/blocks/AnalogDelayBlock.hpp"
 #include "engine/blocks/CloudBlocks.hpp"
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/DelayFxBlocks.hpp"
@@ -332,6 +333,112 @@ TEST_CASE("Tape Echo: a turn of Time bends the pitch as the motor changes speed,
     }
 }
 
+TEST_CASE("Analog Delay: the repeats come when Time says, whatever the chip, its clock and its filters")
+{
+    for (const float type : { 0.0f, 1.0f, 2.0f })
+        for (const float time : { 50.0f, 300.0f, 700.0f })
+        {
+            CAPTURE(type);
+            CAPTURE(time);
+            auto block = make(kAnalogDelayBlockDescriptor, { { kAnalogParamMix, 100.0f }, { kAnalogParamMod, 0.0f }, { kAnalogParamFeedback, 0.0f },
+                                                             { kAnalogParamType, type }, { kAnalogParamTime, time } });
+            // a short burst of 500 Hz, found again by its likeness
+            Signal x = silence(time + 100.0);
+            std::vector<float> burst(ms(8));
+            for (size_t i = 0; i < burst.size(); ++i)
+                burst[i] = static_cast<float>(0.1 * std::sin(2.0 * M_PI * 500.0 * static_cast<double>(i) / kRate)
+                                              * (0.5 - 0.5 * std::cos(2.0 * M_PI * static_cast<double>(i) / static_cast<double>(burst.size()))));
+            std::copy(burst.begin(), burst.end(), x[0].begin());
+            run(*block, x);
+            size_t best = 0;
+            double most = 0.0;
+            for (size_t at = ms(time * 0.5); at + burst.size() < x[0].size(); ++at)
+            {
+                double like = 0.0;
+                for (size_t i = 0; i < burst.size(); ++i)
+                    like += x[0][at + i] * burst[i];
+                if (like > most)
+                {
+                    most = like;
+                    best = at;
+                }
+            }
+            CHECK(std::fabs(static_cast<double>(best) - time * kRate / 1000.0) < kRate * 0.0005);
+        }
+}
+
+TEST_CASE("Analog Delay: every repeat is darker than the one before, and a longer Time darkens them all")
+{
+    // the first and the third repeat of a tone, less the same at 400 Hz
+    const auto repeat = [](float type, float time, double hz, int which) {
+        const auto level = [&](double tone) {
+            auto block = make(kAnalogDelayBlockDescriptor, { { kAnalogParamMix, 100.0f }, { kAnalogParamMod, 0.0f }, { kAnalogParamFeedback, 60.0f },
+                                                             { kAnalogParamType, type }, { kAnalogParamTime, time }, { kAnalogParamDrive, 0.0f } });
+            Signal x = sine(tone, 0.05f, time * 4.0, time * 0.6);
+            run(*block, x);
+            return db(toneAt(x[0], tone, ms(time * (which + 0.2)), ms(time * (which + 0.55))));
+        };
+        return level(hz) - level(400.0);
+    };
+    for (const float type : { 0.0f, 1.0f, 2.0f })
+    {
+        CAPTURE(type);
+        CHECK(repeat(type, 300.0f, 3500.0, 1) < -5.0);
+        CHECK(repeat(type, 300.0f, 1500.0, 1) > -4.0);
+        CHECK(repeat(type, 300.0f, 2500.0, 3) < repeat(type, 300.0f, 2500.0, 1) - 3.0);
+    }
+    CHECK(repeat(0.0f, 600.0f, 1500.0, 1) < repeat(0.0f, 120.0f, 1500.0, 1) - 8.0);
+    // Memory is the brightest, Carbon the darkest
+    CHECK(repeat(1.0f, 300.0f, 3000.0, 1) > repeat(0.0f, 300.0f, 3000.0, 1) + 6.0);
+    CHECK(repeat(0.0f, 300.0f, 3000.0, 1) > repeat(2.0f, 300.0f, 3000.0, 1) + 6.0);
+}
+
+TEST_CASE("Analog Delay: Feedback feeds itself at the top, no louder than playing, and dies away at the middle")
+{
+    const auto tail = [](float type, float feedback, float time) {
+        auto block = make(kAnalogDelayBlockDescriptor, { { kAnalogParamMix, 100.0f }, { kAnalogParamFeedback, feedback }, { kAnalogParamType, type },
+                                                         { kAnalogParamTime, time } });
+        Signal x = sine(330.0, 0.1f, 12000.0, 300.0);
+        run(*block, x);
+        double loudest = 0.0;
+        for (const float v : x[0])
+            loudest = std::max<double>(loudest, std::fabs(v));
+        CHECK(loudest < 0.7);
+        return db(testing::rms(x[0], ms(11000), ms(12000)));
+    };
+    for (const float type : { 0.0f, 1.0f, 2.0f })
+        for (const float time : { 40.0f, 300.0f, 700.0f })
+        {
+            CAPTURE(type);
+            CAPTURE(time);
+            CHECK(tail(type, 100.0f, time) > -30.0);
+            CHECK(tail(type, 60.0f, time) < -45.0);
+        }
+}
+
+TEST_CASE("Analog Delay: a turn of Time bends the pitch until what was in the chip is out, and Drive grits it")
+{
+    auto block = make(kAnalogDelayBlockDescriptor, { { kAnalogParamMix, 100.0f }, { kAnalogParamMod, 0.0f }, { kAnalogParamFeedback, 0.0f }, { kAnalogParamTime, 300.0f } });
+    Signal x = sine(440.0, 0.1f, 2500.0);
+    run(*block, x, [&](size_t t) { block->setParam(kAnalogParamTime, t < ms(1000) ? 300.0f : 200.0f); });
+    CHECK(toneAt(x[0], 440.0, ms(700), ms(900)) > 0.08);
+    CHECK(toneAt(x[0], 660.0, ms(1120), ms(1220)) > 0.035); // a clock half as fast again: a fifth up
+    CHECK(toneAt(x[0], 440.0, ms(2000), ms(2200)) > 0.08);
+
+    const auto dirt = [](float drive, float level) {
+        auto driven = make(kAnalogDelayBlockDescriptor, { { kAnalogParamMix, 100.0f }, { kAnalogParamMod, 0.0f }, { kAnalogParamFeedback, 0.0f }, { kAnalogParamDrive, drive } });
+        Signal y = sine(220.0, level, 2000.0);
+        run(*driven, y);
+        double harmonics = 0.0;
+        for (const int k : { 2, 3, 5 })
+            harmonics += toneAt(y[0], 220.0 * k, ms(1000), ms(2000));
+        return harmonics / toneAt(y[0], 220.0, ms(1000), ms(2000));
+    };
+    CHECK(dirt(0.0f, 0.05f) < 0.02);
+    CHECK(dirt(100.0f, 0.2f) > 0.1);
+    CHECK(dirt(40.0f, 0.3f) > 2.0 * dirt(40.0f, 0.05f));
+}
+
 TEST_CASE("Ducking Delay: ducks for a guitar straight in, and Release takes as long after a soft note as after a loud one")
 {
     const auto ducking = [](float level, double* release) {
@@ -586,7 +693,7 @@ TEST_CASE("Pattern Delay: the pitched taps are on the grid too, in tune and stea
 
 TEST_CASE("the delay pedals' knobs don't click")
 {
-    for (const BlockDescriptor* type : { &kDelayBlockDescriptor, &kDoppelgangerBlockDescriptor, &kTapeEchoBlockDescriptor, &kDuckingDelayBlockDescriptor,
+    for (const BlockDescriptor* type : { &kDelayBlockDescriptor, &kDoppelgangerBlockDescriptor, &kTapeEchoBlockDescriptor, &kAnalogDelayBlockDescriptor, &kDuckingDelayBlockDescriptor,
                                          &kReverseDelayBlockDescriptor, &kGrainCloudBlockDescriptor, &kBounceDelayBlockDescriptor,
                                          &kPatternDelayBlockDescriptor })
         for (int p = 0; p < type->numParams; ++p)

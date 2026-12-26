@@ -54,12 +54,12 @@ On Windows, get the installer (`...-windows-x86_64-setup.exe`).
 | Category | Pedals |
 | --- | --- |
 | DI (bass) | Studio DI, Valve DI, Opto DI, Hi-Fi Preamp, Tube Preamp, British Preamp, Driver DI, Dual Drive, Modern Drive, Crossover Drive |
-| Distortion | Boost, Overdrive, Distortion, Fuzz, Gated Fuzz, Envelope Drive, Bitcrusher, Jawari |
-| Dynamics | Compressor, Diode Bridge, Console Comp, Opto Leveler, Opto Stomp, FET Limiter, Squash Comp, Noise Gate, Hum Eliminator, Volume, Auto Swell, Kill Switch |
-| EQ | Graphic EQ, 10-Band EQ, 15-Band EQ, Parametric EQ, Single Coil, Acoustic Sim |
+| Distortion | Boost, Overdrive, Distortion, Chainsaw, Fuzz, Bender Fuzz, Gated Fuzz, Envelope Drive, Bitcrusher, Jawari |
+| Dynamics | Compressor, Diode Bridge, Console Comp, Opto Leveler, Opto Stomp, FET Limiter, Squash Comp, Multiband Comp, Noise Gate, Hum Eliminator, Volume, Auto Swell, Kill Switch |
+| EQ | Graphic EQ, 10-Band EQ, 15-Band EQ, Parametric EQ, Enhancer, Single Coil, Acoustic Sim |
 | Modulation | Chorus (and vibrato), Flanger, Phaser, Barber Pole, Modulation Sweeper, Tremolo, Rotary, Doubler, Ring Mod, Warble, Slicer, Swarm, Chaos Mod |
-| Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Sympathetic Strings |
-| Delay | Delay, Doppelganger Delay, Tape Echo, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
+| Reverb | Reverb (room, hall, plate), Spring Reverb, Shimmer, Freeze, Bloom Reverb, Gated Reverb, Reverse Reverb, Sympathetic Strings |
+| Delay | Delay, Doppelganger Delay, Tape Echo, Analog Delay, Ducking Delay, Reverse Delay, Pitch Delay, Beat Repeat, Grain Cloud, Tape Stop, Bouncing Ball, Pattern Delay |
 | Pitch | Octave, Poly Octave, Pitch Shifter, Whammy, Auto Whammy, Harmonizer, Strum Machine, Hard Tune, Detune, Feedback |
 | Synth | Arpeggiator, Organ, Synth, Super Saw, FM Synth, Fold Synth, Acid Synth, String Machine, Chip Synth, Theremin, Sync Lead, Phase Distortion, Wavetable, Sub Bass, Laser, Drone Keeper, Harmonic Painter, Bass (electric, upright, acoustic and synth basses), Brass (trumpet, flugelhorn, French horn, trombones, tuba), Woodwinds (saxophones, flutes, clarinets), Harmonica & Accordion, Violin (viola, cello), Plucked Strings (banjo, mandolin, ukulele, harp, zither), Piano, Mallets (xylophone, marimba, vibraphone, glockenspiel, tubular bells, balafon), Fart, Sampler, MIDI Out |
 | Filter | Filter, Robot Filter |

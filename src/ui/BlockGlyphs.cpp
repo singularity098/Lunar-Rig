@@ -270,9 +270,41 @@ const std::map<std::string, Draw>& drawings()
              b.plot(28, 96, [](float u) { return 98.0f - 17.0f * std::tanh(2.4f * sine(u, 1.5f)) / std::tanh(2.4f); });
          } },
         { "distortion", clippedWave },
+        { "chainsaw", [](Builder& b) { // the saw: its body, two handles, the chain round its bar
+             b.polyline({ { 36, 90 }, { 60, 90 }, { 60, 112 }, { 36, 112 }, { 36, 90 } });
+             b.polyline({ { 41, 90 }, { 43, 80 }, { 55, 80 }, { 57, 90 } });
+             b.polyline({ { 36, 94 }, { 27, 95 }, { 27, 108 }, { 36, 109 } });
+             b.circle(48, 101, 4);
+             b.move(60, 95);
+             b.line(88, 95);
+             b.arc(88, 101, 6, -90, 90);
+             b.line(60, 107);
+             for (int k = 0; k < 3; ++k)
+             {
+                 const float x = 64.0f + 9.0f * k;
+                 b.polyline({ { x, 95 }, { x + 6, 89 }, { x + 6, 95 } });
+                 b.polyline({ { x + 7, 107 }, { x + 1, 113 }, { x + 1, 107 } });
+             }
+         } },
         { "fuzz", [](Builder& b) { // squared right off
              b.polyline({ { 28, 110 }, { 40, 110 }, { 40, 86 }, { 56, 86 }, { 56, 110 }, { 72, 110 }, { 72, 86 },
                           { 88, 86 }, { 88, 110 }, { 96, 110 } });
+         } },
+        { "bender", [](Builder& b) { // a square wave, bent round
+             constexpr int teeth = 9;
+             for (int k = 0; k < teeth; ++k)
+             {
+                 const float r = k % 2 == 0 ? 30.0f : 19.0f;
+                 for (int step = 0; step <= 4; ++step)
+                 {
+                     const float a = rad(180.0f + 180.0f * (k + step / 4.0f) / teeth);
+                     const float x = 62.0f + r * std::cos(a), y = 114.0f + r * std::sin(a);
+                     if (k == 0 && step == 0)
+                         b.move(x, y);
+                     else
+                         b.line(x, y);
+                 }
+             }
          } },
         { "gatedfuzz", [](Builder& b) { // a square burst that stops dead
              b.polyline({ { 28, 98 }, { 28, 84 }, { 38, 84 }, { 38, 112 }, { 48, 112 }, { 48, 84 }, { 58, 84 },
@@ -360,6 +392,16 @@ const std::map<std::string, Draw>& drawings()
              b.polyline({ { 62, 64 }, { 62, 78 } });
              b.arrowhead(62, 79, 0, 1, 7);
          } },
+        { "multicomp", [](Builder& b) { // three bands, each pinched by itself
+             static constexpr std::pair<float, float> bands[] = { { 40, 9 }, { 64, 6.5f }, { 85, 4.5f } };
+             for (const auto& [x, half] : bands)
+                 for (const float side : { -1.0f, 1.0f })
+                 {
+                     b.move(x + side * half, 80);
+                     b.curve(x + side * half, 92, x + side * half * 0.2f, 92, x + side * half * 0.2f, 98);
+                     b.curve(x + side * half * 0.2f, 104, x + side * half, 104, x + side * half, 116);
+                 }
+         } },
         { "gate", [](Builder& b) { // a ringing note shut off by the gate
              b.plot(28, 72, [](float u) { return 98.0f - 16.0f * (1.0f - 0.6f * u) * sine(u, 2.0f); });
              b.line(96, 98);
@@ -401,6 +443,14 @@ const std::map<std::string, Draw>& drawings()
              }
          } },
         { "eq.parametric", bumpAndDip },
+        { "enhancer", [](Builder& b) { // the highs first, the lows last
+             const auto burst = [&](float x0, float x1, float y, float cycles) {
+                 b.plot(x0, x1, [=](float u) { return y - 8.0f * std::sin(kPi * u) * std::cos(2.0f * kPi * cycles * (u - 0.5f)); });
+             };
+             burst(30, 54, 82, 3.5f);
+             burst(38, 78, 98, 2.0f);
+             burst(46, 96, 114, 1.0f);
+         } },
         { "singlecoil", [](Builder& b) { // a humbucker's two coils becoming one narrow coil
              b.rect(26, 84, 56, 94);
              b.rect(26, 102, 56, 112);
@@ -534,6 +584,15 @@ const std::map<std::string, Draw>& drawings()
                  b.arc(70, 116, r, 180, 270);
              b.polyline({ { 76, 78 }, { 76, 120 } });
          } },
+        { "reversereverb", [](Builder& b) { // a wave about to break
+             for (int k = 0; k < 3; ++k)
+             {
+                 const float t = 9.0f * k;
+                 b.move(28.0f + 1.6f * t, 116);
+                 b.curve(50.0f + 0.8f * t, 114, 48.0f + 0.6f * t, 80.0f + t, 74.0f + 0.2f * t, 80.0f + t);
+                 b.curve(86, 80.0f + t, 93, 88.0f + 0.7f * t, 94.0f - 0.2f * t, 99.0f + 0.4f * t);
+             }
+         } },
 
         // Delay
         { "delay", delayRepeats },
@@ -547,6 +606,14 @@ const std::map<std::string, Draw>& drawings()
              b.polyline({ { 42, 105 }, { 82, 105 } });
              b.dot(42, 92, 3);
              b.dot(82, 92, 3);
+         } },
+        { "analogdelay", [](Builder& b) { // from bucket to bucket, less in each
+             for (int k = 0; k < 4; ++k)
+             {
+                 const float x = 36.0f + 17.0f * k, y = 86.0f + 8.0f * k, level = y + 1.0f + 2.5f * k;
+                 b.polyline({ { x - 7, y - 6 }, { x - 5, y + 9 }, { x + 5, y + 9 }, { x + 7, y - 6 } });
+                 b.polyline({ { x - 6, level - 1 }, { x + 6, level - 1 } });
+             }
          } },
         { "duckdelay", [](Builder& b) { // a duck
              b.circle(74, 84, 9);

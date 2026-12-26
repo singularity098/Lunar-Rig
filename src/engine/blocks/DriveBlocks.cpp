@@ -5,6 +5,7 @@
 
 #include "engine/blocks/DriveCircuits.hpp"
 #include "engine/dsp/Biquad.hpp"
+#include "engine/dsp/CleanPath.hpp"
 #include "engine/dsp/Oversampler.hpp"
 #include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/Smoother.hpp"
@@ -56,6 +57,7 @@ public:
         if (fSnap)
         {
             fSnap = false;
+            updateBlend(fNextType);
             for (Smoother* s : { &fDrive, &fTone, &fBias, &fLevel, &fMix })
                 s->snap(s->target());
             fDuck = 1.0f;
@@ -103,6 +105,7 @@ public:
             for (Biquad& filter : fFilters[ch])
                 filter.reset();
             fCoupling[ch].reset();
+            fTurn[ch].reset();
         }
         fSnap = true;
     }
@@ -114,6 +117,25 @@ protected:
     // Before a frame's channels are processed
     virtual void nextFrame(float* const* /*io*/, uint32_t /*numChannels*/, uint32_t /*frame*/) {}
 
+    // What a pedal's Blend (0 clean, 1 driven) goes by, for each type
+    struct Blend {
+        double turnHz; // the clean side's phase goes with the circuit's lows: half a turn under this, or they'd cancel
+        double louder; // dB the driven side is louder than the clean one: in the middle they're equal
+    };
+    virtual Blend blend(int /*type*/) const { return { 0.0, 0.0 }; }
+
+    void setBlend(float value)
+    {
+        fBlend = value / 100.0f;
+        updateBlend(fType);
+    }
+    // For the pedals that got their Blend later: all driven until the config says their slot is that
+    void configureBlend(const nlohmann::json& config)
+    {
+        fHasBlend = config.is_object() && config.contains(kDriveBlendKey);
+        updateBlend(fType);
+    }
+
     void setType(float value) { fNextType = std::clamp(static_cast<int>(value), 0, 2); }
 
     // Runs `circuit` (volts in, volts out) at 4x the sample rate. A pedal's volume pot wide open is anything from half
@@ -121,12 +143,18 @@ protected:
     template <typename F>
     float volts(uint32_t ch, float x, double makeup, F&& circuit)
     {
+        return volts(ch, x, makeup, fMix.value(), circuit);
+    }
+
+    template <typename F>
+    float volts(uint32_t ch, float x, double makeup, float wet, F&& circuit)
+    {
         const double out = makeup / drives::kVoltsAtFullScale;
         // the dry share takes the same way through the oversampler, or the two would comb where they're mixed
-        const float wet = fMix.value();
         return fOversampler[ch].process(x, [&](float v) {
             const float y = static_cast<float>(out * circuit(v * drives::kVoltsAtFullScale));
-            return v + (fCoupling[ch].highPass(y) - v) * wet;
+            const float dry = fTurns ? fTurn[ch].process(v) : v;
+            return dry + (fCoupling[ch].highPass(y) - dry) * wet;
         });
     }
 
@@ -142,14 +170,31 @@ private:
     void start(int type)
     {
         fType = type;
+        updateBlend(type);
         design();
         rest();
+    }
+
+    void updateBlend(int type)
+    {
+        const Blend b = blend(type);
+        fTurns = b.turnHz > 0.0;
+        for (HalfTurn& turn : fTurn)
+            turn.set(circuitRate(), b.turnHz);
+        if (fBlend < 0.0f) // it has a Mix, or none
+            return;
+        const float clean = (1.0f - fBlend) * dbToGain(static_cast<float>(b.louder));
+        fMix.setTarget(fHasBlend ? fBlend / (fBlend + clean) : 1.0f);
     }
 
     OnePole fCoupling[2]; // the capacitor at every pedal's output: lopsided clipping leaves DC
     uint32_t fCounter = 0;
     int fNextType = 0;
     float fDuck = 1.0f, fDuckStep = 0.01f;
+    HalfTurn fTurn[2];
+    bool fTurns = false;
+    float fBlend = -1.0f; // 0..1, once it's set
+    bool fHasBlend = true;
     bool fSnap = true;
 };
 
@@ -230,6 +275,12 @@ constexpr const char* kDistTypeNames[] = { "RAT", "DS-1", "Metal" };
 
 class DistortionBlock : public DriveBase {
 public:
+    bool configure(const nlohmann::json& config) override
+    {
+        configureBlend(config);
+        return true;
+    }
+
     void setParam(int index, float value) override
     {
         switch (index)
@@ -238,10 +289,17 @@ public:
         case kDistParamTone:  fTone.setTarget(value / 100.0f); break;
         case kDistParamLevel: fLevel.setTarget(dbToGain(value)); break;
         case kDistParamType:  setType(value); break;
+        case kDistParamBlend: setBlend(value); break;
         }
     }
 
 protected:
+    Blend blend(int type) const override
+    {
+        constexpr Blend kBlends[] = { { 40.0, 16.5 }, { 95.0, 12.2 }, { 190.0, 12.5 } };
+        return kBlends[type];
+    }
+
     void design() override
     {
         const double drive = fDrive.value(), tone = fTone.value();
@@ -302,6 +360,12 @@ double biasedCollector(double bias)
 
 class FuzzBlock : public DriveBase {
 public:
+    bool configure(const nlohmann::json& config) override
+    {
+        configureBlend(config);
+        return true;
+    }
+
     void setParam(int index, float value) override
     {
         switch (index)
@@ -311,6 +375,7 @@ public:
         case kFuzzParamLevel: fLevel.setTarget(dbToGain(value)); break;
         case kFuzzParamBias:  fBias.setTarget(value / 100.0f); break;
         case kFuzzParamType:  setType(value); break;
+        case kFuzzParamBlend: setBlend(value); break;
         }
     }
 
@@ -322,6 +387,12 @@ public:
     }
 
 protected:
+    Blend blend(int type) const override
+    {
+        constexpr Blend kBlends[] = { { 17.0, 11.8 }, { 38.0, 14.9 }, { 0.0, 9.2 } };
+        return kBlends[type];
+    }
+
     void design() override
     {
         const double fuzz = fDrive.value(), tone = fTone.value();
@@ -372,6 +443,96 @@ private:
     drives::FuzzFace fFace;
     drives::BigMuff fMuff;
     drives::OctaveFuzz fOctave;
+    OnePole fTreble[2];
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Chainsaw
+
+// (DriveBase's tone is the High knob, its bias the Low one)
+class ChainsawBlock : public DriveBase {
+public:
+    ChainsawBlock()
+    {
+        fDrive.snap(1.0f);
+        fTone.snap(1.0f);
+        fBias.snap(1.0f);
+    }
+
+    void setParam(int index, float value) override
+    {
+        switch (index)
+        {
+        case kSawParamDrive: fDrive.setTarget(value / 100.0f); break;
+        case kSawParamLow:   fBias.setTarget(value / 100.0f); break;
+        case kSawParamHigh:  fTone.setTarget(value / 100.0f); break;
+        case kSawParamLevel: fLevel.setTarget(dbToGain(value)); break;
+        case kSawParamBlend: setBlend(value); break;
+        }
+    }
+
+protected:
+    Blend blend(int /*type*/) const override { return { 190.0, 12.5 }; }
+    void design() override { fCircuit.design(circuitRate(), fDrive.value(), fBias.value(), fTone.value()); }
+    void rest() override { fCircuit.rest(); }
+
+    float drive(uint32_t ch, float x) override
+    {
+        return volts(ch, x, kMakeup, [&](double v) { return fCircuit.process(ch, v); });
+    }
+
+private:
+    static constexpr double kMakeup = 0.114;
+
+    drives::Chainsaw fCircuit;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Bender Fuzz
+
+class BenderBlock : public DriveBase {
+public:
+    void setParam(int index, float value) override
+    {
+        switch (index)
+        {
+        case kBenderParamAttack: fDrive.setTarget(value / 100.0f); break;
+        case kBenderParamTone:   fTone.setTarget(value / 100.0f); break;
+        case kBenderParamLevel:  fLevel.setTarget(dbToGain(value)); break;
+        case kBenderParamBias:   fBias.setTarget(value / 100.0f); break;
+        case kBenderParamBlend:  setBlend(value); break;
+        }
+    }
+
+    void reset() override
+    {
+        DriveBase::reset();
+        fTreble[0].reset();
+        fTreble[1].reset();
+    }
+
+protected:
+    Blend blend(int /*type*/) const override { return { 75.0, 12.0 }; }
+    void design() override
+    {
+        fCircuit.design(circuitRate(), fDrive.value(), biasedCollector(fBias.value()));
+        for (OnePole& filter : fTreble)
+            filter.setLowPass(circuitRate(), 800.0 * std::pow(56.0, fTone.value()));
+    }
+
+    void rest() override { fCircuit.rest(); }
+
+    float drive(uint32_t ch, float x) override
+    {
+        return volts(ch, x, kMakeup, [&](double v) {
+            return fTreble[ch].lowPass(static_cast<float>(fCircuit.process(ch, v)));
+        });
+    }
+
+private:
+    static constexpr double kMakeup = 1.75;
+
+    drives::ToneBender fCircuit;
     OnePole fTreble[2];
 };
 
@@ -448,6 +609,17 @@ public:
         fHold.setWindow(sampleRate, 17.0);
         updateEnvelope();
         fAmountSmooth.setLowPass(sampleRate, 30.0);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            fCleanBottom[ch].set(sampleRate, kBottomHz);
+            fCleanTop[ch].set(sampleRate, topHz());
+        }
+    }
+
+    bool configure(const nlohmann::json& config) override
+    {
+        configureBlend(config);
+        return true;
     }
 
     void setParam(int index, float value) override
@@ -463,6 +635,7 @@ public:
             break;
         case kEnvDriveParamTone:  fTone.setTarget(value / 100.0f); break;
         case kEnvDriveParamLevel: fLevel.setTarget(dbToGain(value)); break;
+        case kEnvDriveParamBlend: setBlend(value); break;
         }
     }
 
@@ -472,6 +645,12 @@ public:
         fHold.reset();
         fEnvelope.reset();
         fAmountSmooth.reset();
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            fCleanLate[ch].reset();
+            fCleanBottom[ch].reset();
+            fCleanTop[ch].reset();
+        }
         fGain = 1.0f;
         fMakeup = 1.0f;
     }
@@ -482,9 +661,9 @@ protected:
     {
         for (int ch = 0; ch < 2; ++ch)
         {
-            fFilters[ch][0].setHighPass(fSampleRate, 80.0);
+            fFilters[ch][0].setHighPass(fSampleRate, kBottomHz);
             fFilters[ch][1].setHighShelf(fSampleRate, 1800.0, -12.0 + 18.0 * fTone.value());
-            fPost[ch].setLowPass(fSampleRate, std::min(9000.0, 0.45 * fSampleRate));
+            fPost[ch].setLowPass(fSampleRate, topHz());
         }
     }
 
@@ -513,10 +692,16 @@ protected:
     {
         auto& f = fFilters[ch];
         const float clipped = fOversampler[ch].process(f[0].process(x) * fGain, shaper::medium) * fMakeup;
-        return fPost[ch].process(f[1].process(clipped));
+        const float driven = fPost[ch].process(f[1].process(clipped));
+        // the clean side as late as the driven one and turned as its filters turn it, so the two don't cancel
+        const float clean = -fCleanTop[ch].process(fCleanBottom[ch].process(fCleanLate[ch].process(x)));
+        const float wet = fMix.value();
+        return wet >= 1.0f ? driven : clean + (driven - clean) * wet;
     }
 
 private:
+    static constexpr double kBottomHz = 80.0;
+    double topHz() const { return std::min(9000.0, 0.45 * fSampleRate); }
     void updateEnvelope() { fEnvelope.prepare(fSampleRate, 3.0, fReleaseMs); }
 
     // From soft picking to hard, dB
@@ -526,6 +711,8 @@ private:
     EnvelopeFollower fEnvelope;
     OnePole fAmountSmooth;
     Biquad fPost[2];
+    OversamplerDelay fCleanLate[2];
+    HalfTurn fCleanBottom[2], fCleanTop[2];
     float fRange = 0.6f;
     float fSensitivity = 0.5f;
     float fReleaseMs = 150.0f;
@@ -552,6 +739,14 @@ public:
         fGateAttack = EnvelopeFollower::coef(sampleRate, 1.0);
         fGateRelease = EnvelopeFollower::coef(sampleRate, 20.0);
         fAliveStep = static_cast<float>(1.0 / (0.15 * sampleRate));
+        for (HalfTurn& turn : fCleanTurn)
+            turn.set(sampleRate, 45.0);
+    }
+
+    bool configure(const nlohmann::json& config) override
+    {
+        configureBlend(config);
+        return true;
     }
 
     void setParam(int index, float value) override
@@ -566,6 +761,7 @@ public:
         case kGatedFuzzParamStab:  fStab = value / 100.0f; break;
         case kGatedFuzzParamTone:  fTone.setTarget(value / 100.0f); break;
         case kGatedFuzzParamLevel: fLevel.setTarget(dbToGain(value)); break;
+        case kGatedFuzzParamBlend: setBlend(value); break;
         }
     }
 
@@ -577,6 +773,8 @@ public:
             fEnvelope[ch].reset();
             fBand[ch].reset();
             fTreble[ch].reset();
+            fClean[ch].reset();
+            fCleanTurn[ch].reset();
             fLast[ch] = 0.0f;
             fOpen[ch] = false;
             fGate[ch] = 0.0f;
@@ -585,6 +783,8 @@ public:
     }
 
 protected:
+    Blend blend(int /*type*/) const override { return { 0.0, 15.2 }; }
+
     void design() override
     {
         fCircuit.design(circuitRate(), fDrive.value(), collector(fBias.value()));
@@ -616,11 +816,14 @@ protected:
         fAlive[ch] = std::clamp(fAlive[ch] + (env > 6e-4f ? fAliveStep : -fAliveStep), 0.0f, 1.0f);
 
         const float feedback = fLoopGain * fAlive[ch] * fBand[ch].process(fLast[ch]).band * fBand[ch].k();
-        const float y = volts(ch, x + feedback, kMakeup, [&](double v) {
+        const float y = volts(ch, x + feedback, kMakeup, 1.0f, [&](double v) {
             return fTreble[ch].lowPass(static_cast<float>(fCircuit.process(ch, v)));
         });
         fLast[ch] = y;
-        return y * fGate[ch];
+        // the clean side past the gate and out of the feedback, as late as the oversampling, its lows turned as Blend says
+        const float clean = fCleanTurn[ch].process(fClean[ch].process(x));
+        const float wet = fMix.value(), fuzz = y * fGate[ch];
+        return wet >= 1.0f ? fuzz : clean + (fuzz - clean) * wet;
     }
 
 private:
@@ -632,6 +835,8 @@ private:
 
     drives::GatedFuzz fCircuit;
     OnePole fTreble[2];
+    OversamplerDelay fClean[2];
+    HalfTurn fCleanTurn[2];
     EnvelopeFollower fEnvelope[2];
     Svf fBand[2];
     float fLast[2] {};
@@ -672,6 +877,7 @@ const BlockDescriptor kDistortionBlockDescriptor = {
         ParamSpec { "Tone", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Type", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kDistTypeNames },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new DistortionBlock()); },
 };
@@ -687,8 +893,45 @@ const BlockDescriptor kFuzzBlockDescriptor = {
         ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Type", "", 0.0f, 2.0f, 0.0f, ParamScale::Choice, kFuzzTypeNames },
         ParamSpec { "Bias", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new FuzzBlock()); },
+};
+
+const BlockDescriptor kChainsawBlockDescriptor = {
+    "chainsaw",
+    "Chainsaw",
+    Category::Distortion,
+    kSawParamCount,
+    {
+        ParamSpec { "Drive", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Low", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "High", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+    },
+    [] { return std::unique_ptr<Block>(new ChainsawBlock()); },
+    -1, -1, false,
+    nullptr, 24.0f, MeterStyle::Reduction, false, false, false,
+    "hm-2 hm2 heavy metal swedish death metal buzz", // alsoFoundBy
+};
+
+const BlockDescriptor kBenderBlockDescriptor = {
+    "bender",
+    "Bender Fuzz",
+    Category::Distortion,
+    kBenderParamCount,
+    {
+        ParamSpec { "Attack", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
+        ParamSpec { "Tone", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Bias", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+    },
+    [] { return std::unique_ptr<Block>(new BenderBlock()); },
+    -1, -1, false,
+    nullptr, 24.0f, MeterStyle::Reduction, false, false, false,
+    "tone bender mkii mk2", // alsoFoundBy
 };
 
 const BlockDescriptor kBoostBlockDescriptor = {
@@ -716,6 +959,7 @@ const BlockDescriptor kEnvDriveBlockDescriptor = {
         ParamSpec { "Release", "ms", 20.0f, 1000.0f, 150.0f, ParamScale::Log },
         ParamSpec { "Tone", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new EnvDriveBlock()); },
 };
@@ -732,6 +976,7 @@ const BlockDescriptor kGatedFuzzBlockDescriptor = {
         ParamSpec { "Stab", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
         ParamSpec { "Tone", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
     },
     [] { return std::unique_ptr<Block>(new GatedFuzzBlock()); },
 };
