@@ -7,10 +7,14 @@
 #include <doctest/doctest.h>
 
 #include "TestSupport.hpp"
+#include "engine/TempoSync.hpp"
 #include "engine/blocks/AmbientBlocks.hpp"
+#include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/ResonatorBlocks.hpp"
 #include "engine/blocks/ReverbBlock.hpp"
+#include "engine/blocks/ReverseReverbBlock.hpp"
 #include "engine/blocks/SpringReverbBlock.hpp"
+#include "engine/TempoSync.hpp"
 #include "engine/dsp/Biquad.hpp"
 #include "engine/dsp/EchoCloud.hpp"
 #include "engine/dsp/ReverbTank.hpp"
@@ -519,6 +523,62 @@ TEST_CASE("gated reverb: each sound gets its burst and then the cut, though the 
     addPick(y, 196.0, 0.01f, 100.0);
     testing::runBlock(*quiet, y);
     CHECK(testing::rms(y[0], 0, y[0].size()) < 1e-5);
+}
+
+TEST_CASE("reverse reverb: a swell that climbs by Rise, is loudest at Time, brighter all the way, and then stops")
+{
+    const auto level = [](const Signal& x, double from, double to) { return db(testing::rms(x[0], ms(from), ms(to))); };
+    for (const float time : { 150.0f, 500.0f, 1500.0f })
+    {
+        CAPTURE(time);
+        auto block = make(kReverseReverbBlockDescriptor, { { kReverseRevParamMix, 100.0f }, { kReverseRevParamTime, time }, { kReverseRevParamLowCut, 20.0f } });
+        Signal x = silence(2.5);
+        x[0][0] = 1.0f;
+        testing::runBlock(*block, x);
+        double before = -200.0;
+        for (int part = 1; part < 10; part += 2)
+        {
+            const double now = level(x, time * part / 10.0, time * (part + 1) / 10.0);
+            CHECK(now > before + 1.5);
+            before = now;
+        }
+        CHECK(before - level(x, time * 0.1, time * 0.2) > 20.0);
+        CHECK(level(x, time + 100.0, time + 200.0) < before - 40.0); // (its Tail is 60 ms)
+
+        // what's above 3 kHz against what's under 500 Hz
+        Biquad highs[2], lows[2];
+        Signal above = x, under = x;
+        for (int stage = 0; stage < 2; ++stage)
+        {
+            highs[stage].setHighPass(kRate, 3000.0);
+            lows[stage].setLowPass(kRate, 500.0);
+            for (size_t i = 0; i < x[0].size(); ++i)
+            {
+                above[0][i] = highs[stage].process(above[0][i]);
+                under[0][i] = lows[stage].process(under[0][i]);
+            }
+        }
+        const auto brightness = [&](double from, double to) { return level(above, from, to) - level(under, from, to); };
+        CHECK(brightness(time * 0.8, time) > brightness(time * 0.15, time * 0.35) + 4.0);
+    }
+
+    // synced, the top is on the beat; and what's held comes back about as loud
+    auto block = make(kReverseReverbBlockDescriptor, { { kReverseRevParamMix, 100.0f }, { kReverseRevParamSync, 1.0f } });
+    block->setTempo(100.0);
+    const ParamSpec& spec = kReverseReverbBlockDescriptor.params[kReverseRevParamTime];
+    double beat = 0.0;
+    for (int note = 0; note < kDelayNoteCount; ++note)
+        if (std::string(delayNoteName(note)) == "1/4")
+        {
+            block->setParam(kReverseRevParamTime, spec.toValue(static_cast<float>(kDelayNoteCount - 1 - note) / (kDelayNoteCount - 1)));
+            beat = noteMs(note, 100.0, 2000.0);
+        }
+    CHECK(beat == doctest::Approx(600.0));
+    Signal x = silence(1.5);
+    x[0][0] = 1.0f;
+    testing::runBlock(*block, x);
+    CHECK(level(x, beat - 40.0, beat) > level(x, beat - 80.0, beat - 40.0));
+    CHECK(level(x, beat - 40.0, beat) > level(x, beat + 20.0, beat + 60.0) + 6.0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

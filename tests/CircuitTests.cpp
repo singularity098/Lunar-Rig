@@ -194,6 +194,7 @@ TEST_CASE("drive circuits are their schematics, as ngspice solves them")
     Ds1 ds1;
     BigMuff muff;
     FuzzFace face;
+    ToneBender bender;
     Rangemaster rangemaster;
     auto design = [&] {
         screamer.design(kRate, 0.5, 0.3);
@@ -203,6 +204,7 @@ TEST_CASE("drive circuits are their schematics, as ngspice solves them")
         ds1.design(kRate, 0.5, 0.3);
         muff.design(kRate, 0.5, 0.3);
         face.design(kRate, 0.5, 8.2e3);
+        bender.design(kRate, 0.5, 8.2e3);
         rangemaster.design(kRate);
     };
     design();
@@ -214,6 +216,7 @@ TEST_CASE("drive circuits are their schematics, as ngspice solves them")
         { "DS-1", settled(ds1), { 30.3, 39.6, 37.0, 40.1, 40.4 }, { -9.7, -28.7, -27.3, -33.9, -36.1 } },
         { "Big Muff", settled(muff), { 53.7, 54.5, 43.6, 29.0, 12.1 }, { -3.1, -23.1, -16.9, -27.2, -25.9 } },
         { "Fuzz Face", settled(face), { 19.8, 19.3, 13.9, 6.6, -1.6 }, { -11.8, -21.0, -26.9, -23.4, -40.1 } },
+        { "Tone Bender", settled(bender), { 27.2, 42.3, 41.4, 35.4, 27.4 }, { -12.9, -34.7, -21.0, -34.3, -25.7 } },
         { "Rangemaster", settled(rangemaster), { 6.4, 19.4, 31.0, 28.7, 19.7 }, { 6.9, -11.7, -21.4, -31.5, -37.6 } },
     };
     constexpr double kHz[] = { 82.0, 330.0, 1000.0, 2500.0, 6000.0 };
@@ -298,6 +301,8 @@ TEST_CASE("drive circuits take any input and any knob movement")
     abuse<Metal>("Metal", two);
     abuse<BigMuff>("BigMuff", two);
     abuse<FuzzFace>("FuzzFace", [](FuzzFace& c, double rate, double a, double b) { c.design(rate, a, 2.5e3 + 1e5 * b * b); });
+    abuse<ToneBender>("ToneBender", [](ToneBender& c, double rate, double a, double b) { c.design(rate, a, 2.5e3 + 1e5 * b * b); });
+    abuse<Chainsaw>("Chainsaw", [](Chainsaw& c, double rate, double a, double b) { c.design(rate, a, b, 1.0 - a * b); });
     abuse<GatedFuzz>("GatedFuzz", [](GatedFuzz& c, double rate, double a, double b) { c.design(rate, a, 8.2e3 + 2e5 * b * b); });
     abuse<OctaveFuzz>("OctaveFuzz", [](OctaveFuzz& c, double rate, double a, double) { c.design(rate, a); });
     abuse<Rangemaster>("Rangemaster", [](Rangemaster& c, double rate, double, double) { c.design(rate); });
@@ -329,4 +334,64 @@ TEST_CASE("a starved fuzz squaring hard never leaves its supply, whatever its Dr
             }
             CHECK(peak < 1.0);
         }
+}
+
+TEST_CASE("the Tone Bender squaring hard never leaves its supply either, whatever its knobs do")
+{
+    // its output, too, hangs behind 470 ohms of a 9 V supply
+    for (const double volts : { 0.05, 0.4, 4.36 })
+        for (const int seed : { 1, 2, 3 })
+        {
+            CAPTURE(volts);
+            CAPTURE(seed);
+            ToneBender circuit;
+            std::mt19937 random(static_cast<unsigned>(seed));
+            std::uniform_real_distribution<double> knob(0.0, 1.0);
+            circuit.design(kRate, 0.5, 8.2e3);
+            circuit.rest();
+            double peak = 0.0;
+            for (int i = 0; i < 192000; ++i)
+            {
+                if (i % 6400 == 0)
+                    circuit.design(kRate, knob(random), 8.2e3);
+                const double t = static_cast<double>(i) / kRate;
+                peak = std::max(peak, std::fabs(circuit.process(0, std::sin(2.0 * M_PI * 110.0 * t) > 0.0 ? volts : -volts)));
+            }
+            CHECK(peak < 1.0);
+        }
+}
+
+TEST_CASE("the chainsaw: 20 dB at the lows and round 1 kHz, flat in the middle, and scooped the other way")
+{
+    // to a tiny signal
+    auto response = [](double low, double high, double hz) {
+        Chainsaw saw;
+        saw.design(kRate, 0.5, low, high);
+        saw.rest();
+        const auto y = through([&](double v) { return saw.process(0, v); }, hz, 1e-6, 0.3);
+        return db(amplitudeAt(y, hz, y.size() / 2, y.size()) / 1e-6);
+    };
+    for (const double hz : { 87.0, 900.0, 1250.0 })
+    {
+        CAPTURE(hz);
+        const double flat = response(0.5, 0.5, hz);
+        CHECK(response(1.0, 1.0, hz) - flat == doctest::Approx(20.0).epsilon(0.08));
+        CHECK(response(0.0, 0.0, hz) - flat == doctest::Approx(-20.0).epsilon(0.08));
+    }
+    // each knob its own
+    CHECK(std::fabs(response(1.0, 0.5, 1000.0) - response(0.5, 0.5, 1000.0)) < 1.5);
+    CHECK(std::fabs(response(0.5, 1.0, 87.0) - response(0.5, 0.5, 87.0)) < 1.5);
+}
+
+TEST_CASE("the chainsaw's equalizer clips too")
+{
+    // the sound of both knobs up: the diodes give it half a volt, and 20 dB more than that doesn't fit the supply
+    Chainsaw saw;
+    saw.design(kRate, 1.0, 1.0, 1.0);
+    saw.rest();
+    double peak = 0.0;
+    for (const double v : through([&](double x) { return saw.process(0, x); }, 110.0, 0.4, 0.3))
+        peak = std::max(peak, std::fabs(v));
+    CHECK(peak > 3.4);
+    CHECK(peak < 3.8);
 }

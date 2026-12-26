@@ -80,6 +80,18 @@ int main(int argc, char** argv)
         face.design(kRate, drive, 8.2e3);
         run(face, x);
     }
+    else if (pedal == "bender")
+    {
+        ToneBender bender;
+        bender.design(kRate, drive, 8.2e3);
+        run(bender, x);
+    }
+    else if (pedal == "chainsaw") // (the tone is both colour knobs; it has no netlist)
+    {
+        Chainsaw saw;
+        saw.design(kRate, drive, tone, tone);
+        run(saw, x);
+    }
     else if (pedal == "rangemaster")
     {
         Rangemaster booster;

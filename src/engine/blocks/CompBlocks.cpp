@@ -709,6 +709,119 @@ private:
     float fMaxGain = 1.0f, fOutput = 1.0f, fBlend = 1.0f;
 };
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Multiband Comp
+
+class MultiCompBlock : public CompBase {
+public:
+    MultiCompBlock() : CompBase(kMultiCompBlockDescriptor) {}
+
+protected:
+    void prepareComp(double sampleRate) override
+    {
+        // half a cycle of the lowest note each band holds, and a little more (a low B's cycle is 32 ms)
+        static constexpr double kWindowMs[] = { 18.0, 8.0, 3.0 };
+        for (int b = 0; b < kBands; ++b)
+            fBand[b].level.setWindow(sampleRate, kWindowMs[b]);
+    }
+
+    void resetComp() override
+    {
+        for (Band& band : fBand)
+        {
+            band.level.reset();
+            band.reduction = 0.0f;
+        }
+        for (Heard& heard : fHeard)
+            heard = {};
+    }
+
+    void design() override
+    {
+        const double low = knob(kMultiLowSplit), high = std::max<double>(knob(kMultiHighSplit), 1.5 * low);
+        fLowPass[0].setLowPass(fSampleRate, low);
+        fHighPass[0].setHighPass(fSampleRate, low);
+        fAround[0].setAllPass(fSampleRate, low);
+        fLowPass[1].setLowPass(fSampleRate, high);
+        fHighPass[1].setHighPass(fSampleRate, high);
+        fAround[1].setAllPass(fSampleRate, high);
+
+        // Where each band's playing peaks, straight into an interface (the recordings: a bass is all lows, -26 dBFS,
+        // its highs near -70; a guitar's mids are its loudest, -26, its highs near -45, louder after an amp), and how far
+        // Comp brings the threshold under that
+        static constexpr float kUsual[] = { -24.0f, -28.0f, -42.0f };
+        static constexpr double kAttack[] = { 1.6, 1.0, 0.5 }, kRelease[] = { 1.4, 1.0, 0.7 };
+        const float amount = knob(kMultiComp) / 100.0f;
+        fSlope = 1.0f - 1.0f / knob(kMultiRatio);
+        for (int b = 0; b < kBands; ++b)
+        {
+            Band& band = fBand[b];
+            const float under = kDeepest * amount;
+            band.threshold = kUsual[b] + kKnee / 2.0f - under;
+            band.attack = coef(fSampleRate, knob(kMultiAttack) * kAttack[b]);
+            band.release = coef(fSampleRate, knob(kMultiRelease) * kRelease[b]);
+            // most of what usual playing loses is given back
+            band.makeup = kGivenBack * kneeExcess(kUsual[b] - band.threshold, kKnee) * fSlope + knob(kMultiLow + b);
+        }
+        fBlend = knob(kMultiBlend) / 100.0f;
+        fLevel = dbToGain(knob(kMultiLevel));
+    }
+
+    void frame(float* x, int channels) override
+    {
+        float bands[2][kBands], dry[2];
+        for (int ch = 0; ch < channels; ++ch)
+        {
+            Heard& h = fHeard[ch];
+            const float low = fLowPass[0].process(fLowPass[0].process(x[ch], h.low[0]), h.low[1]);
+            const float rest = fHighPass[0].process(fHighPass[0].process(x[ch], h.rest[0]), h.rest[1]);
+            // the lows turned round as the upper crossover turns the others, so the three add up
+            bands[ch][0] = fAround[1].process(low, h.lowAround);
+            bands[ch][1] = fLowPass[1].process(fLowPass[1].process(rest, h.mid[0]), h.mid[1]);
+            bands[ch][2] = fHighPass[1].process(fHighPass[1].process(rest, h.high[0]), h.high[1]);
+            // ... and the clean side as all of them are
+            dry[ch] = fAround[1].process(fAround[0].process(x[ch], h.dry[0]), h.dry[1]);
+        }
+        float wet[2] = {};
+        fReduction = 0.0f;
+        for (int b = 0; b < kBands; ++b)
+        {
+            Band& band = fBand[b];
+            const float peak = channels > 1 ? std::max(std::fabs(bands[0][b]), std::fabs(bands[1][b])) : std::fabs(bands[0][b]);
+            const float over = levelDb(band.level.process(peak)) - band.threshold;
+            // the attack lets so much of a hit through and no more: out of silence all the make-up is on
+            const float wanted = kneeExcess(over, kKnee) * fSlope;
+            band.reduction = std::max(follow(band.reduction, wanted, band.attack, band.release), wanted - kLetThrough);
+            const float gain = reductionGain(band.reduction - band.makeup);
+            for (int ch = 0; ch < channels; ++ch)
+                wet[ch] += bands[ch][b] * gain;
+            fReduction = std::max(fReduction, band.reduction);
+        }
+        for (int ch = 0; ch < channels; ++ch)
+            x[ch] = (dry[ch] + (wet[ch] - dry[ch]) * fBlend) * fLevel;
+    }
+
+private:
+    static constexpr int kBands = 3;
+    static constexpr float kKnee = 8.0f;
+    static constexpr float kDeepest = 28.0f;   // dB under where the band usually peaks, with Comp all the way up
+    static constexpr float kGivenBack = 0.65f;
+    static constexpr float kLetThrough = 18.0f; // dB
+
+    struct Band {
+        PeakHold level;
+        float threshold = 0.0f, makeup = 0.0f, attack = 0.0f, release = 0.0f, reduction = 0.0f;
+    };
+    struct Heard {
+        Biquad::History low[2], rest[2], lowAround, mid[2], high[2], dry[2];
+    };
+
+    Biquad fLowPass[2], fHighPass[2], fAround[2];
+    Heard fHeard[2];
+    Band fBand[kBands];
+    float fSlope = 0.75f, fBlend = 1.0f, fLevel = 1.0f;
+};
+
 } // namespace
 
 // The defaults suit a guitar straight into an interface, whose peaks are at -25 to -5 dBFS and mostly near -20: a few dB
@@ -817,6 +930,30 @@ const BlockDescriptor kSquashCompBlockDescriptor = {
     -1, -1, false,
     "Reduction",
     36.0f,
+};
+
+const BlockDescriptor kMultiCompBlockDescriptor = {
+    "multicomp",
+    "Multiband Comp",
+    Category::Dynamics,
+    kMultiParamCount,
+    {
+        ParamSpec { "Comp", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
+        ParamSpec { "Low", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Mid", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "High", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
+        ParamSpec { "Low Split", "Hz", 60.0f, 600.0f, 200.0f, ParamScale::Log },
+        ParamSpec { "High Split", "Hz", 800.0f, 6000.0f, 2000.0f, ParamScale::Log },
+        ParamSpec { "Ratio", ":1", 1.5f, 20.0f, 4.0f, ParamScale::Log },
+        ParamSpec { "Attack", "ms", 1.0f, 100.0f, 12.0f, ParamScale::Log },
+        ParamSpec { "Release", "ms", 40.0f, 1000.0f, 180.0f, ParamScale::Log },
+        ParamSpec { "Blend", "%", 0.0f, 100.0f, 100.0f, ParamScale::Linear },
+        ParamSpec { "Level", "dB", -24.0f, 12.0f, 0.0f, ParamScale::Linear },
+    },
+    [] { return std::unique_ptr<Block>(new MultiCompBlock()); },
+    -1, -1, false,
+    "Reduction", 24.0f, MeterStyle::Reduction, false, false, false,
+    "multi band compressor bass spectracomp", // alsoFoundBy
 };
 
 } // namespace lunarrig

@@ -5,6 +5,7 @@
 
 #include "state/Library.hpp"
 
+#include "engine/blocks/DriveBlocks.hpp"
 #include "engine/blocks/FeedbackBlock.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "engine/blocks/InstrumentBlocks.hpp"
@@ -36,6 +37,10 @@ constexpr Migration kMigrations[] = {
     { &kFeedbackBlockDescriptor, kFeedbackTrackKey, kFeedbackParamTrack, kFeedbackParamTrack }, // FeedbackBlock.hpp
     { &kChipSynthBlockDescriptor, kChipChannelsKey, kChipParamDuty, kChipParamEcho, chipMigrate }, // ChipSynthBlock.hpp
     { &kLaserWhammyBlockDescriptor, kLaserMovesKey, kLaserWhammyParamWait, kLaserWhammyParamRandom, laserMigrate }, // LaserWhammyBlock.hpp
+    { &kDistortionBlockDescriptor, kDriveBlendKey, kDistParamBlend, kDistParamBlend }, // DriveBlocks.hpp
+    { &kFuzzBlockDescriptor, kDriveBlendKey, kFuzzParamBlend, kFuzzParamBlend },
+    { &kEnvDriveBlockDescriptor, kDriveBlendKey, kEnvDriveParamBlend, kEnvDriveParamBlend },
+    { &kGatedFuzzBlockDescriptor, kDriveBlendKey, kGatedFuzzParamBlend, kGatedFuzzParamBlend },
 };
 
 } // namespace

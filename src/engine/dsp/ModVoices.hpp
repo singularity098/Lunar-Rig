@@ -9,6 +9,7 @@
 #include "engine/dsp/Waveshapers.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace lunarrig {
@@ -274,6 +275,64 @@ private:
     Smoother fCoef;
     float fNow = 0.0f;
     float fState[2] {};
+};
+
+// A Dry Lows knob for two channels: what's under it passes by the effect, untouched and at full level, so a bass keeps its
+// bottom under a chorus. The effect gets a 12 dB/octave high-pass and the low side is what that left out, so the two add up
+// to the input. Off at the bottom of its range, where a slot saved before the knob was there has it.
+class DryLows {
+public:
+    static constexpr float kOffHz = 20.0f, kTopHz = 800.0f;
+
+    void prepare(double sampleRate)
+    {
+        fSampleRate = sampleRate;
+        fCoef.prepare(sampleRate, 0.05);
+        fShare.prepare(sampleRate);
+        set(fHz);
+        reset();
+    }
+
+    void set(float hz)
+    {
+        fHz = hz;
+        fCoef.setTarget(static_cast<float>(std::exp(-2.0 * M_PI * hz / fSampleRate)));
+        fShare.setTarget(hz > kOffHz * 1.01f ? 1.0f : 0.0f);
+    }
+
+    void snap()
+    {
+        fCoef.snap(fCoef.target());
+        fShare.snap(fShare.target());
+    }
+    void reset() { fState[0] = fState[1] = {}; }
+
+    // Once a sample, before its channels
+    void next()
+    {
+        fNow = fCoef.next();
+        fHeld = fShare.next();
+    }
+
+    // Takes the lows out of x, for the effect, and returns them
+    float take(int ch, float& x)
+    {
+        // (the filters run while it's off too, or their first moments would be heard when it's turned on)
+        std::array<float, 2>& z = fState[ch];
+        z[0] = x + (z[0] - x) * fNow;
+        const float first = x - z[0];
+        z[1] = first + (z[1] - first) * fNow;
+        const float low = fHeld * (z[0] + z[1]);
+        x -= low;
+        return low;
+    }
+
+private:
+    double fSampleRate = 48000.0;
+    float fHz = kOffHz;
+    Smoother fCoef, fShare;
+    float fNow = 0.0f, fHeld = 0.0f;
+    std::array<float, 2> fState[2] {};
 };
 
 } // namespace lunarrig

@@ -4,6 +4,7 @@
 #include "engine/blocks/DiBlocks.hpp"
 
 #include "engine/dsp/Biquad.hpp"
+#include "engine/dsp/CleanPath.hpp"
 #include "engine/dsp/Oversampler.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/Svf.hpp"
@@ -148,61 +149,6 @@ private:
     static constexpr float kResidual = 0.06f;
     float fSplit = 0.0f, fSum = 0.0f, fLeak = 0.0f;
     float fLow = 0.0f, fFlux = 0.0f;
-};
-
-// The clean side of a blend. The driven side comes out a few samples late (the oversampling) and its filters turn its
-// phase, by half a turn at the ends of the bass's range: mixed with the untouched bass, the two cancel there (low E lost
-// 13 dB at Blend 50%, and there was a hole at 2.5 to 4 kHz). So the driven side's filters are of the kinds an allpass can
-// follow (a Q 0.5 high-pass, Linkwitz-Riley low-passes), and the clean side is given the same delay and the same turns: it
-// stays flat, and at every setting of the blend the two add up.
-class CleanPath {
-public:
-    void reset()
-    {
-        fLine.fill(0.0f);
-        fIn = fOut = 0.0f;
-        fPhaseIn = fPhaseOut = 0.0;
-        fTop.reset();
-    }
-
-    // What the driven side has: DiBase::blendHighPass() at `highPassHz`, blendLowPass() at `lowPassHz`
-    void match(double sampleRate, double highPassHz, double lowPassHz)
-    {
-        const double t = std::tan(M_PI * highPassHz / sampleRate);
-        fPhase = (1.0 - t) / (1.0 + t);
-        fTop.setAllPass(sampleRate, lowPassHz);
-    }
-
-    float process(float x) { return fTop.process(bottom(late(x))); }
-
-    // The Oversampler4x's delay: 4.4 samples
-    float late(float x)
-    {
-        const float four = fLine[fPos];
-        fLine[fPos] = x;
-        fPos = (fPos + 1) & 3u;
-        const float y = kFraction * (four - fOut) + fIn;
-        fIn = four;
-        fOut = y;
-        return y;
-    }
-
-    // The high-pass's turn
-    float bottom(float x)
-    {
-        const double y = fPhase * (x + fPhaseOut) - fPhaseIn;
-        fPhaseIn = x;
-        fPhaseOut = y;
-        return static_cast<float>(y);
-    }
-
-private:
-    static constexpr float kFraction = 0.6f / 1.4f; // a first-order allpass that delays by 0.4 samples
-    std::array<float, 4> fLine {};
-    uint32_t fPos = 0;
-    float fIn = 0.0f, fOut = 0.0f;
-    double fPhase = 0.0, fPhaseIn = 0.0, fPhaseOut = 0.0;
-    Biquad fTop;
 };
 
 // The gain reduction of an optical compressor's cell (a lamp and a photoresistor). It listens to its own output, so a

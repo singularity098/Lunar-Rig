@@ -10,7 +10,7 @@ namespace lunarrig {
 // Flanger: a short swept delay with feedback (high feedback gives the jet; below zero the delayed sound is turned over,
 // in the mix as well as in what's fed back: the hollow sound). What's fed back has a headroom, so it rings, not clips.
 // The sweep is exponential around the Manual delay, so the comb notches move evenly in pitch. Tempo sync. In
-// stereo, the right side's LFO is offset by Width. No config.
+// stereo, the right side's LFO is offset by Width. Dry Lows keeps what's under it out of the flanger, for a bass. No config.
 extern const BlockDescriptor kFlangerBlockDescriptor;
 
 enum FlangerParam {
@@ -21,6 +21,7 @@ enum FlangerParam {
     kFlangerParamFeedback, // %, -95..95
     kFlangerParamMix,      // %
     kFlangerParamWidth,    // %
+    kFlangerParamDryLows,  // Hz, what's below stays dry; off at the bottom of the range
     kFlangerParamCount
 };
 

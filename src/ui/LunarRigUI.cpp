@@ -3324,6 +3324,8 @@ private:
                 std::snprintf(buf, sizeof(buf), v > 2.0f ? "every %.2f s" : "every %.1f s", 1.0f / v); // the time between dips says more than Hz
                 return buf;
             }
+            if (std::strcmp(spec->name, "Dry Lows") == 0 && v <= spec->min * 1.01f)
+                return "Off";
             if (spec->scale == ParamScale::Stepped)
             {
                 std::snprintf(buf, sizeof(buf), "%.0f %s", v, spec->unit);

@@ -954,6 +954,58 @@ def _(a):   # lips, talking
     for x in span(-3.4, 3.4, 7): h = .95 * (1 - (x / 5.4) ** 2); bar(a, x, -h, h, .4)
 
 
+# added 2026-12-26
+
+@art("chainsaw")
+def _(a):   # the saw: its body, two handles, the chain round its bar (owner, 2026-12-26: the bar alone looked like an amoeba)
+    t = 28; x0, nose, R = -.9, 7.85, 1.75; L = nose - x0; run = 2 * L + pi * R; n = 11
+    def on(s, d):   # a place `s` along the bar's edge from the body and round the nose, `d` out from it
+        if s < L: return x0 + s, R + d
+        if s < L + pi * R: return at(nose, 0, R + d, 90 - (s - L) / R * 180 / pi)
+        return nose - (s - L - pi * R), -R - d
+    for i in range(n):
+        s = .9 + i * (run - 1.8) / n; k = .62 * run / n
+        a.fill(rot(poly([on(s, 0), on(s + k / 2, 0), on(s + k, 0), on(s + 1.05 * k, 1.75)]), t), B)
+    a.line(turn([on(k * run / 120, 0) for k in range(121)], t), .55, B); a.line(turn([(.6, 0), (nose - .2, 0)], t), .5, S)
+    for handle in (rect(-5.7, 0, -1.2, 5.3, 1.1), rect(-10, -2.9, -5, 1.6, 1.1)):
+        a.fill(rot(handle.difference(handle.buffer(-.75)), t), B)
+    body = rect(-7.4, -3.4, -.4, 2.7, 1.1)
+    a.cut(rot(body, t)); a.fill(rot(body, t), B); a.cut(rot(circ(-3.9, -.35, 1.7), t)); a.fill(rot(circ(-3.9, -.35, .75), t), S)
+
+@art("bender")
+def _(a):   # a square wave, bent round
+    pts, n = [], 7
+    for i in range(2 * n - 1):
+        d0, d1 = 212 - i * 244 / (2 * n - 1), 212 - (i + 1) * 244 / (2 * n - 1); r = 6.9 if i % 2 == 0 else 4.4
+        pts += arc(0, -1.6, r, d0, d1, 10)
+    a.line(pts, .8, B); a.line(arc(0, -1.6, 2.5, 212, -32), .55, S)
+
+@art("multicomp")
+def _(a):   # three bands, each pinched by itself
+    for x, w, d, r, c in ((-4.7, .85, .82, 1.75, B), (.1, .55, .55, 1.45, S), (4.6, .36, .7, 1.15, B)):
+        for i in (-1, 0, 1): a.line([(x + i * r * (1 - d * bell(y, 2.6)), y) for y in span(-6.6, 6.6, 70)], w, c)
+
+@art("enhancer")
+def _(a):   # the highs first, the lows last
+    for x, y, w, f, h, c in ((-4.4, 4.8, 2.6, 1.55, .45, B), (-1.2, .9, 4.2, .72, .62, S), (1.6, -4.4, 5.6, .34, .9, B)):
+        a.line(fn(lambda u: y + 2.1 * bell(u - x, w * .48) * cos((u - x) * f * pi), x - w, x + w, 240), h, c)
+
+@art("reversereverb")
+def _(a):   # a swell, about to break
+    for i in range(4):
+        k = i / 3; mix = lambda p, q: (p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k)
+        run = [mix((-7.6, -6.2), (.6, -6.2)), mix((-4.4, -4.6), (.2, -4.4)), mix((-1.9, -1.0), (.7, -2.6)), mix((-.2, 3.0), (1.9, -.8)),
+               mix((2.6, 5.9), (3.7, .2)), mix((5.9, 5.0), (5.3, .3)), mix((7.3, 1.9), (6.6, -.3))]
+        a.fill(taper(smooth(run), 0, f=lambda t: .12 + (1.15 - .2 * i) * sin(pi * t) ** .7), B if i % 2 == 0 else S)
+
+@art("analogdelay")
+def _(a):   # handed down from bucket to bucket, a little less in each
+    for i in range(4):
+        x, y, w, h = -5.2 + i * 3.47, 4.4 - i * 2.95, 1.65, 3.7; k = (.8, .56, .36, .2)[i]
+        cup = poly([(x - w, y + h / 2), (x - w * .66, y - h / 2), (x + w * .66, y - h / 2), (x + w, y + h / 2)])
+        a.inside(cup, rect(x - 3, y - h, x + 3, y - h / 2 + h * k), B if i < 3 else S); a.line([(x - w, y + h / 2), (x - w * .66, y - h / 2), (x + w * .66, y - h / 2), (x + w, y + h / 2)], .5, B)
+
+
 def draw(name):
     a = Art()
     ART[name](a)

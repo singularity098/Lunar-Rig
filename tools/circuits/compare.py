@@ -29,7 +29,7 @@ WORK = tempfile.TemporaryDirectory(prefix="lunar-rig-circuits-")
 
 
 def knobs(name, drive, tone):
-    return {} if name == "rangemaster" else {"drive": drive} if name == "face" else {"drive": drive, "tone": tone}
+    return {} if name == "rangemaster" else {"drive": drive} if name in ("face", "bender") else {"drive": drive, "tone": tone}
 
 
 def ngspice(netlist):

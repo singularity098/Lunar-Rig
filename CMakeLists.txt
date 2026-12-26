@@ -174,6 +174,8 @@ add_library(lunar-rig-engine STATIC
   src/engine/BlockRegistry.cpp
   src/engine/PhaseCheck.cpp
   src/engine/blocks/AmbientBlocks.cpp
+  src/engine/blocks/AnalogDelayBlock.cpp
+  src/engine/blocks/ReverseReverbBlock.cpp
   src/engine/blocks/BarberPoleBlock.cpp
   src/engine/blocks/BitcrusherBlock.cpp
   src/engine/blocks/ChorusBlock.cpp
@@ -188,6 +190,7 @@ add_library(lunar-rig-engine STATIC
   src/engine/blocks/DriveBlocks.cpp
   src/engine/blocks/EchoBlocks.cpp
   src/engine/blocks/EqBlocks.cpp
+  src/engine/blocks/EnhancerBlock.cpp
   src/engine/blocks/PickupSwapBlock.cpp
   src/engine/blocks/FeedbackBlock.cpp
   src/engine/blocks/FilterBlock.cpp
@@ -497,6 +500,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/DriveTests.cpp
     tests/DspTests.cpp
     tests/EngineTests.cpp
+    tests/EnhancerTests.cpp
     tests/FileLookTests.cpp
     tests/LooperTests.cpp
     tests/AudioFileTests.cpp

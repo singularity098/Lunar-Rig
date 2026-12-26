@@ -12,6 +12,7 @@
 #include "engine/blocks/CloudBlocks.hpp"
 #include "engine/blocks/DoublerBlock.hpp"
 #include "engine/blocks/FlangerBlock.hpp"
+#include "engine/dsp/ModVoices.hpp"
 #include "engine/blocks/PhaserBlock.hpp"
 #include "engine/blocks/RhythmBlocks.hpp"
 #include "engine/blocks/RingModBlock.hpp"
@@ -561,6 +562,37 @@ TEST_CASE("chaos mod: Width is heard from the first seconds on")
     }
 }
 
+TEST_CASE("chorus and flanger: Dry Lows leaves a bass's low notes alone, and the highs in the effect")
+{
+    // how far a held tone's level swings while the effect goes round, dB
+    auto swing = [](const BlockDescriptor& type, int dryLows, float hz, double note) {
+        auto block = make(type, { { dryLows, hz }, { 0, 2.0f } }); // Rate 2 Hz
+        auto x = tone(note, 0.1f, 2.5);
+        testing::runBlock(*block, x);
+        double low = 1e9, high = 0.0;
+        for (size_t from = 24000; from + 2400 <= x[0].size(); from += 1200)
+        {
+            const double level = testing::rms(x[0], from, from + 2400);
+            low = std::min(low, level);
+            high = std::max(high, level);
+        }
+        return std::pair { db(high) - db(low), db(high) - db(0.1 / std::sqrt(2.0)) };
+    };
+    for (const auto& [type, param] : { std::pair { &kChorusBlockDescriptor, static_cast<int>(kChorusParamDryLows) },
+                                       std::pair { &kFlangerBlockDescriptor, static_cast<int>(kFlangerParamDryLows) } })
+    {
+        CAPTURE(type->typeId);
+        // low E on a bass: still, and at its own level
+        const auto [low, level] = swing(*type, param, 300.0f, 41.2);
+        CHECK(low < 0.6);
+        CHECK(std::fabs(level) < 0.7);
+        // two octaves over the knob the effect is as it was
+        const double off = swing(*type, param, DryLows::kOffHz, 1200.0).first, on = swing(*type, param, 300.0f, 1200.0).first;
+        CHECK(off > 3.0);
+        CHECK(on > 0.6 * off);
+    }
+}
+
 TEST_CASE("the modulation pedals are dry at Mix 0")
 {
     const std::pair<const BlockDescriptor*, int> pedals[] = {
@@ -574,6 +606,10 @@ TEST_CASE("the modulation pedals are dry at Mix 0")
     {
         CAPTURE(pedal.first->typeId);
         auto block = make(*pedal.first, { { pedal.second, 0.0f } });
+        if (pedal.first == &kChorusBlockDescriptor)
+            block->setParam(kChorusParamDryLows, 200.0f);
+        if (pedal.first == &kFlangerBlockDescriptor)
+            block->setParam(kFlangerParamDryLows, 200.0f);
         auto x = noise(0.3f, 0.5, 2);
         const auto in = x;
         testing::runBlock(*block, x);
@@ -596,6 +632,8 @@ TEST_CASE("turning a modulation pedal's knobs doesn't click")
         { &kChorusBlockDescriptor, kChorusParamType, 0.0f, 3.0f },
         { &kChorusBlockDescriptor, kChorusParamType, 1.0f, 2.0f },
         { &kChorusBlockDescriptor, kChorusParamTone, 1000.0f, 20000.0f },
+        { &kChorusBlockDescriptor, kChorusParamDryLows, 20.0f, 400.0f },
+        { &kFlangerBlockDescriptor, kFlangerParamDryLows, 400.0f, 20.0f },
         { &kPhaserBlockDescriptor, kPhaserParamType, 3.0f, 0.0f },
         { &kPhaserBlockDescriptor, kPhaserParamType, 0.0f, 4.0f },
         { &kBarberPoleBlockDescriptor, kBarberParamStages, 0.0f, 2.0f },

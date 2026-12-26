@@ -8,7 +8,11 @@
 namespace lunarrig {
 
 // The drive pedals. Most run the pedal's circuit, solved sample by sample from its schematic (DriveCircuits.hpp), at 4x
-// the sample rate (zero-latency IIR oversampling) to keep aliasing down. No config.
+// the sample rate (zero-latency IIR oversampling) to keep aliasing down.
+
+// Set in the config of a block saved since Distortion, Fuzz, Envelope Drive and Gated Fuzz have a Blend: without it their
+// slots for it hold 0, and they're all driven (kMigrations in ChainMigration.cpp)
+inline constexpr const char* kDriveBlendKey = "blend";
 
 // Overdrive: Screamer (Tube Screamer), Blues (Bluesbreaker) and Transparent (Klon).
 extern const BlockDescriptor kOverdriveBlockDescriptor;
@@ -32,6 +36,7 @@ enum DistortionParam {
     kDistParamTone,  // %
     kDistParamLevel, // dB
     kDistParamType,  // choice: DistortionType
+    kDistParamBlend, // %: 100 is all driven, 0 all clean
     kDistParamCount
 };
 
@@ -48,10 +53,37 @@ enum FuzzParam {
     kFuzzParamLevel, // dB
     kFuzzParamType,  // choice: FuzzType
     kFuzzParamBias,  // %, 50 is normal (the Face only)
+    kFuzzParamBlend, // %: 100 is all fuzz, 0 all clean
     kFuzzParamCount
 };
 
 enum class FuzzType { Face, Muff, Octave };
+
+// Chainsaw: Swedish death metal's distortion, after the Boss HM-2's plan (drives::Chainsaw). Its two colour knobs, Low and
+// High, are flat in the middle; everything all the way up is the sound.
+extern const BlockDescriptor kChainsawBlockDescriptor;
+
+enum ChainsawParam {
+    kSawParamDrive, // %
+    kSawParamLow,   // %, 50 is flat
+    kSawParamHigh,  // %, 50 is flat
+    kSawParamLevel, // dB
+    kSawParamBlend, // %: 100 is all driven, 0 all clean
+    kSawParamCount
+};
+
+// Bender Fuzz: the Tone Bender MkII, three germanium transistors (drives::ToneBender). Tone, which it has none of, is a
+// low-pass that's open all the way up; Bias is the Fuzz's.
+extern const BlockDescriptor kBenderBlockDescriptor;
+
+enum BenderParam {
+    kBenderParamAttack, // %
+    kBenderParamTone,   // %
+    kBenderParamLevel,  // dB
+    kBenderParamBias,   // %, 50 is normal
+    kBenderParamBlend,  // %: 100 is all fuzz, 0 all clean
+    kBenderParamCount
+};
 
 // Boost: Clean (flat, with a pedal's soft headroom), Treble (the Rangemaster) and Mid.
 extern const BlockDescriptor kBoostBlockDescriptor;
@@ -76,6 +108,7 @@ enum EnvDriveParam {
     kEnvDriveParamRelease,     // ms
     kEnvDriveParamTone,        // %
     kEnvDriveParamLevel,       // dB
+    kEnvDriveParamBlend,       // %: 100 is all driven, 0 all clean
     kEnvDriveParamCount
 };
 
@@ -90,6 +123,7 @@ enum GatedFuzzParam {
     kGatedFuzzParamStab,  // %, 100 is stable
     kGatedFuzzParamTone,  // %
     kGatedFuzzParamLevel, // dB
+    kGatedFuzzParamBlend, // %: 100 is all fuzz, 0 all clean (and not gated)
     kGatedFuzzParamCount
 };
 

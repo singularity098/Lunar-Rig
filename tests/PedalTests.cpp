@@ -2409,12 +2409,12 @@ TEST_CASE("new delays and reverbs sit behind the guitar, all about as loud as th
         return 20.0 * std::log10(std::sqrt((l * l + r * r) / 2.0) / testing::rms(dry, 0, dry.size()));
     };
     const double reverb = wetDb("reverb"), delay = wetDb("delay");
-    for (const char* typeId : { "reverb.spring", "shimmer", "bloomreverb", "gatedreverb" })
+    for (const char* typeId : { "reverb.spring", "shimmer", "bloomreverb", "gatedreverb", "reversereverb" })
     {
         CAPTURE(std::string(typeId));
         CHECK(std::abs(wetDb(typeId) - reverb) < 6.0); // (the gated one, its tail cut off, is that much less in all)
     }
-    for (const char* typeId : { "doppelganger", "tapeecho", "duckdelay", "reversedelay", "pitchdelay", "graincloud", "bouncedelay", "patterndelay" })
+    for (const char* typeId : { "doppelganger", "tapeecho", "analogdelay", "duckdelay", "reversedelay", "pitchdelay", "graincloud", "bouncedelay", "patterndelay" })
     {
         CAPTURE(std::string(typeId));
         CHECK(std::abs(wetDb(typeId) - delay) < 4.5);

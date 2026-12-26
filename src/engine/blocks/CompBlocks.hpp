@@ -59,4 +59,15 @@ enum FetLimiterParam {
 extern const BlockDescriptor kSquashCompBlockDescriptor;
 enum SquashCompParam { kSquashSustain, kSquashAttack, kSquashLevel, kSquashBlend, kSquashParamCount };
 
+// Multiband Comp (2026-12-26): three compressors side by side, for the lows, the mids and the highs, like the TC Electronic SpectraComp
+// bass players use: a thumped low string no longer pulls the pick and the fret noise down with it. The bands are split
+// by 4th-order Linkwitz-Riley crossovers (Low Split, High Split) and add up flat again. Comp takes all three down
+// together, each from a threshold where that band of a guitar or a bass usually plays, and turns each up by about what it
+// lost; Low, Mid and High are the bands' levels after it. The meter shows the band that's turned down the most.
+extern const BlockDescriptor kMultiCompBlockDescriptor;
+enum MultiCompParam {
+    kMultiComp, kMultiLow, kMultiMid, kMultiHigh, kMultiLowSplit, kMultiHighSplit, kMultiRatio, kMultiAttack,
+    kMultiRelease, kMultiBlend, kMultiLevel, kMultiParamCount
+};
+
 } // namespace lunarrig

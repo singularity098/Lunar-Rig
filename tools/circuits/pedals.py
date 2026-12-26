@@ -11,6 +11,8 @@ MODELS = """
 .model QGE1 PNP(IS=100n BF=80 BR=20)
 .model QGE2 PNP(IS=100n BF=120 BR=20)
 .model QOC44 PNP(IS=100n BF=110 BR=10)
+.model QOC75 PNP(IS=1u BF=70 BR=10)
+.model QLAST PNP(IS=1u BF=110 BR=10)
 * op-amp: one pole, slew limit, rails; p n o, params in units of 1 V/us and MHz
 .subckt OPAMP p n o hi lo gbw=3e6 sr=1.5e6
 Bg 0 x I = {sr*1e-9}*tanh({2*3.14159265*gbw/sr}*(V(p)-V(n)))
@@ -297,4 +299,29 @@ R4 c vcc 10k
 C2 c out 10n
 Rl out 0 500k
 """
-PEDALS = dict(screamer=screamer, blues=blues, klon=klon, rat=rat, ds1=ds1, muff=muff, face=face, rangemaster=rangemaster)
+def bender(drive=.5, rc=8.2e3, pickup=True):   # Tone Bender MkII, OC75 version
+    a=min(max(drive,.001),.999)
+    src = "Rp in ip 7.5k\nLp ip i0 2.5\n" if pickup else "Rp in i0 1\n"
+    return "Vcc vcc 0 -9\n" + src + f"""
+C2 i0 b1 4.7u
+R1 b1 0 10k
+Rleak c1 b1 470k
+Q1 c1 b1 0 QOC75
+R2 vcc c1 10k
+C3 c1 b2 100n
+Q2 c2 b2 0 QOC75
+R3 vcc c2 47k
+Q3 c3 c2 e3 QLAST
+R4 e3 b2 100k
+R5 v3 c3 {rc}
+R6 vcc v3 470
+C5 v3 out 10n
+Ra1 e3 w {1e3*(1-a)}
+Ra2 w 0 {1e3*a}
+C4 w 0 4.7u
+Rvol out 0 100k
+Ccb1 c1 b1 100p
+Ccb2 c2 b2 100p
+Ccb3 c3 c2 100p
+"""
+PEDALS = dict(screamer=screamer, blues=blues, klon=klon, rat=rat, ds1=ds1, muff=muff, face=face, bender=bender, rangemaster=rangemaster)
