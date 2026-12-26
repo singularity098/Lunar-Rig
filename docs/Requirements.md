@@ -58,6 +58,7 @@
     - Visual pulse synced to what you hear (the swinging pendulum ball was removed: at host redraw rates it looked choppy; owner's request, 2026-10-23)
     - Sample-accurate timing
     - Tempo is independent of the DAW by default; a switch syncs tempo and transport to the DAW instead
+    - Its page is a ring of beats round the tempo, the beat and sound settings on its left, the trainers on its right (owner, 2026-12-26: the page before was cluttered; mockup 6 of ten). Every option stays, the subdivisions and groupings in dropdowns, a trainer's settings shown only while it's on
     - Keyboard shortcuts only apply while the plugin window has focus
 - Has a linear signal chain which runs from left to right, where users can add NAM, IR, or built-in effects, up to a maximum of 32 blocks
 - ~~Near the metronome and tuner is another button which links to my other free application Fretbored~~ (owner, 2026-11-13: removed, with the GitHub link, as clutter)

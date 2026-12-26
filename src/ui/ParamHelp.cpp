@@ -3165,10 +3165,11 @@ constexpr GlobalHelp kGlobalHelp[] = {
       "left it. The looper makes up for it, so a Count In loop starts on the beat you played and comes round on the "
       "click, and overdubs land where you heard the loop. If loops or overdubs come in late, raise it; early, lower "
       "it. Reaper shows the input and output latency (add them) top right in its main window." },
-    { "metro", "Starts and stops the metronome. With DAW sync on, it clicks while the DAW plays." },
+    { "metro", "Starts and stops the metronome, as the space bar does while its page is open. With DAW sync on, it clicks "
+      "while the DAW plays." },
     { "metro_tempo",
-      "The metronome's speed in beats per minute. Drag the slider, use the -/+ buttons, the arrow keys, or tap "
-      "the tempo with the Tap button." },
+      "The metronome's speed in beats per minute. Drag the number up or down, turn the mouse wheel over it, "
+      "use the -/+ buttons or the up and down arrow keys (Shift: 5 BPM), or tap it with the Tap button." },
     { "metro_volume",
       "The volume of the click. The click is added after the Output knob and before the limiter, so it can't "
       "clip the output." },

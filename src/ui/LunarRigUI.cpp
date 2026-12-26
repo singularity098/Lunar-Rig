@@ -16,6 +16,7 @@
 #include "FontData.hpp"
 #include "FolderPicker.hpp"
 #include "HttpGet.hpp"
+#include "BeatRing.hpp"
 #include "ItemGrid.hpp"
 #include "KnobImages.hpp"
 #include "LedImages.hpp"
@@ -245,7 +246,8 @@ enum class Hit {
     LooperSeek,   // the looper's timeline: a click sets where Play starts the loop; a right-click puts it back
     LooperDeletePass, // index = the pass's lane: delete it (a second click confirms)
     MetroAccent,  // index = beat: cycle accent / normal / soft / mute
-    MetroGrouping, // next beat grouping
+    MetroGrouping, // the menu of beat groupings
+    MetroSubdivision, // the menu of subdivisions
     MetroResetAccents,
     Tap,          // tap tempo
     FaceSwitch,   // a pedal image's footswitch; index = position in the chain: turn the block on or off
@@ -399,6 +401,8 @@ enum class MenuAction {
     PresetLoad,   // arg = index in fMenuPresets (the preset folder's presets)
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
+    SetGrouping,  // arg = index in allGroupings()
+    SetSubdivision, // arg = MetroSubdivision
     CabImage,     // the Cab Image dialog for the IR block fMenuTile
 };
 
@@ -432,6 +436,7 @@ struct MenuEntry {
     // path its own entries name as their parent. A folder opens its submenu when hovered.
     std::string parent;
     std::string submenu;
+    int notes = -1; // a subdivision (MetroSubdivision) drawn before the label, as it's written
 };
 
 // Editable text fields
@@ -524,6 +529,9 @@ struct ChainLayout {
 };
 
 constexpr int kNoteValues[4] = { 2, 4, 8, 16 };
+constexpr int kSubdivisions = static_cast<int>(MetroSubdivision::Count);
+constexpr const char* kSubdivisionNames[kSubdivisions] = { "Quarter", "Eighths", "Triplets", "16ths", "Quintuplets",
+    "Sextuplets", "Swing", "Dotted", "8 + 16 16", "16 16 + 8", "16 8 16" };
 
 // Beat groupings, as in Fretbored. A grouping is stored as a bit mask of the beats that start a group.
 std::vector<int> groupsFromMask(int beats, uint32_t mask)
@@ -2274,7 +2282,11 @@ protected:
         }
 
         case Hit::MetroGrouping:
-            nextGrouping();
+            openGroupingMenu(hit->rect);
+            return true;
+
+        case Hit::MetroSubdivision:
+            openSubdivisionMenu(hit->rect);
             return true;
 
         case Hit::MetroResetAccents:
@@ -2415,9 +2427,10 @@ protected:
         {
             // 200 px for the full range, up or right; Shift for fine control
             const float range = (ev.mod & kModifierShift) ? 2000.0f : 200.0f;
-            const float value =
-                std::clamp(fDragStartValue + ((fDragStartY - y) + (x - fDragStartX)) / range, 0.0f, 1.0f);
-            setNormalized(static_cast<uint32_t>(fDragParam), value, false);
+            const bool tempo = fDragParam == static_cast<int>(kParamMetroTempo); // 2 px a BPM, in whole ones
+            const float value = std::clamp(fDragStartValue + ((fDragStartY - y) + (x - fDragStartX))
+                                                                 / (tempo ? range * 2.8f : range), 0.0f, 1.0f);
+            setNormalized(static_cast<uint32_t>(fDragParam), tempo ? wholeTempo(value) : value, false);
             fDragStartValue = value;
             fDragStartX = x;
             fDragStartY = y;
@@ -2662,8 +2675,21 @@ protected:
         if (isSlot(index))
             if (const ParamSpec* spec = slotSpec(index); spec && spec->scale == ParamScale::Stepped)
                 step = 1.0f / (spec->max - spec->min); // a whole step a notch
-        setNormalized(index, std::clamp(normalized(index) + notches * step, 0.0f, 1.0f), true);
+        const bool tempo = index == kParamMetroTempo; // a BPM a notch
+        if (tempo)
+            step = 1.0f / tempoRange();
+        const float value = std::clamp(normalized(index) + notches * step, 0.0f, 1.0f);
+        setNormalized(index, tempo ? wholeTempo(value) : value, true);
     }
+
+    static float tempoRange()
+    {
+        const GlobalParamSpec& spec = globalParamSpec(kParamMetroTempo);
+        return spec.max - spec.min;
+    }
+
+    // The metronome's tempo, normalized, at the nearest whole BPM
+    static float wholeTempo(float value) { return std::round(value * tempoRange()) / tempoRange(); }
 
     // Metronome shortcuts, while its panel is open (and so only while this window has the keyboard focus):
     // Space start/stop, Up/Down tempo (Shift: 5 BPM), T tap
@@ -3121,17 +3147,13 @@ private:
         return mask == 0 ? std::vector<int> {} : groupsFromMask(metroBeats(), mask);
     }
 
-    // Cycles through no grouping and every split of the bar into 2s and 3s
-    void nextGrouping()
+    // No grouping, and every split of the bar into 2s and 3s
+    std::vector<std::vector<int>> allGroupings() const
     {
         std::vector<std::vector<int>> all { {} };
         std::vector<int> current;
         groupings(metroBeats(), current, all);
-        const std::vector<int> groups = currentGroups();
-        size_t i = 0;
-        while (i < all.size() && all[i] != groups)
-            ++i;
-        applyGrouping(all[(i + 1) % all.size()]);
+        return all;
     }
 
     void tap()
@@ -5312,6 +5334,13 @@ private:
                 fChain.blocks[fMenuTile].config["lookahead"] = kLookaheads[arg];
                 sendChain();
             }
+            break;
+        case MenuAction::SetGrouping:
+            if (const auto all = allGroupings(); arg >= 0 && arg < static_cast<int>(all.size()))
+                applyGrouping(all[static_cast<size_t>(arg)]);
+            break;
+        case MenuAction::SetSubdivision:
+            setValue(kParamMetroSubdivision, static_cast<float>(arg));
             break;
         case MenuAction::SetChoice:
             if (const ParamSpec* spec = slotSpec(fMenuParam))
@@ -7497,13 +7526,20 @@ private:
                           [](const BlockState& block, int slot) { return block.slot == slot; });
     }
 
+    // The metronome's beats lie on a ring: each one's hit has the whole ring's rectangle, and the ring says which it is
+    bool onBeat(const HitArea& hit, float x, float y) const
+    {
+        return hit.kind != Hit::MetroAccent
+               || fBeatRing.beatAt(x - fBeatRingX, y - fBeatRingY, fBeatRingInner, fBeatRingOuter) == hit.index;
+    }
+
     const HitArea* drawnHitAt(float x, float y) const
     {
         // last drawn is on top
         size_t found = fHits.size();
         for (size_t i = fHits.size(); i-- > 0;)
         {
-            if (fHits[i].rect.contains(x, y))
+            if (fHits[i].rect.contains(x, y) && onBeat(fHits[i], x, y))
             {
                 found = i;
                 break;
@@ -7521,8 +7557,8 @@ private:
         for (size_t i = found < fHits.size() ? found + 1 : 0; i < fHits.size(); ++i)
         {
             const HitArea& hit = fHits[i];
-            if (hit.kind == Hit::DialogBackdrop || hit.kind == Hit::DialogPanel)
-                continue;
+            if (hit.kind == Hit::DialogBackdrop || hit.kind == Hit::DialogPanel || hit.kind == Hit::MetroAccent)
+                continue; // (a beat's rectangle is the whole ring's)
             const float dx = std::max({ hit.rect.x - x, 0.0f, x - (hit.rect.x + hit.rect.w) });
             const float dy = std::max({ hit.rect.y - y, 0.0f, y - (hit.rect.y + hit.rect.h) });
             const float distance = std::max(dx, dy);
@@ -8515,6 +8551,8 @@ private:
             return { "Beat " + std::to_string(hit.index + 1), globalParamHelp(kParamMetroAccent1) };
         case Hit::MetroGrouping:
             return { "Beat Grouping", globalParamHelp(kParamMetroGrouping) };
+        case Hit::MetroSubdivision:
+            return { "Subdivision", globalParamHelp(kParamMetroSubdivision) };
         case Hit::Tap:
             return { "Tap Tempo",
                      "Click this button in time with the music, four times or more, and the metronome takes the "
@@ -9823,91 +9861,127 @@ private:
         drawValueButton({ x + w - 24.0f, y, 24.0f, 24.0f }, "+", false, Hit::Step, index, step);
     }
 
-    void sectionTitle(float x, float y, const char* text)
-    {
-        label(x, y, text, theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-    }
-
+    // The metronome's page (owner, 2026-12-26: the old one looked "very cluttered"; mockup 6 of ten, the ring): the bar
+    // as a ring of beats round the tempo, what's clicked on its left, the trainers on its right
     void drawMetronome()
     {
         const Rect panel { 16.0f, kTopBarHeight + 16.0f, fWidth - 32.0f,
                            fHeight - kBottomBarHeight - kTopBarHeight - 32.0f };
         surface(panel.x, panel.y, panel.w, panel.h, 10.0f, Surface::Panel);
-        label(panel.x + 16.0f, panel.y + 30.0f, "Metronome", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        drawValueButton({ panel.x + panel.w - 30.0f, panel.y + 6.0f, 24.0f, 24.0f }, "×", false, Hit::MetroPanel, 0, 0);
+        label(panel.x + 20.0f, panel.y + 24.0f, "Metronome", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawValueButton({ panel.x + panel.w - 32.0f, panel.y + 8.0f, 24.0f, 24.0f }, "×", false, Hit::MetroPanel, 0, 0);
 
-        const float gap = 20.0f;
-        const float mainWidth = std::clamp(panel.w * 0.36f, 300.0f, 420.0f);
-        const float colWidth = (panel.w - mainWidth - 4 * gap) / 2.0f;
-        drawMetronomeMain({ panel.x + gap, panel.y + 52.0f, mainWidth, panel.h - 64.0f });
-        drawMetronomeMeter({ panel.x + 2 * gap + mainWidth, panel.y + 16.0f, colWidth, panel.h - 28.0f });
-        drawMetronomeTrainers({ panel.x + 3 * gap + mainWidth + colWidth, panel.y + 52.0f, colWidth,
-                                panel.h - 64.0f });
+        const float side = std::clamp(panel.w * 0.28f, 244.0f, 330.0f);
+        const float top = panel.y + 46.0f, height = panel.h - 58.0f;
+        drawMetronomeSettings({ panel.x + 20.0f, top, side, height });
+        drawMetronomeTrainers({ panel.x + panel.w - 20.0f - side, top, side, height });
+        const float left = panel.x + 20.0f + side + 14.0f;
+        drawMetronomeRing({ left, panel.y + 14.0f, panel.x + panel.w - 34.0f - side - left, panel.h - 26.0f });
     }
 
-    void drawMetronomeMain(const Rect& r)
+    // The ring in the middle, with the tempo in it and the transport under it
+    void drawMetronomeRing(const Rect& r)
     {
         const bool running = fParams[kParamMetronome] >= 0.5f;
         const bool sync = fParams[kParamMetroSync] >= 0.5f;
         const bool trainer = fParams[kParamMetroTrainer] >= 0.5f;
         const bool live = running && fParams[kParamMetroBeat] >= 0.0f;
-        const float cx = r.x + r.w / 2;
+        const int current = live ? static_cast<int>(fParams[kParamMetroBeat]) : -1;
 
-        // tempo: what's being played if the trainer or the DAW sets it
+        constexpr float transportH = 32.0f, statusH = 20.0f, gap = 12.0f;
+        const float size = std::min({ r.w, r.h - transportH - statusH - gap, 420.0f });
+        const float cx = r.x + r.w / 2;
+        const float y = r.y + (r.h - size - transportH - statusH - gap) / 2;
+        const float cy = y + size / 2;
+
+        // the beats: arcs as thick and as bright as their accent, the one being heard lit. A click on one cycles it.
+        fBeatRing = { metroBeats(), static_cast<uint32_t>(fParams[kParamMetroGrouping]) };
+        const float scale = size / 400.0f, outer = size / 2, band = 27.0f * scale;
+        fBeatRingX = cx;
+        fBeatRingY = cy;
+        fBeatRingInner = outer - band - 6.0f;
+        fBeatRingOuter = outer + 3.0f;
+        const float pulse = beatPulse();
+        constexpr float quarter = BeatRing::kTurn / 4;
+        const int hovered = fDialog == Dialog::None
+                                ? fBeatRing.beatAt(fMouseX - cx, fMouseY - cy, fBeatRingInner, fBeatRingOuter) : -1;
+        for (int i = 0; i < fBeatRing.beats; ++i)
+        {
+            static constexpr float thickness[] = { 0.09f, 0.42f, 0.7f, 1.0f };
+            static constexpr float brightness[] = { 0.3f, 0.26f, 0.32f, 0.42f };
+            const int level = std::clamp(static_cast<int>(fParams[kParamMetroAccent1 + static_cast<uint32_t>(i)]), 0, 3);
+            const float width = std::max(1.5f, band * thickness[level]);
+            const bool lit = i == current;
+            // they share their outer edge, like the inside of a dial
+            const auto stroked = [&](const Color& color) {
+                beginPath();
+                arc(cx, cy, outer - width / 2, fBeatRing.start(i) - quarter, fBeatRing.end(i) - quarter, CW);
+                strokeColor(color);
+                strokeWidth(width);
+                stroke();
+            };
+            stroked(lit ? theme::accent : theme::textDim.withAlpha(brightness[level] + (i == hovered ? 0.14f : 0.0f)));
+            if (lit && pulse > 0.0f)
+                stroked(Color(255, 255, 255, 0.5f * pulse));
+
+            // the clicks inside it: the beat and its subdivisions, where they fall
+            const auto& offsets = Metronome::subdivisionOffsets(static_cast<MetroSubdivision>(
+                std::clamp(static_cast<int>(fParams[kParamMetroSubdivision]), 0, static_cast<int>(MetroSubdivision::Count) - 1)));
+            const float dots = outer - band - 13.0f * scale;
+            const float room = fBeatRing.sector() * dots / static_cast<float>(std::max<size_t>(4, offsets.size()));
+            for (size_t k = 0; k < offsets.size(); ++k)
+            {
+                const float angle = fBeatRing.start(i) + static_cast<float>(offsets[k]) * (fBeatRing.end(i) - fBeatRing.start(i));
+                const float radius = std::min(room * 0.36f, (k == 0 ? 4.4f : 3.0f) * std::max(0.8f, scale));
+                beginPath();
+                circle(cx + std::sin(angle) * dots, cy - std::cos(angle) * dots, radius);
+                fillColor(lit && k == 0 ? theme::accent : theme::textDim.withAlpha(level == 0 ? 0.25f : k == 0 ? 0.8f : 0.5f));
+                fill();
+            }
+            // drawnHitAt() asks the ring which beat it is
+            fHits.push_back({ { cx - fBeatRingOuter, cy - fBeatRingOuter, 2 * fBeatRingOuter, 2 * fBeatRingOuter },
+                              Hit::MetroAccent, i });
+        }
+
+        // the tempo: what's being played if the trainer or the DAW sets it. Dragging it up or down changes it.
         float shown = fParams[kParamMetroTempo];
         if ((trainer || sync) && live)
             shown = fParams[kParamMetroLiveTempo];
         else if (trainer && !sync)
             shown = fParams[kParamMetroTrainerStart];
-        char bpm[16];
-        std::snprintf(bpm, sizeof(bpm), sync && !live ? "DAW" : "%.0f", shown);
-        label(cx, r.y + 30.0f, bpm, theme::text, 56.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-        label(cx, r.y + 64.0f, sync && !live ? "tempo" : (std::string("BPM · ") + tempoMarking(shown)).c_str(),
-              theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-
-        // beat dots: click to cycle accent / normal / soft / mute; the beat being heard lights up
-        const int beats = metroBeats();
-        const float dot = std::min(22.0f, (r.w - 8.0f) / beats - 4.0f);
-        const float dotsWidth = beats * (dot + 4.0f) - 4.0f;
-        const float dy = r.y + 96.0f;
-        const int current = live ? static_cast<int>(fParams[kParamMetroBeat]) : -1;
-        const float pulse = beatPulse();
-        for (int i = 0; i < beats; ++i)
-        {
-            const float x = cx - dotsWidth / 2 + i * (dot + 4.0f);
-            const int level = static_cast<int>(fParams[kParamMetroAccent1 + static_cast<uint32_t>(i)]);
-            const float height = dot * (level == 3 ? 1.0f : level == 2 ? 0.72f : level == 1 ? 0.45f : 0.2f);
-            const bool lit = i == current;
-            fillRect(x, dy + dot - height, dot, height, lit ? theme::accent : theme::tile, 4.0f);
-            if (lit && pulse > 0.0f)
-                fillRect(x, dy + dot - height, dot, height, Color(255, 255, 255, 0.5f * pulse), 4.0f);
-            fHits.push_back({ { x, dy - 4.0f, dot, dot + 8.0f }, Hit::MetroAccent, i });
-        }
-        label(cx, dy + dot + 12.0f, "Click a beat: accent · normal · soft · mute", theme::textDim, 10.0f,
-              ALIGN_CENTER | ALIGN_MIDDLE);
-
-        // tempo controls (locked while the trainer or the DAW sets the tempo)
+        const bool unknown = sync && !live;
         const bool locked = trainer || sync;
-        const float ty = dy + dot + 36.0f;
-        globalAlpha(locked ? 0.4f : 1.0f);
-        if (!locked)
+        const float number = std::clamp(68.0f * scale, 46.0f, 72.0f);
+        const float by = cy + number * 0.62f + 6.0f; // the step buttons
+        char bpm[16];
+        std::snprintf(bpm, sizeof(bpm), unknown ? "DAW" : "%.0f", shown);
+        const Rect numberRect { cx - number * 1.3f, cy - number * 0.98f, number * 2.6f, number * 1.05f };
+        const bool turning = !locked && fDragParam == static_cast<int>(kParamMetroTempo);
+        label(cx, cy - number * 0.42f, bpm, turning ? theme::accent : theme::text, number, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, cy + number * 0.3f, unknown ? "tempo" : (std::string("BPM · ") + tempoMarking(shown)).c_str(),
+              theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        if (locked)
         {
-            drawValueButton({ r.x, ty, 34.0f, 26.0f }, "−5", false, Hit::Step, kParamMetroTempo, -5.0f);
-            drawValueButton({ r.x + 38.0f, ty, 30.0f, 26.0f }, "−1", false, Hit::Step, kParamMetroTempo, -1.0f);
-            drawValueButton({ r.x + r.w - 68.0f, ty, 30.0f, 26.0f }, "+1", false, Hit::Step, kParamMetroTempo, 1.0f);
-            drawValueButton({ r.x + r.w - 34.0f, ty, 34.0f, 26.0f }, "+5", false, Hit::Step, kParamMetroTempo, 5.0f);
+            label(cx, by + 12.0f, sync ? "Set by the DAW" : "Set by the trainer", theme::textDim, 11.0f,
+                  ALIGN_CENTER | ALIGN_MIDDLE);
         }
-        globalAlpha(1.0f);
-        drawSlider({ r.x + 76.0f, ty, r.w - 152.0f, 26.0f }, kParamMetroTempo, !locked);
+        else
+        {
+            fHits.push_back({ numberRect, Hit::Knob, static_cast<int>(kParamMetroTempo) });
+            drawValueButton({ cx - 70.0f, by, 34.0f, 26.0f }, "−5", false, Hit::Step, kParamMetroTempo, -5.0f);
+            drawValueButton({ cx - 33.0f, by, 31.0f, 26.0f }, "−1", false, Hit::Step, kParamMetroTempo, -1.0f);
+            drawValueButton({ cx + 2.0f, by, 31.0f, 26.0f }, "+1", false, Hit::Step, kParamMetroTempo, 1.0f);
+            drawValueButton({ cx + 36.0f, by, 34.0f, 26.0f }, "+5", false, Hit::Step, kParamMetroTempo, 5.0f);
+        }
 
-        const float by = ty + 40.0f;
+        // tap, start, DAW sync
+        const float ty = y + size + gap, w = std::min(r.w, 340.0f), x = cx - w / 2;
         const float tapFlash = std::clamp(1.0f - std::chrono::duration<float>(std::chrono::steady_clock::now() -
                                                                               fTapAt).count() / 0.15f, 0.0f, 1.0f);
-        drawButton({ r.x, by, 80.0f, 32.0f }, "Tap", tapFlash > 0.0f, theme::accent, Hit::Tap, 0);
-        drawButton({ r.x + 88.0f, by, r.w - 176.0f, 32.0f }, running ? "■  Stop" : "▶  Start", running, theme::accent,
+        drawButton({ x, ty, 64.0f, transportH }, "Tap", tapFlash > 0.0f, theme::accent, Hit::Tap, 0);
+        drawButton({ x + 72.0f, ty, w - 168.0f, transportH }, running ? "■  Stop" : "▶  Start", running, theme::accent,
                    Hit::Toggle, kParamMetronome);
-        drawButton({ r.x + r.w - 80.0f, by, 80.0f, 32.0f }, "DAW sync", sync, theme::accent, Hit::Toggle,
-                   kParamMetroSync);
+        drawButton({ x + w - 88.0f, ty, 88.0f, transportH }, "DAW sync", sync, theme::accent, Hit::Toggle, kParamMetroSync);
 
         char status[96];
         if (!running)
@@ -9917,120 +9991,274 @@ private:
         else
             std::snprintf(status, sizeof(status), "Bar %d · Beat %d%s", static_cast<int>(fParams[kParamMetroBar]) + 1,
                           current + 1, fParams[kParamMetroSilent] >= 0.5f ? " · (muted)" : "");
-        label(cx, by + 50.0f, status, theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-        if (by + 74.0f < r.y + r.h)
-            label(cx, by + 70.0f, "Space start/stop · ↑/↓ tempo (Shift ×5) · T tap", theme::textDim, 10.0f,
-                  ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, ty + transportH + 13.0f, status, theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
     }
 
-    void drawMetronomeMeter(const Rect& r)
+    // A dropdown's button: what's picked, on the left, and a chevron
+    void drawDropdown(const Rect& r, const char* str, Hit kind, int index, int note = -1)
     {
-        float y = r.y + 14.0f;
-        sectionTitle(r.x, y, "METER");
-        y += 16.0f;
+        surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Button, r.contains(fMouseX, fMouseY));
+        float x = r.x + 10.0f;
+        if (note >= 0)
+            x += drawSubdivisionNotes(x, r.y + r.h / 2, note, theme::text) + 10.0f;
+        fontSize(13.0f);
+        label(x, r.y + r.h / 2, fitText(str, r.x + r.w - 24.0f - x).c_str(), theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawChevron(r.x + r.w - 13.0f, r.y + r.h / 2, theme::accent);
+        fHits.push_back({ r, kind, index });
+    }
+
+    // On the left: the meter, its grouping, the subdivision and the sound
+    void drawMetronomeSettings(const Rect& r)
+    {
+        // the rows spread out a little when there's room
+        const float air = std::clamp((r.h - 326.0f) / 10.0f, 0.0f, 15.0f);
+        float y = r.y;
         char text[32];
+        const auto heading = [&](const char* name) {
+            label(r.x, y + 9.0f, name, theme::text, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            y += 22.0f + air;
+        };
+        const auto caption = [&](const char* name) {
+            label(r.x, y + 7.0f, name, theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            y += 17.0f;
+        };
+
+        heading("Beat");
+        caption("Meter");
         std::snprintf(text, sizeof(text), "%d beats", metroBeats());
-        drawStepper(r.x, y, 100.0f, text, kParamMetroBeats, 1.0f);
-        label(r.x + 107.0f, y + 12.0f, "/", theme::textDim, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        drawStepper(r.x, y, 110.0f, text, kParamMetroBeats, 1.0f);
+        label(r.x + 118.0f, y + 12.0f, "/", theme::textDim, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        const float cell = std::min(34.0f, (r.w - 126.0f - 3 * 3.0f) / 4);
         for (int i = 0; i < 4; ++i)
         {
             std::snprintf(text, sizeof(text), "%d", kNoteValues[i]);
-            drawValueButton({ r.x + 114.0f + i * 30.0f, y, 28.0f, 24.0f }, text,
+            drawValueButton({ r.x + 126.0f + i * (cell + 3.0f), y, cell, 24.0f }, text,
                             static_cast<int>(fParams[kParamMetroNoteValue]) == i, Hit::SetValue, kParamMetroNoteValue,
                             static_cast<float>(i));
         }
-        y += 32.0f;
-        const std::string grouping = "Grouping: " + groupingText(currentGroups());
-        drawButton({ r.x, y, std::min(150.0f, r.w / 2 - 4.0f), 24.0f }, grouping.c_str(), false, theme::accent,
-                   Hit::MetroGrouping, 0);
-        drawButton({ r.x + std::min(154.0f, r.w / 2), y, std::min(110.0f, r.w / 2 - 4.0f), 24.0f }, "Reset accents",
-                   false, theme::accent, Hit::MetroResetAccents, 0);
+        y += 30.0f + air;
 
-        y += 42.0f;
-        sectionTitle(r.x, y, "SUBDIVISION");
-        y += 14.0f;
-        static constexpr const char* subdivisions[] = { "Quarter", "Eighths", "Triplets", "16ths", "Quintuplets",
-            "Sextuplets", "Swing", "Dotted", "8 + 16 16", "16 16 + 8", "16 8 16" };
-        static constexpr const char* shortNames[] = { "1/4", "8ths", "Triplets", "16ths", "5-tuplets", "6-tuplets",
-            "Swing", "Dotted", "8 16 16", "16 16 8", "16 8 16" };
-        const float pill = (r.w - 3 * 4.0f) / 4.0f;
-        for (int i = 0; i < 11; ++i)
-        {
-            drawValueButton({ r.x + (i % 4) * (pill + 4.0f), y + (i / 4) * 28.0f, pill, 24.0f },
-                            pill >= 84.0f ? subdivisions[i] : shortNames[i],
-                            static_cast<int>(fParams[kParamMetroSubdivision]) == i, Hit::SetValue,
-                            kParamMetroSubdivision, static_cast<float>(i));
-        }
+        caption("Grouping");
+        const float reset = 104.0f, grouping = r.w - reset - 6.0f;
+        drawDropdown({ r.x, y, grouping, 26.0f }, groupingText(currentGroups()).c_str(), Hit::MetroGrouping, 0);
+        drawButton({ r.x + grouping + 6.0f, y, reset, 26.0f }, "Reset accents", false, theme::accent,
+                   Hit::MetroResetAccents, 0);
+        y += 32.0f + air;
 
-        y += 3 * 28.0f + 18.0f;
-        sectionTitle(r.x, y, "SOUND");
-        y += 14.0f;
+        caption("Subdivision");
+        const int subdivision = std::clamp(static_cast<int>(fParams[kParamMetroSubdivision]), 0, kSubdivisions - 1);
+        const Rect button { r.x, y, r.w - kStepArrowsWidth - 3.0f, 32.0f };
+        drawDropdown(button, kSubdivisionNames[subdivision], Hit::MetroSubdivision, 0, subdivision);
+        drawStepArrows(button, Hit::Step, kParamMetroSubdivision, subdivision > 0, subdivision < kSubdivisions - 1);
+        y += 41.0f + air;
+        drawDivider(r.x, y, r.w);
+        y += 9.0f + air;
+
+        heading("Sound");
         static constexpr const char* sounds[] = { "Classic", "Digital", "Beep" };
         const float seg = (r.w - 2 * 4.0f) / 3.0f;
         for (int i = 0; i < 3; ++i)
-            drawValueButton({ r.x + i * (seg + 4.0f), y, seg, 24.0f }, sounds[i],
+            drawValueButton({ r.x + i * (seg + 4.0f), y, seg, 26.0f }, sounds[i],
                             static_cast<int>(fParams[kParamMetroSound]) == i, Hit::SetValue, kParamMetroSound,
                             static_cast<float>(i));
-        y += 34.0f;
+        y += 30.0f + air / 2;
         for (const uint32_t index : { kParamMetroVolume, kParamMetroSubVolume })
         {
-            std::snprintf(text, sizeof(text), "%s %.0f%%", index == kParamMetroVolume ? "Volume" : "Subdivisions",
-                          fParams[index]);
-            label(r.x, y + 12.0f, text, theme::text, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-            drawSlider({ r.x + 110.0f, y, r.w - 110.0f, 24.0f }, index);
-            y += 28.0f;
+            label(r.x, y + 12.0f, index == kParamMetroVolume ? "Volume" : "Subdivisions", theme::textDim, 12.0f,
+                  ALIGN_LEFT | ALIGN_MIDDLE);
+            std::snprintf(text, sizeof(text), "%.0f%%", fParams[index]);
+            label(r.x + r.w, y + 12.0f, text, theme::text, 12.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+            drawSlider({ r.x + 96.0f, y, r.w - 96.0f - 46.0f, 24.0f }, index);
+            y += 26.0f + air / 2;
         }
     }
 
+    // On the right: the trainers, each with its settings only while it's on
     void drawMetronomeTrainers(const Rect& r)
     {
-        float y = r.y - 22.0f;
-        sectionTitle(r.x, y, "TEMPO TRAINER");
-        y += 14.0f;
+        const float air = std::clamp((r.h - 326.0f) / 10.0f, 0.0f, 15.0f);
+        float y = r.y;
+        char text[48];
+        const auto row = [&](const char* name, uint32_t index, const char* unit) {
+            label(r.x, y + 12.0f, name, theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            std::snprintf(text, sizeof(text), "%.0f %s", fParams[index], unit);
+            drawStepper(r.x + r.w - 130.0f, y, 130.0f, text, index, 1.0f);
+            y += 28.0f + air / 2;
+        };
+        const auto note = [&](const char* line, const Color& color) {
+            fontSize(11.0f);
+            label(r.x, y + 9.0f, fitText(line, r.w).c_str(), color, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            y += 22.0f + air / 2;
+        };
+
+        label(r.x, y + 9.0f, "Tempo trainer", theme::text, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        y += 24.0f + air;
         static constexpr const char* modes[] = { "Off", "Step", "Gradual" };
         const int mode = static_cast<int>(fParams[kParamMetroTrainer]);
         const float seg = (r.w - 2 * 4.0f) / 3.0f;
         for (int i = 0; i < 3; ++i)
-            drawValueButton({ r.x + i * (seg + 4.0f), y, seg, 24.0f }, modes[i], mode == i, Hit::SetValue,
+            drawValueButton({ r.x + i * (seg + 4.0f), y, seg, 26.0f }, modes[i], mode == i, Hit::SetValue,
                             kParamMetroTrainer, static_cast<float>(i));
-        y += 32.0f;
-
-        char text[48];
-        auto row = [&](const char* name, uint32_t index, const char* unit, float step) {
-            label(r.x, y + 12.0f, name, theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-            std::snprintf(text, sizeof(text), "%.0f %s", fParams[index], unit);
-            drawStepper(r.x + r.w - 130.0f, y, 130.0f, text, index, step);
-            y += 28.0f;
-        };
-        globalAlpha(mode == 0 ? 0.4f : 1.0f);
-        row("Start", kParamMetroTrainerStart, "BPM", 1.0f);
-        row("End", kParamMetroTrainerEnd, "BPM", 1.0f);
-        if (mode == 2)
+        y += 34.0f + air;
+        if (mode == 0)
         {
-            row("Over", kParamMetroTrainerBars, "bars", 1.0f);
+            note("The tempo stays where you set it", theme::textDim);
         }
         else
         {
-            row("Change by", kParamMetroTrainerStep, "BPM", 1.0f);
-            row("Every", kParamMetroTrainerEvery, "bars", 1.0f);
+            row("Start", kParamMetroTrainerStart, "BPM");
+            row("End", kParamMetroTrainerEnd, "BPM");
+            if (mode == 2)
+            {
+                row("Over", kParamMetroTrainerBars, "bars");
+            }
+            else
+            {
+                row("Change by", kParamMetroTrainerStep, "BPM");
+                row("Every", kParamMetroTrainerEvery, "bars");
+            }
+            if (fParams[kParamMetroSync] >= 0.5f)
+                note("Off while the DAW sets the tempo", theme::warn);
         }
-        globalAlpha(1.0f);
-        if (mode != 0 && fParams[kParamMetroSync] >= 0.5f)
-            label(r.x, y + 8.0f, "The trainer is off while the DAW sets the tempo", theme::warn, 11.0f,
-                  ALIGN_LEFT | ALIGN_MIDDLE);
 
-        y += 30.0f;
-        sectionTitle(r.x, y, "GAP TRAINER");
-        y += 14.0f;
+        y += 4.0f + air;
+        drawDivider(r.x, y, r.w);
+        y += 9.0f + air;
         const bool gapOn = fParams[kParamMetroGap] >= 0.5f;
-        drawButton({ r.x, y, 64.0f, 24.0f }, gapOn ? "On" : "Off", gapOn, theme::accent, Hit::Toggle, kParamMetroGap);
-        label(r.x + 74.0f, y + 12.0f, "Mute the click for a few bars", theme::textDim, 11.0f,
-              ALIGN_LEFT | ALIGN_MIDDLE);
-        y += 32.0f;
-        globalAlpha(gapOn ? 1.0f : 0.4f);
-        row("Play", kParamMetroGapPlay, "bars", 1.0f);
-        row("Then mute", kParamMetroGapMute, "bars", 1.0f);
-        globalAlpha(1.0f);
+        label(r.x, y + 12.0f, "Gap trainer", theme::text, 14.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        drawSwitch({ r.x + r.w - 42.0f, y, 42.0f, 24.0f }, gapOn, kParamMetroGap);
+        y += 32.0f + air;
+        if (gapOn)
+        {
+            row("Play", kParamMetroGapPlay, "bars");
+            row("Then mute", kParamMetroGapMute, "bars");
+        }
+        else
+        {
+            note("Mutes the click for a few bars", theme::textDim);
+        }
+    }
+
+    // An on/off switch: its knob on the right, in the highlight, while on
+    void drawSwitch(const Rect& r, bool on, uint32_t index)
+    {
+        if (on)
+            onSurface(r, theme::accent, r.h / 2);
+        else
+            surface(r.x, r.y, r.w, r.h, r.h / 2, Surface::Button, r.contains(fMouseX, fMouseY));
+        beginPath();
+        circle(on ? r.x + r.w - r.h / 2 : r.x + r.h / 2, r.y + r.h / 2, r.h / 2 - 5.0f);
+        fillColor(on ? theme::accent : theme::textDim);
+        fill();
+        fHits.push_back({ r, Hit::Toggle, static_cast<int>(index) });
+    }
+
+    // One beat of a subdivision as it's written, its left edge at x, about cy (26 high). Returns its width.
+    float drawSubdivisionNotes(float x, float cy, int subdivision, const Color& color)
+    {
+        // where the notes are, the beams from each to the next, and the tuplet's number
+        enum : int { None, One, Two, HalfLeft, HalfRight, Dot }; // HalfLeft: a second beam's stub on the note before
+        struct Figure {
+            int notes;
+            float at[6];
+            int beams[5];
+            const char* tuplet;
+        };
+        static constexpr Figure figures[kSubdivisions] = {
+            { 1, { 0 }, {}, nullptr },
+            { 2, { 0, 13 }, { One }, nullptr },
+            { 3, { 0, 11, 22 }, { One, One }, "3" },
+            { 4, { 0, 9, 18, 27 }, { Two, Two, Two }, nullptr },
+            { 5, { 0, 8, 16, 24, 32 }, { Two, Two, Two, Two }, "5" },
+            { 6, { 0, 7, 14, 21, 28, 35 }, { Two, Two, Two, Two, Two }, "6" },
+            { 2, { 0, 15 }, { None }, "3" },              // swing: a quarter and a flagged eighth
+            { 2, { 0, 16 }, { Dot }, nullptr },           // a dotted eighth and a sixteenth
+            { 3, { 0, 13, 22 }, { One, Two }, nullptr },
+            { 3, { 0, 9, 22 }, { Two, One }, nullptr },
+            { 3, { 0, 9, 22 }, { HalfLeft, HalfRight }, nullptr },
+        };
+        const Figure& figure = figures[std::clamp(subdivision, 0, kSubdivisions - 1)];
+        const float head = cy + 8.0f, beam = cy - 5.5f;
+        const auto line = [&](float x0, float y0, float x1, float y1, float width) {
+            beginPath();
+            moveTo(x0, y0);
+            lineTo(x1, y1);
+            strokeColor(color);
+            strokeWidth(width);
+            stroke();
+        };
+        const auto stem = [&](int i) { return x + figure.at[i] + 7.4f; };
+        for (int i = 0; i < figure.notes; ++i)
+        {
+            save();
+            translate(x + figure.at[i] + 4.0f, head);
+            rotate(-0.35f);
+            beginPath();
+            ellipse(0.0f, 0.0f, 3.8f, 2.7f);
+            fillColor(color);
+            fill();
+            restore();
+            line(stem(i), head - 1.0f, stem(i), beam, 1.1f);
+        }
+        for (int i = 0; i + 1 < figure.notes; ++i)
+        {
+            const float x0 = stem(i) - 0.55f, x1 = stem(i + 1) + 0.55f, second = beam + 4.0f;
+            const int kind = figure.beams[i];
+            if (kind != None)
+                line(x0, beam + 1.0f, x1, beam + 1.0f, 2.2f);
+            if (kind == Two)
+                line(x0, second + 1.0f, x1, second + 1.0f, 2.2f);
+            if (kind == HalfLeft)
+                line(x0, second + 1.0f, x0 + 5.0f, second + 1.0f, 2.2f);
+            if (kind == HalfRight || kind == Dot)
+                line(x1 - 5.0f, second + 1.0f, x1, second + 1.0f, 2.2f);
+            if (kind == Dot)
+            {
+                beginPath();
+                circle(x + figure.at[i] + 10.8f, head - 0.5f, 1.2f);
+                fillColor(color);
+                fill();
+            }
+            if (kind == None) // the swung eighth's flag
+            {
+                beginPath();
+                moveTo(stem(i + 1), beam);
+                bezierTo(stem(i + 1) + 0.8f, beam + 3.0f, stem(i + 1) + 4.2f, beam + 3.4f, stem(i + 1) + 3.2f, beam + 7.5f);
+                strokeColor(color);
+                strokeWidth(1.2f);
+                stroke();
+            }
+        }
+        if (figure.tuplet != nullptr)
+            label((stem(0) + stem(figure.notes - 1)) / 2, beam - 5.0f, figure.tuplet, color, 6.5f, ALIGN_CENTER | ALIGN_MIDDLE);
+        return figure.at[figure.notes - 1] + (figure.notes == 2 && figure.beams[0] == None ? 12.0f : 8.0f);
+    }
+
+    void openGroupingMenu(const Rect& button)
+    {
+        const std::vector<std::vector<int>> all = allGroupings();
+        const std::vector<int> groups = currentGroups();
+        std::vector<MenuEntry> entries;
+        for (size_t i = 0; i < all.size(); ++i)
+        {
+            MenuEntry item { groupingText(all[i]), MenuAction::SetGrouping, static_cast<int>(i) };
+            item.current = all[i] == groups;
+            entries.push_back(std::move(item));
+        }
+        openMenu(button.x, button.y + button.h + 4.0f, std::move(entries), std::max(140.0f, button.w));
+    }
+
+    void openSubdivisionMenu(const Rect& button)
+    {
+        std::vector<MenuEntry> entries;
+        for (int i = 0; i < kSubdivisions; ++i)
+        {
+            MenuEntry item { kSubdivisionNames[i], MenuAction::SetSubdivision, i };
+            item.current = i == static_cast<int>(fParams[kParamMetroSubdivision]);
+            item.notes = i;
+            entries.push_back(std::move(item));
+        }
+        openMenu(button.x, button.y + button.h + 4.0f, std::move(entries), button.w);
     }
 
     // Small button that sets a parameter to a value, or steps it
@@ -12705,9 +12933,14 @@ private:
                               && fMenuOpen[level].first == entry.submenu;
             if (!heading && (hover || open))
                 fillRect(r.x, r.y, r.w, r.h, theme::accent.withAlpha(open && !hover ? 0.18f : 0.3f), 5.0f);
-            const float tx = r.x + 10.0f;
+            float tx = r.x + 10.0f;
             // the open preset in the highlight colour
             const Color color = heading ? theme::textDim : entry.current ? theme::accent : theme::text;
+            if (entry.notes >= 0)
+            {
+                drawSubdivisionNotes(tx, r.y + r.h / 2, entry.notes, color);
+                tx += 54.0f; // the names in a column, past the widest figure
+            }
             const float size = heading ? 11.0f : 13.0f;
             fontSize(size);
             const std::string text = fitText(entry.label, r.x + r.w - (folder ? 24.0f : 8.0f) - tx);
@@ -15901,6 +16134,8 @@ private:
     NanoImage fT3kLogo, fT3kMark;
     bool fT3kLogosTried = false;
     bool fScrollToPick = false;    // scroll the list to show it (picked with the arrow keys)
+    BeatRing fBeatRing;            // the metronome's ring of beats, as drawn, its centre and radii
+    float fBeatRingX = 0.0f, fBeatRingY = 0.0f, fBeatRingInner = 0.0f, fBeatRingOuter = 0.0f;
     ItemGrid fItemGrid;            // the block types' grid, as drawn
     std::vector<Field> fDrawnFields;
     // the phase check (pollPhaseCheck()): what it should be for, what it was last started for, its result and what that
