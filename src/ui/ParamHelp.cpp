@@ -3141,19 +3141,20 @@ constexpr GlobalHelp kGlobalHelp[] = {
       "stops when you press it again, with no click." },
     { "looper_bpm",
       "The count-in click's tempo, in beats per minute. It sets how long the loop is: Bars bars of Beats beats at "
-      "this tempo. Drag the slider, step it with the -5, -1, +1 and +5 buttons, type it in the box, or tap it with "
-      "Tap. Set it before pressing Rec/Dub." },
-    { "looper_beats", "Beats to the bar for the count-in click (4 for 4/4, 3 for a waltz). The first beat of each bar clicks higher." },
+      "this tempo. Drag it up or down, turn the wheel over it, or click it and type; or tap it in with Tap, behind the "
+      "button at the end of this row. Set it before pressing Rec/Dub." },
+    { "looper_beats", "Beats to the bar for the count-in click (4 for 4/4, 3 for a waltz). The first beat of each bar clicks higher. "
+      "Drag it, turn the wheel over it, or click it and type." },
     { "looper_count_in",
       "How many clicks count you in before recording starts. 8 gives you two bars of 4/4 to get ready; 4 one bar; 0 "
-      "starts recording on the first click." },
+      "starts recording on the first click. Drag it, turn the wheel over it, or click it and type." },
     { "looper_measures",
       "How many bars Count In mode records. When they're done the loop closes on its own and plays back, so you "
-      "don't need to hit the button on the beat." },
+      "don't need to hit the button on the beat. Drag it, turn the wheel over it, or click it and type." },
     { "looper_loops",
       "How many passes Count In mode records: the first, then overdubs on top of it, each in its own lane on the "
       "timeline, with the click going on until the last one is done. A count-in to more passes over a loop records "
-      "this many too." },
+      "this many too. Drag it, turn the wheel over it, or click it and type." },
     { "looper_click",
       "The volume of the count-in click, up to 200%. 100% is as loud as the metronome's default. The click is only "
       "heard, never recorded into the loop." },
