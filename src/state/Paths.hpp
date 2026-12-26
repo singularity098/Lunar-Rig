@@ -25,6 +25,11 @@ std::string pathToUtf8(const std::filesystem::path& path);
 bool isValidUtf8(std::string_view text);
 std::string utf8FromCp437(std::string_view text);
 
+// Names Windows keeps for devices, whatever their extension or case: "CON", "nul.lunar", "COM1.nam". A file or folder
+// can't have one there, so nothing we make has one on any system. withoutDeviceName() puts a "_" before one.
+bool isWindowsDeviceName(std::string_view name);
+std::string withoutDeviceName(std::string name);
+
 // Paths as the UI shows them: the home folder as "~" ("/home/me/NAM" -> "~/NAM"), and back for paths typed that
 // way. With `home` empty they use the user's home folder ($HOME, else %USERPROFILE%).
 std::string shortenHomePath(const std::string& utf8, const std::string& home = {});

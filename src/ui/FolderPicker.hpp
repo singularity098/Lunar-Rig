@@ -36,9 +36,15 @@ public:
     // The result once the dialog has closed. Reading a result other than Open resets the picker to Idle.
     Status poll(std::string& path);
 
-private:
+    // Closes the dialog if it's open, and waits until it's gone. On Windows the window's messages from the dialog are
+    // answered meanwhile, so call it while the window's owner is still whole.
     void close();
+
+private:
     void run(std::string title, std::string startDir, uintptr_t window);
+#ifdef _WIN32
+    void runDialog(const std::string& title, const std::string& startDir, uintptr_t window);
+#endif
     void finish(Status status, std::string path = {});
 
     std::thread fThread;
@@ -48,6 +54,7 @@ private:
     std::string fPath;
 #ifdef _WIN32
     std::atomic<unsigned long> fThreadId { 0 };
+    std::atomic<bool> fDone { false }; // run() is through: joining the thread won't wait
 #endif
 };
 
