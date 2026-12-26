@@ -549,6 +549,9 @@ TEST_CASE("the built-in presets load with their models, and can't be changed")
         CHECK(loaded->preset.chain.preset == entry.path);
         CHECK(loaded->preset.chain.validate(BlockRegistry::builtin(), &error));
         CHECK(!loaded->preset.chain.blocks.empty());
+        // no EQ in the amps' chains (owner, 2026-12-26: it didn't sound as good as first thought)
+        for (const BlockState& block : loaded->preset.chain.blocks)
+            CHECK_FALSE(block.typeId.starts_with("eq."));
         for (const FileSource source : loaded->sources)
             CHECK(source == FileSource::Original);
         // on every computer, and up to date: the models are built in, under today's names, with their hashes

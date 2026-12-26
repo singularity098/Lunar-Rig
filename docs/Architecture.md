@@ -1848,6 +1848,8 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     under it whichever page is open. Nothing under the cards can be clicked, and a click beside one doesn't end it: Skip Tour, Done or Esc do.
     It opens by itself while `Settings::tourSeen` is false, which closing it sets, in every open instance. A settings file from before the tour counts
     as seen, so updating doesn't show it. Settings' Take the Tour shows it again.
+    The chain's card (owner, later that day) shows the two buttons between blocks, Insert and Split, as they look there, since they only
+    appear under the mouse, and says that some NAM models are of the amp alone and need an IR, with the sign that warns of it.
 118. **The gaps in the lineup** (owner, 2026-12-26, of a list of shortcomings from another chat: "Can you please build them now?"): the Analog
     Delay, the Chainsaw, the Enhancer, the Multiband Comp, the Reverse Reverb and the Bender Fuzz; Blend on Distortion, Fuzz, Gated Fuzz and
     Envelope Drive; Dry Lows on Chorus and Flanger (4.11, "The gaps in the lineup").

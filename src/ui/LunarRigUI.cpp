@@ -11528,38 +11528,48 @@ private:
             if (canInsert)
             {
                 const float y = canSplit ? cy - 13.0f : cy;
-                gapButton(cx, y, insertZone.contains(fMouseX, fMouseY));
-                beginPath();
-                moveTo(cx - 4.5f, y);
-                lineTo(cx + 4.5f, y);
-                moveTo(cx, y - 4.5f);
-                lineTo(cx, y + 4.5f);
-                strokeColor(theme::accent);
-                strokeWidth(1.2f);
-                lineCap(ROUND);
-                stroke();
-                lineCap(BUTT);
+                drawInsertButton(cx, y, insertZone.contains(fMouseX, fMouseY));
             }
             if (canSplit)
             {
                 const float y = canInsert ? cy + 13.0f : cy;
-                gapButton(cx, y, splitZone.contains(fMouseX, fMouseY));
-                // fork: one line in, two out
-                beginPath();
-                moveTo(cx - 5.0f, y);
-                lineTo(cx - 1.0f, y);
-                lineTo(cx + 4.5f, y - 4.0f);
-                moveTo(cx - 1.0f, y);
-                lineTo(cx + 4.5f, y + 4.0f);
-                strokeColor(theme::accent);
-                strokeWidth(1.2f);
-                lineCap(ROUND);
-                lineJoin(ROUND);
-                stroke();
-                lineCap(BUTT);
-                lineJoin(MITER);
+                drawSplitGapButton(cx, y, splitZone.contains(fMouseX, fMouseY));
             }
         }
+    }
+
+    // The gap buttons, which the tour shows too: a plus, and a fork, one line in and two out
+    void drawInsertButton(float cx, float cy, bool hover)
+    {
+        gapButton(cx, cy, hover);
+        beginPath();
+        moveTo(cx - 4.5f, cy);
+        lineTo(cx + 4.5f, cy);
+        moveTo(cx, cy - 4.5f);
+        lineTo(cx, cy + 4.5f);
+        strokeColor(theme::accent);
+        strokeWidth(1.2f);
+        lineCap(ROUND);
+        stroke();
+        lineCap(BUTT);
+    }
+
+    void drawSplitGapButton(float cx, float cy, bool hover)
+    {
+        gapButton(cx, cy, hover);
+        beginPath();
+        moveTo(cx - 5.0f, cy);
+        lineTo(cx - 1.0f, cy);
+        lineTo(cx + 4.5f, cy - 4.0f);
+        moveTo(cx - 1.0f, cy);
+        lineTo(cx + 4.5f, cy + 4.0f);
+        strokeColor(theme::accent);
+        strokeWidth(1.2f);
+        lineCap(ROUND);
+        lineJoin(ROUND);
+        stroke();
+        lineCap(BUTT);
+        lineJoin(MITER);
     }
 
     // The round button behind a gap icon; the one under the mouse gets a heavier ring
@@ -15580,7 +15590,7 @@ private:
             stroke();
         }
 
-        constexpr float kHeights[kTourSteps] = { 344.0f, 272.0f, 300.0f, 234.0f, 314.0f };
+        constexpr float kHeights[kTourSteps] = { 344.0f, 272.0f, 390.0f, 234.0f, 314.0f };
         const float w = 560.0f, h = kHeights[fTourStep];
         float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         if (pointing)
@@ -15654,9 +15664,15 @@ private:
             paragraph("Your guitar goes through these blocks from left to right. A usual order:", theme::text);
             drawTourOrder(left, row, textW);
             row += 42.0f;
-            paragraph("The + at the end adds a block. Click a block to see its controls below, and drag blocks to reorder them. "
-                      "Between two blocks you can insert another, or split the chain in two.", theme::text);
-            paragraph("A model of a whole amp with its cabinet needs no IR after it.", theme::textDim);
+            paragraph("The + at the end adds a block. Click a block to see its controls, drag it to move it. Point "
+                      "between two blocks for two more buttons:", theme::text);
+            drawInsertButton(left + 12.0f, row + 11.0f, false);
+            paragraph("Insert a block right there.", theme::text, 38.0f);
+            drawSplitGapButton(left + 12.0f, row + 11.0f, false);
+            paragraph("Split the path in two, to run two amps side by side, for example.", theme::text, 38.0f);
+            drawWarningSign(left + 12.0f, row + 11.0f, 8.0f);
+            paragraph("Some NAM models capture the amp and its speaker, others only the amp, which needs an IR after it. "
+                      "This sign on a model warns you when one is missing. The built-in amps need no IR.", theme::text, 38.0f);
             break;
         case kTourTools:
             item(Icon::Metronome, "Metronome: the icon turns it on and off, the arrow beside it opens its page.");
