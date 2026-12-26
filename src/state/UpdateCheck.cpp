@@ -3,6 +3,7 @@
 
 #include "state/UpdateCheck.hpp"
 
+#include "state/Json.hpp"
 #include "state/Paths.hpp"
 
 #include <nlohmann/json.hpp>
@@ -118,7 +119,7 @@ std::optional<PublishedBuild> publishedBuild(std::string_view text, Channel chan
 {
     try
     {
-        const json root = json::parse(text);
+        const json root = parseJson(text);
         if (!root.is_object())
             return std::nullopt;
         const auto name = root.find("channel");
@@ -137,7 +138,7 @@ std::optional<PublishedBuild> publishedBuild(std::string_view text, Channel chan
 
 std::string UpdateCache::toJson() const
 {
-    return json { { "checkedAt", checkedAt }, { "version", latest.version }, { "build", latest.build } }.dump(2);
+    return dumpJson(json { { "checkedAt", checkedAt }, { "version", latest.version }, { "build", latest.build } }, 2);
 }
 
 UpdateCache UpdateCache::fromJson(std::string_view text)
@@ -145,7 +146,7 @@ UpdateCache UpdateCache::fromJson(std::string_view text)
     UpdateCache cache;
     try
     {
-        const json root = json::parse(text);
+        const json root = parseJson(text);
         if (!root.is_object())
             return cache;
         if (const auto it = root.find("checkedAt"); it != root.end() && it->is_number_integer())

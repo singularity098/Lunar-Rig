@@ -6,6 +6,7 @@
 #include "engine/dsp/Resampler.hpp"
 #include "engine/dsp/Smoother.hpp"
 #include "engine/dsp/ToneStack.hpp"
+#include "state/Json.hpp"
 #include "state/Library.hpp"
 #include "state/Paths.hpp"
 
@@ -53,6 +54,12 @@ public:
         if (!file)
         {
             std::fprintf(stderr, "Lunar Rig: can't open %s\n", path.c_str());
+            return false;
+        }
+        // NAM Core copies the file's JSON by recursion: one nested deeply enough overflows the stack (Json.hpp)
+        if (const std::optional<std::string> text = readFile(pathFromUtf8(*file)); !text || jsonTooDeep(*text))
+        {
+            std::fprintf(stderr, "Lunar Rig: %s isn't a NAM model\n", path.c_str());
             return false;
         }
 

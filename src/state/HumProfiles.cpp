@@ -60,7 +60,8 @@ std::vector<HumProfileEntry> listHumProfiles(const fs::path& dir)
     for (auto it = fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::directory_iterator(); it.increment(ec))
     {
-        if (!it->is_regular_file(ec) || lowered(pathToUtf8(it->path().extension())) != kExtension)
+        if (!it->is_regular_file(ec) || lowered(pathToUtf8(it->path().extension())) != kExtension
+            || !isValidUtf8(pathToUtf8(it->path())))
             continue;
         profiles.push_back({ pathToUtf8(it->path().stem()), pathToUtf8(it->path()) });
     }
@@ -82,14 +83,14 @@ std::optional<fs::path> humProfilePath(const fs::path& dir, const std::string& n
 std::string encodeHumProfile(const std::string& name, const nlohmann::json& learnt)
 {
     const nlohmann::json file = { { "format", kFormat }, { "version", 1 }, { "name", name }, { "learnt", learnt } };
-    return file.dump(1);
+    return dumpJson(file, 1);
 }
 
 std::optional<nlohmann::json> decodeHumProfile(const std::string& text)
 {
     if (text.size() > kMaxHumProfileBytes)
         return std::nullopt;
-    nlohmann::json file = nlohmann::json::parse(text, nullptr, false);
+    nlohmann::json file = tryParseJson(text);
     if (file.is_discarded() || !file.is_object())
         return std::nullopt;
     const auto format = file.find("format");

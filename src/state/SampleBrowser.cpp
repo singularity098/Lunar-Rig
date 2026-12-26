@@ -122,6 +122,8 @@ std::optional<std::vector<SampleBrowserItem>> listFolder(const std::string& loca
         if (hiddenName(name))
             continue;
         const std::string path = pathToUtf8(it->path());
+        if (!isValidUtf8(path))
+            continue; // a project couldn't say which file it is
         std::error_code typeEc;
         if (it->is_directory(typeEc))
             items.push_back({ SampleBrowserItem::Kind::Folder, name, path });

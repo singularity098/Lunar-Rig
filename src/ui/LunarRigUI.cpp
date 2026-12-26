@@ -362,6 +362,23 @@ enum class Hit {
     AmpColourPick,  // Amp Image dialog: the colour its face lights in: -2 automatic, -1 its own, else one of kAmpColours
 };
 
+// Whether a hit area's index is a position in the chain (or a gap in it)
+constexpr bool pointsAtChain(Hit kind)
+{
+    switch (kind)
+    {
+    case Hit::Tile: case Hit::TileBypass: case Hit::TileRemove: case Hit::CabWarning: case Hit::NoLoudness:
+    case Hit::Split: case Hit::Insert: case Hit::FaceSwitch: case Hit::Treadle:
+    case Hit::A2Size: case Hit::Lookahead: case Hit::LookaheadStep: case Hit::Tracking:
+    case Hit::Locate: case Hit::UseLibraryMatch: case Hit::BlockImage: case Hit::CabImage:
+    case Hit::SetDefaults: case Hit::ClearDefaults: case Hit::SamplerFile: case Hit::SamplerStep:
+    case Hit::HumProfile: case Hit::HumProfileStep: case Hit::T3kBlock: case Hit::T3kGet:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // What a context or preset menu item does
 enum class MenuAction {
     None, // separator / label
@@ -967,7 +984,7 @@ protected:
             return;
         }
         case BrowseTarget::Locate:
-            locateFile(fLocateIndex, filename);
+            locateFile(indexOf(fLocateBlock), filename);
             return;
         case BrowseTarget::SaveLoop:
             requestLoopSave(filename);
@@ -1017,6 +1034,9 @@ protected:
         fWidth = getWidth() / scale;
         fHeight = getHeight() / scale;
         fHits.clear();
+        fDrawnSlots.clear();
+        for (const BlockState& block : fChain.blocks)
+            fDrawnSlots.push_back(block.slot);
         fT3kLinks.clear();
         fDrawnFields.clear();
         ++fFrame;
@@ -1279,6 +1299,7 @@ protected:
             fSelected = hit->index;
             fMergeSelected = false;
             fPressTile = hit->index;
+            fPressSlot = fChain.blocks[hit->index].slot;
             fPressX = x;
             fPressY = y;
             fDraggingTile = false;
@@ -1934,7 +1955,7 @@ protected:
             {
                 const std::string image = !id.empty() && !sidecarPath(*block).empty() ? kStockImageId : std::string();
                 if (block->image != image)
-                    setBlockImage(fImagesBlock, image);
+                    setBlockImage(indexOf(fImagesBlock), image);
             }
             closeDialog();
             return true;
@@ -1942,7 +1963,7 @@ protected:
 
         case Hit::SidecarChoose:
             if (const BlockState* block = imagesBlock(); block && !block->image.empty())
-                setBlockImage(fImagesBlock, std::string());
+                setBlockImage(indexOf(fImagesBlock), std::string());
             closeDialog();
             return true;
 
@@ -1959,7 +1980,7 @@ protected:
                                        : sidecarPath(*block).empty() ? std::string()
                                                                      : std::string(kStockImageId);
                 if (id != block->image)
-                    setBlockImage(fImagesBlock, id);
+                    setBlockImage(indexOf(fImagesBlock), id);
             }
             closeDialog();
             return true;
@@ -2105,7 +2126,7 @@ protected:
             return true;
 
         case Hit::Locate:
-            fLocateIndex = hit->index;
+            fLocateBlock = blockRef(hit->index);
             browse(BrowseTarget::Locate, "Locate the missing file",
                    fChain.blocks[hit->index].typeId == kIrBlockDescriptor.typeId ? fSettings.irDir : fSettings.namDir);
             return true;
@@ -3290,6 +3311,8 @@ private:
                 showToast("The default hum profile " + fSettings.defaultHumProfile + " is gone from the hum-profiles folder");
             return;
         }
+        if (block < 0 || block >= static_cast<int>(fChain.blocks.size()))
+            return;
         beginEdit();
         const uint32_t index = slotBypassParam(fChain.blocks[block].slot);
         setNormalized(index, normalized(index) >= 0.5f ? 0.0f : 1.0f, true);
@@ -3310,7 +3333,7 @@ private:
             openCabDialog(block);
             return;
         }
-        fImagesBlock = block;
+        fImagesBlock = blockRef(block);
         fImageKind = imageKindFor(state.typeId);
         fImageList = listUserImages(fImageKind);
         fImageDeleteArmed.clear();
@@ -3331,7 +3354,7 @@ private:
                           isNamPedal(state) ? PhotoKind::Pedal : isNamAmp(state) ? PhotoKind::Amp : PhotoKind::Cab,
                           isNamAmp(state) && showsHalfStack(state));
         // for a block, the user's own images too (its kind's library)
-        fImagesBlock = block;
+        fImagesBlock = blockRef(block);
         fImageKind = imageKindFor(state.typeId);
         fImageList = listUserImages(fImageKind);
         fImageDeleteArmed.clear();
@@ -3344,7 +3367,7 @@ private:
     {
         fCabStack = stack;
         const bool pedal = kind != PhotoKind::Cab;
-        fImagesBlock = -1; // from Add Block: a file, not a block (openCabDialog(int) sets it)
+        fImagesBlock = {}; // from Add Block: a file, not a block (openCabDialog(int) sets it)
         fCabHash = hash;
         fCabPath = path;
         fCabKind = kind;
@@ -3378,13 +3401,15 @@ private:
 
     const BlockState* imagesBlock() const
     {
-        return fImagesBlock >= 0 && fImagesBlock < static_cast<int>(fChain.blocks.size()) ? &fChain.blocks[fImagesBlock]
-                                                                                          : nullptr;
+        const int index = indexOf(fImagesBlock);
+        return index >= 0 ? &fChain.blocks[static_cast<size_t>(index)] : nullptr;
     }
 
     // Shows block `index` with the user's image `id` ("" for its stock image); undoable, and saved with the chain
     void setBlockImage(int index, const std::string& id)
     {
+        if (index < 0)
+            return; // the dialog's block is gone (indexOf())
         beginEdit();
         fChain.blocks[index].image = id;
         sendChain();
@@ -3411,7 +3436,7 @@ private:
         }
         fImageList = listUserImages(fImageKind);
         if (const BlockState* block = imagesBlock(); block && block->image != *id)
-            setBlockImage(fImagesBlock, *id);
+            setBlockImage(indexOf(fImagesBlock), *id);
         closeDialog();
     }
 
@@ -3452,7 +3477,7 @@ private:
         }
         forgetSidecar(file);
         if (!block->image.empty())
-            setBlockImage(fImagesBlock, std::string());
+            setBlockImage(indexOf(fImagesBlock), std::string());
         showToast("Saved " + pathToUtf8(pathFromUtf8(*written).filename()) + " next to " + fileStem(file));
         closeDialog();
     }
@@ -3909,7 +3934,7 @@ private:
     {
         fDefaultPending = false;
         const std::string path = startupPreset(fSettings.defaultPreset);
-        const std::optional<std::string> exchange = readChainExchange(fInstanceId);
+        const std::optional<std::string> exchange = readLatestChain(fInstanceId);
         if (fGotChainState || !fChain.blocks.empty() || fChain.split
             || (exchange && !exchange->empty()))
             return;
@@ -4450,7 +4475,7 @@ private:
         const std::optional<std::string> bytes = answer % 2 == 1 ? readFile(temp) : std::nullopt;
         std::error_code error;
         std::filesystem::remove(temp, error);
-        nlohmann::json learnt = bytes ? nlohmann::json::parse(*bytes, nullptr, false) : nlohmann::json();
+        nlohmann::json learnt = bytes ? tryParseJson(*bytes) : nlohmann::json();
         if (!learnt.is_object())
         {
             showToast(fHumSaveStack
@@ -4863,7 +4888,7 @@ private:
         fSeenPresetProgram = value;
         if (first || fInstanceId == 0)
             return;
-        const std::optional<std::string> json = readChainExchange(fInstanceId);
+        const std::optional<std::string> json = readLatestChain(fInstanceId);
         std::optional<ChainState> chain = json ? ChainState::fromJson(*json) : std::nullopt;
         if (!chain)
             return;
@@ -5720,7 +5745,7 @@ private:
             return {};
         const auto now = std::chrono::steady_clock::now();
         auto it = fSidecars.find(file);
-        const bool archived = file.find(kArchiveSeparator) != std::string::npos;
+        const bool archived = splitArchivePath(file).has_value();
         if (it != fSidecars.end() && now - it->second.checked < std::chrono::seconds(archived ? 15 : 2))
             return it->second.image;
         if (it == fSidecars.end())
@@ -7259,7 +7284,7 @@ private:
 #endif
 
         // Second route for hosts that drop the state message (see state/ChainExchange.hpp)
-        if (fInstanceId != 0 && writeChainExchange(fInstanceId, json))
+        if (fInstanceId != 0 && writeChainEdit(fInstanceId, json))
         {
             const uint32_t revision = (static_cast<uint32_t>(fParams[kParamChainRevision]) % kMaxExchangeValue) + 1;
             setHostParameter(kParamChainRevision, static_cast<float>(revision));
@@ -7271,7 +7296,7 @@ private:
 
     void loadExchangeChain()
     {
-        const std::optional<std::string> json = readChainExchange(fInstanceId);
+        const std::optional<std::string> json = readLatestChain(fInstanceId);
         if (!json)
             return;
         if (std::optional<ChainState> chain = ChainState::fromJson(*json))
@@ -7367,7 +7392,7 @@ private:
         {
             editParameter(static_cast<uint32_t>(fTreadleParam), false);
             // a click that didn't rock it, on a rocker's toe: its switch
-            if (fTreadleTravel < 4.0f)
+            if (fTreadleTravel < 4.0f && chainAsDrawn())
                 for (const HitArea& area : fHits)
                     if (area.kind == Hit::FaceSwitch && area.index == fTreadleBlock
                         && area.rect.contains(fTreadlePressX, fTreadlePressY))
@@ -7389,7 +7414,8 @@ private:
         }
         if (fPressTile >= 0)
         {
-            if (fDraggingTile)
+            // (not if the chain was replaced meanwhile, by an undo or a footswitch's preset)
+            if (fDraggingTile && fPressTile < static_cast<int>(fChain.blocks.size()) && fChain.blocks[fPressTile].slot == fPressSlot)
             {
                 if (const DropPoint* drop = dropPointAt(x, y))
                 {
@@ -7410,6 +7436,27 @@ private:
             return true;
         }
         return false;
+    }
+
+    // A block to come back to once a dialog has answered. The chain may have changed by then (an undo, a footswitch's
+    // preset), so not its position
+    struct BlockRef
+    {
+        int slot = -1;
+        std::string typeId;
+    };
+
+    BlockRef blockRef(int index) const
+    {
+        const BlockState& block = fChain.blocks[static_cast<size_t>(index)];
+        return { block.slot, block.typeId };
+    }
+
+    // Where it is now; -1 if it's gone
+    int indexOf(const BlockRef& ref) const
+    {
+        const int index = indexOfSlot(ref.slot);
+        return index >= 0 && fChain.blocks[static_cast<size_t>(index)].typeId == ref.typeId ? index : -1;
     }
 
     int indexOfSlot(int slot) const
@@ -7436,7 +7483,21 @@ private:
         return best;
     }
 
+    // Nothing where the hit points at a block and the chain has other blocks than when it was drawn (a click queued
+    // behind the one that removed a block, a footswitch's preset): it would act on another block, or past the last
     const HitArea* hitAt(float x, float y) const
+    {
+        const HitArea* hit = drawnHitAt(x, y);
+        return hit != nullptr && pointsAtChain(hit->kind) && !chainAsDrawn() ? nullptr : hit;
+    }
+
+    bool chainAsDrawn() const
+    {
+        return std::equal(fChain.blocks.begin(), fChain.blocks.end(), fDrawnSlots.begin(), fDrawnSlots.end(),
+                          [](const BlockState& block, int slot) { return block.slot == slot; });
+    }
+
+    const HitArea* drawnHitAt(float x, float y) const
     {
         // last drawn is on top
         size_t found = fHits.size();
@@ -11107,7 +11168,7 @@ private:
                 if (!phaseRelevant(type) || fParams[slotBypassParam(block.slot)] >= 0.5f)
                     continue;
                 ++counts[side];
-                key += block.typeId + block.config.dump();
+                key += block.typeId + dumpJson(block.config);
                 for (int p = 0; p < type->numParams; ++p)
                     key += std::to_string(std::lround(fParams[slotParam(block.slot, p)] * 1000.0f)) + ",";
             }
@@ -15525,6 +15586,8 @@ private:
     std::chrono::steady_clock::time_point fScrollKnobAt;
 
     int fPressTile = -1;
+    int fPressSlot = -1;          // and that block's slot
+    std::vector<int> fDrawnSlots; // the slots of the chain's blocks when fHits were recorded
     float fPressX = 0.0f, fPressY = 0.0f;
     bool fDraggingTile = false;
 
@@ -15546,7 +15609,7 @@ private:
 
     UndoStack fUndo;
     ChainState fSavedChain; // the chain as last saved or opened, for the modified mark
-    int fLocateIndex = -1;
+    BlockRef fLocateBlock;
     // the Sampler blocks' samples, as the panel describes them (samplerText()), by path
     std::map<std::string, std::shared_ptr<const SamplerSample>> fSamplerSamples;
     // the sample browser (drawSamplesDialog()): the Sampler it picks for (position in the chain), where it is, what's
@@ -15781,7 +15844,7 @@ private:
     std::string fPresetPreviewPath;           // the preset fPresetPreview was read from
     std::optional<Preset> fPresetPreview;
     // Images dialog: the user's images for the block at fImagesBlock (its kind's library)
-    int fImagesBlock = -1;
+    BlockRef fImagesBlock;
     ImageKind fImageKind = ImageKind::Pedal;
     std::vector<UserImage> fImageList;
     std::string fImageDeleteArmed;            // the image whose Delete was clicked once

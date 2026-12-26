@@ -224,7 +224,7 @@ Added to v1 at the owner's request. Studio style, feed-forward: stereo-linked pe
 
 - Runs in the DSP (`engine/metronome/Metronome`), scheduled to the exact sample: each beat's time is kept as a fractional sample position and rounded, so the tempo never drifts, whatever the buffer size. Clicks are mixed in after the Output level and before the limiter, so they can't clip the output; the tuner's mute doesn't silence them. Global bypass does (it's a true bypass).
 - **Free mode** (default): its own tempo, starting on beat 1 when switched on. Switching off lets the click that's sounding play out (cutting it would pop).
-- **DAW sync** (switch): follows the host's tempo, time signature and transport position (DPF `TimePosition`): clicks fall where the host's beat position crosses a beat or subdivision, only while the transport plays. Each click has an ID (beat × 16 + subdivision), so a click on a buffer boundary is never played twice or missed, and a jump (loop, locate) starts over at the new position. The tempo trainer doesn't apply in sync mode (the host sets the tempo); the gap trainer does, on the host's bars.
+- **DAW sync** (switch): follows the host's tempo, time signature and transport position (DPF `TimePosition`): clicks fall where the host's beat position crosses a beat or subdivision, only while the transport plays. Each click has an ID (beat × 16 + subdivision), so a click on a buffer boundary is never played twice or missed, and a jump (loop, locate) starts over at the new position. The tempo trainer doesn't apply in sync mode (the host sets the tempo); the gap trainer does, on the host's bars. The clicks are the time signature's beats (eighths in 6/8), the tempo quarter notes a minute; `hostTransport()` puts together what each plugin format gives (decisions log 112).
 - Features match Fretbored: 20–300 BPM (slider, ±1/±5, keyboard), tap tempo, 1–16 beats over 2/4/8/16 with beat grouping (cycled through every split into 2s and 3s; the default follows Fretbored, e.g. 7/8 = 2+2+3), per-beat accents (accent/normal/soft/mute, set by the grouping and by clicking a beat), the eleven subdivisions, Classic/Digital/Beep sounds with separate volume for subdivisions, step and gradual tempo trainer (also slowing down), gap trainer, and a visual pulse (the pendulum sweep was removed at the owner's request, 2026-10-23: at host redraw rates it looked choppy). Fretbored's "visual sync" offset (for Bluetooth speakers) isn't needed in a plugin.
 - **Every setting is a host parameter** (tempo, volume, on/off and sync are automatable; the rest are hidden), so it works the same in every host — including Reaper's LV2, which doesn't deliver UI state messages — and is saved with the project. The accents are 16 parameters; the grouping is a bit mask of the beats that start a group, kept only for the UI. The DSP reports the beat being heard, a beat counter (the UI pulses when it changes), the bar, the tempo being played and the gap trainer's mute as output parameters.
 - **Panel**: the top bar's Metronome button switches it on and off (and flashes on every beat); ▾ next to it opens the panel, which covers the chain while it's open. Shortcuts while the panel is open (so only while the plugin window has the keyboard focus): Space start/stop, ↑/↓ tempo (Shift: 5 BPM), T tap.
@@ -1759,3 +1759,31 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     - Measuring it: the note lists' times are 20 ms or more off the picks (the onsets were found afresh, offline); two strings nearly in unison beat,
       which is no error; a deep bass note needs longer windows. A splice's place is luck, so one clip's score jumps: judge by the total and the
       worst clip, on a part of the recordings nothing was set by.
+112. **A bug hunt** (owner, 2026-12-26: "try to find any bugs or defects in the application", then "just fix them all"). Most were
+    reproduced first (not the SIGPIPE, the WebP and the rebuilt chain: found by reading), and have a test where one can hold it:
+    - *Crashed the host*: a NAM or IR file whose name isn't UTF-8 (a loose file on Linux; a zip's, in the DOS code page) made the library
+      scan's thread throw as it saved its index; JSON nested 200,000 deep (a 400 KB preset, project or .nam) overflowed the stack; a block's
+      config of the wrong type (`"path": 5`) threw out of the engine, the migrations and the preset loader; 3/16 or 1/8 in a VST3 host divided
+      by zero in DPF; a browser hanging up during the TONE3000 sign-in raised SIGPIPE; a WebP can claim 16383 x 16383. So JSON goes through
+      `state/Json.hpp` (`parseJson()`, `tryParseJson()`, `dumpJson()`), `ChainState::fromJson()` drops config keys of the wrong type,
+      `Engine` takes a throwing `configure()` for a failed one, zips' names are read as code page 437 when they aren't UTF-8, and loose files
+      with such names are left out of every list.
+    - *Lost something*: undoing a block's removal could leave the block at its defaults (`swapGraph()` knew blocks by address, and the new one is
+      often made where the old one was: an empty slot forgets its block now); a second edit within the time a model takes to load was lost in
+      hosts that use the exchange file (the DSP wrote its chain over it: 13 of 54 in a test host): the UI's edits and the DSP's chain are two files
+      now, one per user (log 9, `ChainExchange.hpp`); a full disk destroyed the settings or preset being saved, and said it was saved
+      (`writeFileAtomic()` looks after the last byte is out); what the Hum Eliminator learned went when a block's NaN had the chain rebuilt.
+    - *Presets*: one exported on Windows didn't find its embedded files elsewhere (backslashes); of two copies of one file under two names, the
+      second was missing. Both are fixed in loading, so presets exported before work too. A folder whose name ends in "!" was taken for a zip.
+    - *Time signatures*: the tempo is in quarter notes and the position in the signature's beats, and both were taken for the same. In 6/8 the
+      metronome lost half its clicks and synced blocks ran at the eighths; 7/8 and 5/8 were scrambled (DPF's bar was a whole number of
+      quarters); LV2's bar came a buffer early. `hostTransport()` (`Metronome.hpp`) knows what each format counts, `Transport::quarters()` is what
+      blocks get, and `patches/dpf/0003` fixes DPF, which also takes the bar from the host where it gives it, so a song whose signature changes
+      stays on its bars. An LV2 host's tempo unit isn't known (the spec says the signature's beats, hosts differ): it's taken as it comes, as
+      before.
+    - *The looper*: an overdub at Half came back twice as loud (two samples in go to one of the loop's).
+    - *The UI*: what's clicked is looked up in what was drawn, so a click queued behind the one that removed a block took the next block too, or read
+      past the last: nothing in the chain answers now until it's drawn again (`chainAsDrawn()`). A drag, Locate and the image dialogs hold on to
+      their block by its slot and type (`BlockRef`), not its place, which an undo or a footswitch's preset changes under an open file dialog. A
+      preset a footswitch loads isn't followed by an edit of the chain before it (`discardChainEdit()`).
+    - *Left alone*: a symbolic link to a folder isn't followed in a library; preset names Windows reserves ("CON").

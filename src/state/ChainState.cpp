@@ -11,6 +11,34 @@ namespace lunarrig {
 
 using nlohmann::json;
 
+namespace {
+
+// A block's config from outside: an object, whose keys the UI, the presets and the migrations read have the type they
+// expect (one of another type is dropped, as if it weren't there). What only a block reads is its configure()'s to
+// check, and Engine::setChain() catches it.
+json plainConfig(json config)
+{
+    if (!config.is_object())
+        return json::object();
+    enum class Type { Text, Number, Flag };
+    constexpr std::pair<const char*, Type> kTypes[] = {
+        { "path", Type::Text },        { "hash", Type::Text },       { "a2Size", Type::Number },
+        { "lookahead", Type::Number }, { "tone", Type::Flag },       { "countIn", Type::Flag },
+    };
+    for (const auto& [key, type] : kTypes)
+    {
+        const auto it = config.find(key);
+        if (it == config.end())
+            continue;
+        const bool fits = type == Type::Text ? it->is_string() : type == Type::Number ? it->is_number() : it->is_boolean();
+        if (!fits)
+            config.erase(it);
+    }
+    return config;
+}
+
+} // namespace
+
 std::string ChainState::toJson() const
 {
     json blocksJson = json::array();
@@ -52,7 +80,7 @@ std::string ChainState::toJson() const
             pedalsJson[globalPedalType(pedal).typeId] = config;
     if (!pedalsJson.empty())
         root["pedals"] = pedalsJson;
-    return root.dump();
+    return dumpJson(root);
 }
 
 std::optional<ChainState> ChainState::fromJson(std::string_view text, std::string* error)
@@ -63,7 +91,7 @@ std::optional<ChainState> ChainState::fromJson(std::string_view text, std::strin
 
     try
     {
-        const json root = json::parse(text);
+        const json root = parseJson(text);
         const int version = jsonInt(root, "version", 0);
         if (version < 1 || version > kVersion) // version 1 had no split
         {
@@ -78,7 +106,7 @@ std::optional<ChainState> ChainState::fromJson(std::string_view text, std::strin
             BlockState block;
             block.typeId = item.at("type").get<std::string>();
             block.slot = jsonInt<int>(item.at("slot"));
-            block.config = item.value("config", json::object());
+            block.config = plainConfig(item.value("config", json::object()));
             block.bypass = item.value("bypass", false);
             block.branch = jsonInt(item, "branch", 0);
             block.image = item.value("image", std::string());

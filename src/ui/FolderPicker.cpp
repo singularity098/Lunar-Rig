@@ -174,6 +174,9 @@ std::string runPicker(const std::vector<std::string>& args, const std::atomic<bo
     int fds[2];
     if (pipe(fds) != 0)
         return {};
+    // not for programs the host or another thread starts meanwhile: one holding the pipe open would keep us waiting
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);

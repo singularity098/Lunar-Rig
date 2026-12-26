@@ -5,6 +5,9 @@
 
 #include "state/Paths.hpp"
 
+#include <cstdio>
+#include <exception>
+
 namespace lunarrig {
 
 namespace {
@@ -34,13 +37,22 @@ void LibraryScanner::start(const std::string& namDir, const std::string& irDir)
     fCancel = false;
     fBusy = true;
     fThread = std::thread([this, namDir, irDir] {
-        Result result;
-        result.nam = scanKind(namDir, LibraryKind::Nam, fCancel);
-        result.ir = scanKind(irDir, LibraryKind::Ir, fCancel);
-        if (!fCancel)
+        // An exception that leaves a thread ends the whole host: whatever a folder holds, the worst it may cost is
+        // this scan (the lists stay as they were)
+        try
         {
-            const std::lock_guard<std::mutex> lock(fMutex);
-            fResult = std::move(result);
+            Result result;
+            result.nam = scanKind(namDir, LibraryKind::Nam, fCancel);
+            result.ir = scanKind(irDir, LibraryKind::Ir, fCancel);
+            if (!fCancel)
+            {
+                const std::lock_guard<std::mutex> lock(fMutex);
+                fResult = std::move(result);
+            }
+        }
+        catch (const std::exception& e)
+        {
+            std::fprintf(stderr, "Lunar Rig: couldn't scan the libraries: %s\n", e.what());
         }
         fBusy = false;
     });

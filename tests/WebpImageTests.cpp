@@ -157,3 +157,23 @@ TEST_CASE("the logo's layers decode, the same size, with their transparency")
     CHECK(at(iris, kRimX, kRimY)[3] > 200);
     CHECK(at(iris, kRimX, kRimY)[2] > at(iris, kRimX, kRimY)[0] + 100);
 }
+
+TEST_CASE("a WebP that claims a huge size is refused before anything is allocated for it")
+{
+    // a lossless WebP's header alone: 14 bits each of width - 1 and height - 1
+    const auto lossless = [](uint32_t width, uint32_t height) {
+        const uint32_t bits = (width - 1) | ((height - 1) << 14);
+        std::vector<unsigned char> data = { 'R', 'I', 'F', 'F', 26, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', 'L', 13, 0, 0, 0, 0x2f };
+        for (int i = 0; i < 4; ++i)
+            data.push_back(static_cast<unsigned char>(bits >> (8 * i)));
+        data.resize(34, 0);
+        return data;
+    };
+    for (const auto& [width, height] : { std::pair { 16383u, 16383u }, std::pair { 8000u, 8000u } })
+    {
+        const std::vector<unsigned char> data = lossless(width, height);
+        RgbaImage img;
+        CHECK_FALSE(decodeWebp(data.data(), data.size(), img));
+        CHECK(img.pixels.capacity() == 0);
+    }
+}

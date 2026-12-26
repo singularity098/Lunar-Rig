@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -647,6 +648,11 @@ private:
         }
         if (dubbing && fWavePass < 0)
             beginPass();
+        // At half speed two samples played in go into each of the loop's: their average, or the overdub came back twice
+        // as loud, and the loop is turned down (Feedback) once, not at each
+        const float dubGain = static_cast<float>(std::fabs(step));
+        const bool freshWrite = dubbing && write != fDubWrite;
+        fDubWrite = dubbing ? write : kNoWrite;
         // just after a jump (setStart()): where it was fades out
         if (fJumpLeft > 0 && fJumpFrom >= fLength)
             fJumpLeft = 0;
@@ -677,9 +683,10 @@ private:
             if (dubbing)
             {
                 // Feedback: how much of the loop each time round keeps, every pass's lane alike
-                for (int l = 0; l < fWaveLanes; ++l)
-                    fLaneData[l][ch][write] *= feedback;
-                fLaneData[fWavePass][ch][write] += io[ch][i];
+                if (freshWrite)
+                    for (int l = 0; l < fWaveLanes; ++l)
+                        fLaneData[l][ch][write] *= feedback;
+                fLaneData[fWavePass][ch][write] += io[ch][i] * dubGain;
             }
             io[ch][i] += played * level * fade;
         }
@@ -1109,6 +1116,8 @@ private:
     uint32_t fJumpLeft = 0;  // samples of that fade to go
     float fStart = 0.0f;                      // the start marker, 0..1
     bool fReverse = false, fHalf = false;
+    static constexpr uint32_t kNoWrite = std::numeric_limits<uint32_t>::max();
+    uint32_t fDubWrite = kNoWrite; // where the last sample was overdubbed
     bool fRecDubHeld = false, fPlayStopHeld = false, fClearHeld = false;
     Smoother fLevel, fFeedback, fFade;
     float fMeter = 0.0f;

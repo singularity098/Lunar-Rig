@@ -137,6 +137,63 @@ std::string pathToUtf8(const fs::path& path)
     return std::string(reinterpret_cast<const char*>(text.data()), text.size());
 }
 
+bool isValidUtf8(std::string_view text)
+{
+    for (size_t i = 0; i < text.size();)
+    {
+        const auto c = static_cast<unsigned char>(text[i]);
+        const size_t length = c < 0x80 ? 1 : c >= 0xc2 && c <= 0xdf ? 2 : c >= 0xe0 && c <= 0xef ? 3 : c >= 0xf0 && c <= 0xf4 ? 4 : 0;
+        if (length == 0 || i + length > text.size())
+            return false;
+        for (size_t k = 1; k < length; ++k)
+        {
+            const auto next = static_cast<unsigned char>(text[i + k]);
+            // the second byte's range rules out longer forms than needed, surrogates and what's past U+10FFFF
+            const unsigned char low = k > 1 ? 0x80 : c == 0xe0 ? 0xa0 : c == 0xf0 ? 0x90 : 0x80;
+            const unsigned char high = k > 1 ? 0xbf : c == 0xed ? 0x9f : c == 0xf4 ? 0x8f : 0xbf;
+            if (next < low || next > high)
+                return false;
+        }
+        i += length;
+    }
+    return true;
+}
+
+std::string utf8FromCp437(std::string_view text)
+{
+    // the upper half of the code page
+    static constexpr char16_t kUpper[128] = {
+        u'Ç', u'ü', u'é', u'â', u'ä', u'à', u'å', u'ç', u'ê', u'ë', u'è', u'ï', u'î', u'ì', u'Ä', u'Å',
+        u'É', u'æ', u'Æ', u'ô', u'ö', u'ò', u'û', u'ù', u'ÿ', u'Ö', u'Ü', u'¢', u'£', u'¥', u'₧', u'ƒ',
+        u'á', u'í', u'ó', u'ú', u'ñ', u'Ñ', u'ª', u'º', u'¿', u'⌐', u'¬', u'½', u'¼', u'¡', u'«', u'»',
+        u'░', u'▒', u'▓', u'│', u'┤', u'╡', u'╢', u'╖', u'╕', u'╣', u'║', u'╗', u'╝', u'╜', u'╛', u'┐',
+        u'└', u'┴', u'┬', u'├', u'─', u'┼', u'╞', u'╟', u'╚', u'╔', u'╩', u'╦', u'╠', u'═', u'╬', u'╧',
+        u'╨', u'╤', u'╥', u'╙', u'╘', u'╒', u'╓', u'╫', u'╪', u'┘', u'┌', u'█', u'▄', u'▌', u'▐', u'▀',
+        u'α', u'ß', u'Γ', u'π', u'Σ', u'σ', u'µ', u'τ', u'Φ', u'Θ', u'Ω', u'δ', u'∞', u'φ', u'ε', u'∩',
+        u'≡', u'±', u'≥', u'≤', u'⌠', u'⌡', u'÷', u'≈', u'°', u'∙', u'·', u'√', u'ⁿ', u'²', u'■', u'\u00a0',
+    };
+    std::string out;
+    for (const char c : text)
+    {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x80)
+        {
+            out += c;
+            continue;
+        }
+        const auto code = static_cast<uint32_t>(kUpper[byte - 0x80]);
+        if (code >= 0x800)
+        {
+            out += static_cast<char>(0xe0 | (code >> 12));
+            out += static_cast<char>(0x80 | ((code >> 6) & 0x3f));
+        }
+        else
+            out += static_cast<char>(0xc0 | (code >> 6));
+        out += static_cast<char>(0x80 | (code & 0x3f));
+    }
+    return out;
+}
+
 bool writeFileAtomic(const fs::path& path, const std::string& contents)
 {
     std::error_code ec;
@@ -151,9 +208,9 @@ bool writeFileAtomic(const fs::path& path, const std::string& contents)
         if (!out)
             return false;
         out << contents;
+        out.close(); // writes what's still buffered: on a full disk it only fails here, and the file must stay as it was
         if (!out)
         {
-            out.close();
             fs::remove(temp, ec);
             return false;
         }

@@ -199,12 +199,12 @@ std::optional<Callback> parseCallback(std::string_view target)
 
 std::string Tokens::toJson() const
 {
-    return json { { "access_token", access }, { "refresh_token", refresh }, { "expires_at", expiresAt } }.dump();
+    return dumpJson(json { { "access_token", access }, { "refresh_token", refresh }, { "expires_at", expiresAt } });
 }
 
 std::optional<Tokens> Tokens::fromJson(std::string_view text)
 {
-    const json j = json::parse(text, nullptr, false);
+    const json j = tryParseJson(text);
     if (!j.is_object())
         return std::nullopt;
     try
@@ -225,7 +225,7 @@ std::optional<Tokens> Tokens::fromJson(std::string_view text)
 
 std::optional<Tokens> parseTokenResponse(std::string_view text, int64_t now)
 {
-    const json j = json::parse(text, nullptr, false);
+    const json j = tryParseJson(text);
     if (!j.is_object())
         return std::nullopt;
     try
@@ -249,7 +249,7 @@ std::optional<Tokens> parseTokenResponse(std::string_view text, int64_t now)
 
 OAuthError parseOAuthError(std::string_view text)
 {
-    const json j = json::parse(text, nullptr, false);
+    const json j = tryParseJson(text);
     OAuthError error;
     if (j.is_object())
     {
@@ -381,7 +381,7 @@ std::optional<Model> modelFrom(const json& j)
 template <typename T, typename From>
 std::optional<Page<T>> pageFrom(std::string_view text, From from)
 {
-    const json j = json::parse(text, nullptr, false);
+    const json j = tryParseJson(text);
     if (!j.is_object())
         return std::nullopt;
     const auto data = j.find("data");
@@ -401,7 +401,7 @@ std::optional<Page<T>> pageFrom(std::string_view text, From from)
 
 std::optional<User> parseUser(std::string_view text)
 {
-    const json j = json::parse(text, nullptr, false);
+    const json j = tryParseJson(text);
     if (!j.is_object())
         return std::nullopt;
     User user = userFrom(j);
@@ -410,8 +410,8 @@ std::optional<User> parseUser(std::string_view text)
     return user;
 }
 
-std::optional<Tone> parseTone(std::string_view text) { return toneFrom(json::parse(text, nullptr, false)); }
-std::optional<Model> parseModel(std::string_view text) { return modelFrom(json::parse(text, nullptr, false)); }
+std::optional<Tone> parseTone(std::string_view text) { return toneFrom(tryParseJson(text)); }
+std::optional<Model> parseModel(std::string_view text) { return modelFrom(tryParseJson(text)); }
 std::optional<Page<Tone>> parseTones(std::string_view text) { return pageFrom<Tone>(text, toneFrom); }
 std::optional<Page<Model>> parseModels(std::string_view text) { return pageFrom<Model>(text, modelFrom); }
 

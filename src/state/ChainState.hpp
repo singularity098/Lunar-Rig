@@ -4,6 +4,7 @@
 #pragma once
 
 #include "engine/Params.hpp"
+#include "state/Json.hpp"
 
 #include <nlohmann/json.hpp>
 

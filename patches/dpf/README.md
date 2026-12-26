@@ -21,6 +21,11 @@ stops with an error if a patch no longer applies.
   `restartComponent(kLatencyChanged)`. But DPF sent the value from when the plugin was made, always the same, which a host
   may take for no change; now it sends the new one. For AU, the latency property's listeners are called, which DPF never
   did. LV2 needed nothing (a port). Worth offering upstream.
+- `0003-host-position.patch`: the host's bar and beat in every time signature (2026-12-26). VST3: a bar's length in
+  quarters was a whole number, wrong in 7/8 and 5/8 and zero in 3/16, where it divided by it and took the host down;
+  positions before the song's start (pre-roll) were off; and the bar is the host's own where it gives one
+  (`kBarPositionValid`, now asked for), so it's right after the time signature changes. LV2: between the host's
+  position messages, the next bar came a buffer early. Worth offering upstream.
 
 When a patch doesn't apply because the checkout has an older version of our patches, CMake resets the submodule and
 applies them all afresh; what it had is saved as `<build>/DPF-before-reset.patch`.

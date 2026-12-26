@@ -92,6 +92,12 @@ def main():
         preset = {"version": 1, "chain": c, "globals": {"input": 3.0, "output": -6.0, "limiter": 1.0}}
         put("preset_json", f"preset-{i}.json", json.dumps(preset, indent=2))
 
+    # nested so deep that whatever walks it by calling itself runs out of stack
+    nested = "[" * 30000 + "]" * 30000
+    put("chain_state", "deep.json", json.dumps(CHAINS[1]).replace('"config": {}', '"config": {"path": %s}' % nested, 1))
+    put("nam_model", "deep.nam", '{"version": "0.5.4", "architecture": "LSTM", "config": %s, "weights": []}' % nested)
+    put("settings", "deep.json", '{"version": 1, "favorites": %s}' % nested)
+
     # preset files: a zip with preset.json and the files it embeds
     for i, c in enumerate(CHAINS):
         preset = {"version": 1, "chain": c, "globals": {}}

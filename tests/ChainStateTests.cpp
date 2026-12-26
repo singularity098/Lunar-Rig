@@ -8,7 +8,10 @@
 #include "engine/BlockRegistry.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
 #include "engine/looper/Looper.hpp"
+#include "engine/Engine.hpp"
 #include "state/ChainMigration.hpp"
+#include "state/Library.hpp"
+#include "state/Preset.hpp"
 
 using namespace lunarrig;
 
@@ -371,4 +374,73 @@ TEST_CASE("pedals that follow notes track in Poly, new ones and saved ones alike
         CHECK_FALSE(polyFromConfig(back->blocks[1].config));
     }
     CHECK(count >= 25);
+}
+
+TEST_CASE("JSON nested deeply enough to overflow the stack is refused, wherever it comes in")
+{
+    const auto nested = [](int depth) { return std::string(static_cast<size_t>(depth), '[') + std::string(static_cast<size_t>(depth), ']'); };
+    CHECK_FALSE(jsonTooDeep(nested(kMaxJsonDepth)));
+    CHECK(jsonTooDeep(nested(kMaxJsonDepth + 1)));
+    CHECK_FALSE(jsonTooDeep("\"" + std::string(5000, '[') + "\\\"" + std::string(5000, '{') + "\"")); // in a string
+    const std::string deep = nested(300000);
+    std::string error;
+    CHECK_FALSE(ChainState::fromJson(R"({"version": 1, "blocks": [{"type": "nam", "slot": 0, "config": {"x": )" + deep + "}}]}", &error));
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(Preset::fromJson(R"({"version": 1, "chain": {"version": 1, "blocks": [], "x": )" + deep + "}}"));
+    CHECK(describeNamFile(R"({"architecture": "WaveNet", "config": )" + deep + "}").arch.empty());
+    CHECK(tryParseJson(deep).is_discarded());
+}
+
+TEST_CASE("a block's config of the wrong type is left out, not thrown at whoever reads it")
+{
+    const auto configOf = [](const std::string& config) {
+        const std::optional<ChainState> chain =
+            ChainState::fromJson(R"({"version": 1, "blocks": [{"type": "nam", "slot": 0, "config": )" + config + "}]}");
+        REQUIRE(chain);
+        return chain->blocks[0].config;
+    };
+    for (const char* config : { "5", "[1]", "null", "\"x\"" })
+        CHECK(configOf(config) == nlohmann::json::object());
+    CHECK(configOf(R"({"path": 5, "hash": [], "a2Size": "x", "tone": 1, "lookahead": null, "poly": 1})")
+          == nlohmann::json { { "poly", 1 } });
+    const nlohmann::json good = { { "path", "/a.nam" }, { "hash", "x" }, { "a2Size", 0.0 }, { "tone", true }, { "lookahead", 20 } };
+    CHECK(configOf(good.dump()) == good);
+
+    // every block type, through all that reads a config: the engine, the migrations, a preset
+    Engine engine(BlockRegistry::builtin());
+    engine.prepare(48000.0, 64);
+    for (const BlockDescriptor* type : BlockRegistry::builtin().types())
+    {
+        for (const char* key : { "path", "hash", "lookahead", "poly", "learnt", "profile", "profileStamp", "audition", "tone3000", "countIn" })
+        {
+            for (const nlohmann::json& value : { nlohmann::json(5), nlohmann::json("x"), nlohmann::json::array({ 1 }),
+                                                 nlohmann::json(nullptr), nlohmann::json { { "a", 1 } } })
+            {
+                CAPTURE(type->typeId);
+                CAPTURE(key);
+                CAPTURE(value.dump());
+                const nlohmann::json root = { { "version", 1 }, { "blocks", { { { "type", type->typeId }, { "slot", 0 },
+                                                                               { "config", { { key, value } } } } } } };
+                std::optional<ChainState> chain = ChainState::fromJson(root.dump());
+                REQUIRE(chain);
+                CHECK_NOTHROW(engine.setChain(*chain));
+                CHECK_NOTHROW(migrateBlocks(*chain));
+                CHECK_NOTHROW(retireCapos(*chain));
+                CHECK_NOTHROW(retireHumEliminators(*chain));
+            }
+        }
+    }
+}
+
+TEST_CASE("text that isn't UTF-8 is saved with its bad bytes replaced, rather than not at all")
+{
+    ChainState chain;
+    BlockState block { "nam", 0 };
+    block.config = { { "path", "/amps/caf\xe9.nam" } };
+    chain.blocks = { block };
+    std::string json;
+    CHECK_NOTHROW(json = chain.toJson());
+    const std::optional<ChainState> back = ChainState::fromJson(json);
+    REQUIRE(back);
+    CHECK(back->blocks[0].config["path"] == "/amps/caf\xef\xbf\xbd.nam");
 }

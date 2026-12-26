@@ -3,10 +3,13 @@
 
 #include "state/ChainExchange.hpp"
 
-#include <filesystem>
-#include <fstream>
-#include <sstream>
+#include "state/Paths.hpp"
+
 #include <system_error>
+
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace lunarrig {
 
@@ -14,50 +17,84 @@ namespace fs = std::filesystem;
 
 namespace {
 
-fs::path exchangeDir()
+enum class File { Running, Edit, Taken };
+
+fs::path exchangeFile(uint32_t instanceId, File file)
+{
+    const char* ending = file == File::Running ? ".json" : file == File::Edit ? "-edit.json" : "-taken.json";
+    return chainExchangeDir() / ("chain-" + std::to_string(instanceId) + ending);
+}
+
+} // namespace
+
+fs::path chainExchangeDir()
 {
     std::error_code ec;
     fs::path dir = fs::temp_directory_path(ec);
     if (ec)
         dir = ".";
-    return dir / "lunar-rig";
-}
-
-} // namespace
-
-std::string chainExchangePath(uint32_t instanceId)
-{
-    return (exchangeDir() / ("chain-" + std::to_string(instanceId) + ".json")).string();
+#ifdef _WIN32
+    return dir / "lunar-rig"; // the temporary folder is the user's own
+#else
+    return dir / ("lunar-rig-" + std::to_string(geteuid()));
+#endif
 }
 
 bool writeChainExchange(uint32_t instanceId, const std::string& json)
 {
-    std::error_code ec;
-    fs::create_directories(exchangeDir(), ec);
-
-    const fs::path target = chainExchangePath(instanceId);
-    fs::path temp = target;
-    temp += ".tmp";
-    {
-        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-        if (!out)
-            return false;
-        out << json;
-        if (!out)
-            return false;
-    }
-    fs::rename(temp, target, ec);
-    return !ec;
+    return writeFileAtomic(exchangeFile(instanceId, File::Running), json);
 }
 
 std::optional<std::string> readChainExchange(uint32_t instanceId)
 {
-    std::ifstream in(chainExchangePath(instanceId), std::ios::binary);
-    if (!in)
+    return readFile(exchangeFile(instanceId, File::Running));
+}
+
+bool writeChainEdit(uint32_t instanceId, const std::string& json)
+{
+    return writeFileAtomic(exchangeFile(instanceId, File::Edit), json);
+}
+
+std::optional<std::string> takeChainEdit(uint32_t instanceId, bool& busy)
+{
+    busy = false;
+    const fs::path edit = exchangeFile(instanceId, File::Edit);
+    const fs::path taken = exchangeFile(instanceId, File::Taken);
+    std::error_code ec;
+    fs::rename(edit, taken, ec); // an edit written from here on is another file
+    if (ec)
+    {
+        busy = fs::exists(edit, ec);
         return std::nullopt;
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
+    }
+    return readFile(taken);
+}
+
+void finishChainEdit(uint32_t instanceId)
+{
+    std::error_code ec;
+    fs::remove(exchangeFile(instanceId, File::Taken), ec);
+}
+
+void discardChainEdit(uint32_t instanceId)
+{
+    std::error_code ec;
+    fs::remove(exchangeFile(instanceId, File::Edit), ec);
+}
+
+std::optional<std::string> readLatestChain(uint32_t instanceId)
+{
+    for (const File file : { File::Edit, File::Taken, File::Running })
+        if (std::optional<std::string> json = readFile(exchangeFile(instanceId, file)))
+            return json;
+    return std::nullopt;
+}
+
+void removeChainExchange(uint32_t instanceId)
+{
+    std::error_code ec;
+    for (const File file : { File::Edit, File::Taken, File::Running })
+        fs::remove(exchangeFile(instanceId, file), ec);
 }
 
 } // namespace lunarrig

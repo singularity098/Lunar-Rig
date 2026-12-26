@@ -116,6 +116,24 @@ void Metronome::prepare(double sampleRate)
     fSyncWasPlaying = false;
 }
 
+Transport hostTransport(const HostPosition& position, HostBeats beats, bool playing)
+{
+    Transport transport;
+    transport.playing = playing;
+    transport.valid = position.ticksPerBeat > 0.0 && position.beatsPerBar > 0.0;
+    if (!transport.valid)
+        return transport;
+    transport.bpm = position.bpm;
+    transport.beatsPerBar = static_cast<int>(std::lround(std::min(position.beatsPerBar, 1000.0)));
+    transport.beatLength = position.beatType > 0.0 ? 4.0 / position.beatType : 1.0;
+    transport.beat = (position.bar - 1.0) * position.beatsPerBar + (position.beat - 1.0) + position.tick / position.ticksPerBeat;
+    if (beats == HostBeats::Quarters)
+        transport.beat /= transport.beatLength;
+    else if (beats == HostBeats::SignatureTempoAsGiven)
+        transport.beatRate = position.bpm;
+    return transport;
+}
+
 void Metronome::process(float* out, uint32_t frames, const Settings& settings, const Transport* transport,
                         uint32_t offset)
 {
@@ -209,7 +227,7 @@ void Metronome::processFree(float* out, uint32_t frames, const Settings& setting
 void Metronome::processSync(float* out, uint32_t frames, const Settings& settings, const Transport& transport,
                             uint32_t offset)
 {
-    const double rate = transport.bpm / 60.0 / fSampleRate; // beats per sample
+    const double rate = transport.beatsPerMinute() / 60.0 / fSampleRate; // beats per sample
     const double start = transport.beat + offset * rate;
     const double end = start + frames * rate;
 

@@ -27,14 +27,34 @@ enum class MetroSubdivision {
 enum class MetroSound { Classic, Digital, Beep, Count };
 enum class MetroTrainer { Off, Step, Gradual };
 
-// The host's transport, for DAW sync. Positions are in the host's beats.
+// The host's transport, for DAW sync. A tempo counts quarter notes; the time signature's beats needn't be
+// quarters (6/8 has six eighths), and the metronome clicks on those.
 struct Transport {
     bool valid = false;   // the host gave a bar/beat position
     bool playing = false;
-    double bpm = 120.0;
-    double beat = 0.0;    // beats since the start of the song, at the start of the buffer
+    double bpm = 120.0;   // quarter notes a minute
+    double beat = 0.0;    // the time signature's beats since the start of the song, at the start of the buffer
     int beatsPerBar = 4;
+    double beatLength = 1.0; // one of those beats, in quarter notes: 0.5 in 6/8
+    double beatRate = 0.0;   // those beats a minute, where the host counts them differently (LV2); 0: from bpm
+
+    double quarters() const { return beat * beatLength; } // the position in quarter notes
+    double beatsPerMinute() const { return beatRate > 0.0 ? beatRate : bpm / beatLength; }
 };
+
+// What the plugin formats' positions count differs: VST3's bar, beat and tick are the time signature's beats and its
+// tempo quarter notes; AU's (as DPF fills them in) all quarter notes; LV2's position the time signature's beats, and
+// its tempo either, depending on the host, so it's taken as it comes, for the beats and the quarters alike.
+enum class HostBeats { Signature, Quarters, SignatureTempoAsGiven };
+
+struct HostPosition {
+    double bar = 1.0, beat = 1.0;          // from 1
+    double tick = 0.0, ticksPerBeat = 0.0;
+    double beatsPerBar = 4.0, beatType = 4.0; // the time signature
+    double bpm = 120.0;
+};
+
+Transport hostTransport(const HostPosition& position, HostBeats beats, bool playing);
 
 // The metronome (docs/Architecture.md 4.10), with the feature set of Fretbored's: meter and per-beat accents,
 // subdivisions, three sounds, step and gradual tempo trainer, gap trainer. Clicks are scheduled to the exact

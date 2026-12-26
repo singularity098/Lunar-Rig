@@ -83,7 +83,7 @@ std::vector<UserImage> listUserImages(ImageKind kind)
     {
         std::error_code fileEc;
         const std::string id = pathToUtf8(it->path().filename());
-        if (!it->is_regular_file(fileEc) || !validId(id))
+        if (!it->is_regular_file(fileEc) || !validId(id) || !isValidUtf8(id))
             continue;
         images.push_back({ id, pathToUtf8(it->path().stem()), pathToUtf8(it->path()) });
     }

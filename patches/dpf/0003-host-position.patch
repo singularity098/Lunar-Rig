@@ -1,0 +1,87 @@
+diff --git a/distrho/src/DistrhoPluginLV2.cpp b/distrho/src/DistrhoPluginLV2.cpp
+index d279195..ab55a1e 100644
+--- a/distrho/src/DistrhoPluginLV2.cpp
++++ b/distrho/src/DistrhoPluginLV2.cpp
+@@ -663,8 +663,11 @@ public:
+ 
+                     if (fLastPositionData.barBeat >= 0.0f)
+                     {
+-                        fLastPositionData.barBeat = std::fmod(fLastPositionData.barBeat+addedBarBeats,
+-                                                              (double)fLastPositionData.beatsPerBar);
++                        // the bars passed since, from the beat before it's wrapped (counted from the wrapped one, the
++                        // next bar came a buffer early)
++                        const double newBarBeat = fLastPositionData.barBeat+addedBarBeats;
++                        const double newBars    = std::floor(newBarBeat/fLastPositionData.beatsPerBar);
++                        fLastPositionData.barBeat = newBarBeat-newBars*fLastPositionData.beatsPerBar;
+ 
+                         const double rest = std::fmod(fLastPositionData.barBeat, 1.0f);
+                         fTimePosition.bbt.beat = std::round(fLastPositionData.barBeat - rest + 1.0);
+@@ -672,8 +675,7 @@ public:
+ 
+                         if (fLastPositionData.bar >= 0)
+                         {
+-                            fLastPositionData.bar += std::floor((fLastPositionData.barBeat+addedBarBeats)/
+-                                                             fLastPositionData.beatsPerBar);
++                            fLastPositionData.bar += newBars;
+ 
+                             if (fLastPositionData.bar < 0)
+                                 fLastPositionData.bar = 0;
+diff --git a/distrho/src/DistrhoPluginVST3.cpp b/distrho/src/DistrhoPluginVST3.cpp
+index 4b81346..797d344 100644
+--- a/distrho/src/DistrhoPluginVST3.cpp
++++ b/distrho/src/DistrhoPluginVST3.cpp
+@@ -1416,26 +1416,31 @@ public:
+             else
+                 fTimePosition.bbt.beatsPerMinute = 120.0;
+ 
+-            if ((ctx->state & (V3_PROCESS_CTX_PROJECT_TIME_VALID|V3_PROCESS_CTX_TIME_SIG_VALID)) == (V3_PROCESS_CTX_PROJECT_TIME_VALID|V3_PROCESS_CTX_TIME_SIG_VALID))
++            if ((ctx->state & (V3_PROCESS_CTX_PROJECT_TIME_VALID|V3_PROCESS_CTX_TIME_SIG_VALID)) == (V3_PROCESS_CTX_PROJECT_TIME_VALID|V3_PROCESS_CTX_TIME_SIG_VALID)
++                && ctx->time_sig_numerator > 0 && ctx->time_sig_denom > 0)
+             {
+-                const double ppqPos    = std::abs(ctx->project_time_quarters);
+-                const int    ppqPerBar = ctx->time_sig_numerator * 4 / ctx->time_sig_denom;
+-                const double barBeats  = (std::fmod(ppqPos, ppqPerBar) / ppqPerBar) * ctx->time_sig_numerator;
+-                const double rest      =  std::fmod(barBeats, 1.0);
++                // a bar isn't a whole number of quarters in 7/8, and less than one in 3/16
++                const double ppqPos    = ctx->project_time_quarters;
++                const double ppqPerBar = ctx->time_sig_numerator * 4.0 / ctx->time_sig_denom;
++
++                // where the bar starts: as the host says (the time signature may have changed on the way here),
++                // else as if the song had this time signature from its start. Before the start (pre-roll) it's negative.
++                double barStart = std::floor(ppqPos / ppqPerBar) * ppqPerBar;
++
++                if ((ctx->state & V3_PROCESS_CTX_BAR_POSITION_VALID) != 0
++                    && ctx->bar_position_quarters <= ppqPos
++                    && ctx->bar_position_quarters + ppqPerBar > ppqPos)
++                    barStart = ctx->bar_position_quarters;
++
++                const double barBeats = (ppqPos - barStart) / ppqPerBar * ctx->time_sig_numerator;
++                const double beat     = std::floor(barBeats);
+ 
+                 fTimePosition.bbt.valid       = true;
+-                fTimePosition.bbt.bar         = static_cast<int32_t>(ppqPos) / ppqPerBar + 1;
+-                fTimePosition.bbt.beat        = static_cast<int32_t>(barBeats - rest) + 1;
+-                fTimePosition.bbt.tick        = rest * fTimePosition.bbt.ticksPerBeat;
++                fTimePosition.bbt.bar         = static_cast<int32_t>(std::floor(barStart / ppqPerBar + 1e-6)) + 1;
++                fTimePosition.bbt.beat        = static_cast<int32_t>(beat) + 1;
++                fTimePosition.bbt.tick        = (barBeats - beat) * fTimePosition.bbt.ticksPerBeat;
+                 fTimePosition.bbt.beatsPerBar = ctx->time_sig_numerator;
+                 fTimePosition.bbt.beatType    = ctx->time_sig_denom;
+-
+-                if (ctx->project_time_quarters < 0.0)
+-                {
+-                    --fTimePosition.bbt.bar;
+-                    fTimePosition.bbt.beat = ctx->time_sig_numerator - fTimePosition.bbt.beat + 1;
+-                    fTimePosition.bbt.tick = fTimePosition.bbt.ticksPerBeat - fTimePosition.bbt.tick - 1;
+-                }
+             }
+             else
+             {
+@@ -3982,6 +3987,7 @@ struct dpf_process_context_requirements : v3_process_context_requirements_cpp {
+         return 0x0
+             | V3_PROCESS_CTX_NEED_CONTINUOUS_TIME  // V3_PROCESS_CTX_CONT_TIME_VALID
+             | V3_PROCESS_CTX_NEED_PROJECT_TIME     // V3_PROCESS_CTX_PROJECT_TIME_VALID
++            | V3_PROCESS_CTX_NEED_BAR_POSITION     // V3_PROCESS_CTX_BAR_POSITION_VALID
+             | V3_PROCESS_CTX_NEED_TEMPO            // V3_PROCESS_CTX_TEMPO_VALID
+             | V3_PROCESS_CTX_NEED_TIME_SIG         // V3_PROCESS_CTX_TIME_SIG_VALID
+             | V3_PROCESS_CTX_NEED_TRANSPORT_STATE; // V3_PROCESS_CTX_PLAYING
