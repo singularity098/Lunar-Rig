@@ -1786,4 +1786,6 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       past the last: nothing in the chain answers now until it's drawn again (`chainAsDrawn()`). A drag, Locate and the image dialogs hold on to
       their block by its slot and type (`BlockRef`), not its place, which an undo or a footswitch's preset changes under an open file dialog. A
       preset a footswitch loads isn't followed by an edit of the chain before it (`discardChainEdit()`).
+    - *Low sample rates*: at 8 kHz (Reaper offers it) three DI boxes gave NaN, one at 11 kHz too: filters designed above half the sample rate
+      run away. `Biquad` takes such a frequency as the top of what the rate holds (0.49 of it); below that nothing changed.
     - *Left alone*: a symbolic link to a folder isn't followed in a library; preset names Windows reserves ("CON").

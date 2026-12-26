@@ -14,7 +14,7 @@ public:
     void setLowShelf(double sampleRate, double freq, double gainDb, double slope = 1.0)
     {
         const double a = std::pow(10.0, gainDb / 40.0);
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         const double cw = std::cos(w);
         const double alpha = std::sin(w) / 2.0 * std::sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0);
         const double sa = 2.0 * std::sqrt(a) * alpha;
@@ -29,7 +29,7 @@ public:
     void setHighShelf(double sampleRate, double freq, double gainDb, double slope = 1.0)
     {
         const double a = std::pow(10.0, gainDb / 40.0);
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         const double cw = std::cos(w);
         const double alpha = std::sin(w) / 2.0 * std::sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0);
         const double sa = 2.0 * std::sqrt(a) * alpha;
@@ -44,7 +44,7 @@ public:
     void setPeak(double sampleRate, double freq, double gainDb, double q)
     {
         const double a = std::pow(10.0, gainDb / 40.0);
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         const double cw = std::cos(w);
         const double alpha = std::sin(w) / (2.0 * q);
         set(1 + alpha * a, -2 * cw, 1 - alpha * a, 1 + alpha / a, -2 * cw, 1 - alpha / a);
@@ -52,7 +52,7 @@ public:
 
     void setHighPass(double sampleRate, double freq, double q = M_SQRT1_2)
     {
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         const double cw = std::cos(w);
         const double alpha = std::sin(w) / (2.0 * q);
         set((1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);
@@ -60,7 +60,7 @@ public:
 
     void setLowPass(double sampleRate, double freq, double q = M_SQRT1_2)
     {
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         const double cw = std::cos(w);
         const double alpha = std::sin(w) / (2.0 * q);
         set((1 - cw) / 2, 1 - cw, (1 - cw) / 2, 1 + alpha, -2 * cw, 1 - alpha);
@@ -69,7 +69,7 @@ public:
     // Flat, but turns the phase: with q 0.7071 it does what two such low-passes (or high-passes) in a row do to it
     void setAllPass(double sampleRate, double freq, double q = M_SQRT1_2)
     {
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         const double cw = std::cos(w);
         const double alpha = std::sin(w) / (2.0 * q);
         set(1 - alpha, -2 * cw, 1 + alpha, 1 + alpha, -2 * cw, 1 - alpha);
@@ -83,7 +83,7 @@ public:
     // turned upside down.
     void setPeakMatched(double sampleRate, double freq, double gainDb, double q)
     {
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         // low down the two are the same, and the solving below loses its precision
         if (w < 0.1)
             return setPeak(sampleRate, freq, gainDb, q);
@@ -114,7 +114,7 @@ public:
     // A low-pass like setLowPass()'s without its extra roll-off towards Nyquist (Vicanek's matched low-pass)
     void setLowPassMatched(double sampleRate, double freq, double q = M_SQRT1_2)
     {
-        const double w = 2.0 * M_PI * freq / sampleRate;
+        const double w = angle(sampleRate, freq);
         if (w < 0.1)
             return setLowPass(sampleRate, freq, q);
         const Poles p = matchedPoles(w, q);
@@ -162,6 +162,10 @@ public:
     }
 
 private:
+    // Radians a sample. A frequency past what the sample rate holds (a treble at 5 kHz in an 8 kHz project) counts as the
+    // top of it: designed up there, the filter would run away.
+    static double angle(double sampleRate, double freq) { return 2.0 * M_PI * std::min(freq / sampleRate, 0.49); }
+
     static double square(double x) { return x * x; }
 
     // An analog resonance's poles in z, and the denominator's power |A|^2 against s = sin^2(w/2)

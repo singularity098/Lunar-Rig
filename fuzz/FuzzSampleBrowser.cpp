@@ -65,6 +65,7 @@ LUNAR_RIG_FUZZ_TARGET(sample_archive)
         const std::string top = archive + "!/";
         walk(top, archive, 0);
     }
+    mz_free(bytes); // (ours once it's finished)
     mz_zip_writer_end(&zip);
     return 0;
 }

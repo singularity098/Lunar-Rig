@@ -147,6 +147,29 @@ TEST_CASE("every built-in block stays finite and bounded, and doesn't allocate, 
     }
 }
 
+// Reaper lets a project run at 8 kHz, where some filters' frequencies are past what the rate holds
+TEST_CASE("every built-in block works at the lowest sample rate a host offers")
+{
+    for (const BlockDescriptor* type : BlockRegistry::builtin().types())
+    {
+        const std::string typeId = type->typeId;
+        CAPTURE(typeId);
+        std::vector<float> defaults, low, high;
+        for (int p = 0; p < type->numParams; ++p)
+        {
+            defaults.push_back(type->params[p].toNormalized(type->params[p].def));
+            low.push_back(0.0f);
+            high.push_back(1.0f);
+        }
+        for (const std::vector<float>& set : { defaults, low, high })
+        {
+            const Result result = run(*type, set, 8000.0, 2, 3, configOf(*type, true));
+            CHECK(result.finite);
+            CHECK(result.peak < 100.0f);
+        }
+    }
+}
+
 TEST_CASE("every built-in block is silent for silence at its defaults")
 {
     for (const BlockDescriptor* type : BlockRegistry::builtin().types())
