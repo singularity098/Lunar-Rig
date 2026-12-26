@@ -1815,3 +1815,10 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     the knobs they keep whole numbers, so they aren't `Hit::Knob`. Click, Latency and Tap, set once, are in a popup (`Dialog::Looper`,
     `drawLooperOptions()`), where a right-click still learns MIDI. A pass's × shows on the lane under the mouse, on every lane in touch
     mode. Heights go from the default window's to the smallest's with `between()`; under 800 px the row is compact.
+116. **The tour** (owner, 2026-12-26: "a very basic and quick tour the first time that they load the application"). Five cards
+    (`TourStep`, `drawTour()`, `Dialog::Tour`), the window darkened but for what a card is about: the folders, presets, the chain, the
+    tuner, looper and metronome, the global pedals. The folders come first, so nobody who skips the rest misses them; their fields are
+    Settings' own. What's lit is where the frame drew it (`fTourPresetArea`...), so it follows the window's size; the chain is drawn
+    under it whichever page is open. Nothing under the cards can be clicked, and a click beside one doesn't end it: Skip Tour, Done or Esc do.
+    It opens by itself while `Settings::tourSeen` is false, which closing it sets, in every open instance. A settings file from before the tour counts
+    as seen, so updating doesn't show it. Settings' Take the Tour shows it again.

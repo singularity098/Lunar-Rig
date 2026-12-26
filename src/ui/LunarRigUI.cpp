@@ -363,6 +363,8 @@ enum class Hit {
                     // moves; drag up or down to rock it, click a rocker's toe to turn it on or off
     CabSection,     // Cab Image dialog: index = section (a size in cabSizes()): show or hide its images
     CabChoose,      // Cab Image dialog: index = image in builtinCabIds(), -1 for the default
+    OpenTour,       // Settings: the tour again
+    TourStep,       // the tour: index = the step to show (kTourSteps: done)
     AmpColourPick,  // Amp Image dialog: the colour its face lights in: -2 automatic, -1 its own, else one of kAmpColours
 };
 
@@ -496,11 +498,14 @@ constexpr int looperFieldParam(int field)
 // heads (NAM amps)
 enum class PhotoKind { Cab, Pedal, Amp };
 
-enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal, Looper, About };
+enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal, Looper, About, Tour };
 
 // What a file picked in the file browser is for
 enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop,
                           SampleSource, SampleFolder };
+
+// The tour (owner, 2026-12-26): its steps. The folders come first, so nobody skips past them unseen.
+enum TourStep { kTourFolders, kTourPresets, kTourChain, kTourTools, kTourPedals, kTourSteps };
 
 // The folders a library list showed before and after the current one (back and forward)
 struct LibraryHistory {
@@ -882,6 +887,8 @@ public:
         }
 
         fSettings = Settings::load();
+        if (!fSettings.tourSeen)
+            startTour(true);
         fDefaultPending = true;
         fSettingsTime = fileTime(Settings::defaultPath());
         applySettings();
@@ -1066,7 +1073,13 @@ protected:
 
         drawBackground();
         drawTopBar();
-        if (fMetroPanel)
+        if (fDialog == Dialog::Tour)
+        {
+            // the tour points at the chain, whichever page is open
+            drawChain();
+            drawSelectedPanel();
+        }
+        else if (fMetroPanel)
         {
             drawMetronome();
         }
@@ -1109,8 +1122,11 @@ protected:
             drawLooperOptions();
         else if (fDialog == Dialog::About)
             drawAboutDialog();
+        else if (fDialog == Dialog::Tour)
+            drawTour();
         drawHelp();
-        drawHumLearning(); // over the tooltip its button shows (owner, 2026-12-21)
+        if (fDialog != Dialog::Tour)
+            drawHumLearning(); // over the tooltip its button shows (owner, 2026-12-21)
         drawTouchRing();
         drawScanlines();
         if (fShowFps)
@@ -1458,6 +1474,11 @@ protected:
             return true;
 
         case Hit::DialogBackdrop:
+            if (fDialog == Dialog::Tour)
+                return true; // a click beside the card doesn't end the tour
+            closeDialog();
+            return true;
+
         case Hit::DialogClose:
             closeDialog();
             return true;
@@ -1699,6 +1720,14 @@ protected:
 
         case Hit::OpenAbout:
             openDialog(Dialog::About);
+            return true;
+
+        case Hit::OpenTour:
+            startTour(false);
+            return true;
+
+        case Hit::TourStep:
+            goToTourStep(hit->index);
             return true;
 
         case Hit::SettingsChoose: {
@@ -2602,6 +2631,14 @@ protected:
             return true;
         if (fDialog == Dialog::Presets && presetsKey(ev.key))
             return true;
+        if (fDialog == Dialog::Tour && (ev.key == kKeyEnter || ev.key == kKeyRight || ev.key == kKeyLeft))
+        {
+            if (ev.key == kKeyLeft)
+                goToTourStep(std::max(0, fTourStep - 1));
+            else if (ev.key == kKeyEnter || fTourStep + 1 < kTourSteps)
+                goToTourStep(fTourStep + 1);
+            return true;
+        }
         if (fDialog == Dialog::AddBlock)
         {
             switch (ev.key)
@@ -2929,6 +2966,9 @@ protected:
                 applySettings();
                 if (foldersChanged)
                     rescan();
+                // seen and closed in another instance's window: it goes here too
+                if (fDialog == Dialog::Tour && fTourByItself && fSettings.tourSeen)
+                    closeDialog();
                 repaint();
             }
             checkHumDefault();
@@ -5619,10 +5659,33 @@ private:
         return true;
     }
 
+    // Shows the tour from its first step: by itself the first time the plugin is opened, or from Settings
+    void startTour(bool byItself)
+    {
+        fTourStep = 0;
+        fTourByItself = byItself;
+        openDialog(Dialog::Tour);
+    }
+
+    // Shows a step of the tour; past the last one the tour is over
+    void goToTourStep(int step)
+    {
+        if (step >= kTourSteps)
+        {
+            closeDialog();
+            return;
+        }
+        blurField(true);
+        fTourStep = step;
+        repaint();
+    }
+
     void closeDialog()
     {
         if (fDialog == Dialog::AddBlock)
             cancelPreview();
+        if (fDialog == Dialog::Tour && !fSettings.tourSeen)
+            updateSettings([](Settings& settings) { settings.tourSeen = true; });
         cancelPresetLearn();
         blurField(true);
         fPressPreset.clear();
@@ -8738,6 +8801,10 @@ private:
                      "Check for updates in the settings." };
         case Hit::OpenAbout:
             return { "About Lunar Rig", "Shows Lunar Rig's version, who makes it and its license." };
+        case Hit::OpenTour:
+            return { "Tour",
+                     "Shows the short tour from the first time you opened Lunar Rig again: your folders, presets, the "
+                     "signal chain, the tuner, looper and metronome, and the pedals in the bottom bar." };
         case Hit::SettingsTouch:
             return { "Touch Mode",
                      "For a touchscreen, such as one on a pedalboard. Hold a finger on something to do what a "
@@ -9756,6 +9823,7 @@ private:
         const float undoW = std::clamp((room - 6.0f - 230.0f) / 2, 58.0f, 76.0f);
         const float presetWidth = std::clamp(room - 6.0f - 2 * undoW, 160.0f, 280.0f);
         const Rect presetButton { logoRight + 28.0f, by, presetWidth, bh };
+        fTourPresetArea = presetButton;
         fPresetButtonX = presetButton.x;
         const bool presetMenuOpen = fDialog == Dialog::Menu && fPresetMenu;
         drawPresetButton(presetButton, preset, presetMenuOpen);
@@ -9798,6 +9866,7 @@ private:
         // (owner, 2026-12-21: one button split in two, on/off on the left, the panel on the right; lit like the
         // tuner's and looper's, its beat a faint flash of the highlight, no longer a bright white one)
         const Rect metro { anchor.x - 4 * step - 30.0f, by, iw + 28.0f, bh };
+        fTourToolsArea = { metro.x, by, anchor.x - 2 * step + iw - metro.x, bh };
         drawSplitButton(metro, iw, Icon::Metronome, running, fMetroPanel, Hit::Toggle, kParamMetronome,
                         Hit::MetroPanel, 0);
         const float pulse = beatPulse();
@@ -15442,6 +15511,183 @@ private:
               ALIGN_LEFT | ALIGN_MIDDLE);
         drawButton({ x + w - 24.0f - 128.0f, y + h - 34.0f, 128.0f, 24.0f }, "About Lunar Rig", false, theme::accent,
                    Hit::OpenAbout, 0);
+        drawButton({ x + w - 24.0f - 128.0f - 8.0f - 96.0f, y + h - 34.0f, 96.0f, 24.0f }, "Take the Tour", false,
+                   theme::accent, Hit::OpenTour, 0);
+    }
+
+    // The tour (owner, 2026-12-26: "very basic and quick"): one card a step, beside what it's about, which stays lit
+    // while the rest of the window is darkened. Nothing under it can be clicked. Keep it short: one card, no scrolling,
+    // in the smallest window too.
+    void drawTour()
+    {
+        fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
+
+        // what the step points at (none for the folders)
+        Rect target {};
+        if (fTourStep == kTourPresets)
+            target = fTourPresetArea;
+        else if (fTourStep == kTourTools)
+            target = fTourToolsArea;
+        else if (fTourStep == kTourPedals)
+            target = fTourPedalsArea;
+        else if (fTourStep == kTourChain)
+        {
+            const float right = std::min(chainRight(), fWidth - 16.0f);
+            target = { 16.0f, kChainTop, std::max(kTileSize, right - 16.0f), fLayout.height };
+        }
+        const bool pointing = target.w > 0.0f;
+        if (pointing)
+            target = { target.x - 6.0f, target.y - 6.0f, target.w + 12.0f, target.h + 12.0f };
+
+        beginPath();
+        rect(0, 0, fWidth, fHeight);
+        if (pointing)
+        {
+            roundedRect(target.x, target.y, target.w, target.h, 10.0f);
+            pathWinding(CW); // a hole
+        }
+        fillColor(theme::overlay);
+        fill();
+        if (pointing)
+        {
+            beginPath();
+            roundedRect(target.x, target.y, target.w, target.h, 10.0f);
+            strokeColor(theme::accent);
+            strokeWidth(1.5f);
+            stroke();
+        }
+
+        constexpr float kHeights[kTourSteps] = { 344.0f, 272.0f, 300.0f, 234.0f, 314.0f };
+        const float w = 560.0f, h = kHeights[fTourStep];
+        float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
+        if (pointing)
+        {
+            // under what it points at, or over it (the bottom bar)
+            x = std::clamp(target.x + target.w / 2 - w / 2, 16.0f, fWidth - w - 16.0f);
+            y = target.y + target.h + 14.0f;
+            if (y + h > fHeight - 8.0f)
+                y = target.y > fHeight / 2 ? target.y - 14.0f - h : fHeight - 8.0f - h;
+        }
+        surface(x, y, w, h, 12.0f, Surface::Popup);
+        fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
+
+        const float left = x + 24.0f, textW = w - 48.0f;
+        static constexpr const char* kTitles[kTourSteps] = { "Welcome to Lunar Rig", "Presets", "Build your signal chain",
+                                                             "Tuner, looper and metronome", "Always there: Hum Eliminator and Retune" };
+        label(left, y + 30.0f, kTitles[fTourStep], theme::accent, 17.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        float row = y + 54.0f;
+        // a paragraph from `row`, which moves below it
+        auto paragraph = [&](const char* str, const Color& color, float indent = 0.0f) {
+            fontSize(12.5f);
+            textLineHeight(1.3f);
+            textAlign(ALIGN_LEFT | ALIGN_TOP);
+            fillColor(color);
+            textBox(left + indent, row, textW - indent, str);
+            float bounds[4] = {};
+            textBoxBounds(left + indent, row, textW - indent, str, nullptr, bounds);
+            textLineHeight(1.0f);
+            row = bounds[3] + 10.0f;
+        };
+        // one with an icon before it
+        auto item = [&](Icon icon, const char* str) {
+            drawIcon(icon, left + 12.0f, row + 11.0f, theme::accent);
+            paragraph(str, theme::text, 38.0f);
+        };
+
+        switch (fTourStep)
+        {
+        case kTourFolders:
+            paragraph("Lunar Rig plays NAM models, captures of real amps and pedals, and IRs, captures of speaker cabinets. "
+                      "Where do you keep yours?", theme::text);
+            row += 4.0f;
+            for (const bool nam : { true, false })
+            {
+                const Field field = nam ? kFieldNamDir : kFieldIrDir;
+                label(left, row + 14.0f, nam ? "NAM folder" : "IR folder", theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                drawTextField({ left + 96.0f, row, textW - 96.0f - 96.0f, 28.0f }, field, "Not set");
+                const bool set = !(nam ? fSettings.namDir : fSettings.irDir).empty();
+                drawButton({ left + textW - 88.0f, row, 88.0f, 28.0f }, "Choose…", !set, theme::accent,
+                           Hit::SettingsChoose, field);
+                row += 30.0f;
+                const size_t own = nam ? fNamLibrary.size() - std::min(fNamLibrary.size(), builtinNamEntries().size())
+                                       : fIrLibrary.size();
+                const std::string found = !set ? "" : fScanning ? "Scanning…"
+                    : std::to_string(own) + (nam ? " NAM model" : " IR") + (own == 1 ? "" : "s") + " found";
+                label(left + 96.0f, row + 9.0f, found.c_str(), theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+                row += 22.0f;
+            }
+            row += 4.0f;
+            paragraph("Folders inside them and zip files are listed too. None yet? A few amps are built in, and you can "
+                      "set these later in Settings.", theme::textDim);
+            break;
+        case kTourPresets:
+            paragraph("A preset is a whole sound: every block in the chain and how it's set. Click the name to open one, "
+                      "save your own or manage them; the arrows step to the next or previous one.", theme::text);
+            paragraph("The ones under Defaults are ready to play. Change one as you like: it's saved as a new preset, so "
+                      "the original stays as it is.", theme::textDim);
+            break;
+        case kTourChain:
+            paragraph("Your guitar goes through these blocks from left to right. A usual order:", theme::text);
+            drawTourOrder(left, row, textW);
+            row += 42.0f;
+            paragraph("The + at the end adds a block. Click a block to see its controls below, and drag blocks to reorder them. "
+                      "Between two blocks you can insert another, or split the chain in two.", theme::text);
+            paragraph("A model of a whole amp with its cabinet needs no IR after it.", theme::textDim);
+            break;
+        case kTourTools:
+            item(Icon::Metronome, "Metronome: the icon turns it on and off, the arrow beside it opens its page.");
+            item(Icon::Loop, "Looper: record a loop and layer over it. It keeps playing when you change presets.");
+            item(Icon::TuningFork, "Tuner: opens in place of the chain. Click it again to go back to playing.");
+            break;
+        case kTourPedals:
+            paragraph("These two pedals aren't part of a preset. They're here whatever you load, and stay as you set "
+                      "them.", theme::text);
+            item(Icon::Hum, "Hum Eliminator: learns the hum and buzz of your pickups and takes it out. Click its icon to "
+                            "turn it on, then mute the strings and turn the guitar about while it learns.");
+            item(Icon::Retune, "Retune: shifts your guitar up or down in semitones, so you can play in another tuning "
+                               "without touching the pegs.");
+            break;
+        default:
+            break;
+        }
+
+        // the steps as dots, and the buttons
+        const float by = y + h - 46.0f;
+        const bool last = fTourStep + 1 == kTourSteps;
+        if (!last)
+            drawButton({ left, by, 96.0f, 30.0f }, "Skip Tour", false, theme::accent, Hit::DialogClose, 0);
+        for (int i = 0; i < kTourSteps; ++i)
+        {
+            const float cx = x + w / 2 + (static_cast<float>(i) - (kTourSteps - 1) / 2.0f) * 18.0f;
+            beginPath();
+            circle(cx, by + 15.0f, i == fTourStep ? 4.0f : 3.0f);
+            fillColor(i == fTourStep ? theme::accent : theme::textDim.withAlpha(0.5f));
+            fill();
+            fHits.push_back({ { cx - 9.0f, by, 18.0f, 30.0f }, Hit::TourStep, i });
+        }
+        if (fTourStep > 0)
+            drawButton({ x + w - 24.0f - 88.0f - 8.0f - 72.0f, by, 72.0f, 30.0f }, "Back", false, theme::accent, Hit::TourStep,
+                       fTourStep - 1);
+        drawButton({ x + w - 24.0f - 88.0f, by, 88.0f, 30.0f }, last ? "Done" : "Next", true, theme::accent, Hit::TourStep,
+                   fTourStep + 1);
+    }
+
+    // The tour's usual order of blocks: boxes joined by the chain's wire
+    void drawTourOrder(float x, float y, float w)
+    {
+        constexpr const char* kOrder[] = { "Pedals", "NAM amp", "IR cabinet", "Delay, reverb" };
+        constexpr int count = static_cast<int>(std::size(kOrder));
+        constexpr float gap = 18.0f;
+        const float boxW = (w - gap * (count - 1)) / count;
+        for (int i = 0; i < count; ++i)
+        {
+            const float bx = x + static_cast<float>(i) * (boxW + gap);
+            if (i > 0)
+                drawWire(bx - gap, bx, y + 15.0f);
+            surface(bx, y, boxW, 30.0f, 6.0f, Surface::PopupItem);
+            label(bx + boxW / 2, y + 15.0f, kOrder[i], theme::text, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        }
     }
 
     // What Lunar Rig is, its version, who makes it (Lunar Magma) and its license (owner, 2026-12-21); from Settings, and
@@ -15708,6 +15954,8 @@ private:
 
         // Retune: its knob, and its popup
         const int retune = pedalSlot(kRetunePedal);
+        const float humLeft = x - widths[1] - space;
+        fTourPedalsArea = { humLeft, cy - 20.0f, x + widths[2] - humLeft, 40.0f };
         fDimControls = fParams[slotBypassParam(retune)] >= 0.5f;
         drawSideKnob(x, cy, slotParam(retune, kRetuneParamShift), "Retune", compact);
         fDimControls = false;
@@ -16009,6 +16257,9 @@ private:
     static constexpr int kPedalIndexBase = 1000;
 
     Dialog fDialog = Dialog::None;
+    int fTourStep = 0;          // the tour's step shown (TourStep)
+    bool fTourByItself = false; // it opened by itself, not from Settings
+    Rect fTourPresetArea, fTourToolsArea, fTourPedalsArea; // what it points at, where this frame drew it
     std::vector<MenuEntry> fMenu;
     float fMenuX = 0.0f, fMenuY = 0.0f, fMenuW = 300.0f;
     std::vector<std::pair<std::string, float>> fMenuOpen; // the open submenus: their folder, and its row's top
