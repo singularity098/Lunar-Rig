@@ -8,6 +8,15 @@
 
 namespace lunarrig {
 
+// Where `cents` off the note sits on the tuner's arc, -1 to 1 for -50 to +50: even near the centre and closer together
+// further out, so the last few cents, where the tuning happens, get most of the room (2 cents move the needle 2.4 times
+// as far as on an even scale)
+inline float tunerArc(float cents)
+{
+    constexpr float kEven = 8.0f; // cents either way that are nearly evenly spaced
+    return std::asinh(std::clamp(cents, -50.0f, 50.0f) / kEven) / std::asinh(50.0f / kEven);
+}
+
 // What the tuner shows: the UI's readings (a frequency every now and then) made into a note, its cents and a needle
 // (docs/Architecture.md 4.9). No DPF, so the tests and benchmarks can run it.
 //

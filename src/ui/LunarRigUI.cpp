@@ -10734,8 +10734,8 @@ private:
         return !active ? "Play a note" : inTune ? "In tune" : fTunerCents < 0 ? "Tune up ↑" : "Tune down ↓";
     }
 
-    // The note's name in the state colour with its octave beside it, centred on (cx, noteY); a dash with no note
-    void drawTunerNote(float cx, float noteY, float size, bool active, const Color& stateColor)
+    // The note's name in `color` with its octave beside it, centred on (cx, noteY); a dash with no note
+    void drawTunerNote(float cx, float noteY, float size, bool active, const Color& color)
     {
         const float k = size / 84.0f;
         if (fTunerNote < 0)
@@ -10748,10 +10748,10 @@ private:
         const char* name = kNoteNames[((fTunerNote % 12) + 12) % 12];
         textBounds(0, 0, name, nullptr, bounds);
         const float w = bounds.getWidth();
-        label(cx - 10.0f * k, noteY, name, active ? stateColor : theme::textDim, size, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, noteY, name, active ? color : theme::textDim, size, ALIGN_CENTER | ALIGN_MIDDLE);
         char octave[16];
         std::snprintf(octave, sizeof(octave), "%d", fTunerNote / 12 - 1);
-        label(cx - 10.0f * k + w / 2 + 4.0f * k, noteY + 22.0f * k, octave, theme::textDim, 26.0f * k,
+        label(cx + w / 2 + 4.0f * k, noteY + 22.0f * k, octave, theme::textDim, 26.0f * k,
               ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
@@ -10759,86 +10759,105 @@ private:
     void beginAdditive() { nvgGlobalCompositeBlendFuncSeparate(getContext(), NVG_ONE, NVG_ONE, NVG_ZERO, NVG_ONE); }
     void endAdditive() { nvgGlobalCompositeOperation(getContext(), NVG_SOURCE_OVER); }
 
-    // Needle: Arc (owner, 2026-11-02; needle concept 4 of the third round of tuner mockups, turned to point up). A
-    // plain needle from a pivot at the bottom to a ±50 cent scale arc, green in tune (owner, 2026-11-14: was a bolt of
-    // lightning that writhed further off the pitch).
+    // The Arc (owner, 2026-12-26: number 1 of twenty mockups, "simple but a little more slick"): the note in the middle
+    // under a ±50 cent arc that's finer near its centre (tunerArc()), a needle that floats at the arc, with no pivot,
+    // and a trail along the arc from its centre to the needle, as long as you are off. `color` is the needle's, the
+    // trail's and the guidance's: the highlight, amber within 10 cents, green in tune; the note stays in the text colour
+    // until it's in tune. Before, a plain needle from a pivot at the bottom, the note in a corner (2026-11-02).
     void drawArc(const Rect& r, bool active, bool inTune, const Color& color)
     {
-        constexpr float kPi = static_cast<float>(M_PI);
-        constexpr float span = 0.8f, up = -kPi / 2;
-        const float R = std::clamp(std::min(r.h - 56.0f, r.w / 2 - 70.0f), 120.0f, 400.0f);
-        const float s = R / 228.0f;
-        const float px = r.x + r.w / 2, py = r.y + r.h - 20.0f;
-        const float cents = active ? fNeedleCents : 0.0f;
-        const Color unlit(1.0f, 1.0f, 1.0f, 0.16f);
-        auto angle = [&](float v) { return up + std::clamp(v, -50.0f, 50.0f) / 50.0f * span; };
+        constexpr float kUp = -static_cast<float>(M_PI) / 2, kSpan = 0.76f;
+        constexpr float kWidth = 520.0f, kHeight = 300.0f; // what's drawn, at scale 1
+        const float s = std::clamp(std::min(r.w / kWidth, r.h / kHeight), 0.6f, 1.8f);
+        const float px = r.x + r.w / 2, top = r.y + (r.h - kHeight * s) / 2;
+        const float R = 300.0f * s, py = top + 36.0f * s + R;
+        const float ts = std::clamp(s, 0.8f, 1.35f); // small text grows less than the arc
+        const auto angle = [&](float cents) { return kUp + tunerArc(cents) * kSpan; };
+        const auto along = [&](float a, float radius) {
+            return std::pair { px + std::cos(a) * radius, py + std::sin(a) * radius };
+        };
 
-        // the scale: a hairline arc, a tick every 5 cents, labels at ±25 and ±50, the centre green
+        // the scale: a hairline arc, ticks closer in value near the centre, the centre green
         beginPath();
-        arc(px, py, R + 6.0f, angle(-50.0f), angle(50.0f), CW);
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.10f));
+        arc(px, py, R, angle(-50.0f), angle(50.0f), CW);
+        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.14f));
         strokeWidth(1.0f);
         stroke();
-        for (int v = -50; v <= 50; v += 5)
-        {
-            const float a = angle(static_cast<float>(v));
-            const bool big = v % 25 == 0;
-            const float length = (v == 0 ? 14.0f : big ? 10.0f : 5.0f) * std::max(s, 0.8f);
-            beginPath();
-            moveTo(px + std::cos(a) * (R + 6.0f), py + std::sin(a) * (R + 6.0f));
-            lineTo(px + std::cos(a) * (R + 6.0f + length), py + std::sin(a) * (R + 6.0f + length));
-            strokeColor(v == 0 ? theme::good.withAlpha(inTune ? 1.0f : 0.55f) : unlit);
-            strokeWidth(big ? 1.3f : 1.0f);
-            stroke();
-            if (big && v != 0)
-                label(px + std::cos(a) * (R + 30.0f * std::max(s, 0.8f)), py + std::sin(a) * (R + 30.0f * std::max(s, 0.8f)),
-                      v > 0 ? (v == 25 ? "+25" : "+50") : (v == -25 ? "−25" : "−50"), theme::textDim, 11.0f,
-                      ALIGN_CENTER | ALIGN_MIDDLE);
-        }
+        for (const int cents : { 0, 2, 4, 6, 8, 10, 15, 20, 25, 30, 40, 50 })
+            for (const int side : { -1, 1 })
+            {
+                if (cents == 0 && side > 0)
+                    continue;
+                const bool named = cents == 10 || cents == 25 || cents == 50;
+                const float a = angle(static_cast<float>(side * cents));
+                const auto [x0, y0] = along(a, R + 4.0f * s);
+                const auto [x1, y1] = along(a, R + (cents == 0 ? 20.0f : named ? 14.0f : 9.0f) * s);
+                beginPath();
+                moveTo(x0, y0);
+                lineTo(x1, y1);
+                strokeColor(cents == 0 ? theme::good.withAlpha(inTune ? 1.0f : 0.65f)
+                                       : Color(1.0f, 1.0f, 1.0f, named ? 0.4f : 0.2f));
+                strokeWidth(cents == 0 ? 2.0f : 1.2f);
+                stroke();
+                if (named)
+                {
+                    char text[8];
+                    std::snprintf(text, sizeof(text), "%s%d", side < 0 ? "−" : "+", cents);
+                    const auto [tx, ty] = along(a, R + 29.0f * s);
+                    label(tx, ty, text, theme::textDim, 9.0f * ts, ALIGN_CENTER | ALIGN_MIDDLE);
+                }
+            }
 
-        // the needle: a plain tapered line from the pivot to the scale, in the state colour (green in tune)
         if (active)
         {
-            const float a = angle(cents);
-            const float ca = std::cos(a), sa = std::sin(a);
-            const float tx = px + ca * (R - 4.0f), ty = py + sa * (R - 4.0f);
-            const float half = 2.5f;
+            const float a = angle(fNeedleCents);
+            if (std::fabs(a - kUp) > 0.002f)
+            {
+                beginPath();
+                arc(px, py, R - 5.0f * s, std::min(a, kUp), std::max(a, kUp), CW);
+                strokeColor(color.withAlpha(0.75f));
+                strokeWidth(3.0f * s);
+                stroke();
+            }
+
+            // the needle's light on the panel
+            const auto [gx, gy] = along(a, R - 16.0f * s);
+            const float reach = 60.0f * s;
+            const auto light = [&](float k) { return Color(color.red * k, color.green * k, color.blue * k, 1.0f); };
+            save();
+            beginAdditive();
+            for (const auto [radius, k] : { std::pair { reach, 0.16f }, std::pair { reach * 0.45f, 0.2f } })
+            {
+                beginPath();
+                circle(gx, gy, radius);
+                fillPaint(radialGradient(gx, gy, 0.0f, radius, light(k), light(0.0f)));
+                fill();
+            }
+            endAdditive();
+            restore();
+
+            // the needle: wide at the arc, to a point towards the note
+            const float ca = std::cos(a), sa = std::sin(a), half = 3.2f * s;
+            const auto [ox, oy] = along(a, R - 2.0f * s);
+            const auto [ix, iy] = along(a, R - 68.0f * s);
             beginPath();
-            moveTo(px - sa * half, py + ca * half);
-            lineTo(tx - sa * 0.6f, ty + ca * 0.6f);
-            lineTo(tx + sa * 0.6f, ty - ca * 0.6f);
-            lineTo(px + sa * half, py - ca * half);
+            moveTo(ox - sa * half, oy + ca * half);
+            lineTo(ox + sa * half, oy - ca * half);
+            lineTo(ix, iy);
             closePath();
             fillColor(color);
             fill();
         }
 
-        // the pivot
-        beginPath();
-        circle(px, py, 10.0f);
-        NanoVG::fillColor(Color(4, 4, 8));
-        fill();
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.45f));
-        strokeWidth(1.0f);
-        stroke();
-        beginPath();
-        circle(px, py, 3.0f);
-        fillColor(active ? color : unlit);
-        fill();
-
-        // the note bottom left, the cents and guidance bottom right, clear of the bolt
-        const float size = std::clamp(62.0f * s, 44.0f, 84.0f);
-        const float side = R * 0.86f + 10.0f;
-        drawTunerNote(px - side, py - 46.0f * s, size, active, color);
-        const float ix = std::min(px + side, r.x + r.w - 90.0f);
+        drawTunerNote(px, top + 166.0f * s, 66.0f * s, active, inTune ? color : theme::text);
+        label(px, top + 249.0f * s, tunerStatus(active, inTune), color, 11.5f * ts, ALIGN_CENTER | ALIGN_MIDDLE);
         if (fTunerNote >= 0)
         {
             char info[64];
             std::snprintf(info, sizeof(info), "%s%.1f ¢     %.2f Hz", fTunerCents >= 0 ? "+" : "−", std::fabs(fTunerCents),
                           fTunerDisplay.frequency());
-            label(ix, py - 30.0f, info, theme::text, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+            label(px, top + 249.0f * s + 25.0f * ts, info, theme::textDim, 10.5f * ts, ALIGN_CENTER | ALIGN_MIDDLE);
         }
-        label(ix, py - 6.0f, tunerStatus(active, inTune), color, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
     }
 
     void layoutChain()

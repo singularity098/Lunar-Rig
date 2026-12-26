@@ -393,6 +393,20 @@ TEST_CASE("the tuner on the owner's recordings")
     CHECK(firsts[firsts.size() / 2] < 0.05);
 }
 
+TEST_CASE("the tuner's arc: the same either way, never backwards, the most room near the centre")
+{
+    CHECK(tunerArc(0.0f) == 0.0f);
+    CHECK(tunerArc(50.0f) == doctest::Approx(1.0f));
+    CHECK(tunerArc(80.0f) == doctest::Approx(1.0f)); // off the scale stays at its end
+    for (int c = 1; c <= 50; ++c)
+    {
+        const float cents = static_cast<float>(c);
+        CHECK(tunerArc(-cents) == doctest::Approx(-tunerArc(cents)));
+        CHECK(tunerArc(cents) > tunerArc(cents - 1.0f));
+    }
+    CHECK(tunerArc(2.0f) > 2.0f * 2.0f / 50.0f); // over twice an even scale's
+}
+
 TEST_CASE("the tuner's display: still on a steady pitch, at once on a new note, unmoved by a stray reading")
 {
     TunerDisplay d;
