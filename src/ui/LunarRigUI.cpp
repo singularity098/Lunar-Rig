@@ -1300,7 +1300,18 @@ protected:
 
         case Hit::Toggle:
             if (hit->index == static_cast<int>(kParamTuner))
+            {
+                // the tuner takes the chain's place, as the metronome and the looper do: one of them at a time
+                const bool covered = fMetroPanel || fLooperPanel;
+                fMetroPanel = false;
                 fLooperPanel = false;
+                if (covered && fParams[kParamTuner] >= 0.5f)
+                {
+                    // on already, behind the page (a footswitch turned it on): show it
+                    repaint();
+                    return true;
+                }
+            }
             if (isSlotParam(hit->index))
                 beginEdit();
             setNormalized(hit->index, normalized(hit->index) >= 0.5f ? 0.0f : 1.0f, true);
@@ -2236,6 +2247,8 @@ protected:
         case Hit::MetroPanel:
             fMetroPanel = !fMetroPanel;
             fLooperPanel = false;
+            if (fMetroPanel && fParams[kParamTuner] >= 0.5f)
+                setValue(kParamTuner, 0.0f);
             repaint();
             return true;
 
