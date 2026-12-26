@@ -241,7 +241,9 @@ enum class Hit {
     PedalPopup,   // index = global pedal (GlobalPedal): open its popup
     PedalPower,   // index = global pedal: turn it on or off
     LooperPanel,  // open/close the looper page
-    LooperSave,   // save the loop to a file; index 0 WAV, 1 FLAC
+    LooperSave,   // a menu of the formats to save the loop in
+    LooperNumber, // index = host parameter: one of the looper page's numbers; drag it, or click it to type
+    LooperOptions, // the popup with the looper's Click, Latency and Tap
     LooperSeek,   // the looper's timeline: a click sets where Play starts the loop; a right-click puts it back
     LooperDeletePass, // index = the pass's lane: delete it (a second click confirms)
     MetroAccent,  // index = beat: cycle accent / normal / soft / mute
@@ -400,6 +402,7 @@ enum class MenuAction {
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
     CabImage,     // the Cab Image dialog for the IR block fMenuTile
+    SaveLoop,     // arg 0 WAV, 1 FLAC
 };
 
 // The block copied with the right-click menu's Copy: its type, settings, values, bypass and image (not its MIDI
@@ -464,6 +467,12 @@ enum Field {
     kFieldCount
 };
 
+// How far a looper number is dragged for one step, in pixels: its tempo has far more of them
+constexpr float looperNumberTravel(uint32_t index)
+{
+    return index == looperParam(kLooperParamBpm) ? 3.0f : 12.0f;
+}
+
 // The looper control a looper number field edits (a LooperParam), or -1
 constexpr int looperFieldParam(int field)
 {
@@ -482,7 +491,7 @@ constexpr int looperFieldParam(int field)
 // heads (NAM amps)
 enum class PhotoKind { Cab, Pedal, Amp };
 
-enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal, About };
+enum class Dialog { None, AddBlock, Settings, Menu, SavePreset, Presets, Images, CabImages, Samples, HumProfiles, Pedal, Looper, About };
 
 // What a file picked in the file browser is for
 enum class BrowseTarget { AddBlock, NamDir, IrDir, OpenPreset, ExportPreset, Locate, AddImage, AddSidecar, SaveLoop,
@@ -1088,6 +1097,8 @@ protected:
             drawHumProfilesDialog();
         else if (fDialog == Dialog::Pedal)
             drawPedalPopup();
+        else if (fDialog == Dialog::Looper)
+            drawLooperOptions();
         else if (fDialog == Dialog::About)
             drawAboutDialog();
         drawHelp();
@@ -2220,19 +2231,24 @@ protected:
             repaint();
             return true;
 
-        case Hit::LooperSave: {
-            fLooperSaveFlac = hit->index == 1;
-            fBrowseTarget = BrowseTarget::SaveLoop;
-            FileBrowserOptions options;
-            options.saving = true;
-            options.title = fLooperSaveFlac ? "Save the loop as FLAC" : "Save the loop as WAV";
-            char name[64];
-            std::snprintf(name, sizeof(name), "Loop %.0f BPM.%s", looperValue(kLooperParamBpm),
-                          fLooperSaveFlac ? "flac" : "wav");
-            options.defaultName = looperInt(kLooperParamMode) == 0 ? name : (fLooperSaveFlac ? "Loop.flac" : "Loop.wav");
-            openFileBrowser(options);
+        case Hit::LooperSave:
+            openMenu(hit->rect.x, hit->rect.y - 72.0f,
+                     { { "WAV, 24-bit", MenuAction::SaveLoop, 0 }, { "FLAC, 24-bit", MenuAction::SaveLoop, 1 } },
+                     hit->rect.w);
             return true;
-        }
+
+        case Hit::LooperOptions:
+            openDialog(Dialog::Looper);
+            return true;
+
+        case Hit::LooperNumber:
+            // a drag changes it; a click that doesn't move opens it for typing (onRelease())
+            fNumberParam = hit->index;
+            fNumberMoved = false;
+            fDragStartX = x;
+            fDragStartY = y;
+            fDragStartValue = fParams[hit->index];
+            return true;
 
         case Hit::LooperSeek:
             setLooperStart(std::clamp((x - hit->rect.x) / hit->rect.w, 0.0f, 1.0f));
@@ -2393,6 +2409,25 @@ protected:
             const float range = fTreadleRange * ((ev.mod & kModifierShift) ? 10.0f : 1.0f);
             const uint32_t param = static_cast<uint32_t>(fTreadleParam);
             setNormalized(param, std::clamp(normalized(param) + dy / range, 0.0f, 1.0f), false);
+            return true;
+        }
+        if (fNumberParam >= 0)
+        {
+            // a looper number: up or right for more (Shift for fine control)
+            if (!fNumberMoved && std::hypot(x - fDragStartX, y - fDragStartY) < 3.0f)
+                return true;
+            const uint32_t param = static_cast<uint32_t>(fNumberParam);
+            if (!std::exchange(fNumberMoved, true))
+                editParameter(param, true);
+            const GlobalParamSpec& spec = globalParamSpec(param);
+            const float travel = looperNumberTravel(param) * ((ev.mod & kModifierShift) ? 4.0f : 1.0f);
+            // (the position between two steps is kept, so slow drags add up)
+            fDragStartValue = std::clamp(fDragStartValue + ((fDragStartY - y) + (x - fDragStartX)) / travel, spec.min, spec.max);
+            fDragStartX = x;
+            fDragStartY = y;
+            const float value = std::round(fDragStartValue);
+            if (value != fParams[param])
+                setNormalized(param, (value - spec.min) / (spec.max - spec.min), false);
             return true;
         }
         if (fDragParam >= 0 && fFaceSliderTravel > 0.0f)
@@ -2620,7 +2655,7 @@ protected:
             repaint();
             return true;
         }
-        if (fDialog != Dialog::None && fDialog != Dialog::Pedal)
+        if (fDialog != Dialog::None && fDialog != Dialog::Pedal && fDialog != Dialog::Looper)
         {
             fListScroll = std::max(0.0f, fListScroll - static_cast<float>(ev.delta.getY()) * 40.0f);
             repaint();
@@ -2630,6 +2665,21 @@ protected:
         // pedal's face, horizontal on the pages) and rocks treadles (up: toe down)
         if (const HitArea* hit = hitAt(x, y); hit && ev.delta.getY() != 0.0)
         {
+            if (hit->kind == Hit::LooperNumber)
+            {
+                // a whole step a notch (a touchpad's parts of one add up)
+                const auto now = std::chrono::steady_clock::now();
+                if (hit->index != fScrollNumber || now - fScrollNumberAt > std::chrono::seconds(1))
+                    fScrollNumberPart = 0.0f;
+                fScrollNumber = hit->index;
+                fScrollNumberAt = now;
+                fScrollNumberPart += static_cast<float>(ev.delta.getY());
+                const float steps = std::trunc(fScrollNumberPart);
+                fScrollNumberPart -= steps;
+                if (steps != 0.0f)
+                    setValue(static_cast<uint32_t>(hit->index), std::round(fParams[hit->index]) + steps);
+                return true;
+            }
             int param = -1;
             if (hit->kind == Hit::Knob || hit->kind == Hit::FaceSlider || hit->kind == Hit::Slider)
                 param = hit->index;
@@ -2641,7 +2691,7 @@ protected:
                 return true;
             }
         }
-        if (fDialog != Dialog::None) // a global pedal's popup: nothing under it scrolls
+        if (fDialog != Dialog::None) // a global pedal's popup, or the looper's: nothing under it scrolls
             return true;
         if (y < kChainTop || y > kChainTop + fLayout.height)
             return false;
@@ -5034,7 +5084,7 @@ private:
                 return true;
             }
         }
-        if (fDialog != Dialog::None)
+        if (fDialog != Dialog::None && fDialog != Dialog::Looper) // (the looper's popup: MIDI learn for Click, Latency, Tap)
             return false;
         if (hit->kind == Hit::CabImage || hit->kind == Hit::Treadle)
         {
@@ -5317,7 +5367,24 @@ private:
             if (const ParamSpec* spec = slotSpec(fMenuParam))
                 pickChoice(fMenuParam, *spec, arg);
             break;
+        case MenuAction::SaveLoop:
+            browseSaveLoop(arg == 1);
+            break;
         }
+    }
+
+    // The system dialog for the file the loop is saved to
+    void browseSaveLoop(bool flac)
+    {
+        fLooperSaveFlac = flac;
+        fBrowseTarget = BrowseTarget::SaveLoop;
+        FileBrowserOptions options;
+        options.saving = true;
+        options.title = flac ? "Save the loop as FLAC" : "Save the loop as WAV";
+        char name[64];
+        std::snprintf(name, sizeof(name), "Loop %.0f BPM.%s", looperValue(kLooperParamBpm), flac ? "flac" : "wav");
+        options.defaultName = looperInt(kLooperParamMode) == 0 ? name : (flac ? "Loop.flac" : "Loop.wav");
+        openFileBrowser(options);
     }
 
     // Where preset browsers start: the current preset's folder, else the last one used
@@ -7404,6 +7471,22 @@ private:
             fTreadleBlock = -1;
             return true;
         }
+        if (fNumberParam >= 0)
+        {
+            const int param = std::exchange(fNumberParam, -1);
+            if (std::exchange(fNumberMoved, false))
+                editParameter(static_cast<uint32_t>(param), false);
+            else
+                for (int field = kFieldLooperBpm; field <= kFieldLooperPasses; ++field)
+                    if (static_cast<int>(looperParam(looperFieldParam(field))) == param)
+                    {
+                        // a click: type over it
+                        focusField(static_cast<Field>(field));
+                        fEdit.selectAll();
+                    }
+            repaint();
+            return true;
+        }
         if (fDragParam >= 0)
         {
             editParameter(static_cast<uint32_t>(fDragParam), false);
@@ -7814,7 +7897,8 @@ private:
     }
 
     enum class Icon { Power, Gear, TuningFork, Metronome, Loop, Up, Home, Star, Folder, Rescan, Hum, Retune,
-                      New, Save, SaveAs, Export, List, Search, Pencil, Move, Trash, Footswitch, NewFolder };
+                      New, Save, SaveAs, Export, List, Search, Pencil, Move, Trash, Footswitch, NewFolder,
+                      Sliders };
 
     // A square button with an icon instead of a label
     void drawIconButton(const Rect& r, Icon icon, bool on, Hit kind, int index)
@@ -8173,6 +8257,18 @@ private:
             drawIconLines(cx, cy, { { 1.7f, -2 }, { 1.7f, 4.5f } });
             break;
 
+        case Icon::Sliders:
+            // three sliders, each at its own place
+            for (const auto& [row, knob] : { std::pair { -5.0f, 3.0f }, { 0.0f, -3.0f }, { 5.0f, 1.0f } })
+            {
+                drawIconLines(cx, cy, { { -7.5f, row }, { knob - 2.0f, row } });
+                drawIconLines(cx, cy, { { knob + 2.0f, row }, { 7.5f, row } });
+                beginPath();
+                circle(cx + knob, cy + row, 2.0f);
+                stroke();
+            }
+            break;
+
         case Icon::Footswitch:
             // a stomp switch from above
             beginPath();
@@ -8207,6 +8303,7 @@ private:
         case Hit::Slider:
         case Hit::Step:
         case Hit::SetValue:
+        case Hit::LooperNumber:
         {
             const uint32_t index = static_cast<uint32_t>(hit.index);
             if (!isSlot(index))
@@ -8520,17 +8617,19 @@ private:
                      "Click this button in time with the music, four times or more, and the metronome takes the "
                      "tempo you tap. The T key does the same while the metronome panel is open." };
         case Hit::LooperSave:
-            return { hit.index == 1 ? "Save as FLAC" : "Save as WAV",
-                     hit.index == 1
-                         ? "Saves the loop, all its passes as you hear them, to a FLAC file: 24-bit, lossless, about "
-                           "half the size of a WAV. Use it to keep an idea, or to take it into your DAW."
-                         : "Saves the loop, all its passes as you hear them, to a 24-bit WAV file, which any DAW or "
-                           "audio program opens. Use it to keep an idea, or to take it into your DAW." };
+            return { "Save the Loop",
+                     "Saves the loop, all its passes as you hear them, to a file: a 24-bit WAV, which any DAW or audio "
+                     "program opens, or a FLAC, just as good and about half the size. Use it to keep an idea, or to "
+                     "take it into your DAW. It works while the loop plays or is stopped." };
+        case Hit::LooperOptions:
+            return { "Click, Latency and Tap",
+                     "Opens the looper settings you set once: how loud the click is, the latency that lines the loop "
+                     "up with your playing, and Tap, to tap in the tempo." };
         case Hit::LooperSeek:
             return { "Loop Start",
-                     "Click the timeline to set where Play starts the loop next time, marked with a flag; it doesn't "
-                     "jump while the loop plays. Right-click it, or click at the very start, to start from the "
-                     "beginning again. Clearing the loop puts it back at the start." };
+                     "Click the timeline to set where Play starts the loop, marked with a flag; a loop that's playing "
+                     "jumps there at once. Right-click it, or click at the very start, to start from the beginning "
+                     "again. Clearing the loop puts it back at the start." };
         case Hit::LooperDeletePass:
             return { "Delete Pass " + std::to_string(hit.index + 1),
                      "Deletes this pass from the loop, keeping the others; the passes after it move up. Click once, "
@@ -8673,7 +8772,7 @@ private:
     // Is a mouse button held on something (a knob drag, a tile drag)?
     bool mouseBusy() const
     {
-        return fDragParam >= 0 || fPressTile >= 0 || fDraggingPreset;
+        return fDragParam >= 0 || fNumberParam >= 0 || fPressTile >= 0 || fDraggingPreset;
     }
 
     // Frame-rate readout (LUNAR_RIG_SHOW_FPS=1 in the host's environment), to see how often the host lets the UI run
@@ -10212,26 +10311,27 @@ private:
     float looperValue(int param) const { return fParams[looperParam(param)]; }
     int looperInt(int param) const { return static_cast<int>(std::lround(looperValue(param))); }
 
-    // One of the looper's footswitches: an icon over its name, lit in `color` while `on`; a momentary host parameter
-    void drawLooperSwitch(const Rect& r, int param, const char* name, bool on, const Color& color)
+    // One of the looper's footswitches: an icon over its name, lit in `color` while `on`; a momentary host parameter. `k` is
+    // the icon's size (1: 18 px), `size` the name's
+    void drawLooperSwitch(const Rect& r, int param, const char* name, bool on, const Color& color, float k, float size)
     {
         const bool hover = r.contains(fMouseX, fMouseY);
         if (on)
             onSurface(r, color, 8.0f);
         else
             surface(r.x, r.y, r.w, r.h, 8.0f, Surface::Button, hover);
-        const float cx = r.x + r.w / 2, cy = r.y + r.h / 2 - 9.0f;
-        const Color ink = on ? color : theme::text;
+        const float cx = r.x + r.w / 2, cy = r.y + r.h / 2 - 0.68f * size - 2.0f * k;
+        const Color ink = on ? color : param == kLooperParamClear ? theme::textDim : theme::text;
         strokeColor(ink);
         strokeWidth(1.4f);
         lineJoin(ROUND);
         beginPath();
         if (param == kLooperParamRecDub)
         {
-            circle(cx, cy, 9.0f);
+            circle(cx, cy, 9.0f * k);
             stroke();
             beginPath();
-            circle(cx, cy, 5.0f);
+            circle(cx, cy, 5.0f * k);
             fillColor(ink);
             fill();
         }
@@ -10240,48 +10340,62 @@ private:
             const LooperState state = looperReport().state;
             if (state == LooperState::Playing || state == LooperState::Overdubbing || state == LooperState::Recording
                 || state == LooperState::DubCountIn)
-                rect(cx - 7.0f, cy - 7.0f, 14.0f, 14.0f); // what a press does: stop
+                rect(cx - 6.5f * k, cy - 6.5f * k, 13.0f * k, 13.0f * k); // what a press does: stop
             else
             {
-                moveTo(cx - 6.0f, cy - 9.0f);
-                lineTo(cx + 9.0f, cy);
-                lineTo(cx - 6.0f, cy + 9.0f);
+                moveTo(cx - 6.0f * k, cy - 9.0f * k);
+                lineTo(cx + 9.0f * k, cy);
+                lineTo(cx - 6.0f * k, cy + 9.0f * k);
                 closePath();
             }
             stroke();
         }
         else
         {
-            moveTo(cx - 7.0f, cy - 7.0f);
-            lineTo(cx + 7.0f, cy + 7.0f);
-            moveTo(cx + 7.0f, cy - 7.0f);
-            lineTo(cx - 7.0f, cy + 7.0f);
+            moveTo(cx - 7.0f * k, cy - 7.0f * k);
+            lineTo(cx + 7.0f * k, cy + 7.0f * k);
+            moveTo(cx + 7.0f * k, cy - 7.0f * k);
+            lineTo(cx - 7.0f * k, cy + 7.0f * k);
             stroke();
         }
         lineJoin(MITER);
-        label(cx, r.y + r.h - 14.0f, name, on ? theme::text : theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        label(cx, cy + 9.0f * k + 1.05f * size, name, ink, size, ALIGN_CENTER | ALIGN_MIDDLE);
         fHits.push_back({ r, Hit::Momentary, static_cast<int>(looperParam(param)) });
     }
 
-    // A whole-number setting as "−  4  +" under its name; the number is a text field to type it in (owner,
-    // 2026-11-01). Returns its width.
-    float drawLooperStepper(float x, float y, int param, Field field, const char* name, float width = 96.0f)
+    // One of the looper's numbers under its name, centred on cx: drag it, turn the wheel over it, or click it and type
+    // (Enter, Tab or a click elsewhere sets it). The dashes under it say so.
+    void drawLooperNumber(float cx, float cy, float width, int param, Field field, const char* name)
     {
+        const bool typing = fFocusedField == field;
+        label(cx, cy - 12.0f, name, theme::textDim, 11.5f, ALIGN_CENTER | ALIGN_MIDDLE);
+        if (typing)
+        {
+            const float w = std::max(width, 54.0f);
+            drawTextField({ cx - w / 2, cy - 1.0f, w, 27.0f }, field, "");
+            return;
+        }
+        fFields[field] = std::to_string(looperInt(param));
+        fDrawnFields.push_back(field); // (Tab goes through them)
         const uint32_t index = looperParam(param);
-        label(x, y, name, theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        const float by = y + 12.0f, bh = 28.0f;
-        drawValueButton({ x, by, 26.0f, bh }, "−", false, Hit::Step, index, -1.0f);
-        drawValueButton({ x + width - 26.0f, by, 26.0f, bh }, "+", false, Hit::Step, index, 1.0f);
-        drawLooperNumber({ x + 28.0f, by, width - 56.0f, bh }, param, field);
-        return width;
-    }
-
-    // A looper setting's number, in a text field: click it and type; Enter, Tab or a click elsewhere sets it
-    void drawLooperNumber(const Rect& r, int param, Field field)
-    {
-        if (fFocusedField != field)
-            fFields[field] = std::to_string(looperInt(param));
-        drawTextField(r, field, "");
+        const Rect r { cx - width / 2 - 4.0f, cy - 22.0f, width + 8.0f, 48.0f };
+        const bool active = fNumberParam == static_cast<int>(index)
+                            || (fNumberParam < 0 && fDialog == Dialog::None && r.contains(fMouseX, fMouseY));
+        const std::string text = param == kLooperParamBpm ? fFields[field] + " BPM" : fFields[field];
+        label(cx, cy + 10.0f, text.c_str(), theme::text, 16.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        fontSize(16.0f);
+        Rectangle<float> bounds;
+        const float w = std::max(18.0f, textBounds(0, 0, text.c_str(), nullptr, bounds));
+        beginPath();
+        for (float x = 0.0f; x < w; x += 6.0f)
+        {
+            moveTo(cx - w / 2 + x, cy + 22.5f);
+            lineTo(cx - w / 2 + std::min(w, x + 3.5f), cy + 22.5f);
+        }
+        strokeColor(theme::accent.withAlpha(active ? 1.0f : 0.55f));
+        strokeWidth(1.0f);
+        stroke();
+        fHits.push_back({ r, Hit::LooperNumber, static_cast<int>(index) });
     }
 
     // "1:07.3"
@@ -10293,8 +10407,9 @@ private:
         return buf;
     }
 
-    // The looper page: the transport and the state on top, the loop as a timeline with a lane per pass (the count-in
-    // before it), and the settings under it, split into how the loop is made and how it plays back
+    // The looper page (owner, 2026-12-26: number 4 of ten mockups, to clear it of buttons): the transport, the state and
+    // what plays the loop differently down the left; the loop as a timeline with a lane per pass; one row of settings
+    // under it, the rarely used ones in a popup (drawLooperOptions())
     void drawLooper()
     {
         const Rect panel { 16.0f, kTopBarHeight + 16.0f, fWidth - 32.0f,
@@ -10315,138 +10430,150 @@ private:
         const bool grid = countInMode && (state == LooperState::Empty || state == LooperState::CountIn
                                           || std::fabs(report.seconds - gridSeconds) < gridSeconds * 0.01f + 0.01f);
 
-        // --- transport and state
-        const float px = panel.x + 16.0f, right = panel.x + panel.w - 16.0f;
-        label(px, panel.y + 24.0f, "Looper", theme::text, 16.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        // saving the loop to a file, while it plays or is stopped (not while it's being recorded)
-        {
-            const bool canSave = (state == LooperState::Playing || state == LooperState::Stopped) && !fLooperSavePending;
-            const Rect flac { right - 104.0f, panel.y + 10.0f, 104.0f, 28.0f };
-            const Rect wav { flac.x - 108.0f, flac.y, 100.0f, 28.0f };
-            if (!canSave)
-                globalAlpha(0.35f);
-            drawButton(wav, "Save WAV…", false, theme::accent, Hit::LooperSave, 0);
-            drawButton(flac, "Save FLAC…", false, theme::accent, Hit::LooperSave, 1);
-            globalAlpha(1.0f);
-            if (!canSave)
-            {
-                fHits.pop_back();
-                fHits.pop_back();
-            }
-        }
-        const float ty = panel.y + 44.0f, th = 64.0f;
+        // --- down the left: the transport, the state, Reverse, Half Speed and Save
+        // (everything a little smaller in a small window: `t` is 0 at the smallest layout, 1 from the default one on)
+        const float t = std::clamp((panel.h - 396.0f) / 160.0f, 0.0f, 1.0f);
+        const auto between = [t](float small, float full) { return small + (full - small) * t; };
+        const float railX = panel.x + 16.0f, railW = std::clamp(panel.w * 0.163f, 156.0f, 190.0f);
+        const float railTop = panel.y + 16.0f, railBottom = panel.y + panel.h - 16.0f;
+        const float right = panel.x + panel.w - 16.0f;
+        constexpr float gap = 8.0f;
+
         const bool recording = state == LooperState::Recording || state == LooperState::Overdubbing
                             || state == LooperState::CountIn || state == LooperState::DubCountIn;
-        drawLooperSwitch({ px, ty, 112.0f, th }, kLooperParamRecDub, "Rec / Dub", recording, stateColor);
         const bool running = state == LooperState::Playing || state == LooperState::Overdubbing
                           || state == LooperState::Recording || state == LooperState::DubCountIn;
-        drawLooperSwitch({ px + 120.0f, ty, 112.0f, th }, kLooperParamPlayStop, running ? "Stop" : "Play", false,
-                         theme::good);
-        drawLooperSwitch({ px + 240.0f, ty, 96.0f, th }, kLooperParamClear, "Clear", false, theme::text);
+        float y = railTop;
+        const float recH = between(100.0f, 132.0f), switchH = between(56.0f, 72.0f), half = (railW - gap) / 2;
+        drawLooperSwitch({ railX, y, railW, recH }, kLooperParamRecDub, "Rec / Dub", recording, stateColor,
+                         between(1.5f, 1.9f), between(14.5f, 16.5f));
+        y += recH + gap;
+        drawLooperSwitch({ railX, y, half, switchH }, kLooperParamPlayStop, running ? "Stop" : "Play", false,
+                         theme::good, 0.9f, 12.0f);
+        drawLooperSwitch({ railX + half + gap, y, half, switchH }, kLooperParamClear, "Clear", false, theme::text, 0.9f,
+                         12.0f);
+        y += switchH + between(20.0f, 38.0f);
 
-        const char* stateName = state == LooperState::Recording   ? "RECORDING"
-                              : state == LooperState::Overdubbing ? "OVERDUB"
-                              : state == LooperState::Playing     ? "PLAYING"
-                              : state == LooperState::Stopped     ? "STOPPED"
-                              : state == LooperState::CountIn     ? "COUNTING IN"
-                              : state == LooperState::DubCountIn  ? "COUNTING IN"
-                                                                  : "READY";
-        const float sx = px + 360.0f;
-        label(sx, ty + 20.0f, stateName, stateColor, 22.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        // where it is: the pass, and the bar and beat on the grid (or the time)
-        std::string detail;
-        char buf[96];
+        const char* stateName = state == LooperState::Recording   ? "Recording"
+                              : state == LooperState::Overdubbing ? "Overdubbing"
+                              : state == LooperState::Playing     ? "Playing"
+                              : state == LooperState::Stopped     ? "Stopped"
+                              : state == LooperState::CountIn     ? "Counting in"
+                              : state == LooperState::DubCountIn  ? "Counting in"
+                                                                  : "Ready";
+        label(railX, y, stateName, stateColor, between(18.0f, 22.0f), ALIGN_LEFT | ALIGN_MIDDLE);
+        // where it is: the pass, then the bar and beat on the grid (or the time)
+        char buf[128];
+        char line1[96] = "", line2[96] = "";
         const float beatsIn = report.position * measures * beats;
         const int bar = std::clamp(static_cast<int>(beatsIn / beats) + 1, 1, measures);
         const int beat = std::clamp(static_cast<int>(beatsIn) % beats + 1, 1, beats);
-        if (state == LooperState::CountIn)
-            std::snprintf(buf, sizeof(buf), "Click %d of %d", report.count, countIn);
-        else if (state == LooperState::DubCountIn && report.count == 0)
-            std::snprintf(buf, sizeof(buf), "Pass %d starts when the loop comes round; the clicks lead in to it",
-                          report.lanes + 1);
-        else if (state == LooperState::DubCountIn)
-            std::snprintf(buf, sizeof(buf), "Click %d of %d  ·  then pass %d", report.count, countIn,
-                          report.lanes + 1);
-        else if (state == LooperState::Recording && !grid)
-            std::snprintf(buf, sizeof(buf), "Pass 1  ·  %s", looperTime(report.seconds).c_str());
-        else if ((state == LooperState::Recording || state == LooperState::Overdubbing) && grid)
-            std::snprintf(buf, sizeof(buf), "Pass %d of %d  ·  Bar %d  ·  Beat %d", report.pass,
-                          std::max(loops, report.pass), bar, beat);
-        else if (state == LooperState::Overdubbing)
-            std::snprintf(buf, sizeof(buf), "Pass %d  ·  %s of %s", report.pass,
-                          looperTime(report.position * report.seconds).c_str(), looperTime(report.seconds).c_str());
-        else if ((state == LooperState::Playing || state == LooperState::Stopped) && grid)
-            std::snprintf(buf, sizeof(buf), "Bar %d  ·  Beat %d", bar, beat);
-        else if (state == LooperState::Playing || state == LooperState::Stopped)
-            std::snprintf(buf, sizeof(buf), "%s of %s", looperTime(report.position * report.seconds).c_str(),
-                          looperTime(report.seconds).c_str());
-        else
-            std::snprintf(buf, sizeof(buf), "Records what you hear; keeps playing when you change presets");
-        detail = buf;
-        label(sx, ty + 46.0f, detail.c_str(), theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-
-        // the settings at a glance, on the right when there's room
-        if (right - sx > 640.0f)
-        {
-            if (countInMode)
-            {
-                std::snprintf(buf, sizeof(buf), "%.0f BPM  ·  %d/4  ·  %d bar%s", bpm, beats, measures,
-                              measures == 1 ? "" : "s");
-                label(right, ty + 20.0f, buf, theme::text, 14.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
-                std::snprintf(buf, sizeof(buf), "Count-in %d  ·  %d pass%s", countIn, loops, loops == 1 ? "" : "es");
-                label(right, ty + 44.0f, buf, theme::textDim, 12.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
-            }
+        const bool counting = state == LooperState::CountIn || (state == LooperState::DubCountIn && report.count > 0);
+        const auto place = [&](char* line) {
+            if (grid)
+                std::snprintf(line, 96, "Bar %d  ·  Beat %d", bar, beat);
             else
-            {
-                label(right, ty + 20.0f, "Free", theme::text, 14.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
-                label(right, ty + 44.0f,
-                      report.seconds > 0.0f ? ("Loop " + looperTime(report.seconds)).c_str() : "Up to a minute",
-                      theme::textDim, 12.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
-            }
+                std::snprintf(line, 96, "%s of %s", looperTime(report.position * report.seconds).c_str(),
+                              looperTime(report.seconds).c_str());
+        };
+        if (counting)
+            std::snprintf(line1, sizeof(line1), "Click %d of %d", report.count, countIn);
+        else if (state == LooperState::DubCountIn)
+        {
+            std::snprintf(line1, sizeof(line1), "Pass %d is next", report.lanes + 1);
+            std::snprintf(line2, sizeof(line2), "When the loop comes round");
+        }
+        else if (state == LooperState::Recording && !grid)
+        {
+            std::snprintf(line1, sizeof(line1), "Pass 1");
+            std::snprintf(line2, sizeof(line2), "%s", looperTime(report.seconds).c_str());
+        }
+        else if (state == LooperState::Recording || state == LooperState::Overdubbing)
+        {
+            if (countInMode && grid)
+                std::snprintf(line1, sizeof(line1), "Pass %d of %d", report.pass, std::max(loops, report.pass));
+            else
+                std::snprintf(line1, sizeof(line1), "Pass %d", report.pass);
+            place(line2);
+        }
+        else if (state == LooperState::Playing || state == LooperState::Stopped)
+        {
+            std::snprintf(line1, sizeof(line1), "%d pass%s", report.lanes, report.lanes == 1 ? "" : "es");
+            place(line2);
+        }
+        else
+        {
+            std::snprintf(line1, sizeof(line1), "Records what you hear");
+            std::snprintf(line2, sizeof(line2), "Plays on across presets");
+        }
+        const float lineH = between(20.0f, 23.0f), lineSize = between(12.0f, 13.5f);
+        const float y1 = y + between(23.0f, 29.0f), y2 = y1 + lineH;
+        label(railX, y1, line1, theme::text, lineSize, ALIGN_LEFT | ALIGN_MIDDLE);
+        fontSize(lineSize);
+        label(railX, y2, fitText(line2, railW).c_str(), theme::textDim, lineSize, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        // at the foot, from the bottom up: Save, Half Speed, Reverse
+        const float buttonH = between(30.0f, 38.0f), buttonGap = between(6.0f, 8.0f);
+        const Rect saveButton { railX, railBottom - buttonH, railW, buttonH };
+        const Rect halfSpeed { railX, saveButton.y - buttonGap - buttonH, railW, buttonH };
+        const Rect reverse { railX, halfSpeed.y - buttonGap - buttonH, railW, buttonH };
+        drawButton(reverse, "Reverse", looperValue(kLooperParamReverse) >= 0.5f, theme::accent, Hit::Toggle,
+                   static_cast<int>(looperParam(kLooperParamReverse)));
+        drawButton(halfSpeed, "Half Speed", looperValue(kLooperParamHalf) >= 0.5f, theme::accent, Hit::Toggle,
+                   static_cast<int>(looperParam(kLooperParamHalf)));
+        // saving the loop to a file, while it plays or is stopped (not while it's being recorded)
+        {
+            const bool canSave = (state == LooperState::Playing || state == LooperState::Stopped) && !fLooperSavePending;
+            globalAlpha(canSave ? 1.0f : 0.35f);
+            drawButton(saveButton, "", false, theme::accent, Hit::LooperSave, 0);
+            const float mid = saveButton.x + saveButton.w / 2, cy = saveButton.y + saveButton.h / 2;
+            drawIcon(Icon::Export, mid - 27.0f, cy, theme::text);
+            label(mid - 12.0f, cy, "Save…", theme::text, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+            globalAlpha(1.0f);
+            if (!canSave)
+                fHits.pop_back();
         }
 
-        // --- the settings, at the bottom: how the loop is made, its tempo, and how it plays back
-        constexpr float rowH = 56.0f;
-        const float settingsTop = panel.y + panel.h - 3 * rowH + 6.0f;
-        beginPath();
-        moveTo(px, settingsTop - 12.0f);
-        lineTo(right, settingsTop - 12.0f);
-        strokeColor(theme::border);
-        strokeWidth(1.0f);
-        stroke();
-        drawLooperSettings(px, settingsTop, right, countInMode);
-
-        // --- the timeline
-        const float tlTop = ty + th + 34.0f; // room for the bar numbers
-        const float tlBottom = settingsTop - 28.0f;
-        if (tlBottom - tlTop < 40.0f)
-            return;
-        float gx = px;
-        // the count-in: a dot per click, lit as they're counted
-        if (countInMode && countIn > 0)
+        // the count-in: a dot per click, lit as they're counted, a row per bar or two
+        if (counting && countIn > 0)
         {
-            const Rect box { px, tlTop, 92.0f, tlBottom - tlTop };
-            label(box.x, tlTop - 12.0f, "Count-in", theme::textFaint, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-            fillRect(box.x, box.y, box.w, box.h, Color(1.0f, 1.0f, 1.0f, 0.03f), 6.0f);
-            const int perRow = std::min(4, std::max(1, beats));
+            const int perRow = beats * std::max(1, 8 / beats);
             const int rows = (countIn + perRow - 1) / perRow;
-            const float dy = std::min(22.0f, (box.h - 16.0f) / std::max(1, rows));
+            const float dx = std::min(18.0f, (railW - 10.0f) / std::max(1, perRow - 1));
+            const float dy = std::min(16.0f, (reverse.y - 10.0f - (y2 - 2.0f)) / rows);
             for (int k = 0; k < countIn; ++k)
             {
-                const float cx = box.x + 16.0f + (k % perRow) * 20.0f;
-                const float cy = box.y + box.h / 2 - (rows - 1) * dy / 2 + (k / perRow) * dy;
-                const bool counting = state == LooperState::CountIn || state == LooperState::DubCountIn;
-                const bool lit = counting ? k < report.count : state != LooperState::Empty;
                 beginPath();
-                circle(cx, cy, k % beats == 0 ? 4.5f : 3.5f);
-                fillColor(lit ? (counting && k == report.count - 1 ? theme::accent
-                                                                                         : theme::accent.withAlpha(0.45f))
-                              : Color(1.0f, 1.0f, 1.0f, 0.12f));
+                circle(railX + 5.0f + (k % perRow) * dx, y2 + 2.0f + (k / perRow) * dy, k % beats == 0 ? 4.5f : 3.5f);
+                fillColor(k == report.count - 1 ? theme::accent
+                          : k < report.count    ? theme::accent.withAlpha(0.45f)
+                                                : Color(1.0f, 1.0f, 1.0f, 0.12f));
                 fill();
             }
-            gx = box.x + box.w + 12.0f;
         }
-        const Rect tl { gx, tlTop, right - gx, tlBottom - tlTop };
+
+        const float px = railX + railW + 34.0f;
+        const auto hairline = [&](float x0, float y0, float x1, float y1) {
+            beginPath();
+            moveTo(x0, y0);
+            lineTo(x1, y1);
+            strokeColor(theme::border);
+            strokeWidth(1.0f);
+            stroke();
+        };
+        hairline(railX + railW + 16.5f, railTop, railX + railW + 16.5f, railBottom);
+
+        // --- the settings, in a row at the bottom
+        const float ruleY = std::round(panel.y + panel.h - between(88.0f, 106.0f)) + 0.5f;
+        hairline(px, ruleY, right, ruleY);
+        drawLooperSettings(px, (ruleY + railBottom) / 2 + 4.0f, right, countInMode);
+
+        // --- the timeline
+        const float tlTop = panel.y + 46.0f; // room for the bar numbers
+        const float tlBottom = ruleY - 22.0f;
+        if (tlBottom - tlTop < 40.0f)
+            return;
+        const Rect tl { px, tlTop, right - px, tlBottom - tlTop };
         fillRect(tl.x, tl.y, tl.w, tl.h, Color(0.0f, 0.0f, 0.0f, 0.35f), 6.0f);
 
         // bars and beats (or seconds for a free loop)
@@ -10547,7 +10674,8 @@ private:
                 lineCap(BUTT);
                 strokeWidth(1.0f);
             }
-            else if (laneH >= 24.0f && state == LooperState::DubCountIn && lane >= report.lanes)
+            else if (laneH >= 24.0f && ((state == LooperState::DubCountIn && lane >= report.lanes)
+                                         || (state == LooperState::CountIn && lane == 0)))
             {
                 label(tl.x + 70.0f, mid, "Records after the count-in", theme::textFaint, 12.0f,
                       ALIGN_LEFT | ALIGN_MIDDLE);
@@ -10563,15 +10691,19 @@ private:
                 label(tl.x + 70.0f, mid, buf, theme::textFaint, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             }
 
-            // delete the pass (owner, 2026-11-01): any pass but one being recorded; the first click asks
-            if (hasLoop && lane < report.lanes && !(state == LooperState::Overdubbing && live))
+            // delete the pass (owner, 2026-11-01): any pass but one being recorded; the first click asks. Its × shows on
+            // the lane under the mouse only (a touchscreen has none, so there on every lane)
+            const bool armed = fLooperDeleteArmed == lane;
+            const bool pointed = fSettings.touchMode
+                                 || (fDialog == Dialog::None && Rect { tl.x, ly, tl.w, laneH }.contains(fMouseX, fMouseY));
+            if (hasLoop && lane < report.lanes && !(state == LooperState::Overdubbing && live) && (armed || pointed))
             {
-                const bool armed = fLooperDeleteArmed == lane;
-                const float bh = std::min(20.0f, laneH - 4.0f), bw = armed ? 64.0f : bh;
+                const float bh = std::min(28.0f, laneH - 4.0f), bw = armed ? 68.0f : bh;
                 const Rect del { tl.x + tl.w - bw - 6.0f, ly + std::max(2.0f, (laneH - bh) / 2 - 2.0f), bw, bh };
                 const bool hover = del.contains(fMouseX, fMouseY);
-                fillRect(del.x, del.y, del.w, del.h, armed ? theme::bad.withAlpha(0.25f)
-                                                     : Color(0.0f, 0.0f, 0.0f, hover ? 0.8f : 0.5f), 4.0f);
+                fillRect(del.x, del.y, del.w, del.h, Color(0.0f, 0.0f, 0.0f, 0.8f), 4.0f); // over the waveform
+                if (armed)
+                    fillRect(del.x, del.y, del.w, del.h, theme::bad.withAlpha(0.25f), 4.0f);
                 beginPath();
                 roundedRect(del.x + 0.5f, del.y + 0.5f, del.w - 1.0f, del.h - 1.0f, 4.0f);
                 strokeColor(armed ? theme::bad : hover ? theme::text : theme::border);
@@ -10614,7 +10746,9 @@ private:
                               loops > 1 ? " and overdubs the passes after it" : " and plays it back");
             else
                 std::snprintf(buf, sizeof(buf), "Press Rec / Dub to record, and again to close the loop");
-            label(tl.x + tl.w / 2, tl.y + tl.h / 2, buf, theme::textDim, 13.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+            fontSize(13.0f);
+            label(tl.x + tl.w / 2, tl.y + tl.h / 2, fitText(buf, tl.w - 24.0f).c_str(), theme::textDim, 13.0f,
+                  ALIGN_CENTER | ALIGN_MIDDLE);
         }
         if (hasLoop)
         {
@@ -10648,84 +10782,98 @@ private:
         }
     }
 
-    // The looper's settings in three rows: how the loop is made and its tempo (the Count In ones, dim in Free mode),
-    // and how it plays back. Numbers can be typed (owner, 2026-11-01), and the tempo has a slider with -5, -1, +1
-    // and +5 beside it.
-    void drawLooperSettings(float x, float y, float right, bool countInMode)
+    // The looper's settings in one row, centred on cy: Count In or Free, the Count In numbers (dim in Free mode), then how
+    // the loop plays back, and the button for the rest
+    void drawLooperSettings(float x, float cy, float right, bool countInMode)
     {
-        label(x, y + 2.0f, "Make the loop", theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        float cx = x + 108.0f;
-        const float row = y - 10.0f;
-        drawValueButton({ cx, row + 12.0f, 80.0f, 28.0f }, "Count In", countInMode, Hit::SetValue,
-                        looperParam(kLooperParamMode), 0.0f);
-        drawValueButton({ cx + 82.0f, row + 12.0f, 60.0f, 28.0f }, "Free", !countInMode, Hit::SetValue,
-                        looperParam(kLooperParamMode), 1.0f);
-        cx += 158.0f;
-        const float dim = countInMode ? 1.0f : 0.45f;
-        globalAlpha(dim);
+        const bool compact = right - x < 800.0f;
         const struct {
             int param;
             Field field;
             const char* name;
-        } steppers[] = { { kLooperParamBeats, kFieldLooperBeats, "Beats" },
-                         { kLooperParamMeasures, kFieldLooperBars, "Bars" },
-                         { kLooperParamCountIn, kFieldLooperCountIn, "Count-in" },
-                         { kLooperParamLoops, kFieldLooperPasses, "Passes" } };
-        for (const auto& stepper : steppers)
+            const char* widest;
+        } numbers[] = { { kLooperParamBpm, kFieldLooperBpm, "Tempo", "200 BPM" },
+                        { kLooperParamBeats, kFieldLooperBeats, "Beats", "12" },
+                        { kLooperParamMeasures, kFieldLooperBars, "Bars", "16" },
+                        { kLooperParamCountIn, kFieldLooperCountIn, "Count-in", "16" },
+                        { kLooperParamLoops, kFieldLooperPasses, "Passes", "8" } };
+        constexpr int count = static_cast<int>(std::size(numbers));
+        const float modeW = compact ? 122.0f : 146.0f, optionsW = 38.0f;
+        const float levelW = compact ? 70.0f : 84.0f, feedbackW = compact ? 80.0f : 104.0f;
+        float widths[count], total = modeW + 1.0f + levelW + feedbackW + optionsW;
+        for (int i = 0; i < count; ++i)
         {
-            if (cx + 96.0f > right)
-                break;
-            cx += drawLooperStepper(cx, row, stepper.param, stepper.field, stepper.name) + 10.0f;
+            Rectangle<float> bounds;
+            fontSize(11.5f);
+            const float nameW = textBounds(0, 0, numbers[i].name, nullptr, bounds);
+            fontSize(16.0f);
+            widths[i] = std::max(nameW, textBounds(0, 0, numbers[i].widest, nullptr, bounds)) + 2.0f;
+            total += widths[i];
+        }
+        // evenly apart across the row; in a wide window the numbers stay together on the left, the rest on the right
+        const float gap = std::clamp((right - x - total) / (count + 4), 4.0f, 48.0f);
+
+        // Count In | Free, one button in two halves
+        const Rect mode { x, cy - 17.0f, modeW, 34.0f };
+        const float countInW = std::round(modeW * 0.53f);
+        surface(mode.x, mode.y, mode.w, mode.h, 6.0f, Surface::Button, false);
+        const Rect halves[] = { { mode.x, mode.y, countInW, mode.h },
+                                { mode.x + countInW, mode.y, mode.w - countInW, mode.h } };
+        for (int i = 0; i < 2; ++i)
+        {
+            const bool on = countInMode == (i == 0);
+            if (on)
+                onSurface(halves[i], theme::accent, 6.0f);
+            const bool hover = fDialog == Dialog::None && halves[i].contains(fMouseX, fMouseY);
+            label(halves[i].x + halves[i].w / 2, cy, i == 0 ? "Count In" : "Free",
+                  on ? theme::accent : hover ? theme::text : theme::textDim, compact ? 11.5f : 12.5f,
+                  ALIGN_CENTER | ALIGN_MIDDLE);
+            fHits.push_back({ halves[i], Hit::SetValue, static_cast<int>(looperParam(kLooperParamMode)) });
+            fHits.back().value = static_cast<float>(i);
+        }
+
+        float cx = x + modeW + gap;
+        globalAlpha(countInMode ? 1.0f : 0.45f);
+        for (int i = 0; i < count; ++i)
+        {
+            drawLooperNumber(cx + widths[i] / 2, cy, widths[i], numbers[i].param, numbers[i].field, numbers[i].name);
+            cx += widths[i] + gap;
         }
         globalAlpha(1.0f);
 
-        // the tempo: −5 −1 [slider] +1 +5, the number, Tap
-        const float yt = y + 56.0f;
-        const uint32_t bpm = looperParam(kLooperParamBpm);
-        const float by = yt + 2.0f, bh = 28.0f;
-        label(x, by + bh / 2, "Tempo", theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        cx = x + 108.0f;
-        globalAlpha(dim);
-        drawValueButton({ cx, by, 36.0f, bh }, "−5", false, Hit::Step, bpm, -5.0f);
-        drawValueButton({ cx + 40.0f, by, 36.0f, bh }, "−1", false, Hit::Step, bpm, -1.0f);
-        cx += 86.0f;
-        const float tail = 76.0f + 10.0f + 52.0f + 40.0f + 56.0f; // the buttons, the number, "BPM" and Tap after it
-        const float sliderW = std::clamp(right - cx - tail, 80.0f, 420.0f);
-        drawSlider({ cx, by, sliderW, bh }, bpm);
-        globalAlpha(dim); // (the slider puts it back to 1)
-        cx += sliderW + 10.0f;
-        drawValueButton({ cx, by, 36.0f, bh }, "+1", false, Hit::Step, bpm, 1.0f);
-        drawValueButton({ cx + 40.0f, by, 36.0f, bh }, "+5", false, Hit::Step, bpm, 5.0f);
-        cx += 86.0f;
-        drawLooperNumber({ cx, by, 52.0f, bh }, kLooperParamBpm, kFieldLooperBpm);
-        label(cx + 58.0f, by + bh / 2, "BPM", theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        cx += 94.0f;
-        if (cx + 50.0f <= right)
-            drawButton({ cx, by, 50.0f, bh }, "Tap", false, theme::accent, Hit::Momentary,
-                       static_cast<int>(looperParam(kLooperParamTap)));
-        globalAlpha(1.0f);
+        cx = std::max(cx, right - optionsW - levelW - feedbackW - 3 * gap - 1.0f);
+        beginPath();
+        moveTo(std::round(cx) + 0.5f, cy - 18.0f);
+        lineTo(std::round(cx) + 0.5f, cy + 18.0f);
+        strokeColor(theme::border);
+        strokeWidth(1.0f);
+        stroke();
+        cx += 1.0f + gap;
+        drawSideKnob(cx, cy, looperParam(kLooperParamLevel), "Level", compact);
+        cx += levelW + gap;
+        drawSideKnob(cx, cy, looperParam(kLooperParamFeedback), "Feedback", compact);
+        fLooperOptions = { right - optionsW, cy - 17.0f, optionsW, 34.0f };
+        drawIconButton(fLooperOptions, Icon::Sliders, fDialog == Dialog::Looper, Hit::LooperOptions, 0);
+    }
 
-        const float y2 = y + 112.0f;
-        label(x, y2 + 2.0f, "Play it back", theme::accent, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        cx = x + 108.0f;
-        const float knobY = y2 + 12.0f;
-        cx += drawSideKnob(cx, knobY, looperParam(kLooperParamLevel), "Level") + 12.0f;
-        cx += drawSideKnob(cx, knobY, looperParam(kLooperParamFeedback), "Feedback") + 12.0f;
-        drawButton({ cx, knobY - 14.0f, 84.0f, 28.0f }, "Reverse", looperValue(kLooperParamReverse) >= 0.5f,
-                   theme::accent, Hit::Toggle, static_cast<int>(looperParam(kLooperParamReverse)));
-        cx += 92.0f;
-        drawButton({ cx, knobY - 14.0f, 96.0f, 28.0f }, "Half Speed", looperValue(kLooperParamHalf) >= 0.5f,
-                   theme::accent, Hit::Toggle, static_cast<int>(looperParam(kLooperParamHalf)));
-        cx += 112.0f;
-        if (cx + 106.0f <= right)
+    // The looper settings you set once, in a popup over their button: Click, Latency and Tap
+    void drawLooperOptions()
+    {
+        if (!fLooperPanel)
         {
-            if (!countInMode)
-                globalAlpha(0.45f);
-            cx += drawSideKnob(cx, knobY, looperParam(kLooperParamClick), "Click") + 12.0f;
-            globalAlpha(1.0f);
+            fDialog = Dialog::None;
+            return;
         }
-        if (cx + 106.0f <= right)
-            drawSideKnob(cx, knobY, looperParam(kLooperParamLatency), "Latency");
+        fHits.push_back({ { 0, 0, fWidth, fHeight }, Hit::DialogBackdrop, 0 });
+        constexpr float w = 344.0f, h = 76.0f;
+        const float x = fLooperOptions.x + fLooperOptions.w - w, y = fLooperOptions.y - h - 10.0f;
+        surface(x, y, w, h, 8.0f, Surface::Popup);
+        fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
+        const float cy = y + h / 2;
+        drawSideKnob(x + 18.0f, cy, looperParam(kLooperParamClick), "Click");
+        drawSideKnob(x + 138.0f, cy, looperParam(kLooperParamLatency), "Latency");
+        drawButton({ x + w - 86.0f, cy - 17.0f, 68.0f, 34.0f }, "Tap", false, theme::accent, Hit::Momentary,
+                   static_cast<int>(looperParam(kLooperParamTap)));
     }
 
     // The guidance under the note
@@ -15779,7 +15927,13 @@ private:
     bool fLooperPanel = false; // the looper page is open (in the chain's place)
     std::chrono::steady_clock::time_point fLooperWakeAt {}; // when Looper Wake was pulsed
     // saving the loop: the format and file picked, and the request the DSP's answer must match
+    Rect fLooperOptions;        // the looper page's button for its popup, as last drawn
     bool fLooperSaveFlac = false;
+    int fNumberParam = -1;      // the looper number being pressed or dragged (a host parameter)
+    bool fNumberMoved = false;  // ... dragged, not just clicked
+    int fScrollNumber = -1;     // the looper number the wheel last turned, and the part of a notch left over
+    float fScrollNumberPart = 0.0f;
+    std::chrono::steady_clock::time_point fScrollNumberAt {};
     std::string fLooperSavePath;
     uint32_t fLooperSaveRequest = 0;
     bool fLooperSavePending = false;
