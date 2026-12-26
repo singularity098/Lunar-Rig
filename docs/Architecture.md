@@ -1779,8 +1779,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       metronome lost half its clicks and synced blocks ran at the eighths; 7/8 and 5/8 were scrambled (DPF's bar was a whole number of
       quarters); LV2's bar came a buffer early. `hostTransport()` (`Metronome.hpp`) knows what each format counts, `Transport::quarters()` is what
       blocks get, and `patches/dpf/0003` fixes DPF, which also takes the bar from the host where it gives it, so a song whose signature changes
-      stays on its bars. An LV2 host's tempo unit isn't known (the spec says the signature's beats, hosts differ): it's taken as it comes, as
-      before.
+      stays on its bars. (An LV2 host's tempo was still taken as it came: log 116.)
     - *The looper*: an overdub at Half came back twice as loud (two samples in go to one of the loop's).
     - *The UI*: what's clicked is looked up in what was drawn, so a click queued behind the one that removed a block took the next block too, or read
       past the last: nothing in the chain answers now until it's drawn again (`chainAsDrawn()`). A drag, Locate and the image dialogs hold on to
@@ -1788,7 +1787,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       preset a footswitch loads isn't followed by an edit of the chain before it (`discardChainEdit()`).
     - *Low sample rates*: at 8 kHz (Reaper offers it) three DI boxes gave NaN, one at 11 kHz too: filters designed above half the sample rate
       run away. `Biquad` takes such a frequency as the top of what the rate holds (0.49 of it); below that nothing changed.
-    - *Left alone*: a symbolic link to a folder isn't followed in a library; preset names Windows reserves ("CON").
+    - What it left alone was fixed the same day: log 116.
 113. **The tuner's Arc, redrawn** (owner, 2026-12-26: "it just looks a little boring. Not that I want it ultra flashy"; the pick from twenty
     live mockups: "simple but a little more slick"). The note is big in the middle, in the text colour until it's in tune; the needle floats at
     the arc, with no pivot and a faint glow; a trail runs along the arc from its centre to the needle. The scale isn't even any more
@@ -1815,3 +1814,19 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     the knobs they keep whole numbers, so they aren't `Hit::Knob`. Click, Latency and Tap, set once, are in a popup (`Dialog::Looper`,
     `drawLooperOptions()`), where a right-click still learns MIDI. A pass's × shows on the lane under the mouse, on every lane in touch
     mode. Heights go from the default window's to the smallest's with `between()`; under 800 px the row is compact.
+116. **What the bug hunt left alone** (owner, 2026-12-26: "Please fix those too"):
+    - *Linked folders in a library* are scanned (`walkFolders()`, `Library.cpp`; symbolic links, and junctions on Windows), listed under the
+      link's name and at its path. Each real folder is listed once, real ones before links, so links in circles end and nothing shows twice; a
+      link to a folder the library is in is left out, or it would bring in everything around it. The preset folder's links aren't followed.
+    - *Names Windows keeps for devices* ("CON", "aux.lunar", "COM1") are refused for presets, preset folders and hum profiles on every system,
+      and the dialogs say why (`isWindowsDeviceName()`, `Paths.*`); a folder with such a name that's already there goes on working. Files we
+      name after someone else's (out of zips and presets, TONE3000's, images) get a "_" before it (`withoutDeviceName()`).
+    - *Closing the Windows folder dialog* asked it once to close and waited: before the dialog was up nobody heard, and one that was up waited
+      for our window to answer its messages while our window waited for it. Tried under Wine, the first close hung for good. It's asked until it's gone
+      now, and its messages are answered meanwhile; only dialogs are asked, not COM's hidden window. The UI closes it first thing when it goes.
+    - *An LV2 host's tempo*: read in their sources, Ardour's counts the note its tempo is set in (mostly quarters) and qtractor's the time
+      signature's beats, so no fixed reading is right. `HostBeatRate` learns it from how fast the host's positions move (two stretches of a
+      tenth of a beat that agree), and takes quarters until then; a host that sends positions only when something changes stays at that. It's
+      used in DPF's LV2 wrapper (`patches/dpf/0004`), which also moves the position between messages by it, and the plugin gets quarter notes as
+      in VST3. Tried with the built LV2 in a small host: 6/8 with the tempo in quarters, eighths and dotted quarters, positions every buffer,
+      every few and once: every click on its eighth. Not tried in Reaper.

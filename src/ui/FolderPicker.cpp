@@ -6,6 +6,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shobjidl.h>
+#include <string_view>
 #include <vector>
 #else
 #include <cerrno>
@@ -39,6 +40,9 @@ void FolderPicker::open(const std::string& title, const std::string& startDir, u
         fPath.clear();
     }
     fCancel = false;
+#ifdef _WIN32
+    fDone = false;
+#endif
     fThread = std::thread(&FolderPicker::run, this, title, startDir, window);
 }
 
@@ -88,8 +92,13 @@ std::string narrow(const wchar_t* text)
     return out;
 }
 
-BOOL CALLBACK closeWindow(HWND window, LPARAM)
+// Asks a dialog to close: the folder dialog, or a message box over it. Not the thread's other windows: COM keeps a
+// hidden one there, which the dialog needs while it opens.
+BOOL CALLBACK closeDialog(HWND window, LPARAM)
 {
+    wchar_t name[16] = {};
+    if (!IsWindowVisible(window) || GetClassNameW(window, name, 16) == 0 || std::wstring_view(name) != L"#32770")
+        return TRUE;
     PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE, 0);
     PostMessageW(window, WM_CLOSE, 0, 0);
     return TRUE;
@@ -102,9 +111,17 @@ void FolderPicker::close()
     if (!fThread.joinable())
         return;
     fCancel = true;
-    // the dialog runs its own message loop on the picker thread: ask its windows to close
-    if (const DWORD id = fThreadId.load())
-        EnumThreadWindows(id, closeWindow, 0);
+    // The dialog runs its own message loop on the picker thread: ask it to close, until it has. Once isn't enough: it
+    // may not be up yet, or have a message box open. And as it goes it sends messages to its parent, our window, and
+    // waits for the answers, which only this thread can give: just waiting for it would hang both.
+    while (!fDone)
+    {
+        if (const DWORD id = fThreadId.load())
+            EnumThreadWindows(id, closeDialog, 0);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_SENDMESSAGE);
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); // answers what was sent, nothing else
+    }
     fThread.join();
     fThreadId = 0;
     std::lock_guard<std::mutex> lock(fMutex);
@@ -114,6 +131,12 @@ void FolderPicker::close()
 void FolderPicker::run(std::string title, std::string startDir, uintptr_t window)
 {
     fThreadId = GetCurrentThreadId();
+    runDialog(title, startDir, window);
+    fDone = true;
+}
+
+void FolderPicker::runDialog(const std::string& title, const std::string& startDir, uintptr_t window)
+{
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
     {
         finish(Status::Unavailable);
@@ -143,7 +166,7 @@ void FolderPicker::run(std::string title, std::string startDir, uintptr_t window
 
     Status status = Status::Cancelled;
     std::string path;
-    if (SUCCEEDED(dialog->Show(reinterpret_cast<HWND>(window))))
+    if (!fCancel && SUCCEEDED(dialog->Show(reinterpret_cast<HWND>(window))))
     {
         IShellItem* item = nullptr;
         if (SUCCEEDED(dialog->GetResult(&item)))

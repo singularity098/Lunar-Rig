@@ -897,6 +897,11 @@ public:
             setSize(DISTRHO_UI_DEFAULT_WIDTH * scaleFactor, DISTRHO_UI_DEFAULT_HEIGHT * scaleFactor);
     }
 
+    ~LunarRigUI() override
+    {
+        fFolderPicker.close(); // while the window can still answer the dialog's messages
+    }
+
 protected:
     // How small the UI may get: a fraction of its smallest layout (LUNAR_RIG_UI_MIN_WIDTH x LUNAR_RIG_UI_MIN_HEIGHT)
     static constexpr double kMinZoom = 0.4;
@@ -3785,6 +3790,21 @@ private:
         repaint();
     }
 
+    // What's wrong with a name for a file or folder that can't be used. `text` may be folders with slashes between them.
+    static std::string badNameText(const char* what, const std::string& text, const char* characters)
+    {
+        for (size_t pos = 0; pos <= text.size();)
+        {
+            const size_t end = std::min(text.find_first_of("/\\", pos), text.size());
+            const size_t first = std::min(text.find_first_not_of(" \t", pos), end);
+            const std::string part = text.substr(first, end - first);
+            if (isWindowsDeviceName(part))
+                return "Windows keeps the name " + part + " for itself: pick another";
+            pos = end + 1;
+        }
+        return std::string(what) + " can't contain " + characters + " or end with a dot";
+    }
+
     void commitPresetRename()
     {
         const std::string path = fPresetRenaming;
@@ -3799,7 +3819,7 @@ private:
         case RenameResult::InvalidName:
             showToast(name.find_first_not_of(" \t") == std::string::npos
                           ? std::string("A preset needs a name: kept ") + fileStem(path)
-                          : std::string("Preset names can't contain < > : \" / \\ | ? * or end with a dot"));
+                          : badNameText("Preset names", name, "< > : \" / \\ | ? *"));
             return;
         case RenameResult::Exists:
             showToast("There's already a preset called " + fileStem(name) + " in that folder");
@@ -3958,7 +3978,7 @@ private:
         {
             showToast(presetPath(presetsDir(), text, "preset")
                           ? std::string("Couldn't make the folder ") + text
-                          : std::string("Folder names can't contain < > : \" \\ | ? * or end with a dot"));
+                          : badNameText("Folder names", text, "< > : \" \\ | ? *"));
             return;
         }
         refreshPresetList();
@@ -13217,7 +13237,8 @@ private:
         }
         else if (!path)
         {
-            status = "Names and folders can't contain < > : \" / \\ | ? * or end with a dot.";
+            status = badNameText("Names and folders", fFields[kFieldPresetFolder] + "/" + fFields[kFieldPresetName],
+                                 "< > : \" / \\ | ? *") + ".";
             statusColor = theme::bad;
         }
         else if (fileExists(pathToUtf8(*path)))
@@ -14040,7 +14061,7 @@ private:
             status = "Type a name for what the Hum Eliminator has learned: the guitar it's for, or the room.";
         else if (!path)
         {
-            status = "Names can't contain < > : \" / \\ | ? * or end with a dot.";
+            status = badNameText("Names", fFields[kFieldHumProfileName], "< > : \" / \\ | ? *") + ".";
             statusColor = theme::bad;
         }
         else if (learnt < 99.5f)

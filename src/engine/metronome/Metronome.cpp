@@ -129,8 +129,6 @@ Transport hostTransport(const HostPosition& position, HostBeats beats, bool play
     transport.beat = (position.bar - 1.0) * position.beatsPerBar + (position.beat - 1.0) + position.tick / position.ticksPerBeat;
     if (beats == HostBeats::Quarters)
         transport.beat /= transport.beatLength;
-    else if (beats == HostBeats::SignatureTempoAsGiven)
-        transport.beatRate = position.bpm;
     return transport;
 }
 

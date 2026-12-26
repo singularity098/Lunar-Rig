@@ -656,7 +656,6 @@ private:
 
     // what the host's positions count (each format its own; the engine is shared by all of them)
     const HostBeats fHostBeats = std::strcmp(getPluginFormatName(), "AudioUnit") == 0 ? HostBeats::Quarters
-        : std::strcmp(getPluginFormatName(), "LV2") == 0                               ? HostBeats::SignatureTempoAsGiven
                                                                                        : HostBeats::Signature;
 
     uint32_t fInstanceId = 0;

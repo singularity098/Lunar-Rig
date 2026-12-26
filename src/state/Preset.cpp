@@ -358,7 +358,8 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
             if (bytes)
             {
                 // extracted under the content hash, so presets share copies
-                const fs::path target = cacheDir() / "presets" / hash / pathFromUtf8(name);
+                const std::string file = withoutDeviceName(name);
+                const fs::path target = cacheDir() / "presets" / hash / pathFromUtf8(file);
                 std::error_code ec;
                 if (!fs::exists(target, ec))
                     writeFileAtomic(target, *bytes);
@@ -369,7 +370,7 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
                     // the model's sidecar image, if the preset carries one, next to the copy so it shows
                     for (const char* ext : kSidecarEntryExtensions)
                     {
-                        const std::string sidecarName = sidecarEntryName(name, ext);
+                        const std::string sidecarName = sidecarEntryName(file, ext);
                         const fs::path sidecar = target.parent_path() / pathFromUtf8(sidecarName);
                         if (fs::exists(sidecar, ec))
                             break;
@@ -560,7 +561,7 @@ std::vector<std::string> listPresetFolders(const fs::path& dir)
 std::optional<fs::path> presetPath(const fs::path& dir, const std::string& folder, const std::string& name)
 {
     const std::string fileName = trimmed(name);
-    if (!validName(fileName))
+    if (!validName(fileName) || isWindowsDeviceName(fileName))
         return std::nullopt;
     fs::path path = dir;
     size_t pos = 0;
@@ -573,6 +574,10 @@ std::optional<fs::path> presetPath(const fs::path& dir, const std::string& folde
             if (!validName(part))
                 return std::nullopt;
             path /= pathFromUtf8(part);
+            // (a folder "Aux" made on Linux or a Mac before this was checked goes on working there)
+            std::error_code ec;
+            if (isWindowsDeviceName(part) && !fs::is_directory(path, ec))
+                return std::nullopt;
         }
         pos = end + 1;
     }
