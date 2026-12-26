@@ -43,6 +43,7 @@ std::string Settings::toJson() const
         { "updateChannel", updateChannel },
         { "touchMode", touchMode },
         { "tone3000", tone3000 },
+        { "tourSeen", tourSeen },
         { "dismissedBuild", dismissedBuild },
         { "cabImages", cabImages },
         { "pedalImages", pedalImages },
@@ -136,6 +137,8 @@ Settings Settings::fromJson(std::string_view text)
             settings.updateChannel.clear();
         get("touchMode", settings.touchMode);
         get("tone3000", settings.tone3000);
+        settings.tourSeen = true; // a file without it is from before the tour
+        get("tourSeen", settings.tourSeen);
         get("dismissedBuild", settings.dismissedBuild);
         get("cabImages", settings.cabImages);
         get("pedalImages", settings.pedalImages);

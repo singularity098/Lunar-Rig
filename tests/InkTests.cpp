@@ -144,6 +144,7 @@ TEST_CASE("the theme setting round-trips and defaults to Glacier")
     // the accent and highlight keys it replaced are ignored
     const Settings old = Settings::fromJson(
         R"({"accent": 2, "accentColor": "#b8bcff", "highlightStyle": 0, "highlightColors": ["#ff6a3d", "#ff2e88"]})");
+    defaults.tourSeen = true; // (an old file: its user has no need of the tour)
     CHECK(old == defaults);
     CHECK(old.toJson().find("highlight") == std::string::npos);
 }

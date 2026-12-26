@@ -71,6 +71,20 @@ TEST_CASE("settings fall back to defaults for missing or broken values")
     CHECK(Settings {}.irLevel == NormalizeLevels {}.irDb);
 }
 
+TEST_CASE("the tour shows by itself only to someone who never had settings")
+{
+    CHECK_FALSE(Settings {}.tourSeen);
+    CHECK_FALSE(Settings::load(std::filesystem::temp_directory_path() / "lunar-rig-no-such-settings.json").tourSeen);
+    CHECK(Settings::fromJson(R"({"version": 1, "namDir": "/nam"})").tourSeen); // from before the tour
+
+    // changed while the tour is still open (its folder step): not seen yet
+    Settings settings;
+    settings.namDir = "/nam";
+    CHECK_FALSE(Settings::fromJson(settings.toJson()).tourSeen);
+    settings.tourSeen = true;
+    CHECK(Settings::fromJson(settings.toJson()).tourSeen);
+}
+
 TEST_CASE("paths convert to and from UTF-8")
 {
     const std::string text = "/tmp/ämp — 1.nam";

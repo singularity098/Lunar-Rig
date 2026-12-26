@@ -637,7 +637,7 @@ The second set (Requirements, "Pedals") reuses the DSP above wherever it can:
 
 **Modulation Sweeper** (the owner's idea, 2026-10-23): two or three of chorus, flanger, phaser and vibrato, picked by the user (Effect 3 can be None), that the block moves between. Each Sweep Rate step it moves on to the next effect in the pattern (Back & Forth: 1 2 3 2 1..., Cycle: 1 2 3 1...); Glide is the share of each step spent crossfading (raised-cosine, gains adding to 1 because the effects all carry the dry signal; never shorter than 15 ms, so 0% doesn't click). Sync makes each step a note value, counted from the song's start, so moves land on the beat. All four effects run all the time (a two-voice chorus and the vibrato share one input delay line; the flanger has its own feedback line; a 6-stage phaser), so a crossfade never starts from a cold line, and each effect's weight is smoothed (10 ms) so changing the effects or pattern doesn't click. Depth, Mix, Feedback and Width are shared; each effect has its own rate. 15 controls.
 
-**The gaps in the lineup** (owner, 2026-12-26: "I asked in another chat if we had shortcomings in our lineup and you listed these. Can you please build them now?"; decisions log 116). Six new pedals, and a clean side for the dirt pedals and the chorus and flanger. Judged on test tones and all 35 of the owner's recordings; the owner judges by ear.
+**The gaps in the lineup** (owner, 2026-12-26: "I asked in another chat if we had shortcomings in our lineup and you listed these. Can you please build them now?"; decisions log 118). Six new pedals, and a clean side for the dirt pedals and the chorus and flanger. Judged on test tones and all 35 of the owner's recordings; the owner judges by ear.
 
 - **Analog Delay** (`blocks/AnalogDelayBlock.*`; tests in `tests/DelayPedalTests.cpp`): the bucket brigade itself. The sound goes through a 3rd-order filter, is squeezed 2:1 (an NE570's compander), sampled into 2048 or 4096 cells at a clock, read out as the staircase a chip puts out (band-limited, `BandSteps`), filtered and let out again. The clock is the time: Time turned bends the pitch of what's in the chip (300 to 200 ms: up a fifth, back once it's through), and a long time is a slow clock, so the filters come down with it (to 0.45 of it). The clock also makes up for the filters' own delay, so repeats are within 0.5 ms of Time. Type: Compact (a DM-2: 2048 cells, 2.9 kHz), Memory (a Memory Man: 4096, 4 kHz, a preamp that breaks up), Carbon (a Carbon Copy: 4096, 2.2 kHz). Drive is how hard the chip is hit; the gain is taken off again as each cell comes out, not as it went in, or turning it down let the loud ones out (+12 dBFS). Feedback is what it says up to 60%, and feeds itself from about 85%, settling 16 to 20 dB under full scale. CPU under 0.5% of a core.
 - **Chainsaw** (`Chainsaw` in `DriveCircuits.hpp`): after a Boss HM-2's plan, not its schematic (it couldn't be got at): a booster, an op-amp clipping on lopsided diodes, germanium diodes in series with the signal (the gap that makes it rasp), and then the two gyrator tone controls that are the sound, Low at 87 Hz and High at 900 and 1250 Hz together, ±20 dB, on op-amps that hit their rails. Low, High and Drive all at 100% is the Swedish setting, and the default. No netlist in `tools/circuits/`, so its numbers aren't checked against anything but themselves.
@@ -1790,8 +1790,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       metronome lost half its clicks and synced blocks ran at the eighths; 7/8 and 5/8 were scrambled (DPF's bar was a whole number of
       quarters); LV2's bar came a buffer early. `hostTransport()` (`Metronome.hpp`) knows what each format counts, `Transport::quarters()` is what
       blocks get, and `patches/dpf/0003` fixes DPF, which also takes the bar from the host where it gives it, so a song whose signature changes
-      stays on its bars. An LV2 host's tempo unit isn't known (the spec says the signature's beats, hosts differ): it's taken as it comes, as
-      before.
+      stays on its bars. (An LV2 host's tempo was still taken as it came: log 116.)
     - *The looper*: an overdub at Half came back twice as loud (two samples in go to one of the loop's).
     - *The UI*: what's clicked is looked up in what was drawn, so a click queued behind the one that removed a block took the next block too, or read
       past the last: nothing in the chain answers now until it's drawn again (`chainAsDrawn()`). A drag, Locate and the image dialogs hold on to
@@ -1799,7 +1798,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       preset a footswitch loads isn't followed by an edit of the chain before it (`discardChainEdit()`).
     - *Low sample rates*: at 8 kHz (Reaper offers it) three DI boxes gave NaN, one at 11 kHz too: filters designed above half the sample rate
       run away. `Biquad` takes such a frequency as the top of what the rate holds (0.49 of it); below that nothing changed.
-    - *Left alone*: a symbolic link to a folder isn't followed in a library; preset names Windows reserves ("CON").
+    - What it left alone was fixed the same day: log 116.
 113. **The tuner's Arc, redrawn** (owner, 2026-12-26: "it just looks a little boring. Not that I want it ultra flashy"; the pick from twenty
     live mockups: "simple but a little more slick"). The note is big in the middle, in the text colour until it's in tune; the needle floats at
     the arc, with no pivot and a faint glow; a trail runs along the arc from its centre to the needle. The scale isn't even any more
@@ -1826,7 +1825,30 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     the knobs they keep whole numbers, so they aren't `Hit::Knob`. Click, Latency and Tap, set once, are in a popup (`Dialog::Looper`,
     `drawLooperOptions()`), where a right-click still learns MIDI. A pass's × shows on the lane under the mouse, on every lane in touch
     mode. Heights go from the default window's to the smallest's with `between()`; under 800 px the row is compact.
-116. **The gaps in the lineup** (owner, 2026-12-26, of a list of shortcomings from another chat: "Can you please build them now?"): the Analog
+116. **What the bug hunt left alone** (owner, 2026-12-26: "Please fix those too"):
+    - *Linked folders in a library* are scanned (`walkFolders()`, `Library.cpp`; symbolic links, and junctions on Windows), listed under the
+      link's name and at its path. Each real folder is listed once, real ones before links, so links in circles end and nothing shows twice; a
+      link to a folder the library is in is left out, or it would bring in everything around it. The preset folder's links aren't followed.
+    - *Names Windows keeps for devices* ("CON", "aux.lunar", "COM1") are refused for presets, preset folders and hum profiles on every system,
+      and the dialogs say why (`isWindowsDeviceName()`, `Paths.*`); a folder with such a name that's already there goes on working. Files we
+      name after someone else's (out of zips and presets, TONE3000's, images) get a "_" before it (`withoutDeviceName()`).
+    - *Closing the Windows folder dialog* asked it once to close and waited: before the dialog was up nobody heard, and one that was up waited
+      for our window to answer its messages while our window waited for it. Tried under Wine, the first close hung for good. It's asked until it's gone
+      now, and its messages are answered meanwhile; only dialogs are asked, not COM's hidden window. The UI closes it first thing when it goes.
+    - *An LV2 host's tempo*: read in their sources, Ardour's counts the note its tempo is set in (mostly quarters) and qtractor's the time
+      signature's beats, so no fixed reading is right. `HostBeatRate` learns it from how fast the host's positions move (two stretches of a
+      tenth of a beat that agree), and takes quarters until then; a host that sends positions only when something changes stays at that. It's
+      used in DPF's LV2 wrapper (`patches/dpf/0004`), which also moves the position between messages by it, and the plugin gets quarter notes as
+      in VST3. Tried with the built LV2 in a small host: 6/8 with the tempo in quarters, eighths and dotted quarters, positions every buffer,
+      every few and once: every click on its eighth. Not tried in Reaper.
+117. **The tour** (owner, 2026-12-26: "a very basic and quick tour the first time that they load the application"). Five cards
+    (`TourStep`, `drawTour()`, `Dialog::Tour`), the window darkened but for what a card is about: the folders, presets, the chain, the
+    tuner, looper and metronome, the global pedals. The folders come first, so nobody who skips the rest misses them; their fields are
+    Settings' own. What's lit is where the frame drew it (`fTourPresetArea`...), so it follows the window's size; the chain is drawn
+    under it whichever page is open. Nothing under the cards can be clicked, and a click beside one doesn't end it: Skip Tour, Done or Esc do.
+    It opens by itself while `Settings::tourSeen` is false, which closing it sets, in every open instance. A settings file from before the tour counts
+    as seen, so updating doesn't show it. Settings' Take the Tour shows it again.
+118. **The gaps in the lineup** (owner, 2026-12-26, of a list of shortcomings from another chat: "Can you please build them now?"): the Analog
     Delay, the Chainsaw, the Enhancer, the Multiband Comp, the Reverse Reverb and the Bender Fuzz; Blend on Distortion, Fuzz, Gated Fuzz and
     Envelope Drive; Dry Lows on Chorus and Flanger (4.11, "The gaps in the lineup").
     - New pedals and not new types, where a type might have done: a released `Choice` list can't grow.

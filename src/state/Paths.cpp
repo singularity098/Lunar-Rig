@@ -194,6 +194,31 @@ std::string utf8FromCp437(std::string_view text)
     return out;
 }
 
+bool isWindowsDeviceName(std::string_view name)
+{
+    name = name.substr(0, name.find_first_of(".:"));
+    while (!name.empty() && name.back() == ' ')
+        name.remove_suffix(1); // ("CON .txt" is the console too)
+    std::string base(name);
+    for (char& c : base)
+        if (c >= 'a' && c <= 'z')
+            c = static_cast<char>(c - 'a' + 'A');
+    for (const std::string_view device : { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" })
+        if (base == device)
+            return true;
+    if (!base.starts_with("COM") && !base.starts_with("LPT"))
+        return false;
+    const std::string_view port = std::string_view(base).substr(3);
+    // (the superscript digits count as well)
+    return (port.size() == 1 && port[0] >= '1' && port[0] <= '9') || port == "\xc2\xb9" || port == "\xc2\xb2"
+        || port == "\xc2\xb3";
+}
+
+std::string withoutDeviceName(std::string name)
+{
+    return isWindowsDeviceName(name) ? "_" + name : name;
+}
+
 bool writeFileAtomic(const fs::path& path, const std::string& contents)
 {
     std::error_code ec;
