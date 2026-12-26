@@ -13,7 +13,7 @@
 - Small screens (owner, 2026-11-07): below its smallest layout (900 × 560) the window can shrink to 40% of it, and the whole UI scales down evenly to fit instead of cramping. Status: built (Architecture 7)
 - Free, open source software under the MIT license
 - An About dialog, out of the way in Settings, with the version, the license and the logo of Lunar Magma, the name the owner publishes this software under (owner, 2026-12-21). Status: built
-- A short tour the first time the plugin is opened (owner, 2026-12-26: "very basic and quick"), in five steps: the NAM and IR folders ("can be skipped but it's very important since this is a NAM-centered application"), presets, building a chain, the tuner, looper and metronome, and the Hum Eliminator and Retune at the bottom in every preset. It can be taken again from Settings. Status: built (Architecture decisions log 116)
+- A short tour the first time the plugin is opened (owner, 2026-12-26: "very basic and quick"), in five steps: the NAM and IR folders ("can be skipped but it's very important since this is a NAM-centered application"), presets, building a chain, the tuner, looper and metronome, and the Hum Eliminator and Retune at the bottom in every preset. It can be taken again from Settings. Status: built (Architecture decisions log 117)
 - Supports NAM A1 and A2
   - A2 is the 2026 NAM architecture; one A2 file can run in Full or Lite (lower CPU) mode
 - Supports an IR cab loader

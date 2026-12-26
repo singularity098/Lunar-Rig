@@ -5,6 +5,7 @@
 
 #include "TestSupport.hpp"
 #include "engine/Engine.hpp"
+#include "engine/metronome/HostBeatRate.hpp"
 #include "engine/metronome/Metronome.hpp"
 
 #include <cmath>
@@ -430,12 +431,6 @@ TEST_CASE("the host's position: what each plugin format counts, in every time si
     CHECK(au.beat == doctest::Approx(27.0));
     CHECK(au.beatsPerMinute() == doctest::Approx(240.0));
 
-    // LV2: the signature's beats, going by at the tempo it's given
-    const Transport lv2 = hostTransport(at(6, 8), HostBeats::SignatureTempoAsGiven, true);
-    CHECK(lv2.beat == doctest::Approx(13.5));
-    CHECK(lv2.quarters() == doctest::Approx(6.75));
-    CHECK(lv2.beatsPerMinute() == doctest::Approx(120.0));
-
     CHECK_FALSE(hostTransport({}, HostBeats::Signature, true).valid); // no position
     CHECK_FALSE(hostTransport(at(0, 4), HostBeats::Signature, true).valid);
     CHECK(hostTransport(at(4, 0), HostBeats::Signature, true).beatLength == 1.0);
@@ -465,4 +460,57 @@ TEST_CASE("metronome: DAW sync in 6/8 clicks every eighth")
     for (size_t k = 1; k < found.size(); ++k)
         if (k % 6 != 0) // (the accent is another sample, with its own delay)
             CHECK(std::llabs(static_cast<long long>(found[k]) - static_cast<long long>(12000 * k + delay)) <= 1);
+}
+
+TEST_CASE("an LV2 host's tempo: which notes it counts, from how fast its position moves")
+{
+    // plays `seconds` from `beat`: a position every buffer, the signature's beats going by at `eighths` a minute
+    double clock = 0.0;
+    const auto play = [&clock](HostBeatRate& rate, double bpm, double unit, double perMinute, double seconds, double beat = 0.0) {
+        const double start = clock;
+        for (; clock - start < seconds; clock += 256.0 / kRate)
+        {
+            const double at = beat + (clock - start) * perMinute / 60.0;
+            rate.position(std::floor(at * 960.0) / 960.0, clock, bpm, unit, unit == 8.0 ? 6.0 : 4.0, 1.0);
+        }
+    };
+
+    HostBeatRate quarters; // Ardour
+    CHECK(quarters.beats(8.0) == 2.0); // taken for quarters until it's known
+    CHECK(quarters.quarters(8.0) == 1.0);
+    play(quarters, 120.0, 8.0, 240.0, 0.5);
+    CHECK(quarters.beats(8.0) == 2.0);
+    CHECK(quarters.beats(4.0) == 1.0);
+    CHECK(quarters.beats(2.0) == 0.5);
+
+    HostBeatRate signature; // qtractor
+    play(signature, 120.0, 4.0, 120.0, 0.5);
+    CHECK(signature.beats(8.0) == 2.0); // 4/4 says nothing about it
+    play(signature, 120.0, 8.0, 120.0, 0.2);
+    CHECK(signature.beats(8.0) == 1.0);
+    CHECK(signature.quarters(8.0) == 0.5);
+    CHECK(signature.beats(16.0) == 1.0); // and so in every signature
+    play(signature, 120.0, 4.0, 120.0, 0.5);
+    CHECK(signature.beats(8.0) == 1.0);
+
+    HostBeatRate eighths; // a tempo set in eighths, in 4/4 and in 6/8
+    play(eighths, 240.0, 4.0, 120.0, 0.5);
+    CHECK(eighths.quarters(4.0) == 0.5);
+    CHECK(eighths.beats(8.0) == 1.0);
+    play(eighths, 120.0, 4.0, 120.0, 0.5); // and back to quarters
+    CHECK(eighths.quarters(4.0) == 1.0);
+    CHECK(eighths.beats(8.0) == 2.0);
+
+    HostBeatRate dotted; // dotted quarters in 6/8
+    play(dotted, 80.0, 8.0, 240.0, 0.5);
+    CHECK(dotted.quarters(8.0) == 1.5);
+
+    // a short loop jumping back, a locate, a stop: nothing is learned from those
+    HostBeatRate jumps;
+    for (int i = 0; i < 40; ++i)
+        play(jumps, 120.0, 8.0, 240.0, 0.13, i % 2 == 0 ? 0.0 : 0.13);
+    CHECK(jumps.beats(8.0) == 2.0);
+    for (int i = 0; i < 100; ++i)
+        jumps.position(5.0, clock += 0.1, 120.0, 8.0, 6.0, 0.0);
+    CHECK(jumps.beats(8.0) == 2.0);
 }
