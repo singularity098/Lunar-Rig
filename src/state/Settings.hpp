@@ -52,6 +52,9 @@ struct Settings {
     bool touchMode = false;
     // TONE3000 in Add Block and Settings (owner, 2026-12-07; on by default, off hides it)
     bool tone3000 = true;
+    // The tour of the plugin (owner, 2026-12-26) was shown and closed: it opens by itself only until then. Settings saved
+    // before there was one count as shown: that user knows the plugin.
+    bool tourSeen = false;
     int dismissedBuild = 0;      // the build whose update notice was closed: it and older ones stay hidden
     std::map<std::string, std::string> cabImages; // IR content hash -> the built-in cab image the user picked for it
     // NAM pedal content hash -> the generic pedal image picked for it; also "type:<typeId>" -> the rendered pedal a

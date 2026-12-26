@@ -119,6 +119,43 @@ TEST_CASE("library scan finds files in folders and zips, with hashes and info")
     CHECK(ir[0].folder == "Pack");
 }
 
+TEST_CASE("library scan follows linked folders, each folder once")
+{
+    LibraryFixture fixture;
+    const fs::path lib = fixture.root / "lib", elsewhere = fixture.root / "elsewhere";
+    writeText(elsewhere / "d.nam", kAmpA);
+    writeText(elsewhere / "deep" / "e.nam", kAmpB);
+    std::error_code ec;
+    fs::create_directory_symlink(elsewhere, lib / "Linked", ec);
+    if (ec)
+        return; // (Windows, without the right to make links)
+    fs::create_directory_symlink(elsewhere, lib / "sub" / "Again");       // the same folder twice
+    fs::create_directory_symlink(elsewhere / "deep", lib / "Part");       // a folder in one that's linked too
+    fs::create_directory_symlink(lib / "sub", elsewhere / "Back");        // back into the library
+    fs::create_directory_symlink(elsewhere, elsewhere / "deep" / "Loop"); // round in a circle
+    fs::create_directory_symlink(fixture.root, lib / "Up");               // the folder the library is in
+    fs::create_directory_symlink(fixture.root / "gone", lib / "Broken");
+
+    LibraryIndex index;
+    for (const fs::path& root : { lib, lib / "" })
+    {
+        const std::vector<LibraryEntry> nam = scanLibrary(root, LibraryKind::Nam, index);
+        REQUIRE(nam.size() == 5);
+        CHECK(nam[0].name == "A Amp");
+        CHECK(nam[1].folder == "Linked"); // under the link's name, at the link's path
+        CHECK(nam[1].name == "d");
+        CHECK(pathFromUtf8(nam[1].path) == lib / "Linked" / "d.nam");
+        CHECK(nam[2].folder == "Linked/deep");
+        CHECK(nam[2].name == "e");
+        CHECK(nam[3].folder == "Pack/Amps");
+        CHECK(nam[4].folder == "sub");
+    }
+
+    // a library that's a link itself
+    fs::create_directory_symlink(lib, fixture.root / "library link");
+    CHECK(scanLibrary(fixture.root / "library link", LibraryKind::Nam, index).size() == 5);
+}
+
 TEST_CASE("NAM gear types map to the categories, from NAM's trainer and TONE3000")
 {
     CHECK(namGear("amp_cab") == NamGear::AmpCab);

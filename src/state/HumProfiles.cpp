@@ -36,7 +36,7 @@ std::string trimmed(const std::string& text)
 
 bool validName(const std::string& name)
 {
-    if (name.empty() || name == "." || name == ".." || name.back() == '.')
+    if (name.empty() || name == "." || name == ".." || name.back() == '.' || isWindowsDeviceName(name))
         return false;
     for (const unsigned char c : name)
     {

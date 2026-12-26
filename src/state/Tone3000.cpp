@@ -573,7 +573,7 @@ std::string plainFileName(std::string_view name)
         if (!out.empty() && static_cast<unsigned char>(out.back()) >= 0xC0)
             out.pop_back();
     }
-    return out.empty() ? std::string("model") : out;
+    return out.empty() ? std::string("model") : withoutDeviceName(std::move(out));
 }
 
 fs::path modelFile(const Model& model, std::string_view format)
