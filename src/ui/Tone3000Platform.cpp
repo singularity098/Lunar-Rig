@@ -323,6 +323,35 @@ struct WinsockInit {
 
 #else
 
+// Writes all of it to a pipe, or stops where the reader's gone. That raises SIGPIPE, which ends the host: it's held back
+// for this thread meanwhile, and taken, rather than ignored for the whole process, whose signals are the host's.
+void writeAll(int fd, const std::string& data)
+{
+    sigset_t brokenPipe, before, pending;
+    sigemptyset(&brokenPipe);
+    sigaddset(&brokenPipe, SIGPIPE);
+    sigpending(&pending);
+    const bool wasPending = sigismember(&pending, SIGPIPE) == 1;
+    pthread_sigmask(SIG_BLOCK, &brokenPipe, &before);
+    size_t written = 0;
+    while (written < data.size())
+    {
+        const ssize_t n = write(fd, data.data() + written, data.size() - written);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        written += static_cast<size_t>(n);
+    }
+    sigpending(&pending);
+    if (!wasPending && sigismember(&pending, SIGPIPE) == 1)
+    {
+        int taken = 0;
+        sigwait(&brokenPipe, &taken);
+    }
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+}
+
 // Runs a program with `input` on its standard input; its standard output (up to maxBytes), if it exits 0 within
 // `timeoutSeconds`. `pidOut` gets its pid while it runs (for cancelling).
 std::optional<std::string> run(const std::vector<std::string>& args, const std::string& input, size_t maxBytes,
@@ -370,17 +399,7 @@ std::optional<std::string> run(const std::vector<std::string>& args, const std::
         return std::nullopt;
     }
     // the input is small (a config or a secret): it fits the pipe's buffer
-    signal(SIGPIPE, SIG_IGN);
-    size_t written = 0;
-    while (written < input.size())
-    {
-        const ssize_t n = write(in[1], input.data() + written, input.size() - written);
-        if (n < 0 && errno == EINTR)
-            continue;
-        if (n <= 0)
-            break;
-        written += static_cast<size_t>(n);
-    }
+    writeAll(in[1], input);
     close(in[1]);
 
     std::string data;
@@ -563,7 +582,17 @@ public:
                                        + "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"
                                        + "Connection: close\r\nContent-Length: " + std::to_string(body.size())
                                        + "\r\n\r\n" + body;
-            send(client, response.data(), static_cast<int>(response.size()), 0);
+            // a browser that has closed the connection already mustn't raise SIGPIPE, which would end the host
+#if defined(MSG_NOSIGNAL)
+            constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+            constexpr int kSendFlags = 0;
+#endif
+#if defined(SO_NOSIGPIPE)
+            const int noSignal = 1;
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, sizeof(noSignal));
+#endif
+            send(client, response.data(), static_cast<int>(response.size()), kSendFlags);
             closeSocket(client);
             if (callback)
                 return target;

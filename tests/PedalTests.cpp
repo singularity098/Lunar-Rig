@@ -2420,3 +2420,28 @@ TEST_CASE("new delays and reverbs sit behind the guitar, all about as loud as th
         CHECK(std::abs(wetDb(typeId) - delay) < 4.5);
     }
 }
+
+TEST_CASE("looper: an overdub at half speed comes back as loud as it was played")
+{
+    for (const bool half : { false, true })
+    {
+        CAPTURE(half);
+        auto block = make(kLooperBlockDescriptor);
+        block->setParam(kLooperParamLatency, 0.0f);
+        // a silent loop of half a second, then a tone over one time round it, and it played back
+        press(*block, kLooperParamRecDub);
+        std::vector<std::vector<float>> silence(1, std::vector<float>(24000, 0.0f));
+        testing::runBlock(*block, silence);
+        press(*block, kLooperParamRecDub);
+        if (half)
+            press(*block, kLooperParamHalf), block->setParam(kLooperParamHalf, 1.0f);
+        press(*block, kLooperParamRecDub);
+        const int around = half ? 48000 : 24000;
+        auto dub = sine(220.0, 0.3f, around);
+        testing::runBlock(*block, dub);
+        press(*block, kLooperParamRecDub);
+        std::vector<std::vector<float>> out(1, std::vector<float>(static_cast<size_t>(around), 0.0f));
+        testing::runBlock(*block, out);
+        CHECK(testing::rms(out[0], 1000, static_cast<size_t>(around) - 1000) == doctest::Approx(0.3 / std::sqrt(2.0)).epsilon(0.03));
+    }
+}

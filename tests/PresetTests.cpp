@@ -349,9 +349,9 @@ TEST_CASE("exported presets carry the user's block images, which go into the lib
     const std::string plain = pathToUtf8(fixture.root / "Plain.lunar");
     REQUIRE(savePresetFile(embedded, preset, true));
     REQUIRE(savePresetFile(plain, preset, false));
-    CHECK(readLibraryFile(embedded + "!/images/amps/My Amp.png") == png);
-    CHECK(readLibraryFile(embedded + "!/images/pedals/Delay.jpg") == jpeg);
-    CHECK_FALSE(readLibraryFile(plain + "!/images/amps/My Amp.png"));
+    CHECK(readArchiveFile(embedded, "images/amps/My Amp.png") == png);
+    CHECK(readArchiveFile(embedded, "images/pedals/Delay.jpg") == jpeg);
+    CHECK_FALSE(readArchiveFile(plain, "images/amps/My Amp.png"));
 
     SUBCASE("the library has them: they're used as they are")
     {
@@ -574,4 +574,62 @@ TEST_CASE("a new instance starts with the user's default preset, else the first 
     CHECK(startupPreset(mine) == mine);
     CHECK(startupPreset(builtinPresets().back().path) == builtinPresets().back().path);
     CHECK(startupPreset("builtin:/Presets/Gone.lunar") == kFirstPreset);
+}
+
+TEST_CASE("a preset exported on Windows finds its embedded files anywhere")
+{
+    PresetFixture fixture;
+    const std::string file = pathToUtf8(fixture.root / "Windows.lunar");
+    // as savePresetFile() writes it there: the path with backslashes, the entry by the file's name
+    const std::string hash = hashBytes("model bytes");
+    for (const char* folder : { "C:\\\\NAM\\\\Marsh!\\\\", "\\\\\\\\server\\\\NAM\\\\", "D:/NAM/" })
+    {
+        CAPTURE(folder);
+        const std::string json = std::string(R"({"version": 1, "chain": {"version": 1, "blocks": [{"type": "nam", "slot": 0,
+            "config": {"path": ")") + folder + R"(My Amp.nam", "hash": ")" + hash + R"("}}]}})";
+        fs::remove(pathFromUtf8(file));
+        mz_zip_archive zip {};
+        REQUIRE(mz_zip_writer_init_file(&zip, file.c_str(), 0));
+        const std::string bytes = "model bytes", entry = "files/" + hash + "/My Amp.nam";
+        REQUIRE(mz_zip_writer_add_mem(&zip, "preset.json", json.data(), json.size(), MZ_DEFAULT_COMPRESSION));
+        REQUIRE(mz_zip_writer_add_mem(&zip, entry.c_str(), bytes.data(), bytes.size(), MZ_DEFAULT_COMPRESSION));
+        REQUIRE(mz_zip_writer_finalize_archive(&zip));
+        mz_zip_writer_end(&zip);
+
+        std::string error;
+        const std::optional<LoadedPreset> loaded = loadPresetFile(file, nullptr, &error);
+        CAPTURE(error);
+        REQUIRE(loaded);
+        REQUIRE(loaded->sources.size() == 1);
+        CHECK(loaded->sources[0] == FileSource::Embedded);
+        const std::string path = loaded->preset.chain.blocks[0].config["path"];
+        CHECK(pathFromUtf8(path).filename() == "My Amp.nam");
+        CHECK(readFile(pathFromUtf8(path)) == bytes);
+    }
+}
+
+TEST_CASE("two copies of a file under different names in one exported preset both come back")
+{
+    PresetFixture fixture;
+    const std::string copy = pathToUtf8(fixture.root / "lib" / "Amp copy.nam");
+    std::ofstream(pathFromUtf8(copy), std::ios::binary) << "model bytes";
+    std::ofstream(fixture.root / "lib" / "Amp.png", std::ios::binary) << "a picture";
+    Preset preset;
+    BlockState a { "nam", 0 }, b { "nam", 1 };
+    a.config = { { "path", fixture.model } };
+    b.config = { { "path", copy } };
+    preset.chain.blocks = { a, b };
+    const std::string file = pathToUtf8(fixture.root / "Twins.lunar");
+    REQUIRE(savePresetFile(file, preset, true));
+    fs::remove_all(fixture.root / "lib");
+    const std::optional<LoadedPreset> loaded = loadPresetFile(file, nullptr);
+    REQUIRE(loaded);
+    for (int i : { 0, 1 })
+    {
+        CAPTURE(i);
+        CHECK(loaded->sources[static_cast<size_t>(i)] == FileSource::Embedded);
+        const std::string path = loaded->preset.chain.blocks[static_cast<size_t>(i)].config["path"];
+        CHECK(pathFromUtf8(path).filename() == (i == 0 ? "Amp.nam" : "Amp copy.nam"));
+        CHECK(readFile(pathFromUtf8(path)) == "model bytes");
+    }
 }

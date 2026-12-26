@@ -484,6 +484,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/BassTests.cpp
     tests/BlockGlyphTests.cpp
     tests/BlockSanityTests.cpp
+    tests/ChainExchangeTests.cpp
     tests/ChainStateTests.cpp
     tests/CapoTests.cpp
     tests/CompPedalTests.cpp

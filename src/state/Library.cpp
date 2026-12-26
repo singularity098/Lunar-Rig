@@ -102,7 +102,28 @@ public:
 
     bool stat(mz_uint index, mz_zip_archive_file_stat& st) { return mz_zip_reader_file_stat(&fZip, index, &st); }
 
-    int find(const std::string& entry) { return mz_zip_reader_locate_file(&fZip, entry.c_str(), nullptr, 0); }
+    // By the name name() gives. Case counts, as two files may differ by it alone ("Clean.nam" and "clean.nam")
+    int find(const std::string& entry)
+    {
+        const int exact = mz_zip_reader_locate_file(&fZip, entry.c_str(), nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
+        if (exact >= 0)
+            return exact;
+        if (std::any_of(entry.begin(), entry.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
+        {
+            mz_zip_archive_file_stat st;
+            for (mz_uint i = 0; i < count(); ++i)
+                if (stat(i, st) && name(st) == entry)
+                    return static_cast<int>(i);
+        }
+        return mz_zip_reader_locate_file(&fZip, entry.c_str(), nullptr, 0);
+    }
+
+    // An entry's name as UTF-8: old zip programs (and Windows' own) write names in the DOS code page
+    static std::string name(const mz_zip_archive_file_stat& st)
+    {
+        const std::string raw = st.m_filename;
+        return isValidUtf8(raw) ? raw : utf8FromCp437(raw);
+    }
 
     std::optional<std::string> read(mz_uint index)
     {
@@ -163,6 +184,17 @@ void describe(LibraryKind kind, std::string_view bytes, LibraryEntry& entry)
     entry.arch = std::move(nam.arch);
     entry.sampleRate = nam.sampleRate;
     entry.hasLoudness = nam.hasLoudness;
+}
+
+// The name an archive's entry gets on disk: its own, but for what a file's name can't have on Windows. ("AC 30: Top
+// Boost.nam", from a Mac, would be written into a stream of a file called "AC 30".)
+std::string extractedName(const std::string& entry)
+{
+    std::string name = entry.substr(entry.find_last_of('/') + 1); // (npos + 1 is 0)
+    for (char& c : name)
+        if (static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"\\|?*").find(c) != std::string_view::npos)
+            c = '_';
+    return name.empty() || name == "." || name == ".." ? "_" : name;
 }
 
 std::string relativeFolder(const fs::path& root, const fs::path& dir)
@@ -378,7 +410,7 @@ NamFileInfo describeNamFile(std::string_view bytes)
     NamFileInfo result;
     try
     {
-        const json root = json::parse(bytes);
+        const json root = parseJson(bytes);
         if (!root.is_object())
             return result;
         const std::string arch = root.value("architecture", std::string());
@@ -422,10 +454,14 @@ NamFileInfo describeNamFile(std::string_view bytes)
 
 std::optional<ArchivePath> splitArchivePath(const std::string& path)
 {
-    const size_t at = path.find(kArchiveSeparator);
-    if (at == std::string::npos)
-        return std::nullopt;
-    return ArchivePath { path.substr(0, at), path.substr(at + kArchiveSeparator.size()) };
+    // only after an archive's name: "/home/me/Loud!/amp.nam" is a file in a folder called "Loud!"
+    for (size_t at = path.find(kArchiveSeparator); at != std::string::npos; at = path.find(kArchiveSeparator, at + 1))
+    {
+        const std::string archive = path.substr(0, at);
+        if (hasExtension(archive, ".zip") || hasExtension(archive, ".xpn"))
+            return ArchivePath { archive, path.substr(at + kArchiveSeparator.size()) };
+    }
+    return std::nullopt;
 }
 
 std::optional<std::vector<std::string>> listArchiveFiles(const std::string& archivePath, size_t maxEntries)
@@ -438,7 +474,7 @@ std::optional<std::vector<std::string>> listArchiveFiles(const std::string& arch
     {
         mz_zip_archive_file_stat st;
         if (zip.stat(i, st) && !st.m_is_directory && st.m_filename[0] != '\0')
-            names.emplace_back(st.m_filename);
+            names.push_back(Zip::name(st));
     }
     return names;
 }
@@ -530,16 +566,19 @@ std::optional<std::string> readLibraryFile(const std::string& path)
         return bytes.empty() ? std::nullopt : std::optional<std::string>(bytes);
     }
     if (const std::optional<ArchivePath> archive = splitArchivePath(path))
-    {
-        Zip zip(pathFromUtf8(archive->archive));
-        if (!zip.isOpen())
-            return std::nullopt;
-        const int index = zip.find(archive->entry);
-        if (index < 0)
-            return std::nullopt;
-        return zip.read(static_cast<mz_uint>(index));
-    }
+        return readArchiveFile(archive->archive, archive->entry);
     return readFile(pathFromUtf8(path));
+}
+
+std::optional<std::string> readArchiveFile(const std::string& archivePath, const std::string& entry)
+{
+    Zip zip(pathFromUtf8(archivePath));
+    if (!zip.isOpen())
+        return std::nullopt;
+    const int index = zip.find(entry);
+    if (index < 0)
+        return std::nullopt;
+    return zip.read(static_cast<mz_uint>(index));
 }
 
 std::optional<std::string> hashLibraryFile(const std::string& path)
@@ -580,7 +619,7 @@ std::optional<std::string> materializeLibraryFile(const std::string& path)
 
     // One folder per archive entry (and archive version), keeping the original file name
     const std::string key = hashBytes(path + "|" + std::to_string(modificationTime(pathFromUtf8(archive->archive))));
-    const fs::path target = cacheDir() / "extracted" / key.substr(0, 16) / pathFromUtf8(archive->entry).filename();
+    const fs::path target = cacheDir() / "extracted" / key.substr(0, 16) / pathFromUtf8(extractedName(archive->entry));
     std::error_code ec;
     if (fs::exists(target, ec) && fs::file_size(target, ec) == st.m_uncomp_size)
         return pathToUtf8(target);
@@ -604,7 +643,7 @@ void LibraryIndex::load(const fs::path& path)
         return;
     try
     {
-        const json root = json::parse(*text);
+        const json root = parseJson(*text);
         if (jsonInt(root, "version", 0) != kIndexVersion)
             return; // made by an older version, without what's read from files since: rescan them all
         for (const json& item : root.at("entries"))
@@ -643,7 +682,7 @@ bool LibraryIndex::save(const fs::path& path) const
                             { "size", entry.size },
                             { "mtime", entry.mtime } });
     }
-    return writeFileAtomic(path, json { { "version", kIndexVersion }, { "entries", entries } }.dump());
+    return writeFileAtomic(path, dumpJson(json { { "version", kIndexVersion }, { "entries", entries } }));
 }
 
 const LibraryEntry* LibraryIndex::findByHash(const std::string& hash) const
@@ -705,6 +744,8 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
             continue;
         const std::string name = pathToUtf8(file.path().filename());
         const std::string path = pathToUtf8(file.path());
+        if (!isValidUtf8(path))
+            continue; // (Linux: a name in another encoding) a project or preset couldn't say which file it is
 
         if (hasExtension(name, ext))
         {
@@ -732,7 +773,7 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
             mz_zip_archive_file_stat st;
             if (!zip.stat(i, st) || st.m_is_directory)
                 continue;
-            const std::string entryName = st.m_filename;
+            const std::string entryName = Zip::name(st);
             if (!hasExtension(entryName, ext) || entryName.find("__MACOSX") != std::string::npos)
                 continue;
 

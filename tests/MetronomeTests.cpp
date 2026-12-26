@@ -402,3 +402,67 @@ TEST_CASE("metronome: the Classic click is generated: Fretbored's 1500/1000 Hz r
     // it starts softly: no step at the first sample
     CHECK(std::fabs(out[beat]) < 0.01f);
 }
+
+TEST_CASE("the host's position: what each plugin format counts, in every time signature")
+{
+    // bar 3, a beat and a half in
+    const auto at = [](double beatsPerBar, double beatType) {
+        return HostPosition { 3.0, 2.0, 960.0, 1920.0, beatsPerBar, beatType, 120.0 };
+    };
+    // VST3: the time signature's beats, and a tempo in quarter notes
+    const Transport four = hostTransport(at(4, 4), HostBeats::Signature, true);
+    CHECK(four.valid);
+    CHECK(four.playing);
+    CHECK(four.beat == doctest::Approx(9.5));
+    CHECK(four.quarters() == doctest::Approx(9.5));
+    CHECK(four.beatsPerMinute() == doctest::Approx(120.0));
+    const Transport six = hostTransport(at(6, 8), HostBeats::Signature, true);
+    CHECK(six.beat == doctest::Approx(13.5));
+    CHECK(six.quarters() == doctest::Approx(6.75));
+    CHECK(six.bpm == 120.0);
+    CHECK(six.beatsPerMinute() == doctest::Approx(240.0));
+    CHECK(six.beatsPerBar == 6);
+    CHECK(hostTransport(at(3, 2), HostBeats::Signature, true).beatsPerMinute() == doctest::Approx(60.0));
+
+    // AU: DPF divides the position in quarters by the signature's beats: put together again it's quarters
+    const Transport au = hostTransport(at(6, 8), HostBeats::Quarters, true);
+    CHECK(au.quarters() == doctest::Approx(13.5));
+    CHECK(au.beat == doctest::Approx(27.0));
+    CHECK(au.beatsPerMinute() == doctest::Approx(240.0));
+
+    // LV2: the signature's beats, going by at the tempo it's given
+    const Transport lv2 = hostTransport(at(6, 8), HostBeats::SignatureTempoAsGiven, true);
+    CHECK(lv2.beat == doctest::Approx(13.5));
+    CHECK(lv2.quarters() == doctest::Approx(6.75));
+    CHECK(lv2.beatsPerMinute() == doctest::Approx(120.0));
+
+    CHECK_FALSE(hostTransport({}, HostBeats::Signature, true).valid); // no position
+    CHECK_FALSE(hostTransport(at(0, 4), HostBeats::Signature, true).valid);
+    CHECK(hostTransport(at(4, 0), HostBeats::Signature, true).beatLength == 1.0);
+}
+
+TEST_CASE("metronome: DAW sync in 6/8 clicks every eighth")
+{
+    Metronome::Settings s = settings(100.0);
+    s.sync = true;
+    s.levels = { 3, 2, 2, 2, 2, 2 };
+    Metronome metronome;
+    metronome.prepare(kRate);
+    const uint32_t buffer = 512;
+    std::vector<float> out(buffer * 200, 0.0f);
+    for (size_t pos = 0; pos + buffer <= out.size(); pos += buffer)
+    {
+        // as the host gives it: quarter notes at 120, so an eighth is 12000 samples
+        const double eighths = static_cast<double>(pos) / 12000.0;
+        const double bar = std::floor(eighths / 6.0), beat = std::floor(eighths - bar * 6.0);
+        const HostPosition position { bar + 1.0, beat + 1.0, (eighths - std::floor(eighths)) * 1920.0, 1920.0, 6.0, 8.0, 120.0 };
+        const Transport transport = hostTransport(position, HostBeats::Signature, true);
+        metronome.process(out.data() + pos, buffer, s, &transport);
+    }
+    const std::vector<size_t> found = onsets(out);
+    REQUIRE(found.size() == 9); // at 0, 12000 ... 96000
+    const size_t delay = onsetDelay(settings(100.0));
+    for (size_t k = 1; k < found.size(); ++k)
+        if (k % 6 != 0) // (the accent is another sample, with its own delay)
+            CHECK(std::llabs(static_cast<long long>(found[k]) - static_cast<long long>(12000 * k + delay)) <= 1);
+}

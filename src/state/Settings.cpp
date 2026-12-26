@@ -53,7 +53,7 @@ std::string Settings::toJson() const
     };
     if (updateCheck)
         root["updateCheck"] = *updateCheck;
-    return root.dump(2);
+    return dumpJson(root, 2);
 }
 
 namespace {
@@ -88,7 +88,7 @@ Settings Settings::fromJson(std::string_view text)
     Settings settings;
     try
     {
-        const json root = json::parse(text);
+        const json root = parseJson(text);
         if (!root.is_object())
             return settings;
         auto get = [&root](const char* key, auto& value) {

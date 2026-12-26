@@ -2,6 +2,7 @@
 // Copyright (c) 2026 singularity098
 
 #include "DistrhoPlugin.hpp"
+#include "DistrhoPluginUtils.hpp"
 
 #include "engine/Engine.hpp"
 #include "engine/BlockRegistry.hpp"
@@ -64,7 +65,7 @@ public:
             fExchangeThread.join();
         if (fTunerThread.joinable())
             fTunerThread.join();
-        std::remove(chainExchangePath(fInstanceId).c_str());
+        removeChainExchange(fInstanceId);
     }
 
 protected:
@@ -236,16 +237,11 @@ private:
         const TimePosition& time = getTimePosition();
         if (time.bbt.valid)
             fEngine.setTempo(time.bbt.beatsPerMinute);
-        Transport transport;
-        transport.valid = time.bbt.valid && time.bbt.ticksPerBeat > 0.0;
-        transport.playing = time.playing;
-        if (transport.valid)
-        {
-            transport.bpm = time.bbt.beatsPerMinute;
-            transport.beatsPerBar = static_cast<int>(std::lround(time.bbt.beatsPerBar));
-            transport.beat = (time.bbt.bar - 1) * static_cast<double>(time.bbt.beatsPerBar) + (time.bbt.beat - 1) +
-                             time.bbt.tick / time.bbt.ticksPerBeat;
-        }
+        HostPosition position;
+        if (time.bbt.valid)
+            position = { static_cast<double>(time.bbt.bar), static_cast<double>(time.bbt.beat), time.bbt.tick,
+                         time.bbt.ticksPerBeat, time.bbt.beatsPerBar, time.bbt.beatType, time.bbt.beatsPerMinute };
+        const Transport transport = hostTransport(position, fHostBeats, time.playing);
 
         const int64_t start = fEngine.midiTime();
         fEngine.process(inputs, outputs, frames, &transport);
@@ -286,8 +282,33 @@ private:
         }
     }
 
-    // Non-RT. Builds the chain and keeps its JSON for getState() and the exchange file.
+    // Non-RT. Builds the chain and keeps its JSON for getState() and the exchange file. One at a time: the host's
+    // thread (setState()) and the exchange thread both come here.
     void applyChain(const char* const json)
+    {
+        const std::lock_guard<std::mutex> applying(fApplyMutex);
+        // An edit of the UI's still waiting in its file was of the chain before this one. (Where this is the UI's own
+        // state message and a newer edit waits, that one's message is on its way too.)
+        if (applyChainNow(json))
+            discardChainEdit(fInstanceId);
+    }
+
+    // The exchange thread: the UI's edit in the exchange file, if there's one. False if it has to try again.
+    bool applyChainEdit()
+    {
+        const std::lock_guard<std::mutex> applying(fApplyMutex);
+        bool busy = false;
+        const std::optional<std::string> json = takeChainEdit(fInstanceId, busy);
+        if (json)
+        {
+            applyChainNow(json->c_str());
+            finishChainEdit(fInstanceId);
+        }
+        return !busy;
+    }
+
+    // False if it's no valid chain (the one before plays on)
+    bool applyChainNow(const char* const json)
     {
         // Settings > Parallel processing (the UI resends the chain when it changes)
         const bool parallel = Settings::load().parallel;
@@ -295,7 +316,7 @@ private:
             // the same chain often arrives twice (state message and exchange file)
             const std::lock_guard<std::mutex> lock(fChainMutex);
             if (fChainJson == json && fParallel == parallel)
-                return;
+                return true;
         }
         fEngine.setParallelProcessing(parallel);
         std::string error;
@@ -335,7 +356,7 @@ private:
         if (!chain || !fEngine.setChain(*chain, &error))
         {
             d_stderr2("Lunar Rig: ignoring invalid chain state: %s", error.c_str());
-            return;
+            return false;
         }
         const std::string kept = converted.empty() ? std::string(json) : converted;
         {
@@ -344,6 +365,7 @@ private:
             fParallel = parallel;
         }
         writeChainExchange(fInstanceId, kept);
+        return true;
     }
 
     // Non-RT. The chain with the footswitches latched now, which only the blocks know (Block::latched()), and what
@@ -385,6 +407,7 @@ private:
     // Non-RT. Builds the current chain again with fresh blocks, after one broke (Engine::takeChainFault())
     void rebuildChain()
     {
+        const std::lock_guard<std::mutex> applying(fApplyMutex);
         std::string json;
         {
             const std::lock_guard<std::mutex> lock(fChainMutex);
@@ -393,8 +416,10 @@ private:
         if (json.empty())
             return;
         d_stderr2("Lunar Rig: a block's output went NaN; rebuilding the chain");
+        // what the blocks have learnt and latched, before they're forgotten: the Hum Eliminator's hum went with them
+        const std::string kept = withLiveLatches(json);
         fEngine.forgetBlocks();
-        if (const std::optional<ChainState> chain = ChainState::fromJson(withLiveLatches(json)))
+        if (const std::optional<ChainState> chain = ChainState::fromJson(kept))
             fEngine.setChain(*chain);
         // the broken blocks play until the new ones swap in: their reports are old news
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -590,7 +615,7 @@ private:
                 const nlohmann::json learnt = fEngine.learntOf(static_cast<int>(learntRequest % kLearntExportSlots));
                 std::error_code error;
                 std::filesystem::create_directories(cacheDir(), error);
-                const bool ok = learnt.is_object() && writeFileAtomic(learntExportFile(fInstanceId), learnt.dump());
+                const bool ok = learnt.is_object() && writeFileAtomic(learntExportFile(fInstanceId), dumpJson(learnt));
                 fEngine.setParameter(kParamLearntExported, static_cast<float>(learntRequest / kLearntExportSlots * 2 + (ok ? 1 : 0)));
             }
             // a footswitch's Program Change for a preset
@@ -606,9 +631,8 @@ private:
             const auto revision = static_cast<uint32_t>(fEngine.getParameter(kParamChainRevision));
             if (revision == seenRevision)
                 continue;
-            seenRevision = revision;
-            if (const std::optional<std::string> json = readChainExchange(fInstanceId))
-                applyChain(json->c_str());
+            if (applyChainEdit())
+                seenRevision = revision;
         }
     }
 
@@ -630,7 +654,13 @@ private:
     std::atomic<bool> fPreparing { false };  // activate() is preparing the engine
     std::atomic<bool> fRunning { false };    // run() is processing
 
+    // what the host's positions count (each format its own; the engine is shared by all of them)
+    const HostBeats fHostBeats = std::strcmp(getPluginFormatName(), "AudioUnit") == 0 ? HostBeats::Quarters
+        : std::strcmp(getPluginFormatName(), "LV2") == 0                               ? HostBeats::SignatureTempoAsGiven
+                                                                                       : HostBeats::Signature;
+
     uint32_t fInstanceId = 0;
+    std::mutex fApplyMutex; // a chain is being built (held long; fChainMutex only for a moment)
     mutable std::mutex fChainMutex;
     std::string fChainJson;
     bool fParallel = true; // the setting the current chain was built with

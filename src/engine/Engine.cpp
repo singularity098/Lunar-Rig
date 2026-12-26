@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <unordered_set>
 
@@ -29,6 +30,21 @@ uint32_t sectionLatency(const auto& nodes)
     for (const auto& node : nodes)
         latency += node.block->latency();
     return latency;
+}
+
+// A config comes from outside (a project, a preset): one a block can't make sense of is one it won't take, not an
+// exception up into the host
+bool configureBlock(Block& block, const nlohmann::json& config)
+{
+    try
+    {
+        return block.configure(config);
+    }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "Lunar Rig: a block's settings don't make sense: %s\n", e.what());
+        return false;
+    }
 }
 
 } // namespace
@@ -199,10 +215,10 @@ bool Engine::setChain(const ChainState& chain, std::string* error, std::vector<i
             nlohmann::json bare = state.config;
             bare.erase(kLearntKey);
             bare.erase(kProfileKey);
-            config = bare.dump();
+            config = dumpJson(bare);
         }
         else
-            config = state.config.dump();
+            config = dumpJson(state.config);
 
         CachedBlock& previous = fCache[state.slot];
         std::shared_ptr<Block> block;
@@ -217,7 +233,7 @@ bool Engine::setChain(const ChainState& chain, std::string* error, std::vector<i
         {
             block = type->create();
             block->prepare(fSampleRate, fMaxFrames);
-            if (!block->configure(state.config))
+            if (!configureBlock(*block, state.config))
             {
                 if (failedSlots)
                     failedSlots->push_back(state.slot);
@@ -305,7 +321,7 @@ Engine::Node Engine::pedalNode(int pedal, const nlohmann::json& config)
     nlohmann::json bare = object;
     bare.erase(kLearntKey);
     bare.erase(kProfileKey);
-    const std::string key = bare.dump();
+    const std::string key = dumpJson(bare);
     const BlockDescriptor& type = globalPedalType(pedal);
     CachedBlock& cached = fPedalCache[static_cast<size_t>(pedal)];
     if (!cached.block || cached.config != key)
@@ -315,7 +331,7 @@ Engine::Node Engine::pedalNode(int pedal, const nlohmann::json& config)
             object.erase(kProfileSessionKey);
         std::shared_ptr<Block> block = type.create();
         block->prepare(fSampleRate, fMaxFrames);
-        if (!block->configure(object))
+        if (!configureBlock(*block, object))
         {
             block = type.create(); // a config it won't take (from outside): it starts afresh
             block->prepare(fSampleRate, fMaxFrames);
@@ -649,7 +665,7 @@ void Engine::processChunk(const float* const* inputs, float* const* outputs, uin
     // Song position for blocks that lock to the beat
     fSongPlaying = transport && transport->valid && transport->playing;
     if (fSongPlaying)
-        fSongBeat = transport->beat + offset * transport->bpm / 60.0 / fSampleRate;
+        fSongBeat = transport->quarters() + offset * transport->bpm / 60.0 / fSampleRate;
 
     // Blocks keyed from the rig input read this copy (the chain processes fWork in place). Both channels: a Mono
     // chain can turn stereo on the way.
@@ -1087,9 +1103,17 @@ void Engine::swapGraph()
     fActive->forEachNode([&](const Node& node) {
         kept[static_cast<size_t>(node.slot)] = fSlots[node.slot].block == node.block.get();
     });
+    std::array<bool, kMaxBlocks> used {};
+    fActive->forEachNode([&](const Node& node) { used[static_cast<size_t>(node.slot)] = true; });
     for (int slot = 0; slot < kMaxBlocks; ++slot)
+    {
         if (!kept[static_cast<size_t>(slot)])
             fMidiOut[0].endSlot(slot, fChunkTime);
+        // An empty slot forgets its block: once that is freed, a new one may be made at the same address, and taken for
+        // it here, it would never get its parameters and bypass (undoing a block's removal could lose its settings)
+        if (!used[static_cast<size_t>(slot)])
+            fSlots[static_cast<size_t>(slot)].block = nullptr;
+    }
 
     fActive->forEachNode([this](const Node& node) {
         SlotState& slot = fSlots[node.slot];

@@ -73,7 +73,37 @@ std::string fileName(const std::string& path)
         const size_t slash = archive->entry.find_last_of('/');
         return slash == std::string::npos ? archive->entry : archive->entry.substr(slash + 1);
     }
+    // a path from Windows in a preset opened on Linux or macOS ("C:\NAM\Amp.nam", "\\server\NAM\Amp.nam"), where
+    // backslashes are no separators
+    const bool drive = path.size() > 2 && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':' && path[2] == '\\';
+    if (drive || path.starts_with("\\\\"))
+        return path.substr(path.find_last_of("/\\") + 1);
     return pathToUtf8(pathFromUtf8(path).filename());
+}
+
+// The bytes of the file a preset (`archive`, its file) embeds with this content hash. It's under files/<hash>/, by the
+// name it had in the first block that used it: `name`, or another when two blocks have copies of one file under
+// different names. `entry` gets where it was. The bytes must match the hash, as extracted copies are shared between
+// presets by hash.
+std::optional<std::string> embeddedFile(const std::string& archive, const std::string& hash, const std::string& name,
+                                        std::string& entry)
+{
+    const std::string dir = "files/" + hash + "/";
+    const auto matches = [&](const std::string& candidate) -> std::optional<std::string> {
+        std::optional<std::string> bytes = readArchiveFile(archive, candidate);
+        if (!bytes || hashBytes(*bytes) != hash)
+            return std::nullopt;
+        entry = candidate;
+        return bytes;
+    };
+    if (std::optional<std::string> bytes = matches(dir + name))
+        return bytes;
+    int tried = 0;
+    for (const std::string& candidate : listArchiveFiles(archive, 10000).value_or(std::vector<std::string> {}))
+        if (candidate.starts_with(dir) && ++tried <= 8) // (one, and its sidecar image)
+            if (std::optional<std::string> bytes = matches(candidate))
+                return bytes;
+    return std::nullopt;
 }
 
 bool exists(const std::string& path)
@@ -151,7 +181,7 @@ std::string imageEntry(ImageKind kind, const std::string& id)
 std::optional<std::string> readPresetJson(const std::string& path)
 {
     if (!isBuiltinPreset(path))
-        return readLibraryFile(path + std::string(kArchiveSeparator) + kPresetEntry);
+        return readArchiveFile(path, kPresetEntry);
     for (const auto files : { builtinPresetFiles(), builtinSynthPresetFiles() })
         for (const BuiltinNam& file : files)
             if (path == builtinPresetPath(file))
@@ -175,25 +205,25 @@ std::string Preset::toJson() const
 {
     json root {
         { "version", kVersion },
-        { "chain", json::parse(chain.toJson()) },
+        { "chain", parseJson(chain.toJson()) },
         { "globals", globals },
     };
     root["chain"].erase("preset"); // where a preset was loaded from isn't part of it
-    return root.dump(2);
+    return dumpJson(root, 2);
 }
 
 std::optional<Preset> Preset::fromJson(std::string_view text, std::string* error)
 {
     try
     {
-        const json root = json::parse(text);
+        const json root = parseJson(text);
         const int version = jsonInt(root, "version", 0);
         if (version < 1 || version > kVersion)
         {
             fail(error, "unsupported preset version " + std::to_string(version));
             return std::nullopt;
         }
-        std::optional<ChainState> chain = ChainState::fromJson(root.at("chain").dump(), error);
+        std::optional<ChainState> chain = ChainState::fromJson(dumpJson(root.at("chain")), error);
         if (!chain)
             return std::nullopt;
         Preset preset;
@@ -300,7 +330,6 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
                                            const std::function<std::string(const std::string& hash)>& findByHash,
                                            std::string* error)
 {
-    const std::string archive = path + std::string(kArchiveSeparator);
     const std::optional<std::string> text = readPresetJson(path);
     if (!text)
     {
@@ -321,13 +350,12 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
         {
             source = FileSource::Missing;
             const std::string name = fileName(file);
-            const std::string embedded = archive + "files/" + hash + "/" + name;
             // Only a real content hash and a plain file name make the path it's extracted to: the preset may come
-            // from anyone, and "../" or an absolute path there would write anywhere. The bytes must match the hash
-            // too, as copies are shared between presets by hash.
+            // from anyone, and "../" or an absolute path there would write anywhere.
+            std::string entry;
             const std::optional<std::string> bytes =
-                isContentHash(hash) && isPlainFileName(name) ? readLibraryFile(embedded) : std::nullopt;
-            if (bytes && hashBytes(*bytes) == hash)
+                isContentHash(hash) && isPlainFileName(name) ? embeddedFile(path, hash, name, entry) : std::nullopt;
+            if (bytes)
             {
                 // extracted under the content hash, so presets share copies
                 const fs::path target = cacheDir() / "presets" / hash / pathFromUtf8(name);
@@ -345,8 +373,7 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
                         const fs::path sidecar = target.parent_path() / pathFromUtf8(sidecarName);
                         if (fs::exists(sidecar, ec))
                             break;
-                        const std::optional<std::string> image =
-                            readLibraryFile(archive + "files/" + hash + "/" + sidecarName);
+                        const std::optional<std::string> image = readArchiveFile(path, sidecarEntryName(entry, ext));
                         if (image && sidecarExtension(*image) == ext)
                         {
                             writeFileAtomic(sidecar, *image);
@@ -372,7 +399,7 @@ std::optional<LoadedPreset> loadPresetFile(const std::string& path,
         if (!block.image.empty())
         {
             const ImageKind kind = imageKindFor(block.typeId);
-            if (const std::optional<std::string> bytes = readLibraryFile(archive + imageEntry(kind, block.image)))
+            if (const std::optional<std::string> bytes = readArchiveFile(path, imageEntry(kind, block.image)))
             {
                 if (const std::optional<std::string> id = addUserImage(kind, block.image, *bytes))
                     block.image = *id;
@@ -497,8 +524,8 @@ std::vector<PresetEntry> listPresets(const fs::path& dir)
     for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
     {
-        if (!it->is_regular_file(ec) || !isPresetFile(it->path()))
-            continue;
+        if (!it->is_regular_file(ec) || !isPresetFile(it->path()) || !isValidUtf8(pathToUtf8(it->path())))
+            continue; // (a name that isn't UTF-8 can't go in the settings, as the default or a footswitch's)
         presets.push_back({ pathToUtf8(it->path()), relativeFolder(dir, it->path().parent_path()),
                             pathToUtf8(it->path().stem()) });
     }
@@ -516,7 +543,7 @@ std::vector<std::string> listPresetFolders(const fs::path& dir)
     for (auto it = fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
     {
-        if (it->is_directory(ec))
+        if (it->is_directory(ec) && isValidUtf8(pathToUtf8(it->path())))
             folders.push_back(relativeFolder(dir, it->path()));
     }
     // each folder followed by its subfolders: the separator sorts before anything a name can have ("A/x" before "A b")

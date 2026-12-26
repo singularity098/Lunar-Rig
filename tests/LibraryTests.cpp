@@ -23,6 +23,11 @@
 #include <fstream>
 #include <thread>
 
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
 using namespace lunarrig;
 namespace fs = std::filesystem;
 
@@ -444,3 +449,92 @@ TEST_CASE("a preset with a built-in NAM model finds it on any computer")
     CHECK(loaded->sources.front() == FileSource::Original);
     CHECK(loaded->preset.chain.blocks.front().config["path"] == builtinNamEntries().front().path);
 }
+
+TEST_CASE("names that aren't UTF-8 don't stop a scan: zips' in the DOS code page are read as such, loose files' left out")
+{
+    CHECK(isValidUtf8("Vibro-King \xc3\xa9"));
+    CHECK(isValidUtf8("\xf0\x9f\x8e\xb8"));
+    for (const char* bad : { "caf\xe9", "\xc3", "\xc0\xaf", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\x80" })
+        CHECK_FALSE(isValidUtf8(bad));
+    CHECK(utf8FromCp437("caf\x82 \xe4\xff") == "caf\xc3\xa9 \xce\xa3\xc2\xa0");
+
+    const fs::path root = fs::temp_directory_path() / "lunar-rig-test-names";
+    fs::remove_all(root);
+    testing::setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(root / "cache"));
+    writeZip(root / "lib" / "Old.zip", { { "Verst\x84rker/caf\x82.nam", kAmpA } });
+#ifndef _WIN32 // names are any bytes only on Linux (macOS refuses to make this one)
+    std::ofstream(root / "lib" / fs::path(std::string("caf\xe9.nam")), std::ios::binary) << kAmpB;
+#endif
+    writeText(root / "lib" / "Good.nam", kAmpC);
+
+    LibraryIndex index;
+    const std::vector<LibraryEntry> found = scanLibrary(root / "lib", LibraryKind::Nam, index);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].name == "Good");
+    CHECK(found[1].name == "caf\xc3\xa9");
+    CHECK(found[1].folder == "Old/Verst\xc3\xa4rker");
+    REQUIRE(index.save(root / "index.json")); // threw, on a background thread, which ended the host
+    LibraryIndex loaded;
+    loaded.load(root / "index.json");
+    CHECK(loaded.size() == 2);
+    const LibraryEntry* old = loaded.findByHash(hashBytes(kAmpA));
+    REQUIRE(old != nullptr);
+    CHECK(readLibraryFile(old->path) == kAmpA);
+    const std::optional<std::string> file = materializeLibraryFile(old->path);
+    REQUIRE(file);
+    CHECK(readFile(pathFromUtf8(*file)) == kAmpA);
+}
+
+TEST_CASE("a folder whose name ends in ! isn't an archive, and files that differ by case in a zip are two files")
+{
+    CHECK_FALSE(splitArchivePath("/amps/Loud!/a.nam"));
+    const std::optional<ArchivePath> split = splitArchivePath("/amps/Loud!/Pack.ZIP!/x!/a.nam");
+    REQUIRE(split);
+    CHECK(split->archive == "/amps/Loud!/Pack.ZIP");
+    CHECK(split->entry == "x!/a.nam");
+    CHECK(splitArchivePath("/kits/Kit.xpn!/a.wav"));
+
+    const fs::path root = fs::temp_directory_path() / "lunar-rig-test-loud";
+    fs::remove_all(root);
+    testing::setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(root / "cache"));
+    writeText(root / "Loud!" / "a.nam", kAmpA);
+    CHECK(readLibraryFile(pathToUtf8(root / "Loud!" / "a.nam")) == kAmpA);
+
+    writeZip(root / "Pack.zip", { { "Clean.nam", kAmpA }, { "clean.nam", kAmpB }, { "AC 30: Top?.nam", kAmpC } });
+    const std::string zip = pathToUtf8(root / "Pack.zip") + "!/";
+    CHECK(readLibraryFile(zip + "Clean.nam") == kAmpA);
+    CHECK(readLibraryFile(zip + "clean.nam") == kAmpB);
+    CHECK(readLibraryFile(zip + "CLEAN.nam").has_value()); // as Windows, and older projects, may write it
+    // a name Windows can't have is extracted under one it can
+    const std::optional<std::string> file = materializeLibraryFile(zip + "AC 30: Top?.nam");
+    REQUIRE(file);
+    CHECK(pathFromUtf8(*file).filename() == "AC 30_ Top_.nam");
+    CHECK(readFile(pathFromUtf8(*file)) == kAmpC);
+}
+
+#ifndef _WIN32
+TEST_CASE("a write to a full disk fails, and leaves the file it was to replace")
+{
+    const fs::path file = fs::temp_directory_path() / "lunar-rig-test-atomic.txt";
+    REQUIRE(writeFileAtomic(file, "the old settings"));
+    // A limit on file sizes stands in for the full disk: what's written fits the stream's buffer, so only flushing it
+    // fails. (Nothing is printed meanwhile: that may go to a file too.)
+    rlimit before {};
+    REQUIRE(getrlimit(RLIMIT_FSIZE, &before) == 0);
+    rlimit small = before;
+    small.rlim_cur = 4;
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    const bool limited = setrlimit(RLIMIT_FSIZE, &small) == 0;
+    const bool written = writeFileAtomic(file, "the new settings");
+    setrlimit(RLIMIT_FSIZE, &before);
+    std::signal(SIGXFSZ, handler);
+    REQUIRE(limited);
+    CHECK_FALSE(written);
+    CHECK(readFile(file) == "the old settings");
+    int left = 0;
+    for (const auto& entry : fs::directory_iterator(file.parent_path()))
+        left += pathToUtf8(entry.path().filename()).starts_with("lunar-rig-test-atomic.txt") ? 1 : 0;
+    CHECK(left == 1); // no temporary file left behind
+    fs::remove(file);
+}
+#endif

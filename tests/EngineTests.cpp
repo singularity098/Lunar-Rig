@@ -824,3 +824,36 @@ TEST_CASE("latched footswitches are reported, and restored from a saved chain")
     run(4);
     CHECK(engine.getParameter(slotLatchParam(2)) == 0.0f);
 }
+
+TEST_CASE("a block put back where one was removed gets its settings, wherever in memory it's made")
+{
+    // The new one is often made at the address the removed one had, and was then taken for it: it kept its defaults
+    Rig rig;
+    const ChainState chain = gainChain(3);
+    rig.engine.setParameter(slotParam(3, 0), gainParam(-20.0f));
+    for (int i = 0; i < 10; ++i)
+    {
+        CAPTURE(i);
+        REQUIRE(rig.engine.setChain(chain));
+        rig.run();
+        CHECK(rig.left() == doctest::Approx(0.025f).epsilon(0.01));
+        REQUIRE(rig.engine.setChain(ChainState {}));
+        rig.run();
+        CHECK(rig.left() == doctest::Approx(0.25f).epsilon(0.01));
+    }
+}
+
+TEST_CASE("the song position blocks get is in quarter notes, whatever the time signature's beats")
+{
+    Rig rig;
+    REQUIRE(rig.engine.setChain(gainChain(0)));
+    rig.run();
+    Transport transport;
+    transport.valid = transport.playing = true;
+    transport.beat = 6.0; // a bar of 6/8
+    transport.beatLength = 0.5;
+    const float* in[2] = { rig.inL.data(), rig.inR.data() };
+    float* out[2] = { rig.outL.data(), rig.outR.data() };
+    rig.engine.process(in, out, 64, &transport);
+    CHECK(testing::GainBlock::sLastSongBeat == doctest::Approx(3.0));
+}
