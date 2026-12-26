@@ -250,6 +250,7 @@ TEST_CASE("downloaded models get plain file names in the cache")
 {
     CHECK(plainFileName("Drive / Lead: 1?") == "Drive _ Lead_ 1_");
     CHECK(plainFileName("..") == "model");
+    CHECK(plainFileName("Aux") == "_Aux");
     CHECK(plainFileName(" .hidden. ") == "hidden");
     CHECK(plainFileName(std::string(300, 'x')).size() == 100);
     testing::setEnv("LUNAR_RIG_CACHE_DIR", pathToUtf8(fs::temp_directory_path() / "lunar-rig-t3k-cache"));

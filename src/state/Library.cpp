@@ -19,6 +19,7 @@
 #include <cctype>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <system_error>
 
 namespace lunarrig {
@@ -194,17 +195,71 @@ std::string extractedName(const std::string& entry)
     for (char& c : name)
         if (static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"\\|?*").find(c) != std::string_view::npos)
             c = '_';
-    return name.empty() || name == "." || name == ".." ? "_" : name;
+    return name.empty() || name == "." || name == ".." ? "_" : withoutDeviceName(std::move(name));
 }
 
 std::string relativeFolder(const fs::path& root, const fs::path& dir)
 {
-    std::error_code ec;
-    const fs::path rel = fs::relative(dir, root, ec);
-    if (ec || rel.empty() || rel == ".")
+    // as the scan came to it, not where it really is: a linked folder is listed where its link is
+    const fs::path rel = dir.lexically_relative(root);
+    if (rel.empty() || rel == ".")
         return "";
     const std::u8string text = rel.generic_u8string();
     return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+}
+
+bool isInOrAt(const fs::path& path, const fs::path& dir)
+{
+    return std::mismatch(dir.begin(), dir.end(), path.begin(), path.end()).first == dir.end();
+}
+
+// Calls `visit` with everything in `root` and its subfolders, linked ones (symbolic links, Windows' junctions)
+// included, until it returns false. Each folder is visited once, however many links lead to it, so links that go
+// round in circles end; real folders come before links, and a link to a folder the library is in is left out (it
+// would bring in everything around the library).
+template <class Visit>
+void walkFolders(const fs::path& root, Visit visit)
+{
+    struct Folder {
+        fs::path path, real; // `real`: without links
+    };
+    std::error_code ec;
+    const fs::path realRoot = fs::canonical(root, ec);
+    if (ec)
+        return;
+    std::vector<Folder> folders { { root, realRoot } };
+    std::vector<fs::path> links;
+    std::set<fs::path> visited;
+    while (!folders.empty() || !links.empty())
+    {
+        if (folders.empty())
+        {
+            // the first by name, so that of two links to one folder it's always the same one that counts
+            const auto first = std::min_element(links.begin(), links.end());
+            Folder linked { *first, fs::canonical(*first, ec) };
+            links.erase(first);
+            if (!ec && !isInOrAt(realRoot, linked.real))
+                folders.push_back(std::move(linked));
+            continue;
+        }
+        const Folder folder = std::move(folders.back());
+        folders.pop_back();
+        if (!visited.insert(folder.real).second)
+            continue;
+        fs::directory_iterator it(folder.path, fs::directory_options::skip_permission_denied, ec);
+        for (; !ec && it != fs::directory_iterator(); it.increment(ec))
+        {
+            if (!visit(*it))
+                return;
+            std::error_code typeEc;
+            if (!it->is_directory(typeEc))
+                continue;
+            if (it->symlink_status(typeEc).type() == fs::file_type::directory)
+                folders.push_back({ it->path(), folder.real / it->path().filename() });
+            else
+                links.push_back(it->path());
+        }
+    }
 }
 
 } // namespace
@@ -732,20 +787,16 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
         return true;
     };
 
-    std::error_code ec;
-    fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec);
-    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-    {
+    walkFolders(root, [&](const fs::directory_entry& file) {
         if (cancelled())
-            break;
-        const fs::directory_entry& file = *it;
+            return false;
         std::error_code fileEc;
         if (!file.is_regular_file(fileEc))
-            continue;
+            return true;
         const std::string name = pathToUtf8(file.path().filename());
         const std::string path = pathToUtf8(file.path());
         if (!isValidUtf8(path))
-            continue; // (Linux: a name in another encoding) a project or preset couldn't say which file it is
+            return true; // (Linux: a name in another encoding) a project or preset couldn't say which file it is
 
         if (hasExtension(name, ext))
         {
@@ -757,14 +808,14 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
             entry.mtime = modificationTime(file.path());
             if (complete(entry, [&] { return readFile(file.path()); }))
                 found.push_back(std::move(entry));
-            continue;
+            return true;
         }
 
         if (!hasExtension(name, ".zip"))
-            continue;
+            return true;
         Zip zip(file.path());
         if (!zip.isOpen())
-            continue;
+            return true;
         const int64_t mtime = modificationTime(file.path());
         std::string zipFolder = relativeFolder(root, file.path().parent_path());
         zipFolder += (zipFolder.empty() ? "" : "/") + stem(name);
@@ -789,7 +840,8 @@ std::vector<LibraryEntry> scanLibrary(const fs::path& root, LibraryKind kind, Li
 
             found.push_back(std::move(entry));
         }
-    }
+        return true;
+    });
 
     std::sort(found.begin(), found.end(), [](const LibraryEntry& a, const LibraryEntry& b) {
         const std::string fa = lower(a.folder), fb = lower(b.folder);

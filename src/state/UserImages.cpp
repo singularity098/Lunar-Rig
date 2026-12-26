@@ -132,7 +132,7 @@ std::optional<std::string> addUserImage(ImageKind kind, const std::string& fileN
             return image.id;
     }
 
-    const std::string stem = pathToUtf8(name.stem());
+    const std::string stem = withoutDeviceName(pathToUtf8(name.stem()));
     const std::string ext = lowered(pathToUtf8(name.extension()));
     const fs::path dir = userImagesDir(kind);
     std::string id = stem + ext;

@@ -151,6 +151,27 @@ TEST_CASE("preset folder: paths from folder and name, listing, inside checks")
     CHECK_FALSE(presetPath(dir, "", "what?"));
     CHECK_FALSE(presetPath(dir, "..", "Escape"));
     CHECK_FALSE(presetPath(dir, "Amps/../..", "Escape"));
+    // Windows' device names, on every system
+    for (const char* name : { "CON", "con", "Aux.lunar", "nul.old", "PRN .x", "COM1", "lpt9", "COM\xc2\xb2", "CONIN$" })
+    {
+        CAPTURE(name);
+        CHECK(isWindowsDeviceName(name));
+        CHECK_FALSE(presetPath(dir, "", name));
+        CHECK_FALSE(presetPath(dir, std::string("Amps/") + name, "Twin"));
+        CHECK(withoutDeviceName(name) == std::string("_") + name);
+    }
+    for (const char* name : { "Console", "Auxiliary", "COM", "COM0", "COM10", "Com 1", "A CON", "Null", ".con" })
+    {
+        CAPTURE(name);
+        CHECK_FALSE(isWindowsDeviceName(name));
+        CHECK(presetPath(dir, "", name));
+        CHECK(withoutDeviceName(name) == name);
+    }
+#ifndef _WIN32
+    fs::create_directories(dir / "Aux"); // made before: still a folder to use
+    CHECK(presetPath(dir, "Aux", "Twin") == dir / "Aux" / "Twin.lunar");
+    CHECK(deletePresetFolder(dir, "Aux"));
+#endif
 
     Preset preset;
     for (const auto& [folder, name] : { std::pair { "", "zeta" }, { "", "Alpha" }, { "Clean", "Twin" },

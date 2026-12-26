@@ -1,0 +1,84 @@
+diff --git a/distrho/src/DistrhoPluginLV2.cpp b/distrho/src/DistrhoPluginLV2.cpp
+--- a/distrho/src/DistrhoPluginLV2.cpp
++++ b/distrho/src/DistrhoPluginLV2.cpp
+@@ -34,6 +34,10 @@
+ #include "lv2/lv2_programs.h"
+ #include "lv2/control-input-port-change-request.h"
+ 
++#if DISTRHO_PLUGIN_WANT_TIMEPOS
++# include "engine/metronome/HostBeatRate.hpp" // Lunar Rig's
++#endif
++
+ #ifdef DISTRHO_PLUGIN_LICENSED_FOR_MOD
+ # include "libmodla.h"
+ #endif
+@@ -512,13 +516,24 @@ public:
+                     else
+                         d_stderr("Unknown lv2 beatsPerMinute value type");
+ 
+-                    if (fLastPositionData.beatsPerMinute > 0.0f)
+-                    {
+-                        fTimePosition.bbt.beatsPerMinute = fLastPositionData.beatsPerMinute;
++                }
+ 
+-                        if (d_isNotZero(fLastPositionData.speed))
+-                            fTimePosition.bbt.beatsPerMinute *= std::abs(fLastPositionData.speed);
+-                    }
++                // which notes the host's tempo counts isn't known: its positions tell
++                if (barBeat != nullptr && fLastPositionData.barBeat >= 0.0f)
++                    fBeatRate.position(std::max<double>(fLastPositionData.bar, 0.0)*fLastPositionData.beatsPerBar
++                                         + fLastPositionData.barBeat,
++                                       double(fFramesRun + event->time.frames) / fSampleRate,
++                                       fLastPositionData.beatsPerMinute, fLastPositionData.beatUnit,
++                                       fLastPositionData.beatsPerBar, fLastPositionData.speed);
++
++                // for the plugin it's in quarter notes, as in VST3
++                if (fLastPositionData.beatsPerMinute > 0.0f)
++                {
++                    fTimePosition.bbt.beatsPerMinute = fLastPositionData.beatsPerMinute
++                                                     * fBeatRate.quarters(fLastPositionData.beatUnit);
++
++                    if (d_isNotZero(fLastPositionData.speed))
++                        fTimePosition.bbt.beatsPerMinute *= std::abs(fLastPositionData.speed);
+                 }
+ 
+                 if (frame != nullptr)
+@@ -636,6 +651,8 @@ public:
+            #endif
+ 
+            #if DISTRHO_PLUGIN_WANT_TIMEPOS
++            fFramesRun += sampleCount;
++
+             // update timePos for next callback
+             if (d_isNotZero(fLastPositionData.speed))
+             {
+@@ -658,7 +675,8 @@ public:
+                 if (fTimePosition.bbt.valid)
+                 {
+                     const double beatsPerMinute = fLastPositionData.beatsPerMinute * fLastPositionData.speed;
+-                    const double framesPerBeat  = 60.0 * fSampleRate / beatsPerMinute;
++                    const double framesPerBeat  = 60.0 * fSampleRate
++                                                / (beatsPerMinute * fBeatRate.beats(fLastPositionData.beatUnit));
+                     const double addedBarBeats  = double(sampleCount) / framesPerBeat;
+ 
+                     if (fLastPositionData.barBeat >= 0.0f)
+@@ -688,7 +706,8 @@ public:
+                         }
+                     }
+ 
+-                    fTimePosition.bbt.beatsPerMinute = std::abs(beatsPerMinute);
++                    fTimePosition.bbt.beatsPerMinute = std::abs(beatsPerMinute)
++                                                     * fBeatRate.quarters(fLastPositionData.beatUnit);
+                 }
+ 
+                 fPlugin.setTimePosition(fTimePosition);
+@@ -1234,6 +1253,9 @@ private:
+               ticksPerBeat(-1.0) {}
+ 
+     } fLastPositionData;
++
++    lunarrig::HostBeatRate fBeatRate;
++    int64_t fFramesRun = 0;
+    #endif
+ 
+    #if DISTRHO_LV2_USE_EVENTS_OUT
