@@ -53,9 +53,9 @@ constexpr const char* kModeNames[] = { "Laser",   "Pew Pew",  "Zap",          "R
                                        "Sci-Fi",  "Warp",     "Tractor Beam", "Droid",   "Robot",    "Ring Low",
                                        "Ring High", "Octave Up", "Octave Down", "Fifth Up", "Doubler" };
 static_assert(sizeof(kModeNames) / sizeof(kModeNames[0]) == kModeCount);
-// Dips is the default mode (owner, 2026-12-25; was Scream), with its own settings: the descriptor's defaults
-constexpr int kDefaultMode = 7;
-static_assert(kModes[kDefaultMode].move == LaserMove::Dips);
+// Dive Bomb is the default mode (owner, 2026-12-27; was Dips), with its own settings: the descriptor's defaults
+constexpr int kDefaultMode = 5;
+static_assert(kModes[kDefaultMode].move == LaserMove::Sweep && kModes[kDefaultMode].pitchToe == -36.0f);
 
 // The modes until 2026-12-25, in their order, as they are now; and the sources
 constexpr int kOldModes[] = { 0, 1, 3, 14, 12, 2, 13, 16, 17, 18, 4, 5, 19, 20, 21, 22 };

@@ -1258,9 +1258,9 @@ TEST_CASE("auto whammy: the modes match their names, and every choice has one")
         if (laserMode(m).ringAtHeel > 0.0f || laserMode(m).ringAtToe > 0.0f)
             CHECK((laserMode(m).ringHeel > 0.0f && laserMode(m).ringToe > 0.0f));
     }
-    // the defaults: Dips (owner, 2026-12-25), with the settings picking it would give, played by the notes; Sensitivity
+    // the defaults: Dive Bomb (owner, 2026-12-27), with the settings picking it would give, played by the notes; Sensitivity
     // 15 dB (owner, 2026-12-11)
-    CHECK(static_cast<int>(spec.def) == laserModeIndex("Dips"));
+    CHECK(static_cast<int>(spec.def) == laserModeIndex("Dive Bomb"));
     CHECK(static_cast<int>(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSource].def) == kLaserSourcePick);
     for (const auto& [param, value] : laserModeSettings(static_cast<int>(spec.def)))
         CHECK(kLaserWhammyBlockDescriptor.params[param].def == value);
