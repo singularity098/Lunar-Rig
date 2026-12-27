@@ -6,6 +6,7 @@
 #include "engine/Block.hpp"
 
 #include <array>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,9 @@ namespace lunarrig {
 //   expression pedal through MIDI learn), as before. With Envelope and LFO, Position is where it rests and the sweep
 //   goes from there to the toe; Reverse turns it over (it rests at the toe and playing brings it back).
 //
+// Threshold (Pick; owner, 2026-12-27): only notes from there up move the pedal, and under it the guitar goes through as it
+// is (NoteThreshold.hpp). It has Sensitivity's slot, which only the Envelope uses: all sixteen were taken.
+//
 // Depth scales what the mode does to the pitch (and the ring modulator's sweep), whatever the source.
 extern const BlockDescriptor kLaserWhammyBlockDescriptor;
 
@@ -30,7 +34,7 @@ enum LaserWhammyParam {
     kLaserWhammyParamMode,        // choice: laserMode()
     kLaserWhammyParamPosition,    // %: the pedal (Pedal), or where it rests
     kLaserWhammyParamSource,      // choice: LaserSource
-    kLaserWhammyParamSensitivity, // dB of gain into the envelope
+    kLaserWhammyParamSensitivity, // Envelope: dB of gain into it. Pick: Threshold (kLaserThresholdSpec)
     kLaserWhammyParamAttack,      // ms, the envelope's
     kLaserWhammyParamDecay,       // ms, the envelope's
     kLaserWhammyParamDirection,   // choice: Normal, Reverse
@@ -56,6 +60,18 @@ inline constexpr const char* kLaserMovesKey = "moves";
 // controls are the same)
 void laserMigrate(std::array<float, kParamsPerSlot>& params);
 
+// ... and of one that has the Threshold and the Slam mode (2026-12-27). One without it has the list of modes before Slam, and
+// under Pick whatever Sensitivity was left at, which did nothing: laserThresholdMigrate() turns the Threshold Off.
+inline constexpr const char* kLaserThresholdKey = "threshold";
+void laserThresholdMigrate(std::array<float, kParamsPerSlot>& params);
+
+// The Threshold, as the UI shows it while Source is Pick, on the slot Sensitivity has otherwise: 0 is Off, then a step per
+// semitone from kLaserFirstNote
+extern const ParamSpec kLaserThresholdSpec;
+inline constexpr int kLaserFirstNote = 40; // E2
+int laserThresholdNote(int step);          // MIDI; 0: Off
+std::string laserThresholdText(int step);  // "G3", "Off"
+
 // What a note does with the pedal (Source: Pick). 0 is the heel, 1 the toe.
 enum class LaserMove {
     Shot,   // from the toe to the heel, fast and then slower: lands on the note
@@ -68,6 +84,7 @@ enum class LaserMove {
     Flutter, // once: about the middle too, the bar flicked and left to shake at Rate until it's still (Time)
     Steps,  // somewhere else at each step of Rate
     Hold,   // at the toe
+    Slam,   // down to the toe on the first note, and there until the notes stop or go under the Threshold
 };
 
 struct LaserMode {
@@ -82,12 +99,16 @@ struct LaserMode {
     float waitS, timeMs, rateHz;
     int shape;                 // of the Shape choice
     float random;              // %
+    int note = 0;              // the Threshold (MIDI; 0: Off)
 };
 
 int laserModeCount();
 const LaserMode& laserMode(int index);
 // The controls a mode is made for (parameter, real value)
 std::vector<std::pair<int, float>> laserModeSettings(int index);
+// The spec of a control with this source (Threshold for Sensitivity under Pick), and its default with this mode, normalized
+const ParamSpec& laserSpec(int param, int source);
+float laserDefault(int param, int mode, int source);
 // Whether a control does anything with this mode and source: the UI shows only those
 bool laserUses(int param, int mode, int source);
 // The pedal position (0 heel .. 1 toe) for a source's amount (0..1), at rest position `rest`, reversed or not

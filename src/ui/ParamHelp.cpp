@@ -1290,8 +1290,9 @@ constexpr BlockHelp kBlockHelp[] = {
       "the note you play and falls), Liftoff (climbs up to it from far below), Scream (climbs away from it), Scoop, "
       "Tractor Beam, Warp. A hand on the bar: Dips, Flutter (the bar flicked, so the note shakes fast and settles) and "
       "Vibrato. Going round: Siren, Ray Gun, Sci-Fi, Droid, Ring Low. Steady: "
-      "Robot, Ring High, Octave Up, Octave Down, Fifth Up, Doubler. Picking one also sets Wait, Time, Rate, Shape, "
-      "Depth, Random and Direction to what it's made for." },
+      "Robot, Ring High, Octave Up, Octave Down, Fifth Up, Doubler. Slam: riff on the low notes and nothing happens; from "
+      "the Threshold note up the pedal slams down an octave up, and stays there until you come back down. Picking one "
+      "also sets Wait, Time, Rate, Shape, Depth, Random, Direction and Threshold to what it's made for." },
     { "laserwhammy", "Position",
       "With Pedal: the pedal itself, heel (0%) to toe (100%); map an expression pedal to it with MIDI learn. "
       "Otherwise: where the pedal rests; every move goes from there. Leave it at 0% for the modes as they are." },
@@ -1302,6 +1303,10 @@ constexpr BlockHelp kBlockHelp[] = {
     { "laserwhammy", "Sensitivity",
       "With Envelope: how easily your playing pushes the pedal down. Turn it up if you play lightly or quiet notes "
       "don't move it; down if every note goes straight to the toe." },
+    { "laserwhammy", "Threshold",
+      "With Pick: only this note and higher ones move the pedal; lower ones go through untouched, so you can riff and "
+      "save the effect for the lead. G3 is the open G string. Off lets every note move it. The pitch takes a moment to "
+      "hear, so you get a hint of the note first; Lookahead shortens that. High power chords read an octave low." },
     { "laserwhammy", "Attack",
       "With Envelope: how fast the pedal goes down when you pick. Short is an instant zap on every note; long makes "
       "each note swoop up into the laser." },
@@ -1332,7 +1337,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "and forth, how long they take to come in. Longer is slower and smoother." },
     { "laserwhammy", "Depth",
       "How far the pitch goes, against what the mode is made for: 100% is all of it, 50% half as many semitones, 200% "
-      "twice as many (three octaves at most). For Dips, 100% is one semitone." },
+      "twice as many (three octaves at most). For Dips, 100% is one semitone; for Slam, one octave." },
     { "laserwhammy", "Random",
       "How much each move differs from the last: when it comes, how long it takes and how deep it goes. 0% makes them "
       "all the same; a little sounds like a hand on the bar; 100% is unpredictable." },
@@ -2947,7 +2952,8 @@ constexpr TypeHelp kTypeHelp[] = {
       "mode keeps the dry sound so you get a fixed interval harmony instead." },
     { "laserwhammy",
       "A whammy that plays itself, crossed with a ring modulator: laser shots, dive bombs, sirens, and gentler things "
-      "like a scoop, a vibrato or a small dip now and then. Pick a Mode and play; each note starts it. Or set Source "
+      "like a scoop, a vibrato or a small dip now and then. Pick a Mode and play; each note starts it, or with Threshold "
+      "only the high ones do (try Slam). Or set Source "
       "to how loud you play, an LFO or an expression pedal. Put it early in the chain, before drive, or after it for "
       "harsher zaps." },
     { "harmonizer",

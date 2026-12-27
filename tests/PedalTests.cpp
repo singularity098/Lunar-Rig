@@ -1264,7 +1264,11 @@ TEST_CASE("auto whammy: the modes match their names, and every choice has one")
     CHECK(static_cast<int>(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSource].def) == kLaserSourcePick);
     for (const auto& [param, value] : laserModeSettings(static_cast<int>(spec.def)))
         CHECK(kLaserWhammyBlockDescriptor.params[param].def == value);
-    CHECK(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity].def == 15.0f);
+    // (under Pick the slot is the Threshold, Off)
+    const int dive = static_cast<int>(spec.def);
+    const ParamSpec& sensitivity = kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity];
+    CHECK(sensitivity.toValue(laserDefault(kLaserWhammyParamSensitivity, dive, kLaserSourceEnvelope)) == doctest::Approx(15.0f));
+    CHECK(laserDefault(kLaserWhammyParamSensitivity, dive, kLaserSourcePick) == 0.0f);
 }
 
 TEST_CASE("auto whammy: the pedal position from the source")
@@ -1300,6 +1304,7 @@ TEST_CASE("auto whammy: Envelope fires on loud playing, Reverse the other way")
         auto block = make(kLaserWhammyBlockDescriptor);
         block->setParam(kLaserWhammyParamMode, static_cast<float>(laserModeIndex("Scream")));
         block->setParam(kLaserWhammyParamSource, static_cast<float>(kLaserSourceEnvelope));
+        block->setParam(kLaserWhammyParamSensitivity, 15.0f); // as the UI sets it with the source
         block->setParam(kLaserWhammyParamDirection, down ? 1.0f : 0.0f);
         auto quiet = sine(440.0, 0.0005f, 48000);
         testing::runBlock(*block, quiet);

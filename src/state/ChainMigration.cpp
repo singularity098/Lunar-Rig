@@ -37,6 +37,8 @@ constexpr Migration kMigrations[] = {
     { &kFeedbackBlockDescriptor, kFeedbackTrackKey, kFeedbackParamTrack, kFeedbackParamTrack }, // FeedbackBlock.hpp
     { &kChipSynthBlockDescriptor, kChipChannelsKey, kChipParamDuty, kChipParamEcho, chipMigrate }, // ChipSynthBlock.hpp
     { &kLaserWhammyBlockDescriptor, kLaserMovesKey, kLaserWhammyParamWait, kLaserWhammyParamRandom, laserMigrate }, // LaserWhammyBlock.hpp
+    // (no controls of its own to set, only a changed list and a shared slot)
+    { &kLaserWhammyBlockDescriptor, kLaserThresholdKey, 1, 0, laserThresholdMigrate },
     { &kDistortionBlockDescriptor, kDriveBlendKey, kDistParamBlend, kDistParamBlend }, // DriveBlocks.hpp
     { &kFuzzBlockDescriptor, kDriveBlendKey, kFuzzParamBlend, kFuzzParamBlend },
     { &kEnvDriveBlockDescriptor, kDriveBlendKey, kEnvDriveParamBlend, kEnvDriveParamBlend },

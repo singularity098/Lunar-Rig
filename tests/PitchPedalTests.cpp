@@ -291,8 +291,9 @@ TEST_CASE("auto whammy: a block saved before the moves keeps its mode and its so
     markMigrated(fresh);
     chain.blocks.push_back(fresh);
     const auto migrated = migrateBlocks(chain);
-    REQUIRE(migrated.size() == 1);
+    REQUIRE(migrated.size() == 2); // the moves, then the Threshold
     CHECK(migrated[0].slot == 0);
+    CHECK(migrated[1].slot == 0);
     const BlockState& now = chain.blocks[0];
     const auto value = [&](const BlockState& block, int p) {
         return kLaserWhammyBlockDescriptor.params[p].toValue(block.params[static_cast<size_t>(p)]);
@@ -364,7 +365,10 @@ TEST_CASE("auto whammy: the controls shown are the ones that do something")
     CHECK(kLaserWhammyParamCount <= kParamsPerSlot);
     const int dips = modeIndex("Dips"), hold = modeIndex("Octave Up"), dive = modeIndex("Dive Bomb");
     CHECK(laserUses(kLaserWhammyParamRate, dips, kLaserSourcePick));
-    CHECK_FALSE(laserUses(kLaserWhammyParamSensitivity, dips, kLaserSourcePick));
+    CHECK(laserUses(kLaserWhammyParamSensitivity, dips, kLaserSourcePick)); // the Threshold
+    CHECK(std::string(laserSpec(kLaserWhammyParamSensitivity, kLaserSourcePick).name) == "Threshold");
+    CHECK(std::string(laserSpec(kLaserWhammyParamSensitivity, kLaserSourceEnvelope).name) == "Sensitivity");
+    CHECK_FALSE(laserUses(kLaserWhammyParamSensitivity, dips, kLaserSourceLfo));
     CHECK(laserUses(kLaserWhammyParamSensitivity, dips, kLaserSourceEnvelope));
     CHECK_FALSE(laserUses(kLaserWhammyParamWait, dips, kLaserSourcePedal));
     CHECK_FALSE(laserUses(kLaserWhammyParamRate, dive, kLaserSourcePick));
@@ -384,6 +388,137 @@ TEST_CASE("auto whammy: the controls shown are the ones that do something")
             CHECK(value <= spec.max);
             CHECK(param != kLaserWhammyParamSource);
             CHECK(param != kLaserWhammyParamLevel);
+        }
+}
+
+namespace {
+
+// The Threshold at a MIDI note (0: Off), in its slot's unit
+float thresholdAt(int note)
+{
+    const float steps = kLaserThresholdSpec.max;
+    return kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity].max * (note ? static_cast<float>(note - kLaserFirstNote + 1) : 0.0f) / steps;
+}
+
+double midiHz(double note) { return 440.0 * std::exp2((note - 69.0) / 12.0); }
+
+} // namespace
+
+TEST_CASE("auto whammy: the Threshold's notes")
+{
+    CHECK(laserThresholdText(0) == "Off");
+    CHECK(laserThresholdText(1) == "E2");
+    CHECK(laserThresholdText(16) == "G3");
+    CHECK(laserThresholdText(static_cast<int>(kLaserThresholdSpec.max)) == "E6");
+    // Slam starts at the open G string (owner, 2026-12-27), the other modes without one
+    for (int m = 0; m < laserModeCount(); ++m)
+    {
+        const float n = laserDefault(kLaserWhammyParamSensitivity, m, kLaserSourcePick);
+        CHECK(laserThresholdText(static_cast<int>(kLaserThresholdSpec.toValue(n))) == (std::string(laserMode(m).name) == "Slam" ? "G3" : "Off"));
+    }
+}
+
+TEST_CASE("auto whammy: Slam leaves the low notes alone, slams at the Threshold and comes back under it")
+{
+    // F#3, just under it, the open G, another high note, a low A, a mute and a low E
+    const std::vector<std::pair<double, double>> notes { { 0.1, midiHz(45) }, { 0.6, midiHz(54) }, { 1.1, midiHz(55) },
+                                                         { 1.6, midiHz(64) }, { 2.1, midiHz(45) }, { 2.6, midiHz(40) } };
+    const std::vector<float> x = plucks(notes, 3.1);
+    auto block = laser("Slam");
+    std::vector<float> y = x, pedal;
+    for (size_t t = 0; t + 48 <= y.size(); t += 48)
+    {
+        float* io[1] = { y.data() + t };
+        block->process(io, 1, 48);
+        pedal.push_back(block->meter());
+    }
+    // not a sample of the riff is touched
+    for (size_t i = 0; i < ms(1100); ++i)
+        REQUIRE(y[i] == x[i]);
+    // the open G slams, an octave up, and it stays down through the next note
+    CHECK(*std::min_element(pedal.begin() + 1220, pedal.begin() + 2100) > 0.98f);
+    CHECK(levelAt(y, midiHz(67), ms(1250), ms(1550)) > 3.0 * levelAt(y, midiHz(55), ms(1250), ms(1550)));
+    CHECK(levelAt(y, midiHz(76), ms(1650), ms(2050)) > 3.0 * levelAt(y, midiHz(64), ms(1650), ms(2050)));
+    // back for the low A as soon as it's known, and then untouched again
+    CHECK(pedal[2150] < 0.01f);
+    for (size_t i = ms(2160); i < x.size(); ++i)
+        REQUIRE(y[i] == x[i]);
+
+    // without a Threshold every note slams, and it comes up when the strings stop
+    std::vector<float> z = plucks({ { 0.1, midiHz(45) } }, 1.0);
+    z.resize(ms(2000), 0.0f);
+    block->reset();
+    block->setParam(kLaserWhammyParamSensitivity, 0.0f);
+    float down = 0.0f;
+    for (size_t t = 0; t + 48 <= z.size(); t += 48)
+    {
+        float* io[1] = { z.data() + t };
+        block->process(io, 1, 48);
+        if (t == ms(600))
+            down = block->meter();
+    }
+    CHECK(down > 0.98f);
+    CHECK(block->meter() < 0.01f);
+}
+
+TEST_CASE("auto whammy: with any mode, notes under the Threshold go through as they are")
+{
+    const std::vector<float> x = plucks({ { 0.1, midiHz(45) }, { 0.6, midiHz(64) }, { 1.3, midiHz(43) } }, 1.9);
+    for (int m = 0; m < laserModeCount(); ++m)
+    {
+        const char* const mode = laserMode(m).name;
+        CAPTURE(mode);
+        auto block = laser(mode);
+        block->setParam(kLaserWhammyParamWait, 0.0f);
+        block->setParam(kLaserWhammyParamSensitivity, thresholdAt(55));
+        const std::vector<float> y = through(*block, x);
+        bool low = true, high = false;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            if (i < ms(600) || i > ms(1360))
+                low = low && y[i] == x[i];
+            else if (i > ms(700) && i < ms(1250))
+                high = high || std::fabs(y[i] - x[i]) > 0.01f;
+        }
+        CHECK(low);
+        CHECK(high);
+    }
+}
+
+TEST_CASE("auto whammy: a block saved before the Threshold sounds as it did")
+{
+    const std::vector<float> x = plucks({ { 0.05, midiHz(45) }, { 0.4, kE4 } }, 0.8);
+    const auto& specs = kLaserWhammyBlockDescriptor.params;
+    for (int m = 0; m < 23; ++m)
+        for (const int source : { kLaserSourcePick, kLaserSourceEnvelope })
+        {
+            CAPTURE(m);
+            CAPTURE(source);
+            BlockState old;
+            old.typeId = "laserwhammy";
+            for (int p = 0; p < kLaserWhammyParamCount; ++p)
+                old.params[static_cast<size_t>(p)] = specs[static_cast<size_t>(p)].toNormalized(specs[static_cast<size_t>(p)].def);
+            old.params[kLaserWhammyParamMode] = static_cast<float>(m) / 22.0f;
+            old.params[kLaserWhammyParamSource] = static_cast<float>(source) / 3.0f;
+            old.params[kLaserWhammyParamSensitivity] = 15.0f / 40.0f;
+            old.config = nlohmann::json::object();
+            old.config[kLaserMovesKey] = true;
+            const auto run = [&](const BlockState& state) {
+                auto block = kLaserWhammyBlockDescriptor.create();
+                block->prepare(kRate, 512);
+                for (int p = 0; p < kLaserWhammyParamCount; ++p)
+                    block->setParam(p, specs[static_cast<size_t>(p)].toValue(state.params[static_cast<size_t>(p)]));
+                block->configure(state.config);
+                block->reset();
+                return through(*block, x);
+            };
+            ChainState chain;
+            chain.blocks.push_back(old);
+            REQUIRE(migrateBlocks(chain).size() == 1);
+            const BlockState& now = chain.blocks[0];
+            CHECK(static_cast<int>(specs[kLaserWhammyParamMode].toValue(now.params[kLaserWhammyParamMode])) == m);
+            CHECK(now.params[kLaserWhammyParamSensitivity] == (source == kLaserSourcePick ? 0.0f : 15.0f / 40.0f));
+            CHECK(run(now) == run(old));
         }
 }
 

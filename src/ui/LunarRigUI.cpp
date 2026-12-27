@@ -3064,6 +3064,8 @@ private:
         if (const BlockState* block = blockInSlot(slot))
         {
             const BlockDescriptor* type = BlockRegistry::builtin().find(block->typeId);
+            if (type == &kLaserWhammyBlockDescriptor && param < type->numParams)
+                return &laserSpec(param, laserChoice(slot, kLaserWhammyParamSource)); // Sensitivity, or Threshold
             return type && param < type->numParams ? &type->params[param] : nullptr;
         }
         return nullptr;
@@ -3092,11 +3094,12 @@ private:
                 {
                     // an Auto Whammy's: the ones its mode comes with
                     const int slot = fChain.blocks[block].slot;
-                    if (type == &kLaserWhammyBlockDescriptor && !hasUserDefault(*type, param)
-                        && laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick)
-                        for (const auto& [p, value] : laserModeSettings(laserChoice(slot, kLaserWhammyParamMode)))
-                            if (p == param)
-                                return type->params[p].toNormalized(value);
+                    if (type == &kLaserWhammyBlockDescriptor)
+                    {
+                        const int source = laserChoice(slot, kLaserWhammyParamSource);
+                        const std::optional<float> own = userDefault(*type, laserSpec(param, source));
+                        return own ? *own : laserDefault(param, laserChoice(slot, kLaserWhammyParamMode), source);
+                    }
                     return blockDefault(*type, param);
                 }
             const ParamSpec* spec = slotSpec(index);
@@ -3106,20 +3109,30 @@ private:
         return (spec.def - spec.min) / (spec.max - spec.min);
     }
 
-    bool hasUserDefault(const BlockDescriptor& type, int param) const
+    // The user's own default for a control of a block type (Settings::blockDefaults), normalized
+    std::optional<float> userDefault(const BlockDescriptor& type, const ParamSpec& spec) const
     {
-        const auto defaults = fSettings.blockDefaults.find(type.typeId);
-        return defaults != fSettings.blockDefaults.end() && defaults->second.count(type.params[param].name) > 0;
+        if (const auto defaults = fSettings.blockDefaults.find(type.typeId); defaults != fSettings.blockDefaults.end())
+            if (const auto value = defaults->second.find(spec.name); value != defaults->second.end())
+                return std::clamp(spec.toNormalized(value->second), 0.0f, 1.0f);
+        return std::nullopt;
     }
 
     // Control `param` of a new block of `type`, normalized: the user's default (Settings::blockDefaults) or the type's
     float blockDefault(const BlockDescriptor& type, int param) const
     {
+        if (&type == &kLaserWhammyBlockDescriptor)
+        {
+            // an Auto Whammy's Sensitivity is its Threshold with some Sources: by the Source and Mode it'll have
+            const auto choice = [&](int p) {
+                const ParamSpec& own = type.params[p];
+                return static_cast<int>(own.toValue(userDefault(type, own).value_or(own.toNormalized(own.def))));
+            };
+            const int source = choice(kLaserWhammyParamSource);
+            return userDefault(type, laserSpec(param, source)).value_or(laserDefault(param, choice(kLaserWhammyParamMode), source));
+        }
         const ParamSpec& spec = type.params[param];
-        if (const auto defaults = fSettings.blockDefaults.find(type.typeId); defaults != fSettings.blockDefaults.end())
-            if (const auto value = defaults->second.find(spec.name); value != defaults->second.end())
-                return std::clamp(spec.toNormalized(value->second), 0.0f, 1.0f);
-        return spec.toNormalized(spec.def);
+        return userDefault(type, spec).value_or(spec.toNormalized(spec.def));
     }
 
     bool hasBlockDefaults(const std::string& typeId) const { return fSettings.blockDefaults.count(typeId) != 0; }
@@ -3137,7 +3150,7 @@ private:
         std::map<std::string, float> values;
         for (int p = 0; p < type->numParams; ++p)
         {
-            const ParamSpec& spec = type->params[p];
+            const ParamSpec& spec = *slotSpec(slotParam(block.slot, p));
             if (spec.scale != ParamScale::Momentary)
                 values[spec.name] = spec.toValue(fParams[slotParam(block.slot, p)]);
         }
@@ -3196,12 +3209,22 @@ private:
     void pickChoice(uint32_t index, const ParamSpec& spec, int choice)
     {
         beginEdit();
-        setNormalized(index, spec.toNormalized(spec.min + static_cast<float>(choice)), true);
         int param = -1;
         const int slot = slotOfParam(index, param);
         const BlockState* const block = blockInSlot(slot);
-        if (!block || block->typeId != kLaserWhammyBlockDescriptor.typeId
-            || (param != kLaserWhammyParamMode && param != kLaserWhammyParamSource) || laserChoice(slot, kLaserWhammyParamSource) != kLaserSourcePick)
+        const bool laser = block && block->typeId == kLaserWhammyBlockDescriptor.typeId;
+        const bool fromPick = laser && laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick;
+        setNormalized(index, spec.toNormalized(spec.min + static_cast<float>(choice)), true);
+        if (!laser || (param != kLaserWhammyParamMode && param != kLaserWhammyParamSource))
+            return;
+        const bool toPick = laserChoice(slot, kLaserWhammyParamSource) == kLaserSourcePick;
+        // the slot that's Pick's Threshold and the others' Sensitivity: what it held means nothing to the other
+        if (toPick != fromPick)
+        {
+            const uint32_t shared = slotParam(slot, kLaserWhammyParamSensitivity);
+            setNormalized(shared, defaultNormalized(shared), true);
+        }
+        if (!toPick)
             return;
         // an Auto Whammy's mode comes with the settings it's made for, where your picks play it: with the mode, or with
         // Source if they've never been set (a block from before them)
@@ -3386,6 +3409,8 @@ private:
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type && type->syncedParam == param && fParams[slotParam(slot, type->syncParam)] >= 0.5f)
                 return type->syncedIsRate ? rateNoteName(rateNoteIndex(fParams[index])) : noteName(timeNoteIndex(fParams[index]));
+            if (spec == &kLaserThresholdSpec)
+                return laserThresholdText(static_cast<int>(v));
             if (type == &kLaserWhammyBlockDescriptor && param == kLaserWhammyParamTime && v >= 1000.0f)
             {
                 std::snprintf(buf, sizeof(buf), "%.2f s", v / 1000.0f);
@@ -5111,7 +5136,7 @@ private:
         std::string name = type ? type->displayName : "Slot";
         if (block && !block->config.value("path", std::string()).empty())
             name = blockFileName(*block);
-        return name + " " + (param < 0 ? "Bypass" : (type && param < type->numParams ? type->params[param].name : "?"));
+        return name + " " + (param < 0 ? "Bypass" : (type && param < type->numParams ? slotSpec(index)->name : "?"));
     }
 
     // The name a rendered pedal prints on its face for a block (drawBlockImage()): its file's for a NAM block, else its
@@ -8479,7 +8504,7 @@ private:
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type == nullptr || param < 0 || param >= type->numParams)
                 return {};
-            const char* name = type->params[static_cast<size_t>(param)].name;
+            const char* name = slotSpec(index)->name;
             return { name, blockParamHelp(type->typeId, name) };
         }
         case Hit::Insert:
@@ -8498,7 +8523,7 @@ private:
         case Hit::Treadle:
             return { "Treadle",
                      "Drag up or down, or turn the mouse wheel over it, to rock the pedal, toe down or heel down, as "
-                     "your foot would (Shift: finely; double-click: back to its default). It shows where the pedal is: on the Auto Wah and Laser "
+                     "your foot would (Shift: finely; double-click: back to its default). It shows where the pedal is: on the Auto Wah and Auto "
                      "Whammy, where the envelope or LFO is rocking it as you play. Click the toe of a wah or volume "
                      "pedal without dragging to turn it on or off. Right-click to map an expression pedal to it." };
         case Hit::CabImage:
@@ -12365,8 +12390,8 @@ private:
                 continue;
             }
 
-            const ParamSpec& spec = type->params[control.param];
             const uint32_t index = slotParam(block.slot, control.param);
+            const ParamSpec& spec = *slotSpec(index);
             if (spec.scale == ParamScale::Toggle)
                 drawButton({ cx - 40.0f, cy - 14.0f, 80.0f, 28.0f }, spec.name, fParams[index] >= 0.5f, theme::accent,
                            Hit::Toggle, static_cast<int>(index));
