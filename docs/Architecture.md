@@ -1807,7 +1807,7 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     (the mockup had none), green within 2; on the needle, the trail and the guidance. Nothing moves but with the pitch.
 114. **The metronome's page is a ring** (owner, 2026-12-26: it "looks very cluttered. Great that we have all of these options, but can we find a
     way to consolidate or organize things a little better?"; mockup 6 of ten, "6 is great"). No option went:
-    - In the middle the bar as a ring, clockwise from the top: an arc a beat, as thick and as bright as its accent (a click cycles it, as before),
+    - In the middle the bar as a ring, clockwise from the top: a piece of the band a beat, filled as far and as brightly as its accent (log 119; a click cycles it, as before),
       the one being heard lit, a wider gap where a group starts, and inside it a dot for every click where it falls (`Metronome::subdivisionOffsets()`).
       `src/ui/BeatRing.hpp` has the angles and which beat a point is on: the beats' hits all have the ring's rectangle, and `onBeat()` asks the ring.
     - The tempo in it is the control: dragged (2 px a BPM), turned with the wheel (a BPM a notch), always whole BPM, or -5 -1 +1 +5 under it. That
@@ -1863,3 +1863,9 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     - Their pedals: `apedal-114` to `apedal-119`; four have a finish set by hand (`LOOKS`), three of them because the dealt one looked like leather.
       The Chainsaw's glyph is a whole saw, body, handles and bar: its toothed bar alone looked "like some kind of single celled organism" (owner,
       2026-12-26).
+119. **The metronome's ring, straightened** (owner, 2026-12-27: it "looks sloppy. The lines where each circle fragment ends are at strange angles,
+    and each fragment looks disjointed to the next one"). Each beat was a thick stroked arc, as thick as its accent: NanoVG cuts a stroke's ends
+    square to its first straight piece, not to the circle, the gaps were wedges, and the band jumped in thickness at every beat. Now it's one band
+    all the way round, cut by straight gaps with parallel sides (`BeatRing::start()`/`end()` give a side's angle at a radius), and the accent is how
+    far each beat is filled from the outer edge, and how brightly; a muted beat is the empty band. The meter's note value (2, 4, 8, 16) is a
+    dropdown with arrows, like the subdivision's (owner, the same day: fewer buttons).

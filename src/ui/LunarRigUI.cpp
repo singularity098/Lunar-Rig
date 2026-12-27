@@ -248,6 +248,7 @@ enum class Hit {
     LooperSeek,   // the looper's timeline: a click sets where Play starts the loop; a right-click puts it back
     LooperDeletePass, // index = the pass's lane: delete it (a second click confirms)
     MetroAccent,  // index = beat: cycle accent / normal / soft / mute
+    MetroNoteValue, // the menu of note values a beat can be
     MetroGrouping, // the menu of beat groupings
     MetroSubdivision, // the menu of subdivisions
     MetroResetAccents,
@@ -405,6 +406,7 @@ enum class MenuAction {
     PresetLoad,   // arg = index in fMenuPresets (the preset folder's presets)
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
+    SetNoteValue, // arg = index in kNoteValues
     SetGrouping,  // arg = index in allGroupings()
     SetSubdivision, // arg = MetroSubdivision
     CabImage,     // the Cab Image dialog for the IR block fMenuTile
@@ -2343,6 +2345,10 @@ protected:
             setValue(index, static_cast<float>((static_cast<int>(fParams[index]) + 3) % 4)); // 3 > 2 > 1 > 0 > 3
             return true;
         }
+
+        case Hit::MetroNoteValue:
+            openNoteValueMenu(hit->rect);
+            return true;
 
         case Hit::MetroGrouping:
             openGroupingMenu(hit->rect);
@@ -5459,6 +5465,9 @@ private:
                 fChain.blocks[fMenuTile].config["lookahead"] = kLookaheads[arg];
                 sendChain();
             }
+            break;
+        case MenuAction::SetNoteValue:
+            setValue(kParamMetroNoteValue, static_cast<float>(arg));
             break;
         case MenuAction::SetGrouping:
             if (const auto all = allGroupings(); arg >= 0 && arg < static_cast<int>(all.size()))
@@ -8744,6 +8753,8 @@ private:
             return {};
         case Hit::MetroAccent:
             return { "Beat " + std::to_string(hit.index + 1), globalParamHelp(kParamMetroAccent1) };
+        case Hit::MetroNoteValue:
+            return { "Note Value", globalParamHelp(kParamMetroNoteValue) };
         case Hit::MetroGrouping:
             return { "Beat Grouping", globalParamHelp(kParamMetroGrouping) };
         case Hit::MetroSubdivision:
@@ -10097,9 +10108,10 @@ private:
         const float y = r.y + (r.h - size - transportH - statusH - gap) / 2;
         const float cy = y + size / 2;
 
-        // the beats: arcs as thick and as bright as their accent, the one being heard lit. A click on one cycles it.
-        fBeatRing = { metroBeats(), static_cast<uint32_t>(fParams[kParamMetroGrouping]) };
+        // the beats: one band all the way round, cut by straight gaps of one width, each beat filled from the outer edge
+        // as far and as brightly as its accent, the one being heard lit. A click on one cycles it.
         const float scale = size / 400.0f, outer = size / 2, band = 27.0f * scale;
+        fBeatRing = { metroBeats(), static_cast<uint32_t>(fParams[kParamMetroGrouping]), 5.0f * scale };
         fBeatRingX = cx;
         fBeatRingY = cy;
         fBeatRingInner = outer - band - 6.0f;
@@ -10110,31 +10122,34 @@ private:
                                 ? fBeatRing.beatAt(fMouseX - cx, fMouseY - cy, fBeatRingInner, fBeatRingOuter) : -1;
         for (int i = 0; i < fBeatRing.beats; ++i)
         {
-            static constexpr float thickness[] = { 0.09f, 0.42f, 0.7f, 1.0f };
-            static constexpr float brightness[] = { 0.3f, 0.26f, 0.32f, 0.42f };
+            static constexpr float depth[] = { 0.0f, 0.34f, 0.67f, 1.0f };
+            static constexpr float brightness[] = { 0.0f, 0.2f, 0.26f, 0.34f };
             const int level = std::clamp(static_cast<int>(fParams[kParamMetroAccent1 + static_cast<uint32_t>(i)]), 0, 3);
-            const float width = std::max(1.5f, band * thickness[level]);
             const bool lit = i == current;
-            // they share their outer edge, like the inside of a dial
-            const auto stroked = [&](const Color& color) {
+            // filled shapes, not thick strokes: NanoVG cuts a stroked arc's ends askew, along its first straight piece
+            const auto filled = [&](float inner, const Color& color) {
                 beginPath();
-                arc(cx, cy, outer - width / 2, fBeatRing.start(i) - quarter, fBeatRing.end(i) - quarter, CW);
-                strokeColor(color);
-                strokeWidth(width);
-                stroke();
+                arc(cx, cy, outer, fBeatRing.start(i, outer) - quarter, fBeatRing.end(i, outer) - quarter, CW);
+                arc(cx, cy, inner, fBeatRing.end(i, inner) - quarter, fBeatRing.start(i, inner) - quarter, CCW);
+                closePath();
+                fillColor(color);
+                fill();
             };
-            stroked(lit ? theme::accent : theme::textDim.withAlpha(brightness[level] + (i == hovered ? 0.14f : 0.0f)));
+            filled(outer - band, theme::textDim.withAlpha(i == hovered ? 0.24f : 0.12f));
+            const float inner = outer - band * (lit ? std::max(depth[level], depth[1]) : depth[level]);
+            if (lit || level > 0)
+                filled(inner, lit ? theme::accent : theme::textDim.withAlpha(brightness[level]));
             if (lit && pulse > 0.0f)
-                stroked(Color(255, 255, 255, 0.5f * pulse));
+                filled(inner, Color(255, 255, 255, 0.5f * pulse));
 
-            // the clicks inside it: the beat and its subdivisions, where they fall
+            // the clicks inside it: the beat, in line with the gap before it, and its subdivisions, where they fall
             const auto& offsets = Metronome::subdivisionOffsets(static_cast<MetroSubdivision>(
                 std::clamp(static_cast<int>(fParams[kParamMetroSubdivision]), 0, static_cast<int>(MetroSubdivision::Count) - 1)));
             const float dots = outer - band - 13.0f * scale;
             const float room = fBeatRing.sector() * dots / static_cast<float>(std::max<size_t>(4, offsets.size()));
             for (size_t k = 0; k < offsets.size(); ++k)
             {
-                const float angle = fBeatRing.start(i) + static_cast<float>(offsets[k]) * (fBeatRing.end(i) - fBeatRing.start(i));
+                const float angle = (static_cast<float>(i) + static_cast<float>(offsets[k])) * fBeatRing.sector();
                 const float radius = std::min(room * 0.36f, (k == 0 ? 4.4f : 3.0f) * std::max(0.8f, scale));
                 beginPath();
                 circle(cx + std::sin(angle) * dots, cy - std::cos(angle) * dots, radius);
@@ -10231,14 +10246,11 @@ private:
         std::snprintf(text, sizeof(text), "%d beats", metroBeats());
         drawStepper(r.x, y, 110.0f, text, kParamMetroBeats, 1.0f);
         label(r.x + 118.0f, y + 12.0f, "/", theme::textDim, 14.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-        const float cell = std::min(34.0f, (r.w - 126.0f - 3 * 3.0f) / 4);
-        for (int i = 0; i < 4; ++i)
-        {
-            std::snprintf(text, sizeof(text), "%d", kNoteValues[i]);
-            drawValueButton({ r.x + 126.0f + i * (cell + 3.0f), y, cell, 24.0f }, text,
-                            static_cast<int>(fParams[kParamMetroNoteValue]) == i, Hit::SetValue, kParamMetroNoteValue,
-                            static_cast<float>(i));
-        }
+        const int noteValue = std::clamp(static_cast<int>(fParams[kParamMetroNoteValue]), 0, 3);
+        std::snprintf(text, sizeof(text), "%d", kNoteValues[noteValue]);
+        const Rect value { r.x + 126.0f, y, std::min(82.0f, r.w - 126.0f - kStepArrowsWidth - 3.0f), 24.0f };
+        drawDropdown(value, text, Hit::MetroNoteValue, 0);
+        drawStepArrows(value, Hit::Step, kParamMetroNoteValue, noteValue > 0, noteValue < 3);
         y += 30.0f + air;
 
         caption("Grouping");
@@ -10435,6 +10447,18 @@ private:
         if (figure.tuplet != nullptr)
             label((stem(0) + stem(figure.notes - 1)) / 2, beam - 5.0f, figure.tuplet, color, 6.5f, ALIGN_CENTER | ALIGN_MIDDLE);
         return figure.at[figure.notes - 1] + (figure.notes == 2 && figure.beams[0] == None ? 12.0f : 8.0f);
+    }
+
+    void openNoteValueMenu(const Rect& button)
+    {
+        std::vector<MenuEntry> entries;
+        for (int i = 0; i < 4; ++i)
+        {
+            MenuEntry item { std::to_string(kNoteValues[i]), MenuAction::SetNoteValue, i };
+            item.current = i == static_cast<int>(fParams[kParamMetroNoteValue]);
+            entries.push_back(std::move(item));
+        }
+        openMenu(button.x, button.y + button.h + 4.0f, std::move(entries), button.w);
     }
 
     void openGroupingMenu(const Rect& button)

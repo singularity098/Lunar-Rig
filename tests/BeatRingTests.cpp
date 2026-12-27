@@ -16,13 +16,13 @@ TEST_CASE("beat ring: the middle of every beat's arc is that beat")
             {
                 CAPTURE(beats);
                 CAPTURE(i);
-                CHECK(ring.end(i) > ring.start(i));
+                CHECK(ring.end(i, 100.0f) > ring.start(i, 100.0f));
                 if (i > 0)
-                    CHECK(ring.start(i) > ring.end(i - 1));
-                const float angle = (ring.start(i) + ring.end(i)) / 2;
+                    CHECK(ring.start(i, 100.0f) > ring.end(i - 1, 100.0f));
+                const float angle = (ring.start(i, 100.0f) + ring.end(i, 100.0f)) / 2;
                 CHECK(ring.beatAt(100.0f * std::sin(angle), -100.0f * std::cos(angle), 90.0f, 110.0f) == i);
             }
-            CHECK(ring.end(beats - 1) < BeatRing::kTurn);
+            CHECK(ring.end(beats - 1, 100.0f) < BeatRing::kTurn);
         }
 }
 
@@ -45,4 +45,18 @@ TEST_CASE("beat ring: groups stand apart")
     CHECK(ring.gapBefore(2) > ring.gapBefore(1));
     CHECK(ring.gapBefore(4) > ring.gapBefore(3));
     CHECK(ring.gapBefore(7) == ring.gapBefore(0));
+}
+
+TEST_CASE("beat ring: a gap is as wide inside as outside, its sides parallel")
+{
+    const BeatRing ring { 8, 0b00010001, 6.0f };
+    for (int i = 0; i < 8; ++i)
+        for (const float radius : { 170.0f, 185.0f, 200.0f })
+        {
+            // how far each side is from the straight line between the two beats
+            const float line = i * ring.sector();
+            CHECK(radius * std::sin(ring.start(i, radius) - line) == doctest::Approx(ring.gapBefore(i) / 2).epsilon(0.001));
+            CHECK(radius * std::sin(ring.end(i, radius) - line - ring.sector())
+                  == doctest::Approx(-ring.gapBefore(i + 1) / 2).epsilon(0.001));
+        }
 }
