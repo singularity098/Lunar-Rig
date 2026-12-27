@@ -1877,3 +1877,15 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       stayed there until sound came in. `Engine::process()` flushes them itself now (`DenormalFlush`) and gives the host's thread back as it was.
     - Every opening of the window leaked an OpenGL context on Windows (`patches/dpf/0005`).
     - In the fixed Windows build, the window reopened every 3 s for a minute: memory level (was +550 MB), audio load level in silence.
+121. **The window going choppy on Windows, after quick edits** (owner, 2026-12-27, the same friend, before he had log 120's fixes: many rapid
+    edits set it off, disarming the track or disabling the FX cures it, and the sound is fine throughout). He suspected the undo history. It isn't
+    that: it's capped at 200 snapshots and nothing reads it between edits, and 10,000 edits in a small VST3 host on Linux left frames, audio
+    load and the time to save the state where they were. The likely cause, not reproduced (no Windows here):
+    - On Windows the window had vsync on: pugl asks for it, and `disableVsync()` did nothing there (Linux has had it off since the same
+      choppiness was seen in Reaper). The meters ask for frames as long as audio runs; edits add more; frames beyond the screen's rate queue up
+      in the driver, and from then on each swap waits for the screen on Reaper's own GUI thread, until the frames stop, which is what disarming
+      does. It's off now (`wglSwapIntervalEXT(0)`; under Wine: 1 when the window is made, then 0).
+    - Without it nothing holds a 1000 Hz mouse back, so on Windows a frame comes at most every 7 ms; one asked for sooner is drawn at the
+      next idle tick (`repaint()` in `LunarRigUI.cpp`).
+    - Fewer needless frames: none for a value that hasn't changed, or for the looper's waveform with its page closed; and with no loop the looper
+      no longer goes round its empty waveform, some 170 parameter changes a second through the host.

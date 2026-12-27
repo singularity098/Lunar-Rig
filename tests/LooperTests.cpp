@@ -10,6 +10,7 @@
 #include "engine/Engine.hpp"
 #include "engine/looper/Looper.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <deque>
 #include <memory>
@@ -192,6 +193,17 @@ TEST_CASE("the looper streams every cell to the UI, and Clear starts a new gener
     CHECK(looper.report().lanes == 0);
     CHECK(looper.report().generation == (generation + 1) % kLooperGenerations);
     CHECK(looper.wave(0, 10) == 0);
+
+    // and with no loop the cells hold still, so hosts have no changes to pass on
+    looper.streamCells(cells, 8);
+    const std::vector<float> first(cells, cells + 8);
+    for (int k = 0; k < 100; ++k)
+    {
+        run(looper, 1024, 0.0f);
+        looper.streamCells(cells, 8);
+        CHECK(std::equal(first.begin(), first.end(), cells));
+    }
+    CHECK(decodeLooperCell(cells[3]).generation == looper.report().generation);
 }
 
 TEST_CASE("the global looper records what's heard and plays on through chain changes")

@@ -9,8 +9,10 @@ namespace lunarrig {
 
 // Turns off vsync for the window whose OpenGL context is current (call it while drawing). Plugin UIs draw from the
 // host's GUI thread, so a buffer swap that waits for the screen's refresh stalls the host's idle loop, which on
-// Linux is also what delivers our mouse events: dragging gets choppy. `done` is the drawable it was last applied to,
-// so calling it every frame only does the work once per window. Linux (GLX) only; a no-op elsewhere.
+// Linux is also what delivers our mouse events: dragging gets choppy. On Windows, frames asked for faster than the
+// screen shows them queue up in the driver, and then every swap waits. `done` is the drawable (Windows: the window) it
+// was last applied to, so calling it every frame only does the work once per window. Linux (GLX) and Windows (WGL); a
+// no-op on macOS.
 void disableVsync(uintptr_t& done);
 
 // Gives the window whose OpenGL context is current its own arrow cursor (call it while drawing). An X11 window without

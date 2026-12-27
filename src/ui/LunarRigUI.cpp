@@ -971,8 +971,23 @@ protected:
             fInClipLatched = true;
         if (index == kParamOutClip && value >= 0.5f)
             fOutClipLatched = true;
-        repaint();
+        // hosts repeat values that haven't changed, and the looper's waveform shows on its page only
+        const bool looperCell = index >= kParamLooperCellBase && index < kParamLooperCellEnd;
+        if (value != before && (!looperCell || fLooperPanel))
+            repaint();
     }
+
+#ifdef _WIN32
+    // At most a frame every kMinFrameGap: nothing else holds them back without vsync (disableVsync()), and a fast mouse
+    // asks for a thousand a second. One asked for sooner is drawn by the next uiIdle(), at most 16 ms later.
+    void repaint() noexcept override
+    {
+        if (std::chrono::steady_clock::now() - fLastDrawn < kMinFrameGap)
+            fRepaintLater = true;
+        else
+            UI::repaint();
+    }
+#endif
 
     void stateChanged(const char* const key, const char* const value) override
     {
@@ -1059,6 +1074,10 @@ protected:
     void onNanoDisplay() override
     {
         const auto drawStart = std::chrono::steady_clock::now();
+#ifdef _WIN32
+        fLastDrawn = drawStart;
+        fRepaintLater = false;
+#endif
         disableVsync(fVsyncDrawable);
         defineArrowCursor(fCursorDrawable);
         const float scale = static_cast<float>(uiScale());
@@ -2833,6 +2852,10 @@ protected:
     void uiIdle() override
     {
         ++fIdleCount;
+#ifdef _WIN32
+        if (std::exchange(fRepaintLater, false))
+            UI::repaint();
+#endif
         if (fTouchPending)
             checkLongPress();
         pollPhaseCheck();
@@ -16522,6 +16545,11 @@ private:
     static constexpr std::chrono::milliseconds kHelpDelay { 600 };
     int fHelpKind = -1;
     uintptr_t fVsyncDrawable = 0;
+#ifdef _WIN32
+    static constexpr std::chrono::milliseconds kMinFrameGap { 7 };
+    std::chrono::steady_clock::time_point fLastDrawn;
+    bool fRepaintLater = false;
+#endif
     uintptr_t fCursorDrawable = 0; // the window given its arrow cursor (defineArrowCursor())
 
     // frame-rate readout (LUNAR_RIG_SHOW_FPS)

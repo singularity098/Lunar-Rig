@@ -479,8 +479,14 @@ public:
     {
         if (count <= 0)
             return;
+        if (fWaveLanes == 0)
+        {
+            // no loop: hold still. Going round empty cells made every host pass on 170 changes a second for nothing
+            std::fill(cells, cells + count, encodeLooperCell(fGeneration, 0, 0, 0));
+            return;
+        }
         cells[0] = fLastLane >= 0 ? cellValue(fLastLane, fLastColumn) : encodeLooperCell(fGeneration, 0, 0, 0);
-        const int total = std::max(1, fWaveLanes) * kLooperWaveColumns;
+        const int total = fWaveLanes * kLooperWaveColumns;
         if (fStreamTimer >= static_cast<uint64_t>(fSampleRate * 0.04))
         {
             fStreamTimer = 0;

@@ -7,6 +7,14 @@
 #include <GL/glx.h>
 #include <X11/cursorfont.h>
 #include <cstring>
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace lunarrig {
@@ -37,6 +45,18 @@ void disableVsync(uintptr_t& done)
                 glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXSwapIntervalMESA"))))
             swapInterval(0);
     }
+#elif defined(_WIN32)
+    // pugl asks for vsync when it makes the context, whatever the driver's default is. The interval is the window's.
+    const HDC dc = wglGetCurrentDC();
+    const HWND window = dc != nullptr ? WindowFromDC(dc) : nullptr;
+    if (window == nullptr || reinterpret_cast<uintptr_t>(window) == done)
+        return;
+    done = reinterpret_cast<uintptr_t>(window);
+    using SwapInterval = BOOL(WINAPI*)(int);
+    // through void*: GCC warns about a cast between function types
+    if (auto swapInterval = reinterpret_cast<SwapInterval>(
+            reinterpret_cast<void*>(wglGetProcAddress("wglSwapIntervalEXT"))))
+        swapInterval(0);
 #else
     (void)done;
 #endif
