@@ -5,6 +5,7 @@
 
 #include "TestSupport.hpp"
 #include "engine/BlockRegistry.hpp"
+#include "engine/CpuHints.hpp"
 #include "engine/Engine.hpp"
 #include "engine/looper/Looper.hpp"
 #include "engine/blocks/RhythmBlocks.hpp"
@@ -72,6 +73,33 @@ TEST_CASE("empty chain passes audio through; mono mode copies the left input to 
     rig.run();
     CHECK(rig.left() == doctest::Approx(0.25f));
     CHECK(rig.right() == doctest::Approx(-0.125f));
+}
+
+TEST_CASE("denormals are flushed whatever the host does, and the host's thread is left as it was")
+{
+    // a host that leaves them on (the CPU's default)
+    const FloatState before = floatState();
+#if defined(__aarch64__)
+    setFloatState(before & ~(uint64_t { 1 } << 24));
+#else
+    setFloatState(before & ~FloatState { 0x8040 });
+#endif
+    const FloatState host = floatState();
+    Rig rig;
+    CHECK(rig.engine.setChain(gainChain(0)));
+    rig.engine.setParameter(slotParam(0, 0), gainParam(-6.0f));
+    rig.run();
+    std::fill(rig.inL.begin(), rig.inL.end(), 1e-40f);
+    std::fill(rig.inR.begin(), rig.inR.end(), 1e-40f);
+    rig.run();
+    int denormal = 0;
+    for (const std::vector<float>* out : { &rig.outL, &rig.outR })
+        for (const float x : *out)
+            denormal += std::fpclassify(x) == FP_SUBNORMAL ? 1 : 0;
+    CHECK(denormal == 0);
+    // (the low six bits are flags of what's happened, not settings)
+    CHECK((floatState() & ~FloatState { 0x3f }) == (host & ~FloatState { 0x3f }));
+    setFloatState(before);
 }
 
 TEST_CASE("input and output levels")

@@ -36,7 +36,7 @@ inline void setFloatState(FloatState state)
 #endif
 }
 
-// Flushes denormals to zero on this thread, as hosts do on their audio threads (x86: FTZ and DAZ; arm64: FZ).
+// Flushes denormals to zero on this thread (x86: FTZ and DAZ; arm64: FZ).
 // Returns the state before, for setFloatState().
 inline FloatState flushDenormals()
 {
@@ -48,6 +48,19 @@ inline FloatState flushDenormals()
 #endif
     return before;
 }
+
+// Flushes denormals to zero for a scope, and puts the thread back as it was: it's the host's. Not every host does it on
+// its audio threads, and without it filters and tails fading out in silence cost several times the CPU.
+class DenormalFlush {
+public:
+    DenormalFlush() : fBefore(flushDenormals()) {}
+    ~DenormalFlush() { setFloatState(fBefore); }
+    DenormalFlush(const DenormalFlush&) = delete;
+    DenormalFlush& operator=(const DenormalFlush&) = delete;
+
+private:
+    const FloatState fBefore;
+};
 
 // A hint inside a spin-wait loop
 inline void cpuPause()

@@ -1,0 +1,45 @@
+diff --git a/dgl/src/pugl-upstream/src/win_gl.c b/dgl/src/pugl-upstream/src/win_gl.c
+index 4f33e36..0ff1efe 100644
+--- a/dgl/src/pugl-upstream/src/win_gl.c
++++ b/dgl/src/pugl-upstream/src/win_gl.c
+@@ -202,23 +202,6 @@ puglWinGlCreate(PuglView* view)
+   PuglWinGlSurface* const surface = (PuglWinGlSurface*)impl->surface;
+   PuglStatus              st      = PUGL_SUCCESS;
+ 
+-  const int contextAttribs[] = {
+-    WGL_CONTEXT_MAJOR_VERSION_ARB,
+-    view->hints[PUGL_CONTEXT_VERSION_MAJOR],
+-
+-    WGL_CONTEXT_MINOR_VERSION_ARB,
+-    view->hints[PUGL_CONTEXT_VERSION_MINOR],
+-
+-    WGL_CONTEXT_FLAGS_ARB,
+-    (view->hints[PUGL_CONTEXT_DEBUG] ? WGL_CONTEXT_DEBUG_BIT_ARB : 0),
+-
+-    WGL_CONTEXT_PROFILE_MASK_ARB,
+-    ((view->hints[PUGL_CONTEXT_PROFILE] == PUGL_OPENGL_COMPATIBILITY_PROFILE)
+-       ? WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB
+-       : WGL_CONTEXT_CORE_PROFILE_BIT_ARB),
+-
+-    0};
+-
+   // Create real window with desired pixel format
+   if ((st = puglWinCreateWindow(view, "Pugl", &impl->hwnd, &impl->hdc))) {
+     return st;
+@@ -232,13 +215,9 @@ puglWinGlCreate(PuglView* view)
+     return PUGL_SET_FORMAT_FAILED;
+   }
+ 
+-  // Create GL context
+-  if (surface->procs.wglCreateContextAttribs &&
+-      !(surface->hglrc = surface->procs.wglCreateContextAttribs(
+-          impl->hdc, 0, contextAttribs))) {
+-    return PUGL_CREATE_CONTEXT_FAILED;
+-  }
+-
++  // Create GL context. (Lunar Rig: another one was made here first with
++  // wglCreateContextAttribs, never used and never deleted: every window opened
++  // leaked a context, tens of MB, until the host closed.)
+   if (!(surface->hglrc = wglCreateContext(impl->hdc))) {
+     return PUGL_CREATE_CONTEXT_FAILED;
+   }

@@ -56,7 +56,7 @@ void ParallelWorker::wait()
 
 void ParallelWorker::run()
 {
-    // Flush denormals to zero, as hosts do on their audio threads
+    // Flush denormals to zero, as Engine::process() does on the audio thread
     flushDenormals();
 
     uint32_t seen = 0;

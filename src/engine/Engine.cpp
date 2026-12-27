@@ -3,6 +3,7 @@
 
 #include "engine/Engine.hpp"
 
+#include "engine/CpuHints.hpp"
 #include "state/AudioFile.hpp"
 
 #include <algorithm>
@@ -459,6 +460,7 @@ Engine::ProgramResult Engine::midiProgram(int channel, int program)
 void Engine::process(const float* const* inputs, float* const* outputs, uint32_t frames,
                      const Transport* transport)
 {
+    const DenormalFlush flush;
     uint32_t done = 0;
     while (done < frames)
     {

@@ -30,6 +30,11 @@ stops with an error if a patch no longer applies.
   the tempo's own, mostly quarters; qtractor the time signature's beats); our `src/engine/metronome/HostBeatRate.hpp`,
   which this includes, finds out which from how fast the host's positions move. The plugin gets quarter notes, as in
   VST3, and the position between the host's messages goes by at the right rate (in 6/8 it could go at half speed).
+- `0005-windows-context-leak.patch`: on Windows, pugl (DPF's window library) made two OpenGL contexts for every window and kept only the
+  second, so each time the plugin's window opened it leaked one, about 27 MB in Wine, until the host closed (2026-12-27).
+  The one that was used is the one that's left. It changes `dgl/src/pugl-upstream`, a submodule of DPF's: resetting DPF's
+  checkout (below) leaves it as it is, so if this patch itself changes, reset that one by hand
+  (`git -C deps/DPF/dgl/src/pugl-upstream checkout .`). Worth offering upstream.
 
 When a patch doesn't apply because the checkout has an older version of our patches, CMake resets the submodule and
 applies them all afresh; what it had is saved as `<build>/DPF-before-reset.patch`.
