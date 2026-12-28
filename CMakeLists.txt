@@ -409,6 +409,17 @@ add_custom_command(
   DEPENDS ${LUNAR_RIG_AMP_PART_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the rendered amps' and pedals' parts"
   VERBATIM)
+# The pedals, amps and cabinets in white, for the Light base: resources/white/ (gear_space.py and decal_pedals.py --white)
+file(GLOB LUNAR_RIG_WHITE_IMAGES CONFIGURE_DEPENDS resources/white/*.webp resources/white/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_WHITE_IMAGES)
+set(LUNAR_RIG_WHITE_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/WhiteImages.cpp)
+add_custom_command(
+  OUTPUT ${LUNAR_RIG_WHITE_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/white -DOUT=${LUNAR_RIG_WHITE_IMAGES_CPP}
+          -DKIND=White -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_WHITE_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  COMMENT "Embedding the gear in white"
+  VERBATIM)
 
 # The treadles' rocking frames (owner, 2026-12-10), heel down to toe down: resources/pedals/rock/, "<id>-<k>"
 # (tools/blender/decal_pedals.py), with thumbs/ for the chain's tiles
@@ -435,6 +446,7 @@ dpf_add_plugin(lunar-rig
     ${LUNAR_RIG_PEDAL_IMAGES_CPP}
     ${LUNAR_RIG_AMP_IMAGES_CPP}
     ${LUNAR_RIG_AMP_PART_IMAGES_CPP}
+    ${LUNAR_RIG_WHITE_IMAGES_CPP}
     ${LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
@@ -582,6 +594,7 @@ if(LUNAR_RIG_BUILD_TESTS)
   target_compile_options(lunar-rig-tests PRIVATE ${LUNAR_RIG_WARNINGS})
   target_compile_definitions(lunar-rig-tests PRIVATE LUNAR_RIG_EXAMPLE_MODELS="${NAM_DIR}/example_models"
     LUNAR_RIG_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" LUNAR_RIG_TEST_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/samples" LUNAR_RIG_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
+    LUNAR_RIG_WHITE_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/white"
     LUNAR_RIG_CAB_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs"
     LUNAR_RIG_PEDAL_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals"
     LUNAR_RIG_AMP_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/amps")

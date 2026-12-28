@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -40,7 +41,44 @@ struct Theme
     // the wordmark is white and the sliver takes the paint (Iris: the logo's own gradient)
     bool logoTint = false;
     Rgb logoText {}, logoMark {};
+    // In the Dark and Light bases (Look): the window's hue (OKLCH degrees; below 0 the two bases' own blue, Glacier's), and
+    // the paint and accent, clearer on Dark's tinted glass and deep on Light's pale
+    double hue = -1.0;
+    std::vector<Rgb> darkColors, lightColors;
+    Rgb darkAccent {}, lightAccent {};
 };
+
+// How dark the window is (owner, 2026-12-28), picked beside the theme: Darker, the look Lunar Rig always had; Dark, a
+// charcoal tinted in the theme's hue; Light, pale. Every theme comes in all three.
+enum class Base : int { Darker = 0, Dark = 1, Light = 2 };
+// Their names, as Settings shows and stores them (Settings::themeBase): never rename one
+inline constexpr std::array<std::string_view, 3> kBaseNames = { "Darker", "Dark", "Light" };
+// The base called `name`, or Darker for an unknown name
+Base baseNamed(std::string_view name);
+
+// A theme in a base: what the window is drawn from
+struct Look
+{
+    Base base = Base::Darker;
+    Mode mode = Mode::Splotch;
+    std::vector<Rgb> colors;
+    Rgb accent, text, textDim;
+    // Dark and Light only: the background's colours from top to bottom, the glass of bars, panels and tiles over it, and
+    // the hairlines round them (Darker: black glass and white lines over the background image as it is)
+    Rgb from {}, to {}, glass {}, line {};
+};
+Look lookOf(const Theme& theme, Base base);
+// Turns the window's background image (RGBA pixels) into Dark's or Light's: its lights and darks as faint gray smoke, under
+// the look's two colours running down it, a little to the right
+void tintBackground(std::vector<uint8_t>& rgba, int width, int height, const Look& look);
+
+// OKLCH: lightness 0..1, chroma, hue in degrees; to give a colour another hue at the same lightness
+struct Lch
+{
+    double l = 0.0, c = 0.0, h = 0.0;
+};
+Lch toLch(Rgb color);
+Rgb fromLch(Lch lch);
 
 // The themes Settings offers, in the order they're shown; the first is the default. Their names are stored in
 // the settings: never rename one.

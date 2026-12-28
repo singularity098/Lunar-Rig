@@ -8,6 +8,7 @@
 #include "ui/WebpImage.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -98,6 +99,47 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
     CHECK(count >= 49);
 }
 
+TEST_CASE("the gear in white is the dark gear's size, so faces, pointers and lights fit it")
+{
+    const std::filesystem::path white = LUNAR_RIG_WHITE_IMAGES;
+    const std::filesystem::path pedals = LUNAR_RIG_PEDAL_IMAGES, amps = LUNAR_RIG_AMP_IMAGES, cabs = LUNAR_RIG_CAB_IMAGES;
+    const auto decode = [](const std::filesystem::path& path) {
+        const std::vector<unsigned char> data = readFile(path);
+        RgbaImage img;
+        REQUIRE(decodeWebp(data.data(), data.size(), img));
+        return img;
+    };
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(white))
+    {
+        if (entry.path().extension() != ".webp")
+            continue;
+        const std::filesystem::path name = entry.path().filename();
+        CAPTURE(name.string());
+        ++count;
+        std::filesystem::path dark;
+        for (const std::filesystem::path& folder : { pedals, pedals / "rock", amps, cabs })
+            if (std::filesystem::exists(folder / name))
+                dark = folder;
+        REQUIRE(!dark.empty());
+        for (const char* sub : { "", "thumbs" })
+        {
+            const RgbaImage a = decode(white / sub / name), b = decode(dark / sub / name);
+            CHECK(std::abs(int(a.width) - int(b.width)) <= 2);
+            CHECK(std::abs(int(a.height) - int(b.height)) <= 2);
+        }
+    }
+    CHECK(count >= 300);
+    // every pedal has one, its treadle's frames too
+    for (const std::filesystem::path& folder : { pedals, pedals / "rock", cabs })
+        for (const auto& entry : std::filesystem::directory_iterator(folder))
+            if (entry.path().extension() == ".webp")
+            {
+                CAPTURE(entry.path().filename().string());
+                CHECK(std::filesystem::exists(white / entry.path().filename()));
+            }
+}
+
 TEST_CASE("the background image decodes, and other data isn't taken for a WebP")
 {
     RgbaImage img;
@@ -115,14 +157,15 @@ TEST_CASE("the background image decodes, and other data isn't taken for a WebP")
 
 TEST_CASE("the logo's layers decode, the same size, with their transparency")
 {
-    RgbaImage moon, mark, iris, meteor, wordmark;
+    RgbaImage moon, mark, iris, meteor, wordmark, day;
     REQUIRE(decodeWebp(kLogoMoon, kLogoMoonSize, moon));
     REQUIRE(decodeWebp(kLogoMark, kLogoMarkSize, mark));
     REQUIRE(decodeWebp(kLogoMarkIris, kLogoMarkIrisSize, iris));
     REQUIRE(decodeWebp(kLogoMeteor, kLogoMeteorSize, meteor));
     REQUIRE(decodeWebp(kLogoWordmark, kLogoWordmarkSize, wordmark));
+    REQUIRE(decodeWebp(kLogoDayMoon, kLogoDayMoonSize, day));
     // drawn over each other, so they line up
-    for (const RgbaImage* layer : { &moon, &iris, &meteor, &wordmark })
+    for (const RgbaImage* layer : { &moon, &iris, &meteor, &wordmark, &day })
     {
         CHECK(layer->width == mark.width);
         CHECK(layer->height == mark.height);
@@ -149,6 +192,10 @@ TEST_CASE("the logo's layers decode, the same size, with their transparency")
     CHECK(at(moon, 60, 100)[3] == 255);
     CHECK(int(at(moon, 60, 100)[0]) + at(moon, 60, 100)[1] + at(moon, 60, 100)[2] < 90);
     CHECK(at(moon, 200, 76)[3] == 0);
+    // the moon by day is pale, in the same place, and has no wordmark or meteor
+    CHECK(at(day, 60, 100)[3] > 200);
+    CHECK(int(at(day, 60, 100)[0]) + at(day, 60, 100)[1] + at(day, 60, 100)[2] > 500);
+    CHECK(at(day, 200, 76)[3] == 0);
     // the meteor is white, its head at the strike
     CHECK(at(meteor, kStrikeX, kStrikeY)[3] > 240);
     CHECK(at(meteor, kStrikeX, kStrikeY)[0] > 230);

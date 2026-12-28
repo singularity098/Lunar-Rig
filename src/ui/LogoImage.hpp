@@ -19,5 +19,8 @@ extern const unsigned char kLogoMeteor[];
 extern const unsigned int kLogoMeteorSize;
 extern const unsigned char kLogoWordmark[];
 extern const unsigned int kLogoWordmarkSize;
+// The moon by day, in place of the first four on the Light base (owner, 2026-12-28)
+extern const unsigned char kLogoDayMoon[];
+extern const unsigned int kLogoDayMoonSize;
 
 } // namespace lunarrig

@@ -1908,3 +1908,22 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     they are exceeded"). The orange and the red are the same in every theme. The scale is -60 to 0 dBFS, one lamp after the other
     (`src/ui/LampMeter.hpp`, tested; was -60 to +6), and the last peak stays faintly lit for 1.2 s (`HeldPeak`; `uiIdle()` asks for the one
     frame that takes it away).
+124. **Three bases, Darker, Dark and Light, and fewer themes** (owner, 2026-12-28: "we have way too many themes, and they're all too similar to
+    each other since it only changes highlight color really"; ten approaches mocked up, then these three in three colours):
+    - Two choices that don't depend on each other: the base (`Settings::themeBase`) and the colour theme (`Settings::theme`). Darker is the
+      window as it always was, and the default. Dark is glass over a tinted charcoal ("a little closer to a colored charcoal kind of thing": the
+      softer of two tints), Light glass over a pale one. `ink::lookOf()` works a look out from both: Glacier's Dark and Light colours are fixed
+      and every other theme's are those turned to its hue at the same lightness (OKLCH), so all read equally well (`tests/InkTests.cpp`
+      checks the contrast). `applyLook()` sets the `theme` tokens from it; hairlines and unlit lamps go through `theme::hair()`.
+    - Ember, Oxide, Graphite, Gold Leaf and Synthwave are gone (owner); settings that name one get Glacier.
+    - The background image is the same in all three: in Dark and Light its lights and darks are faint smoke under the look's two colours, worked out
+      once per look (`ink::tintBackground()`).
+    - In Light the gear is white (owner: "more of a real white", after a first try that was slightly cream): every pedal, and the amps,
+      combos, stacks and cabinets that aren't white or orange already. Rendered, not recoloured: the light on black paint says nothing about the
+      light on white. The same models and crops with `--white` (`decal_pedals.py`, `gear_space.py`), the unlit picture only: the faces, the
+      lights, the pointers and the sliders' caps are the dark set's. An amp's front, its grille and its lights stay dark, and so do a cabinet's grille and
+      cloth: a pale cloth didn't match the amp on top.
+    - Added light vanishes on white, so there the LED's halo and the dots round the knobs are drawn over the paint as colour, and only
+      part of the lit glyph is added to the printed one (`kWhiteLights`).
+    - The logo in Light is the moon as it looks by day (owner), its seas and craters where the real ones are, "shaded", and without the meteor
+      ("it doesn't work so well in light theme"; `tools/make_day_moon.py`).

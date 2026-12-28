@@ -4,6 +4,7 @@
 #include "state/Ink.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -13,36 +14,40 @@ const std::vector<Theme>& themes()
 {
     using M = Mode;
     // name, style, the paint's colours, accent, text, dim text, glows (top right, bottom left), scanlines, the logo's
-    // own colours (wordmark, ring) if any
+    // own colours (wordmark, ring) if any; then for the Dark and Light bases the hue, the paint in each, the accent in each
     static const std::vector<Theme> list = {
         // the default (owner, 2026-12-23, and from 2026-12-09 to 10); the owner's (2026-12-09; owner, 2026-12-10: its blue clearer, the wordmark white again, the circle a
         // paler blue; 2026-12-21: its palest blues bluer, they read as white), Kaia's colours otherwise
         { "Glacier", M::Splotch, { { 0xbc, 0xdc, 0xff }, { 0x92, 0xc2, 0xff }, { 0x6e, 0xa8, 0xf4 } },
           { 0x92, 0xc2, 0xff }, { 0xe6, 0xee, 0xf7 }, { 0x87, 0x96, 0xa8 }, 0x0faad2ff, 0x08ffffff, false, true,
-          { 0xff, 0xff, 0xff }, { 0x6c, 0xb0, 0xff } },
+          { 0xff, 0xff, 0xff }, { 0x6c, 0xb0, 0xff },
+          -1.0, { { 0x92, 0xc2, 0xff } },
+          { { 0x0f, 0x65, 0xc4 } }, { 0x92, 0xc2, 0xff }, { 0x0f, 0x65, 0xc4 } },
         // Lunar Rig's first look (the default until 2026-12-23): the owner's colours (2026-10-30), Splotchy; the text and
         // accent as they've always been
         { "Iris", M::Splotch, { { 0x72, 0x78, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xa8, 0x5e, 0xea } },
-          { 0xff, 0xff, 0xff }, { 0xe6, 0xe6, 0xea }, { 0x8a, 0x8a, 0x94 } },
-        // Kaia's themes (its inkA, inkB, inkC; colours too dark for the window are lifted when drawn, ink::lighten())
-        { "Ember", M::Splotch, { { 0xff, 0xb3, 0x6b }, { 0xff, 0x6a, 0x3d }, { 0xe0, 0x33, 0x6f } },
-          { 0xff, 0xb3, 0x6b }, { 0xf0, 0xe2, 0xd8 }, { 0x9c, 0x8a, 0x80 }, 0x14ff6e28, 0x0dc8285a },
+          { 0xff, 0xff, 0xff }, { 0xe6, 0xe6, 0xea }, { 0x8a, 0x8a, 0x94 }, 0, 0, false, false, {}, {},
+          292.0, { { 0x8a, 0x8f, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xb2, 0x72, 0xee } },
+          { { 0x4a, 0x4f, 0xe0 }, { 0xa0, 0x44, 0x9a }, { 0x7a, 0x2e, 0xd6 } }, { 0xff, 0xff, 0xff }, { 0x5a, 0x35, 0xc8 } },
+        // Kaia's themes (its inkA, inkB, inkC; colours too dark for the window are lifted when drawn, ink::lighten()). Ember,
+        // Synthwave, Gold Leaf, Graphite and Oxide went when the bases came (owner, 2026-12-28); settings that name one
+        // get the default
         { "Abyss", M::Splotch, { { 0x7f, 0xf5, 0xe0 }, { 0x2e, 0xc8, 0xe8 }, { 0x3a, 0x7b, 0xff } },
-          { 0x7f, 0xf5, 0xe0 }, { 0xd8, 0xea, 0xf0 }, { 0x7f, 0x99, 0xa5 }, 0x1200c8dc, 0x0f285aff },
+          { 0x7f, 0xf5, 0xe0 }, { 0xd8, 0xea, 0xf0 }, { 0x7f, 0x99, 0xa5 }, 0x1200c8dc, 0x0f285aff, false, false, {}, {},
+          212.0, { { 0x7f, 0xf5, 0xe0 }, { 0x3f, 0xd0, 0xea }, { 0x5b, 0x95, 0xff } },
+          { { 0x0a, 0x8a, 0x8f }, { 0x0a, 0x76, 0xa8 }, { 0x24, 0x56, 0xd6 } }, { 0x7f, 0xf5, 0xe0 }, { 0x08, 0x6b, 0x80 } },
         { "Phosphor", M::Splotch, { { 0xb8, 0xff, 0xc8 }, { 0x4d, 0xff, 0x88 }, { 0x22, 0xd3, 0x6a } },
-          { 0xb8, 0xff, 0xc8 }, { 0x9c, 0xf0, 0xb0 }, { 0x5f, 0x9c, 0x6c }, 0x123cff78, 0, true },
-        { "Synthwave", M::Splotch, { { 0xff, 0x4f, 0xd8 }, { 0xb6, 0x5c, 0xff }, { 0x29, 0xe0, 0xff } },
-          { 0xff, 0x4f, 0xd8 }, { 0xec, 0xe2, 0xfa }, { 0x94, 0x86, 0xab }, 0x1cff3caa, 0x1400dcff },
-        { "Gold Leaf", M::Splotch, { { 0xf6, 0xe2, 0xb3 }, { 0xd4, 0xaf, 0x6a }, { 0xa7, 0x7c, 0x3c } },
-          { 0xf6, 0xe2, 0xb3 }, { 0xec, 0xe4, 0xd4 }, { 0x94, 0x8a, 0x76 }, 0x0fe6be6e, 0 },
+          { 0xb8, 0xff, 0xc8 }, { 0x9c, 0xf0, 0xb0 }, { 0x5f, 0x9c, 0x6c }, 0x123cff78, 0, true, false, {}, {},
+          150.0, { { 0xb8, 0xff, 0xc8 }, { 0x4d, 0xff, 0x88 }, { 0x22, 0xd3, 0x6a } },
+          { { 0x1a, 0x8a, 0x42 }, { 0x0f, 0x72, 0x36 }, { 0x0a, 0x80, 0x60 } }, { 0xb8, 0xff, 0xc8 }, { 0x0f, 0x72, 0x36 } },
         { "Aurora", M::Splotch, { { 0x8d, 0xff, 0xc3 }, { 0x2f, 0xd6, 0xc3 }, { 0x9a, 0x6b, 0xff } },
-          { 0x8d, 0xff, 0xc3 }, { 0xdc, 0xef, 0xe8 }, { 0x82, 0x98, 0x8f }, 0x123cffaa, 0x14965aff },
+          { 0x8d, 0xff, 0xc3 }, { 0xdc, 0xef, 0xe8 }, { 0x82, 0x98, 0x8f }, 0x123cffaa, 0x14965aff, false, false, {}, {},
+          178.0, { { 0x8d, 0xff, 0xc3 }, { 0x3f, 0xdc, 0xcb }, { 0xab, 0x85, 0xff } },
+          { { 0x0a, 0x8a, 0x66 }, { 0x0a, 0x82, 0x90 }, { 0x6a, 0x3b, 0xd6 } }, { 0x8d, 0xff, 0xc3 }, { 0x08, 0x70, 0x5a } },
         { "Blood Moon", M::Splotch, { { 0xff, 0x9a, 0xa4 }, { 0xe0, 0x26, 0x3f }, { 0xa3, 0x12, 0x3a } },
-          { 0xff, 0x9a, 0xa4 }, { 0xee, 0xdc, 0xde }, { 0x9b, 0x82, 0x85 }, 0x1ac81428, 0x0f780028 },
-        { "Graphite", M::Splotch, { { 0xff, 0xff, 0xff }, { 0xd0, 0xd0, 0xd0 }, { 0x8e, 0x8e, 0x8e } },
-          { 0xff, 0xff, 0xff }, { 0xe8, 0xe8, 0xe8 }, { 0x8e, 0x8e, 0x8e }, 0x08ffffff, 0 },
-        { "Oxide", M::Splotch, { { 0xf0, 0xa4, 0x6c }, { 0xc8, 0x69, 0x3c }, { 0x4f, 0xc2, 0xa6 } },
-          { 0xf0, 0xa4, 0x6c }, { 0xee, 0xe2, 0xd8 }, { 0x97, 0x8a, 0x80 }, 0x14d27846, 0x0f3cbea0 },
+          { 0xff, 0x9a, 0xa4 }, { 0xee, 0xdc, 0xde }, { 0x9b, 0x82, 0x85 }, 0x1ac81428, 0x0f780028, false, false, {}, {},
+          12.0, { { 0xff, 0x9a, 0xa4 }, { 0xf2, 0x4a, 0x60 }, { 0xdc, 0x44, 0x78 } },
+          { { 0xd0, 0x26, 0x3f }, { 0xa3, 0x12, 0x3a }, { 0xb8, 0x24, 0x6a } }, { 0xff, 0x9a, 0xa4 }, { 0xb0, 0x18, 0x2f } },
     };
     return list;
 }
@@ -115,6 +120,121 @@ Rgb lighten(Rgb color)
             low = middle;
     }
     return mix(high);
+}
+
+Lch toLch(Rgb color)
+{
+    const double r = linear(color.r), g = linear(color.g), b = linear(color.b);
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const double a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    const double bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return { 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, std::hypot(a, bb),
+             std::atan2(bb, a) * 180.0 / 3.14159265358979 };
+}
+
+Rgb fromLch(Lch lch)
+{
+    const double h = lch.h * 3.14159265358979 / 180.0;
+    const double a = lch.c * std::cos(h), b = lch.c * std::sin(h);
+    const double l = std::pow(lch.l + 0.3963377774 * a + 0.2158037573 * b, 3.0);
+    const double m = std::pow(lch.l - 0.1055613458 * a - 0.0638541728 * b, 3.0);
+    const double s = std::pow(lch.l - 0.0894841775 * a - 1.291485548 * b, 3.0);
+    const auto channel = [](double v) {
+        v = v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1.0 / 2.4) - 0.055;
+        return static_cast<uint8_t>(std::lround(255.0 * std::clamp(v, 0.0, 1.0)));
+    };
+    return { channel(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+             channel(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+             channel(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s) };
+}
+
+Base baseNamed(std::string_view name)
+{
+    for (size_t i = 0; i < kBaseNames.size(); ++i)
+        if (kBaseNames[i] == name)
+            return static_cast<Base>(i);
+    return Base::Darker;
+}
+
+Look lookOf(const Theme& theme, Base base)
+{
+    Look look { base, theme.mode, theme.colors, theme.accent, theme.text, theme.textDim };
+    if (base == Base::Darker)
+        return look;
+    // The two mock-ups the owner picked, in Glacier's blue: from, to, glass, lines, text, dim text. Another theme keeps
+    // their lightness and takes its own hue. Dark has 55% of its mock-up's colour in its surfaces (owner, 2026-12-28:
+    // "closer to a colored charcoal"), and the text about half that much less.
+    constexpr Rgb kDark[] = { { 0x28, 0x52, 0x7f }, { 0x0d, 0x1f, 0x36 }, { 0x04, 0x0d, 0x18 },
+                              { 0x8f, 0xc0, 0xf5 }, { 0xe9, 0xf2, 0xfc }, { 0x92, 0xab, 0xc6 } };
+    constexpr Rgb kLight[] = { { 0xd3, 0xe8, 0xfd }, { 0xa6, 0xcf, 0xf5 }, { 0xff, 0xff, 0xff },
+                               { 0x2b, 0x62, 0x99 }, { 0x0f, 0x2c, 0x49 }, { 0x47, 0x68, 0x87 } };
+    constexpr double kSofter = 0.55;
+    const bool light = base == Base::Light;
+    Rgb* const into[] = { &look.from, &look.to, &look.glass, &look.line, &look.text, &look.textDim };
+    for (int i = 0; i < 6; ++i)
+    {
+        Lch lch = toLch(light ? kLight[i] : kDark[i]);
+        if (!light)
+            lch.c *= i < 3 ? kSofter : i == 3 ? 1.0 : (1.0 + kSofter) / 2.0;
+        if (theme.hue >= 0.0)
+            lch.h = theme.hue;
+        *into[i] = fromLch(lch);
+    }
+    look.colors = light ? theme.lightColors : theme.darkColors;
+    look.accent = light ? theme.lightAccent : theme.darkAccent;
+    if (look.colors.size() < 2)
+        look.mode = Mode::Solid;
+    return look;
+}
+
+void tintBackground(std::vector<uint8_t>& rgba, int width, int height, const Look& look)
+{
+    const size_t count = static_cast<size_t>(std::max(width, 0)) * static_cast<size_t>(std::max(height, 0));
+    if (count == 0 || rgba.size() < count * 4)
+        return;
+    const auto gray = [&](size_t i) {
+        return (299 * rgba[4 * i] + 587 * rgba[4 * i + 1] + 114 * rgba[4 * i + 2]) / 1000;
+    };
+    // the image is very dark: what it has between its darkest hundredth and its brightest few pixels is stretched
+    std::array<size_t, 256> histogram {};
+    for (size_t i = 0; i < count; ++i)
+        ++histogram[static_cast<size_t>(gray(i))];
+    const auto percentile = [&](double share) {
+        size_t seen = 0;
+        for (size_t v = 0; v < histogram.size(); ++v)
+            if (seen += histogram[v]; static_cast<double>(seen) >= share * static_cast<double>(count))
+                return static_cast<double>(v);
+        return 255.0;
+    };
+    const double low = percentile(0.01), high = std::max(percentile(0.997), low + 1.0);
+    std::array<double, 256> smoke {};
+    for (size_t v = 0; v < smoke.size(); ++v)
+    {
+        const double t = std::clamp((static_cast<double>(v) - low) / (high - low), 0.0, 1.0);
+        smoke[v] = (90.0 + 165.0 * std::pow(t, 0.8)) / 255.0;
+        if (look.base == Base::Light) // half as much of it
+            smoke[v] += (1.0 - smoke[v]) * 0.533;
+    }
+    const double dx = std::sin(160.0 * 3.14159265358979 / 180.0), dy = -std::cos(160.0 * 3.14159265358979 / 180.0);
+    const double length = width * std::fabs(dx) + height * std::fabs(dy);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+        {
+            const size_t i = static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x);
+            const double t = std::clamp(((x - width / 2.0) * dx + (y - height / 2.0) * dy) / length + 0.5, 0.0, 1.0);
+            const double k = smoke[static_cast<size_t>(gray(i))];
+            // a little noise, the same every time, or so slow a gradient shows its steps
+            const double dither = lattice(x, y) - 0.5;
+            const auto channel = [&](uint8_t a, uint8_t b) {
+                return static_cast<uint8_t>(std::lround(std::clamp((a + (b - a) * t) * k + dither, 0.0, 255.0)));
+            };
+            rgba[4 * i] = channel(look.from.r, look.to.r);
+            rgba[4 * i + 1] = channel(look.from.g, look.to.g);
+            rgba[4 * i + 2] = channel(look.from.b, look.to.b);
+            rgba[4 * i + 3] = 255;
+        }
 }
 
 std::string toHex(Rgb color)

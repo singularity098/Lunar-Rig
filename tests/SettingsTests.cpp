@@ -23,7 +23,8 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.parallel = false;
     settings.namLevel = -22.0f;
     settings.irLevel = 3.0f;
-    settings.theme = "Ember";
+    settings.theme = "Abyss";
+    settings.themeBase = "Light";
     settings.favorites = { "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100" };
     settings.embedFiles = false;
     settings.recentPresets = { "/a.lunar", "/b.lunar" };

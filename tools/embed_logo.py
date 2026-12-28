@@ -7,7 +7,8 @@ and -wordmark.png.
 The logo in the top bar: a dark moon with a lit sliver, struck by a meteor (the owner's pick, 2026-12-23), left of the
 wordmark. Its master is resources/logo/lunar-rig.svg (its mark drawn by tools/make_logo_svg.py); tools/render_logo.js
 renders it in layers of the same size: the moon, the sliver and the strike's light in white, which the UI tints with the
-theme's highlight colour, the same in its own colours for the Iris theme, the meteor, and the letters. Each is embedded
+theme's highlight colour, the same in its own colours for the Iris theme, the meteor, and the letters. The Light base
+shows the moon by day instead of all but the letters (tools/make_day_moon.py). Each is embedded
 as a lossless WebP (decoded with libwebp, src/ui/WebpImage.*), alpha and all.
 
 Needs Pillow and NumPy. Run from the repository root after rendering the logo: python3 tools/embed_logo.py
@@ -24,7 +25,8 @@ LAYERS = [("kLogoMoon", LOGO / "lunar-rig-moon.png"),
           ("kLogoMark", LOGO / "lunar-rig-mark.png"),
           ("kLogoMarkIris", LOGO / "lunar-rig-mark-iris.png"),
           ("kLogoMeteor", LOGO / "lunar-rig-meteor.png"),
-          ("kLogoWordmark", LOGO / "lunar-rig-wordmark.png")]
+          ("kLogoWordmark", LOGO / "lunar-rig-wordmark.png"),
+          ("kLogoDayMoon", LOGO / "lunar-rig-day.png")]
 OUT = ROOT / "src" / "ui" / "LogoImage.cpp"
 
 

@@ -95,33 +95,48 @@ namespace {
 // Theme tokens. Very dark: the owner's dark background image, and every box translucent black over it with a hairline
 // grey outline (surface()).
 namespace theme {
+// How dark the window is (Settings::themeBase, ink::Base; owner, 2026-12-28). What's below is Darker, as the window always
+// was; for Dark and Light applyLook() sets it from the theme's ink::Look: tinted charcoal, and pale.
+ink::Base base = ink::Base::Darker;
+bool isLight() { return base == ink::Base::Light; }
 const Color background(0x00, 0x00, 0x00);
 // Everything in the window is translucent black over the background image (the owner's choice, 2026-10-29: 50%, after
 // 90% let next to nothing of the dark background through)
-const Color panelFill(0x00, 0x00, 0x00, 0.5f);  // bars, panels, tiles, buttons, the tuner and the metronome
-const Color itemFill(0x00, 0x00, 0x00, 0.55f);  // items listed in dialogs, a little darker
+Color panelFill(0x00, 0x00, 0x00, 0.5f);  // bars, panels, tiles, the tuner and the metronome
+Color buttonFill = panelFill;
+Color itemFill(0x00, 0x00, 0x00, 0.55f);  // items listed in dialogs, a little darker
+Color wellFill(0x00, 0x00, 0x00, 0.35f);  // the looper's timeline
 // Popups over the chain stay nearly opaque so they read clearly (owner, 2026-10-29: 95%, no blur; a blur of what's
 // behind them was tried and dropped): tooltips, dropdown and right-click menus, Add Block and Settings, the other
 // dialogs (Save Preset, Manage Presets, Images, Cab Image) and the toast. The rule: what the window shows in its base
 // state is 50%; everything that appears over it is popupFill.
-const Color popupFill(0x00, 0x00, 0x00, 0.95f);
-const Color popupItemFill(0x00, 0x00, 0x00, 0.97f); // the blocks in Add Block
-const Color tile(0x16, 0x16, 0x1a);       // small grey fills (hover in lists, meter boxes)
-const Color tileHover(0x1d, 0x1d, 0x22);
-const Color inset(0x05, 0x05, 0x06);
-const Color overlay(0, 0, 0, 0.7f);
-const Color border(255, 255, 255, 0.10f);
+Color popupFill(0x00, 0x00, 0x00, 0.95f);
+Color popupItemFill(0x00, 0x00, 0x00, 0.97f); // the blocks in Add Block
+Color tile(0x16, 0x16, 0x1a);       // small grey fills (hover in lists, meter boxes)
+Color tileHover(0x1d, 0x1d, 0x22);
+Color inset(0x05, 0x05, 0x06);
+Color overlay(0, 0, 0, 0.7f);
+Color border(255, 255, 255, 0.10f);
 Color text(0xe6, 0xe6, 0xea);
 Color textDim(0x8a, 0x8a, 0x94);
-const Color textFaint(0x5c, 0x5c, 0x64); // the category under each tile
-const Color good(0x4c, 0xc9, 0x7a);
-const Color warn(0xf0, 0xc0, 0x40);
-const Color bad(0xe5, 0x48, 0x4d);
+Color textFaint(0x5c, 0x5c, 0x64); // the category under each tile
+Color good(0x4c, 0xc9, 0x7a);
+Color warn(0xf0, 0xc0, 0x40);
+Color bad(0xe5, 0x48, 0x4d);
 // the meters' lamps from -12 dB up, in every theme (owner, 2026-12-28); the clip light is `bad`
-const Color meterHot(0xff, 0x94, 0x40);
-const Color meterHotter(0xff, 0x6a, 0x2c);
+Color meterHot(0xff, 0x94, 0x40);
+Color meterHotter(0xff, 0x6a, 0x2c);
 // The theme's colours (Settings::theme, ink::themes(); set by applySettings()): the plain highlight, and the text
 Color accent(0xff, 0xff, 0xff);
+// The knobs' caps, top to bottom
+Color capTop(0x12, 0x12, 0x14), capBottom(0x05, 0x05, 0x06);
+// Hairlines, unlit lamps and dividers: white at `alpha` in Darker, the look's line colour in Dark and Light, where it
+// takes more of it to show
+Color lineColor(1.0f, 1.0f, 1.0f);
+float lineGain = 1.0f;
+Color hair(float alpha) { return lineColor.withAlpha(std::min(1.0f, alpha * lineGain)); }
+// What's printed on the pedals' faces in white (tools/blender/decal_pedals.py --white)
+const Color whiteInk(0x22, 0x23, 0x28);
 const Color faceLabel(255, 255, 255, 0.55f); // knob names on pedal images
 const Color led(0xff, 0x2a, 0x1c);            // the drawn pedals' and amps' LEDs, lit
 const Color neonBody(0x0a, 0x0a, 0x0d);
@@ -292,6 +307,7 @@ enum class Hit {
     SettingsLevel,  // index: 0/1 the NAM level down/up, 2/3 the IR level down/up
     SettingsParallel,
     SettingsTheme,  // index = position in ink::themes()
+    SettingsBase,   // index = ink::Base
     SettingsUpdates, // the update check on/off
     SettingsCheckNow, // checks for a newer build at once (owner, 2026-12-24)
     SettingsChannel, // the update check's channel: index 0 releases, 1 dev builds
@@ -1497,6 +1513,13 @@ protected:
             openChoiceMenu(static_cast<uint32_t>(hit->index), *spec, hit->rect);
             return true;
         }
+
+        case Hit::SettingsBase:
+            if (hit->index >= 0 && hit->index < static_cast<int>(ink::kBaseNames.size()))
+                updateSettings([name = std::string(ink::kBaseNames[hit->index])](Settings& settings) {
+                    settings.themeBase = name;
+                });
+            return true;
 
         case Hit::SettingsTheme:
             if (hit->index >= 0 && hit->index < static_cast<int>(ink::themes().size()))
@@ -4412,7 +4435,7 @@ private:
     {
         beginPath();
         roundedRect(cx - 9.0f, cy - 6.0f, 18.0f, 12.0f, 3.0f);
-        fillColor(Color(0x00, 0x00, 0x00, 0.6f));
+        fillColor(theme::isLight() ? theme::popupFill : Color(0x00, 0x00, 0x00, 0.6f));
         fill();
         strokeColor(theme::warn);
         strokeWidth(1.2f);
@@ -4427,7 +4450,7 @@ private:
         lineTo(cx + r * 1.1f, cy + r * 0.8f);
         lineTo(cx - r * 1.1f, cy + r * 0.8f);
         closePath();
-        fillColor(Color(0x00, 0x00, 0x00, 0.6f));
+        fillColor(theme::isLight() ? theme::popupFill : Color(0x00, 0x00, 0x00, 0.6f));
         fill();
         strokeColor(theme::warn);
         strokeWidth(1.2f);
@@ -5570,12 +5593,95 @@ private:
     // ---------------------------------------------------------------------------------------------------------------
     // Settings, library, dialogs
 
-    void applySettings()
+    // The theme in its base (owner, 2026-12-28)
+    ink::Look currentLook() const
     {
-        const ink::Theme& look = ink::themeNamed(fSettings.theme);
+        return ink::lookOf(ink::themeNamed(fSettings.theme), ink::baseNamed(fSettings.themeBase));
+    }
+
+    // The window's colours, all from the look (the `theme` tokens). Dark and Light are the mock-ups the owner picked.
+    // Several windows in one process share the tokens; every UI follows the same settings file, so they agree.
+    void applyLook()
+    {
+        const ink::Look look = currentLook();
+        theme::base = look.base;
         theme::accent = toColor(look.accent);
         theme::text = toColor(look.text);
         theme::textDim = toColor(look.textDim);
+        const Color from = toColor(look.from), glass = toColor(look.glass), line = toColor(look.line);
+        const auto mix = [](Color a, const Color& b, float share) { // `share` of a
+            a.interpolate(b, 1.0f - share);
+            return a;
+        };
+        switch (look.base)
+        {
+        case ink::Base::Darker:
+            theme::panelFill = theme::buttonFill = Color(0, 0, 0, 0.5f);
+            theme::itemFill = Color(0, 0, 0, 0.55f);
+            theme::wellFill = Color(0, 0, 0, 0.35f);
+            theme::popupFill = Color(0, 0, 0, 0.95f);
+            theme::popupItemFill = Color(0, 0, 0, 0.97f);
+            theme::tile = Color(0x16, 0x16, 0x1a);
+            theme::tileHover = Color(0x1d, 0x1d, 0x22);
+            theme::inset = Color(0x05, 0x05, 0x06);
+            theme::overlay = Color(0, 0, 0, 0.7f);
+            theme::textFaint = Color(0x5c, 0x5c, 0x64);
+            theme::capTop = Color(0x12, 0x12, 0x14);
+            theme::capBottom = Color(0x05, 0x05, 0x06);
+            theme::lineColor = Color(1.0f, 1.0f, 1.0f);
+            theme::lineGain = 1.0f;
+            break;
+        case ink::Base::Dark:
+            theme::panelFill = glass.withAlpha(0.54f);
+            theme::buttonFill = glass.withAlpha(0.35f);
+            theme::itemFill = glass.withAlpha(0.45f);
+            theme::wellFill = Color(0, 0, 0, 0.28f);
+            theme::popupFill = mix(glass, from, 0.84f).withAlpha(0.96f);
+            theme::popupItemFill = glass.withAlpha(0.5f);
+            theme::tile = line.withAlpha(0.10f);
+            theme::tileHover = line.withAlpha(0.14f);
+            theme::inset = Color(0, 0, 0, 0.35f);
+            theme::overlay = mix(glass, Color(0, 0, 0), 0.6f).withAlpha(0.66f);
+            theme::textFaint = theme::textDim.withAlpha(0.8f);
+            theme::capTop = mix(glass, from, 0.72f);
+            theme::capBottom = glass;
+            theme::lineColor = line;
+            theme::lineGain = 1.8f;
+            break;
+        case ink::Base::Light:
+        {
+            ink::Lch cap = ink::toLch({ 0xd3, 0xe3, 0xf3 });
+            cap.h = ink::toLch(look.line).h;
+            theme::panelFill = glass.withAlpha(0.54f);
+            theme::buttonFill = glass.withAlpha(0.5f);
+            theme::itemFill = glass.withAlpha(0.6f);
+            theme::wellFill = glass.withAlpha(0.45f);
+            theme::popupFill = mix(glass, from, 0.88f).withAlpha(0.98f);
+            theme::popupItemFill = glass;
+            theme::tile = line.withAlpha(0.10f);
+            theme::tileHover = line.withAlpha(0.14f);
+            theme::inset = line.withAlpha(0.16f);
+            theme::overlay = theme::text.withAlpha(0.38f);
+            theme::textFaint = theme::textDim;
+            theme::capTop = Color(1.0f, 1.0f, 1.0f);
+            theme::capBottom = toColor(ink::fromLch(cap));
+            theme::lineColor = line;
+            theme::lineGain = 2.5f;
+            break;
+        }
+        }
+        theme::border = theme::hair(0.10f);
+        const bool light = theme::isLight(); // the signal colours, deep enough to read on pale
+        theme::good = light ? Color(0x17, 0x80, 0x44) : Color(0x4c, 0xc9, 0x7a);
+        theme::warn = light ? Color(0x9a, 0x5b, 0x00) : Color(0xf0, 0xc0, 0x40);
+        theme::bad = light ? Color(0xc6, 0x24, 0x2c) : Color(0xe5, 0x48, 0x4d);
+        theme::meterHot = light ? Color(0xe0, 0x6a, 0x0c) : Color(0xff, 0x94, 0x40);
+        theme::meterHotter = light ? Color(0xd2, 0x44, 0x10) : Color(0xff, 0x6a, 0x2c);
+    }
+
+    void applySettings()
+    {
+        applyLook();
         // the folder fields show the home folder as ~ (and take paths typed that way)
         if (fFocusedField != kFieldNamDir)
             fFields[kFieldNamDir] = shortenHomePath(fSettings.namDir);
@@ -6314,7 +6420,10 @@ private:
         if (!fBackgroundTried)
         {
             fBackgroundTried = true;
-            loadImage(fBackground, kBackgroundImage, kBackgroundImageSize);
+            if (theme::base == ink::Base::Darker)
+                loadImage(fBackground, kBackgroundImage, kBackgroundImageSize);
+            else
+                loadTintedBackground();
         }
         const Size<uint> size = fBackground.getSize();
         if (!fBackground.isValid() || size.getWidth() == 0 || size.getHeight() == 0)
@@ -6326,7 +6435,20 @@ private:
         rect(0, 0, fWidth, fHeight);
         fillPaint(imagePattern(x, y, w, h, 0.0f, fBackground, 1.0f));
         fill();
-        drawThemeGlows();
+        if (theme::base == ink::Base::Darker)
+            drawThemeGlows();
+    }
+
+    // Dark's and Light's background: the same image as faint gray smoke under the look's two colours, which run from the
+    // top left to the bottom right
+    void loadTintedBackground()
+    {
+        RgbaImage image;
+        if (!decodeWebp(kBackgroundImage, kBackgroundImageSize, image) || image.width <= 0 || image.height <= 0)
+            return;
+        const ink::Look look = currentLook();
+        ink::tintBackground(image.pixels, image.width, image.height, look);
+        loadImage(fBackground, image);
     }
 
     // The theme's faint glows over the background, top right and bottom left (as in Kaia)
@@ -6357,12 +6479,13 @@ private:
         beginPath();
         for (float y = 0.0f; y < fHeight; y += 3.0f)
             rect(0.0f, y, fWidth, 1.0f);
-        NanoVG::fillColor(Color(0, 0, 0, 0.16f));
+        NanoVG::fillColor(theme::isLight() ? theme::text.withAlpha(0.045f) : Color(0, 0, 0, 0.16f));
         fill();
     }
 
     // The built-in images are cached by typeId, the cab images by kCabKey and their id, the generic pedal images by
     // kPedalKey and theirs
+    static constexpr float kWhiteLights = 0.3f; // how much of a pedal's lit glyph is added to a white one's printed glyph
     static constexpr std::string_view kCabKey = "cab:";
     static constexpr std::string_view kPedalKey = "pedal:";
     static constexpr std::string_view kAmpKey = "amp:";
@@ -6370,8 +6493,21 @@ private:
     static constexpr std::string_view kTintKey = "tint:";     // of an amp's, what's of its colour, in white (AmpLight.hpp)
     static constexpr std::string_view kWhiteKey = "white:";   // ... and what's white in it
 
+    // The white set's image of a pedal, amp or cabinet, which the Light base shows (owner, 2026-12-28); none for those
+    // that are white or orange anyway
+    static BuiltinImage whiteData(const char* id, bool thumb)
+    {
+        if (!theme::isLight())
+            return { nullptr, 0 };
+        return thumb ? builtinWhiteThumb(id) : builtinWhiteImage(id);
+    }
+
     static BuiltinImage builtinData(const std::string& key, bool thumb)
     {
+        for (const std::string_view kind : { kCabKey, kPedalKey, kAmpKey })
+            if (key.starts_with(kind))
+                if (const BuiltinImage white = whiteData(key.c_str() + kind.size(), thumb); white.data != nullptr)
+                    return white;
         if (key.starts_with(kCabKey))
         {
             const char* const id = key.c_str() + kCabKey.size();
@@ -6558,9 +6694,18 @@ private:
     // turned on"; all gear): a halo of its light, a hot core and a faint cross of streaks, added over the image.
     // `cx`, `cy` its centre and `r` its radius on screen. Kept small and faint (owner, 2026-12-10: "way too intense",
     // "enormous on some graphics"; then "too small": its reach halfway back): callers cap `r` by the gear's size (flareRadius()), and its colour stays in the core.
-    void drawLedFlare(float cx, float cy, float r, const Color& colour)
+    // On a white face (`white`) added light hardly shows, so its halo is the colour itself, laid over the paint.
+    void drawLedFlare(float cx, float cy, float r, const Color& colour, bool white = false)
     {
         r = std::max(r, 1.2f);
+        if (white)
+            for (const auto [reach, alpha] : { std::pair { 9.0f, 0.22f }, std::pair { 4.0f, 0.4f } })
+            {
+                beginPath();
+                circle(cx, cy, r * reach);
+                fillPaint(radialGradient(cx, cy, r * 0.8f, r * reach, colour.withAlpha(alpha), colour.withAlpha(0.0f)));
+                fill();
+            }
         const auto scaled = [](const Color& c, float k) {
             return Color(std::min(c.red * k, 1.0f), std::min(c.green * k, 1.0f), std::min(c.blue * k, 1.0f), 1.0f);
         };
@@ -6636,7 +6781,9 @@ private:
         if (thumb && cache.size() >= kMaxRockThumbs)
             cache.clear(); // a long chain of treadles, or ones since removed: start again
         auto img = std::make_unique<NanoImage>();
-        const BuiltinImage data = thumb ? builtinPedalRockThumb(name.c_str()) : builtinPedalRockImage(name.c_str());
+        BuiltinImage data = whiteData(name.c_str(), thumb);
+        if (data.data == nullptr)
+            data = thumb ? builtinPedalRockThumb(name.c_str()) : builtinPedalRockImage(name.c_str());
         if (data.data != nullptr)
             loadImage(*img, data.data, data.size);
         it = cache.emplace(name, std::move(img)).first;
@@ -6671,6 +6818,38 @@ private:
             if (NanoImage* b = rockFrame(id, k0 + 1, thumb))
                 draw(b, t);
         return r;
+    }
+
+    // The soft shadow gear throws on the Light base: the image's own outline, laid down a dozen times round a point a
+    // little below it. The rect is the one the image is fitted to.
+    void drawGearShadow(NanoImage& img, float x, float y, float w, float h)
+    {
+        const Size<uint> size = img.getSize();
+        if (size.getWidth() == 0 || size.getHeight() == 0)
+            return;
+        const float scale = std::min(w / size.getWidth(), h / size.getHeight());
+        const float dw = size.getWidth() * scale, dh = size.getHeight() * scale;
+        const float reach = std::min(9.0f, h * 0.045f), drop = reach * 0.8f;
+        for (int i = 0; i < 12; ++i)
+        {
+            const float a = static_cast<float>(i) * 2.4f, d = reach * std::sqrt((static_cast<float>(i) + 0.5f) / 12.0f);
+            const float dx = x + (w - dw) / 2 + d * std::cos(a), dy = y + (h - dh) / 2 + drop + d * std::sin(a);
+            Paint paint = imagePattern(dx, dy, dw, dh, 0.0f, img, 1.0f);
+            paint.innerColor = paint.outerColor = Color(0.0f, 0.0f, 0.0f, 0.032f);
+            beginPath();
+            rect(dx, dy, dw, dh);
+            fillPaint(paint);
+            fill();
+        }
+    }
+
+    // A pedal's light colour as print on white paint: a pale one deeper, so it shows (decal_pedals.py's glyphs too)
+    static Color deepened(const Color& colour)
+    {
+        const auto lin = [](float v) { return std::pow(std::max(v, 0.0f), 2.2f); };
+        const float y = 0.2126f * lin(colour.red) + 0.7152f * lin(colour.green) + 0.0722f * lin(colour.blue);
+        const float k = std::pow(std::min(1.0f, 0.16f / std::max(y, 0.001f)), 1.0f / 2.2f);
+        return Color(colour.red * k, colour.green * k, colour.blue * k);
     }
 
     // Draws an image scaled to fit the rect, centred, keeping its aspect ratio; returns where it went
@@ -6719,6 +6898,10 @@ private:
         std::optional<uint32_t> treadle;
         if (block >= 0 && sprites != nullptr && hasRockFrames(sprites->id))
             treadle = treadleParam(block);
+        // a pedal in white (the Light base): what's printed on it is dark, and its light is colour, not brightness
+        const bool white = sprites != nullptr && sprites->accent == 0 && whiteData(sprites->id, true).data != nullptr;
+        if (theme::isLight())
+            drawGearShadow(img, x, y, w, h);
         Rect r;
         if (treadle)
             r = drawRockingTreadle(img, sprites->id, rockPosition(block, *treadle), x, y, w, h, !interactive);
@@ -6758,7 +6941,8 @@ private:
         const Color accent = rgbColor(lit);
         const auto addLight = [&](NanoImage& img, float x, float y, float w, float h, const Color& tint) {
             Paint paint = imagePattern(x, y, w, h, 0.0f, img, 1.0f);
-            paint.innerColor = paint.outerColor = tint;
+            // (a tint's alpha is how much of the light is added)
+            paint.innerColor = paint.outerColor = Color(tint.red * tint.alpha, tint.green * tint.alpha, tint.blue * tint.alpha);
             beginAdditive();
             beginPath();
             rect(x, y, w, h);
@@ -6779,16 +6963,16 @@ private:
                 if (NanoImage* lights = interactive ? builtinImage(key) : builtinThumb(key))
                     addLight(*lights, r.x, r.y, r.w, r.h, tint);
             };
-            const Color white(1.0f, 1.0f, 1.0f);
+            const Color full(1.0f, 1.0f, 1.0f);
             if (ampLit && lit != sprites->accent) // in another colour than it's rendered in
             {
                 addLights(kTintKey, accent);
-                addLights(kWhiteKey, white);
+                addLights(kWhiteKey, full);
             }
             else
-                addLights(kLightsKey, ampLit ? white : accent);
+                addLights(kLightsKey, ampLit ? full : white ? accent.withAlpha(kWhiteLights) : accent);
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
-                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), colour);
+                drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), colour, white);
         }
         if (led != Led::None)
         {
@@ -6801,9 +6985,7 @@ private:
         // a rendered pedal: the block's name where its name goes
         const bool printsNames = sprites != nullptr && sprites->nameH > 0.0f;
         constexpr float kSmallestName = 0.7f;
-        const unsigned inkRgb = sprites != nullptr ? sprites->ink : 0u;
-        const Color ink(static_cast<int>(inkRgb >> 16 & 0xff), static_cast<int>(inkRgb >> 8 & 0xff),
-                        static_cast<int>(inkRgb & 0xff));
+        const Color ink = white ? theme::whiteInk : rgbColor(sprites != nullptr ? sprites->ink : 0u);
         if (printsNames && !title.empty() && sprites->nameH * r.h >= 6.0f)
         {
             const float size = sprites->nameH * r.h / kFontScale;
@@ -6871,7 +7053,7 @@ private:
             {
                 drawPointer(n);
                 if (sprites->dots > 0.0f && kr >= (ampLit ? 5.0f : 8.0f))
-                    drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, accent, led == Led::On);
+                    drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, accent, led == Led::On, white);
             }
             else
                 drawFaceKnob(cx, cy, kr, n, face->rim);
@@ -6929,8 +7111,22 @@ private:
 
     // The dots round a rendered knob (AmpSprites::dots), eleven from its lowest to its highest: lit up to its value `n`,
     // dimmer while the block is bypassed; the unlit ones are the image's
-    void drawKnobDots(float cx, float cy, float radius, float n, const Color& colour, bool on)
+    // (on a white pedal they're printed dots turned the colour, a deep one, as light would hardly show)
+    void drawKnobDots(float cx, float cy, float radius, float n, const Color& colour, bool on, bool white = false)
     {
+        if (white)
+        {
+            const Color deep = deepened(colour).withAlpha(on ? 1.0f : 0.35f);
+            for (int i = 0; i <= 10 && static_cast<float>(i) <= n * 10.0f + 0.05f; ++i)
+            {
+                const float a = (static_cast<float>(i) / 10.0f - 0.5f) * 1.5f * static_cast<float>(M_PI);
+                beginPath();
+                circle(cx + radius * std::sin(a), cy - radius * std::cos(a), radius * (i % 5 == 0 ? 0.062f : 0.05f));
+                NanoVG::fillColor(deep);
+                fill();
+            }
+            return;
+        }
         beginAdditive();
         for (int i = 0; i <= 10 && static_cast<float>(i) <= n * 10.0f + 0.05f; ++i)
         {
@@ -7919,7 +8115,9 @@ private:
         auto same = [&color](const Color& other) {
             return color.red == other.red && color.green == other.green && color.blue == other.blue;
         };
-        return same(theme::accent) || same(theme::text);
+        // (in Dark and Light only the highlight is painted: icons and lines in the text's colour stay plain, as in the
+        // mock-ups the owner picked, 2026-12-28)
+        return same(theme::accent) || (theme::base == ink::Base::Darker && same(theme::text));
     }
 
     // The window's paint at `alpha`. A paint is taken in the coordinates the current transform gives, so the
@@ -7943,17 +8141,30 @@ private:
     // Makes the texture when the theme changes; on the frame, so the GL context is current
     void updateInkImage()
     {
-        const ink::Theme& look = ink::themeNamed(fSettings.theme);
-        if (fInkTheme == look.name)
+        const std::string_view name = ink::themeNamed(fSettings.theme).name;
+        const ink::Look look = currentLook();
+        if (fInkTheme == name && fInkBase == look.base)
             return;
-        fInkTheme = look.name;
+        fInkTheme = name;
+        fInkBase = look.base;
+        // the window behind it all and, going to Light or from it, the gear's other set
+        fBackgroundTried = false;
+        if (fWhiteGear != theme::isLight())
+        {
+            fWhiteGear = theme::isLight();
+            fBuiltinImages.clear();
+            fBuiltinThumbs.clear();
+            fRockFrames.clear();
+            fRockThumbs.clear();
+            fRockId.clear();
+        }
         fInkImage.reset();
         fInkPixels.clear();
         if (look.mode == ink::Mode::Solid)
             return;
         std::vector<ink::Rgb> colors;
         for (const ink::Rgb color : look.colors)
-            colors.push_back(ink::lighten(color));
+            colors.push_back(theme::isLight() ? color : ink::lighten(color));
         if (colors.empty())
             return;
         fInkPixels = ink::makeTexture(look.mode, colors);
@@ -8007,6 +8218,8 @@ private:
         case Surface::Item: fill = theme::itemFill; break;
         case Surface::Popup: fill = theme::popupFill; break;
         case Surface::PopupItem: fill = theme::popupItemFill; break;
+        case Surface::Button: fill = theme::buttonFill; break;
+        case Surface::Inset: fill = theme::base == ink::Base::Darker ? theme::panelFill : theme::wellFill; break;
         default: break;
         }
         fillRect(x, y, w, h, fill, radius);
@@ -8021,7 +8234,7 @@ private:
         {
             roundedRect(x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f, radius);
         }
-        strokeColor(Color(1.0f, 1.0f, 1.0f, alpha));
+        strokeColor(theme::hair(alpha));
         strokeWidth(1.0f);
         stroke();
     }
@@ -8029,7 +8242,7 @@ private:
     // A button that's on: an outline in its colour over a faint tint of it
     void onSurface(const Rect& r, const Color& color, float radius)
     {
-        fillRect(r.x, r.y, r.w, r.h, color.withAlpha(0.16f), radius);
+        fillRect(r.x, r.y, r.w, r.h, color.withAlpha(theme::base == ink::Base::Dark ? 0.2f : 0.16f), radius);
         beginPath();
         roundedRect(r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f, radius);
         strokeColor(color);
@@ -8081,8 +8294,17 @@ private:
     {
         if (!fDimControls)
             return color;
+        if (theme::base != ink::Base::Darker) // faint in the window's own hue, on dark or pale
+            return theme::textDim.withAlpha(color.alpha * (theme::textDim.isEqual(color) ? 0.55f : 0.75f));
         const float grey = (color.red + color.green + color.blue) / 3.0f * 0.42f;
         return Color(grey, grey, grey, color.alpha);
+    }
+
+    // Fades a button there's nothing to do with now, over it as it's drawn
+    void veil(const Rect& r)
+    {
+        const Color colour = theme::base == ink::Base::Darker ? theme::background : theme::popupFill;
+        fillRect(r.x, r.y, r.w, r.h, colour.withAlpha(0.6f), 6.0f);
     }
 
     void drawButton(const Rect& r, const char* str, bool on, const Color& onColor, Hit kind, int index)
@@ -8129,7 +8351,7 @@ private:
             beginPath();
             moveTo(dx, r.y + 5.0f);
             lineTo(dx, r.y + r.h - 5.0f);
-            strokeColor(Color(1.0f, 1.0f, 1.0f, 0.16f));
+            strokeColor(theme::hair(0.16f));
             strokeWidth(1.0f);
             stroke();
             fHits.push_back({ end, kind, index + i });
@@ -8151,7 +8373,7 @@ private:
         beginPath();
         moveTo(dx, r.y + 5.0f);
         lineTo(dx, r.y + r.h - 5.0f);
-        strokeColor(on ? theme::accent.withAlpha(0.5f) : Color(1.0f, 1.0f, 1.0f, 0.16f));
+        strokeColor(on ? theme::accent.withAlpha(0.5f) : theme::hair(0.16f));
         strokeWidth(1.0f);
         stroke();
         drawIcon(icon, r.x + leftW / 2, r.y + r.h / 2, on ? theme::accent : theme::text);
@@ -9129,7 +9351,7 @@ private:
             const float lampAngle = start + sweep * i / (lamps - 1);
             beginPath();
             circle(cx + std::cos(lampAngle) * ring, cy + std::sin(lampAngle) * ring, lampRadius);
-            fillColor(Color(1.0f, 1.0f, 1.0f, 0.1f));
+            fillColor(theme::hair(0.1f));
             fill();
             if (lit > 0.0f)
             {
@@ -9141,9 +9363,9 @@ private:
         const float cap = radius - 5.0f * scale;
         beginPath();
         circle(cx, cy, cap);
-        fillPaint(linearGradient(cx, cy - radius, cx, cy + radius, Color(0x12, 0x12, 0x14), Color(0x05, 0x05, 0x06)));
+        fillPaint(linearGradient(cx, cy - radius, cx, cy + radius, theme::capTop, theme::capBottom));
         fill();
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.1f));
+        strokeColor(theme::hair(theme::isLight() ? 0.18f : 0.1f));
         strokeWidth(1.0f);
         stroke();
 
@@ -9156,8 +9378,11 @@ private:
         lineCap(ROUND);
         strokeColor(dimmed(theme::accent));
         stroke();
-        strokeColor(dimmed(Color(1.0f, 1.0f, 1.0f, 0.45f)));
-        stroke();
+        if (!theme::isLight())
+        {
+            strokeColor(dimmed(Color(1.0f, 1.0f, 1.0f, 0.45f)));
+            stroke();
+        }
         lineCap(BUTT);
 
         if (fLearnParam == static_cast<int>(index))
@@ -9838,7 +10063,7 @@ private:
             for (int i = 0; i < meter.lamps; ++i)
             {
                 const float lx = first + step * static_cast<float>(i);
-                lamp(lx, y, Color(1.0f, 1.0f, 1.0f, 0.1f));
+                lamp(lx, y, theme::hair(0.1f));
                 const float lit = std::max(meter.lit(i, fParams[index]), i == held ? 0.6f : 0.0f);
                 if (lit <= 0.0f)
                     continue;
@@ -9847,7 +10072,7 @@ private:
                                      : tone == LampMeter::Tone::Hot ? theme::meterHot : theme::meterHotter;
                 lamp(lx, y, color.withAlpha(lit));
             }
-            lamp(last, y, latched ? theme::bad : Color(1.0f, 1.0f, 1.0f, 0.1f));
+            lamp(last, y, latched ? theme::bad : theme::hair(0.1f));
         }
         fHits.push_back({ { last - 8.0f, cy - 12.0f, 16.0f, 24.0f }, clipHit, 0 }); // click to reset
     }
@@ -9879,7 +10104,7 @@ private:
             beginPath();
             moveTo(dx, r.y + 5.0f);
             lineTo(dx, r.y + r.h - 5.0f);
-            strokeColor(open ? theme::accent.withAlpha(0.5f) : Color(1.0f, 1.0f, 1.0f, 0.16f));
+            strokeColor(open ? theme::accent.withAlpha(0.5f) : theme::hair(0.16f));
             strokeWidth(1.0f);
             stroke();
             lineCap(ROUND);
@@ -9925,9 +10150,9 @@ private:
         drawButton(undo, "Undo", false, theme::accent, Hit::Undo, 0);
         drawButton(redo, "Redo", false, theme::accent, Hit::Redo, 0);
         if (!fUndo.canUndo())
-            fillRect(undo.x, undo.y, undo.w, undo.h, theme::background.withAlpha(0.6f), 6.0f);
+            veil(undo);
         if (!fUndo.canRedo())
-            fillRect(redo.x, redo.y, redo.w, redo.h, theme::background.withAlpha(0.6f), 6.0f);
+            veil(redo);
 
         std::string learnText;
         if (fLearnParam >= 0)
@@ -10017,10 +10242,11 @@ private:
             loadImage(fLogoMarkIris, kLogoMarkIris, kLogoMarkIrisSize);
             loadImage(fLogoMeteor, kLogoMeteor, kLogoMeteorSize);
             loadImage(fLogoWordmark, kLogoWordmark, kLogoWordmarkSize);
+            loadImage(fLogoDayMoon, kLogoDayMoon, kLogoDayMoonSize);
         }
         const Size<uint> size = fLogoWordmark.getSize();
         if (!fLogoMoon.isValid() || !fLogoMark.isValid() || !fLogoMarkIris.isValid() || !fLogoMeteor.isValid()
-            || !fLogoWordmark.isValid() || size.getHeight() == 0)
+            || !fLogoWordmark.isValid() || !fLogoDayMoon.isValid() || size.getHeight() == 0)
         {
             fontSize(24.0f);
             fillColor(theme::text);
@@ -10040,7 +10266,9 @@ private:
             mark.innerColor = mark.outerColor = look.logoTint ? rgb(look.logoMark)
                                                               : highlightAt(x + h * 67.0f / 152.0f, y);
         Paint word = imagePattern(x, top, w, h, 0.0f, fLogoWordmark, 1.0f);
-        if (look.logoTint)
+        if (theme::isLight())
+            word.innerColor = word.outerColor = theme::text;
+        else if (look.logoTint)
             word.innerColor = word.outerColor = rgb(look.logoText);
         const auto draw = [&](const Paint& layer) {
             beginPath();
@@ -10048,9 +10276,14 @@ private:
             fillPaint(layer);
             fill();
         };
-        draw(imagePattern(x, top, w, h, 0.0f, fLogoMoon, 1.0f));
-        draw(mark);
-        draw(imagePattern(x, top, w, h, 0.0f, fLogoMeteor, 1.0f));
+        if (theme::isLight()) // the moon as it looks by day, with no strike (owner, 2026-12-28)
+            draw(imagePattern(x, top, w, h, 0.0f, fLogoDayMoon, 1.0f));
+        else
+        {
+            draw(imagePattern(x, top, w, h, 0.0f, fLogoMoon, 1.0f));
+            draw(mark);
+            draw(imagePattern(x, top, w, h, 0.0f, fLogoMeteor, 1.0f));
+        }
         // the letters' strokes are 2.1 of those 152 units wide: under about 1.5 pixels they'd come out gray, so
         // they're drawn twice there, which brightens the thin lines without changing their shape
         draw(word);
@@ -10963,7 +11196,7 @@ private:
                 circle(railX + 5.0f + (k % perRow) * dx, y2 + 2.0f + (k / perRow) * dy, k % beats == 0 ? 4.5f : 3.5f);
                 fillColor(k == report.count - 1 ? theme::accent
                           : k < report.count    ? theme::accent.withAlpha(0.45f)
-                                                : Color(1.0f, 1.0f, 1.0f, 0.12f));
+                                                : theme::hair(0.12f));
                 fill();
             }
         }
@@ -10990,7 +11223,7 @@ private:
         if (tlBottom - tlTop < 40.0f)
             return;
         const Rect tl { px, tlTop, right - px, tlBottom - tlTop };
-        fillRect(tl.x, tl.y, tl.w, tl.h, Color(0.0f, 0.0f, 0.0f, 0.35f), 6.0f);
+        fillRect(tl.x, tl.y, tl.w, tl.h, theme::wellFill, 6.0f);
 
         // bars and beats (or seconds for a free loop)
         if (grid)
@@ -11005,7 +11238,7 @@ private:
                     beginPath();
                     moveTo(x, tl.y + (barLine ? 0.0f : tl.h * 0.3f));
                     lineTo(x, tl.y + tl.h - (barLine ? 0.0f : tl.h * 0.3f));
-                    strokeColor(Color(1.0f, 1.0f, 1.0f, barLine ? 0.2f : 0.07f));
+                    strokeColor(theme::hair(barLine ? 0.2f : 0.07f));
                     stroke();
                 }
                 if (barLine && b < total && (measures <= 8 || (b / beats) % 2 == 0))
@@ -11024,7 +11257,7 @@ private:
                 beginPath();
                 moveTo(x, tl.y);
                 lineTo(x, tl.y + tl.h);
-                strokeColor(Color(1.0f, 1.0f, 1.0f, 0.08f));
+                strokeColor(theme::hair(0.08f));
                 stroke();
                 label(x + 4.0f, tl.y - 12.0f, looperTime(t).c_str(), theme::textFaint, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
             }
@@ -11117,7 +11350,7 @@ private:
                 const float bh = std::min(28.0f, laneH - 4.0f), bw = armed ? 68.0f : bh;
                 const Rect del { tl.x + tl.w - bw - 6.0f, ly + std::max(2.0f, (laneH - bh) / 2 - 2.0f), bw, bh };
                 const bool hover = del.contains(fMouseX, fMouseY);
-                fillRect(del.x, del.y, del.w, del.h, Color(0.0f, 0.0f, 0.0f, 0.8f), 4.0f); // over the waveform
+                fillRect(del.x, del.y, del.w, del.h, theme::isLight() ? theme::popupFill : Color(0.0f, 0.0f, 0.0f, 0.8f), 4.0f); // over the waveform
                 if (armed)
                     fillRect(del.x, del.y, del.w, del.h, theme::bad.withAlpha(0.25f), 4.0f);
                 beginPath();
@@ -11344,7 +11577,7 @@ private:
         // the scale: a hairline arc, ticks closer in value near the centre, the centre green
         beginPath();
         arc(px, py, R, angle(-50.0f), angle(50.0f), CW);
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.14f));
+        strokeColor(theme::hair(0.14f));
         strokeWidth(1.0f);
         stroke();
         for (const int cents : { 0, 2, 4, 6, 8, 10, 15, 20, 25, 30, 40, 50 })
@@ -11360,7 +11593,7 @@ private:
                 moveTo(x0, y0);
                 lineTo(x1, y1);
                 strokeColor(cents == 0 ? theme::good.withAlpha(inTune ? 1.0f : 0.65f)
-                                       : Color(1.0f, 1.0f, 1.0f, named ? 0.4f : 0.2f));
+                                       : theme::hair(named ? 0.4f : 0.2f));
                 strokeWidth(cents == 0 ? 2.0f : 1.2f);
                 stroke();
                 if (named)
@@ -11384,14 +11617,16 @@ private:
                 stroke();
             }
 
-            // the needle's light on the panel
+            // the needle's light on the panel (none in Light: light added to a pale panel hardly shows)
             const auto [gx, gy] = along(a, R - 16.0f * s);
-            const float reach = 60.0f * s;
+            const float reach = theme::isLight() ? 0.0f : 60.0f * s;
             const auto light = [&](float k) { return Color(color.red * k, color.green * k, color.blue * k, 1.0f); };
             save();
             beginAdditive();
             for (const auto [radius, k] : { std::pair { reach, 0.16f }, std::pair { reach * 0.45f, 0.2f } })
             {
+                if (radius <= 0.0f)
+                    continue;
                 beginPath();
                 circle(gx, gy, radius);
                 fillPaint(radialGradient(gx, gy, 0.0f, radius, light(k), light(0.0f)));
@@ -11661,7 +11896,7 @@ private:
     {
         beginPath();
         circle(cx, cy, 10.0f);
-        fillColor(theme::background);
+        fillColor(theme::base == ink::Base::Darker ? theme::background : theme::popupFill.withAlpha(1.0f));
         fill();
         strokeColor(theme::accent);
         strokeWidth(hover ? 2.0f : 1.0f);
@@ -11961,6 +12196,31 @@ private:
     // while the block is on, dim grey while it's bypassed
     void drawPowerButton(float cx, float cy, float r, bool on, bool hover)
     {
+        const auto symbol = [&](const Color& color, float ring, float width) {
+            const float gap = static_cast<float>(M_PI) * 0.30f; // half the ring's opening, at the top
+            beginPath();
+            arc(cx, cy, ring, -static_cast<float>(M_PI) / 2 + gap, 3 * static_cast<float>(M_PI) / 2 - gap, CW);
+            moveTo(cx, cy - ring * 1.25f);
+            lineTo(cx, cy - ring * 0.15f);
+            lineCap(ROUND);
+            strokeColor(color);
+            strokeWidth(width);
+            stroke();
+            lineCap(BUTT);
+        };
+        // on tinted and pale glass just the symbol (owner's picks, 2026-12-28), in a faint disc under the mouse
+        if (theme::base != ink::Base::Darker)
+        {
+            if (hover)
+            {
+                beginPath();
+                circle(cx, cy, r * 1.15f);
+                fillColor(theme::tileHover);
+                fill();
+            }
+            return symbol(!on ? theme::textDim : theme::isLight() ? theme::accent : Color(1.0f, 1.0f, 1.0f), r * 0.62f, 1.6f);
+        }
+
         // a faint lift off the tile, and the button's face, lit a little from above
         beginPath();
         circle(cx, cy + r * 0.08f, r * 1.25f);
@@ -11976,18 +12236,7 @@ private:
         stroke();
 
         const Color ink = on ? Color(1.0f, 1.0f, 1.0f) : Color(0x6a, 0x6a, 0x72);
-        const float ir = r * 0.48f;                                      // the symbol's ring
-        const float gap = static_cast<float>(M_PI) * 0.30f;              // half the ring's opening, at the top
-        const auto symbol = [&](const Color& color, float width) {
-            beginPath();
-            arc(cx, cy, ir, -static_cast<float>(M_PI) / 2 + gap, 3 * static_cast<float>(M_PI) / 2 - gap, CW);
-            moveTo(cx, cy - ir * 1.25f);
-            lineTo(cx, cy - ir * 0.15f);
-            lineCap(ROUND);
-            strokeColor(color);
-            strokeWidth(width);
-            stroke();
-        };
+        const float ir = r * 0.48f; // the symbol's ring
         if (on)
         {
             beginPath();
@@ -11995,10 +12244,9 @@ private:
             fillPaint(radialGradient(cx, cy, ir * 0.4f, r * 0.95f, Color(1.0f, 1.0f, 1.0f, 0.16f),
                                      Color(1.0f, 1.0f, 1.0f, 0.0f)));
             fill();
-            symbol(Color(1.0f, 1.0f, 1.0f, 0.25f), 3.2f); // glow
+            symbol(Color(1.0f, 1.0f, 1.0f, 0.25f), ir, 3.2f); // glow
         }
-        symbol(ink, 1.5f);
-        lineCap(BUTT);
+        symbol(ink, ir, 1.5f);
     }
 
     void drawSelectedPanel()
@@ -12482,7 +12730,7 @@ private:
             drawButton(cancel, "Cancel", false, theme::accent, Hit::DialogClose, 0);
             drawButton(ok, replacing ? "Replace" : "Add", fPreviewing, theme::accent, Hit::DialogOk, 0);
             if (!fPreviewing)
-                fillRect(ok.x, ok.y, ok.w, ok.h, theme::background.withAlpha(0.6f), 6.0f);
+                veil(ok);
             fontSize(12.0f);
             const bool note = showsRescanNote();
             const std::string hint = note ? fitText(fRescanNote, std::max(0.0f, cancel.x - 16.0f - (x + 20.0f)))
@@ -14123,6 +14371,12 @@ private:
             circle(cx, cy, 8.0f);
             fillColor(rgbColor(kAmpColours[i].rgb));
             fill();
+            if (theme::isLight()) // the white one shows on white too
+            {
+                strokeColor(theme::hair(0.16f));
+                strokeWidth(1.0f);
+                stroke();
+            }
             if (current || r.contains(fMouseX, fMouseY))
             {
                 beginPath();
@@ -15469,7 +15723,8 @@ private:
         const float controlX = x + 220.0f;
         const float controlW = x + w - 24.0f - controlX;
         float row = y + 64.0f;
-        constexpr float rowH = 40.0f;
+        // closer together in a low window, so the last row stays above the buttons at the foot
+        const float rowH = std::min(40.0f, (h - 64.0f - 28.0f - 44.0f) / (t3k::available() ? 11.0f : 10.0f));
         auto rowLabel = [&](const char* text) {
             label(labelX, row + 14.0f, text, theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         };
@@ -15598,8 +15853,15 @@ private:
             row += rowH;
         }
 
-        // A fixed look per theme (owner, 2026-11-08): six to a row, each with its colours along the bottom edge
+        // The base (owner, 2026-12-28), then a colour theme: six to a row, each with its colours in that base along the
+        // bottom edge (owner, 2026-11-08)
         rowLabel("Theme");
+        const ink::Base shownBase = ink::baseNamed(fSettings.themeBase);
+        for (size_t b = 0; b < ink::kBaseNames.size(); ++b)
+            drawButton({ controlX + static_cast<float>(b) * 94.0f, row, 88.0f, 28.0f }, ink::kBaseNames[b].data(),
+                       shownBase == static_cast<ink::Base>(b), theme::accent, Hit::SettingsBase, static_cast<int>(b));
+        row += rowH;
+        rowLabel("Color");
         const auto& looks = ink::themes();
         constexpr int perRow = 6;
         const float chipStep = std::floor(std::min(100.0f, controlW / perRow));
@@ -15612,13 +15874,13 @@ private:
             const Rect chip { controlX + column * chipStep, row, chipStep - 6.0f, 28.0f };
             drawButton(chip, name.c_str(), name == ink::themeNamed(fSettings.theme).name, theme::accent,
                        Hit::SettingsTheme, static_cast<int>(t));
-            const auto& colors = looks[t].colors;
+            const std::vector<ink::Rgb> colors = ink::lookOf(looks[t], shownBase).colors;
             const float segment = (chip.w - 12.0f) / static_cast<float>(colors.size());
             for (size_t c = 0; c < colors.size(); ++c)
             {
                 beginPath();
                 rect(chip.x + 6.0f + segment * static_cast<float>(c), chip.y + chip.h - 5.0f, segment, 2.0f);
-                NanoVG::fillColor(toColor(ink::lighten(colors[c]))); // the plain colour, even the highlight's
+                NanoVG::fillColor(toColor(theme::isLight() ? colors[c] : ink::lighten(colors[c]))); // the plain colour, even the highlight's
                 fill();
             }
         }
@@ -15839,7 +16101,7 @@ private:
         beginPath();
         moveTo(x + 24.0f, std::round(y + 134.0f) + 0.5f);
         lineTo(x + w - 24.0f, std::round(y + 134.0f) + 0.5f);
-        strokeColor(Color(1.0f, 1.0f, 1.0f, 0.16f));
+        strokeColor(theme::hair(0.16f));
         strokeWidth(1.0f);
         stroke();
 
@@ -15925,7 +16187,10 @@ private:
 
         // NanoVG's gradients have two colours, so the theme's three take a slice each, split on whole pixels: a
         // scissor's edge is soft anywhere else
-        const std::vector<ink::Rgb>& colors = ink::themeNamed(fSettings.theme).colors;
+        std::vector<ink::Rgb> colors = currentLook().colors;
+        if (!theme::isLight())
+            for (ink::Rgb& color : colors)
+                color = ink::lighten(color);
         const float scale = static_cast<float>(uiScale());
         auto gradient = [&](const LogoCommand* commands, unsigned int count, bool across, float from, float to) {
             const int slices = std::max(1, static_cast<int>(colors.size()) - 1);
@@ -15935,8 +16200,8 @@ private:
                     return std::round((from + (to - from) * stop / slices) * scale) / scale;
                 };
                 const float a = at(i), b = at(i + 1);
-                const Color start = toColor(ink::lighten(colors[static_cast<size_t>(i)]));
-                const Color end = toColor(ink::lighten(colors[std::min(colors.size() - 1, static_cast<size_t>(i) + 1)]));
+                const Color start = toColor(colors[static_cast<size_t>(i)]);
+                const Color end = toColor(colors[std::min(colors.size() - 1, static_cast<size_t>(i) + 1)]);
                 // the outer slices reach past the artwork, whose edges are soft too
                 const float first = i == 0 ? a - 8.0f : a, last = i == slices - 1 ? b + 8.0f : b;
                 if (across)
@@ -16049,7 +16314,7 @@ private:
             beginPath();
             moveTo(dx, cy - 18.0f);
             lineTo(dx, cy + 18.0f);
-            strokeColor(Color(1.0f, 1.0f, 1.0f, 0.16f));
+            strokeColor(theme::hair(0.16f));
             strokeWidth(1.0f);
             stroke();
             x += widths[group] + space;
@@ -16181,7 +16446,7 @@ private:
                   ALIGN_LEFT | ALIGN_MIDDLE);
         }
         const Rect bar { x + 12.0f, y + 25.0f, w - 24.0f, 6.0f };
-        fillRect(bar.x, bar.y, bar.w, bar.h, Color(1.0f, 1.0f, 1.0f, 0.10f), 3.0f);
+        fillRect(bar.x, bar.y, bar.w, bar.h, theme::hair(0.10f), 3.0f);
         fillRect(bar.x, bar.y, bar.w * shown / 100.0f, bar.h, theme::accent, 3.0f);
     }
 
@@ -16344,6 +16609,8 @@ private:
     std::unique_ptr<NanoImage> fInkImage;
     std::vector<uint8_t> fInkPixels; // its pixels (RGBA), for highlightAt()
     std::string_view fInkTheme;      // the theme fInkImage was made from (a name in ink::themes())
+    ink::Base fInkBase = ink::Base::Darker; // ... and its base
+    bool fWhiteGear = false;         // the built-in images decoded so far are the white set's (the Light base)
     float fFrameXform[6] = {};        // the frame's transform (logical to pixels), before anything is drawn
     Color fFillColor;                 // the colour of the last fillColor() call, and whether it was ink
     bool fFillIsInk = false;
@@ -16615,7 +16882,7 @@ private:
     bool fDefaultPending = false; // the default preset may still be loaded (a new instance)
     NanoImage fBackground;
     bool fBackgroundTried = false;
-    NanoImage fLogoMoon, fLogoMark, fLogoMarkIris, fLogoMeteor, fLogoWordmark;
+    NanoImage fLogoMoon, fLogoMark, fLogoMarkIris, fLogoMeteor, fLogoWordmark, fLogoDayMoon;
     bool fLogoTried = false;
     bool fDimControls = false; // drawing a bypassed block's controls (dimmed())
     std::vector<MigratedSlot> fMigratedSlots; // the host's chain had blocks without their later controls (slots; kMigrations)
