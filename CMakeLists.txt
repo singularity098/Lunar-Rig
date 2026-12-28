@@ -536,6 +536,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/SynthTests.cpp
     tests/ItemGridTests.cpp
     tests/BeatRingTests.cpp
+    tests/LampMeterTests.cpp
     tests/SynthReviewTests.cpp
     tests/TextEditTests.cpp
     tests/Tone3000PlatformTests.cpp

@@ -17,6 +17,7 @@
 #include "FolderPicker.hpp"
 #include "HttpGet.hpp"
 #include "BeatRing.hpp"
+#include "LampMeter.hpp"
 #include "ItemGrid.hpp"
 #include "KnobImages.hpp"
 #include "LedImages.hpp"
@@ -116,6 +117,9 @@ const Color textFaint(0x5c, 0x5c, 0x64); // the category under each tile
 const Color good(0x4c, 0xc9, 0x7a);
 const Color warn(0xf0, 0xc0, 0x40);
 const Color bad(0xe5, 0x48, 0x4d);
+// the meters' lamps from -12 dB up, in every theme (owner, 2026-12-28); the clip light is `bad`
+const Color meterHot(0xff, 0x94, 0x40);
+const Color meterHotter(0xff, 0x6a, 0x2c);
 // The theme's colours (Settings::theme, ink::themes(); set by applySettings()): the plain highlight, and the text
 Color accent(0xff, 0xff, 0xff);
 const Color faceLabel(255, 255, 255, 0.55f); // knob names on pedal images
@@ -967,6 +971,8 @@ protected:
             fTunerDisplay.reading(value, tunerClock());
         if (index == kParamMetroBeatCount)
             fBeatAt = std::chrono::steady_clock::now();
+        if (index == kParamInPeakL || index == kParamInPeakR || index == kParamOutPeakL || index == kParamOutPeakR)
+            heldPeak(index).level(value, HeldPeak::Clock::now());
         if (index == kParamInClip && value >= 0.5f)
             fInClipLatched = true;
         if (index == kParamOutClip && value >= 0.5f)
@@ -2858,6 +2864,9 @@ protected:
 #endif
         if (fTouchPending)
             checkLongPress();
+        for (HeldPeak& peak : fHeldPeaks)
+            if (peak.expired(HeldPeak::Clock::now()))
+                repaint();
         pollPhaseCheck();
         if (fShowFps)
             repaint(); // the readout itself counts frames, so keep drawing
@@ -9804,46 +9813,49 @@ private:
         }
     }
 
-    void drawMeter(float x, float y, float h, uint32_t left, uint32_t right, bool latched, Hit clipHit,
-                   const char* name)
-    {
-        constexpr float barWidth = 8.0f;
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            const float bx = x + ch * (barWidth + 3.0f);
-            fillRect(bx, y, barWidth, h, theme::inset, 2.0f);
-            const float db = fParams[ch == 0 ? left : right];
-            const float level = std::clamp((db + 60.0f) / 66.0f, 0.0f, 1.0f); // -60..+6 dB
-            const Color color = db > -0.5f ? theme::bad : (db > -12.0f ? theme::warn : theme::good);
-            fillRect(bx, y + h * (1.0f - level), barWidth, h * level, color, 2.0f);
-        }
-        // clip light, click to reset
-        const Rect clip { x, y - 14.0f, 2 * barWidth + 3.0f, 8.0f };
-        fillRect(clip.x, clip.y, clip.w, clip.h, latched ? theme::bad : theme::tile, 2.0f);
-        fHits.push_back({ { clip.x - 4, clip.y - 4, clip.w + 8, clip.h + 8 }, clipHit, 0 });
-        label(x + barWidth + 1.5f, y + h + 12.0f, name, theme::textDim, 11.0f, ALIGN_CENTER | ALIGN_MIDDLE);
-    }
-
-    // A stereo meter lying down (the bottom bar): its name on the left, two bars, and the clip light at the end
+    // A stereo meter (the bottom bar; owner, 2026-12-28): its name, then a row of small lamps per channel like the knobs' rings,
+    // in the highlight, orange from -12 dB up, the last peak faintly lit for a moment; the last lamp of each row is the
+    // clip light, red until it's clicked
     void drawMeterH(float x, float cy, float w, uint32_t left, uint32_t right, bool latched, Hit clipHit,
                     const char* name)
     {
-        label(x, cy, name, theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
-        const float bx = x + 30.0f, bw = w - 30.0f - 14.0f;
-        constexpr float barH = 5.0f;
+        constexpr float nameW = 30.0f, radius = 1.65f, rowGap = 8.0f;
+        label(x, cy, name, latched ? theme::bad : theme::textDim, 11.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        const LampMeter meter = LampMeter::fitting(w - nameW);
+        const float first = x + nameW + radius, last = x + w - radius;
+        const float step = (last - first) / static_cast<float>(meter.lamps);
+        auto lamp = [&](float lx, float ly, const Color& color) {
+            beginPath();
+            circle(lx, ly, radius);
+            fillColor(color);
+            fill();
+        };
         for (int ch = 0; ch < 2; ++ch)
         {
-            const float by = cy - barH - 1.5f + ch * (barH + 3.0f);
-            fillRect(bx, by, bw, barH, theme::inset, 2.0f);
-            const float db = fParams[ch == 0 ? left : right];
-            const float level = std::clamp((db + 60.0f) / 66.0f, 0.0f, 1.0f); // -60..+6 dB
-            const Color color = db > -0.5f ? theme::bad : (db > -12.0f ? theme::warn : theme::good);
-            fillRect(bx, by, bw * level, barH, color, 2.0f);
+            const uint32_t index = ch == 0 ? left : right;
+            const float y = cy + (ch == 0 ? -0.5f : 0.5f) * rowGap;
+            const int held = meter.lampAt(heldPeak(index).db());
+            for (int i = 0; i < meter.lamps; ++i)
+            {
+                const float lx = first + step * static_cast<float>(i);
+                lamp(lx, y, Color(1.0f, 1.0f, 1.0f, 0.1f));
+                const float lit = std::max(meter.lit(i, fParams[index]), i == held ? 0.6f : 0.0f);
+                if (lit <= 0.0f)
+                    continue;
+                const LampMeter::Tone tone = meter.tone(i);
+                const Color& color = tone == LampMeter::Tone::Plain ? theme::accent
+                                     : tone == LampMeter::Tone::Hot ? theme::meterHot : theme::meterHotter;
+                lamp(lx, y, color.withAlpha(lit));
+            }
+            lamp(last, y, latched ? theme::bad : Color(1.0f, 1.0f, 1.0f, 0.1f));
         }
-        // clip light, click to reset
-        const Rect clip { bx + bw + 5.0f, cy - 6.5f, 8.0f, 13.0f };
-        fillRect(clip.x, clip.y, clip.w, clip.h, latched ? theme::bad : theme::tile, 2.0f);
-        fHits.push_back({ { clip.x - 4, clip.y - 4, clip.w + 8, clip.h + 8 }, clipHit, 0 });
+        fHits.push_back({ { last - 8.0f, cy - 12.0f, 16.0f, 24.0f }, clipHit, 0 }); // click to reset
+    }
+
+    // The held peak of one of the four meter parameters
+    HeldPeak& heldPeak(uint32_t index)
+    {
+        return fHeldPeaks[index == kParamInPeakL ? 0 : index == kParamInPeakR ? 1 : index == kParamOutPeakL ? 2 : 3];
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -16596,6 +16608,7 @@ private:
 
     bool fInClipLatched = false;
     bool fOutClipLatched = false;
+    std::array<HeldPeak, 4> fHeldPeaks; // the meters' (heldPeak())
 
     uint32_t fInstanceId = 0;
     bool fGotChainState = false;

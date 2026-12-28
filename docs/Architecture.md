@@ -1902,3 +1902,9 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     string to start with). The Threshold works with every mode, not just Slam, and is a control of the pedal, automatable and MIDI-learnable, on
     the slot of Sensitivity, which does nothing under Pick. Rather than a config key (neither automatable nor learnable) or a pedal of its own.
     Section 4.11, "The Auto Whammy's Threshold and Slam".
+123. **The IN and OUT meters as lamps** (owner, 2026-12-28: the bars were "kind of basic looking"; ten mockups, then six that combined lamps with
+    steps rising towards the loud end, and back to number 1): a row of small lamps per channel like the knobs' rings, in the theme's highlight,
+    the ones from -12 dB up orange, and the last of each row the clip light, red until clicked ("can the clip lights light up orange and red when
+    they are exceeded"). The orange and the red are the same in every theme. The scale is -60 to 0 dBFS, one lamp after the other
+    (`src/ui/LampMeter.hpp`, tested; was -60 to +6), and the last peak stays faintly lit for 1.2 s (`HeldPeak`; `uiIdle()` asks for the one
+    frame that takes it away).

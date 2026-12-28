@@ -136,7 +136,7 @@
     - Input (level) knob
     - Bass, Middle and Treble knobs: a global EQ at the end of the chain (removed 2026-12-21, owner: EQ is available elsewhere)
     - Output (level) knob
-    - Input and output meters, with a clip indicator
+    - Input and output meters, with a clip indicator (owner, 2026-12-28: rows of small lamps like the knobs' rings, in the theme's colour, orange from -12 dB up, the last one red when it clips)
     - Output limiter
 
 ### Version 1 scope
