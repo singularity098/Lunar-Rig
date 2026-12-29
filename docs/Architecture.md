@@ -1956,3 +1956,8 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       Lighter stays white. An amp's or cabinet's Look menu offers Light and Lighter apart.
     - Removed, as nothing drew them: the face knobs' and LEDs' photos (`resources/knobs/`, `resources/leds/`, their generated sources
       and `FaceLed`, `FaceRim`); the render pipelines before `decal_pedals.py` and `gear_space.py`, with their fonts and glyph masks.
+128. **Old artwork out of the history again** (owner, 2026-12-29: "Purge git history"). As in 55 and 71, rewritten with
+    `git filter-repo --strip-blobs-with-ids`: gone from every commit are the images, fonts and models that aren't in the current
+    tree (mostly the white renders, 127), and old versions of the source files data is embedded in. The files of the newest
+    commit didn't change, but commit ids did, so an older clone must be cloned afresh, never merged or pushed. The history
+    packs to about 127 MB, from 174 MB.
