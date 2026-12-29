@@ -205,6 +205,10 @@ enum LaterParam : uint32_t {
     kParamLatencySamples,
     kParamLatencyMs,
 
+    // Output, hidden: counts 1..999 round, a step every half second of audio processed. It stands still while the host
+    // isn't running the plugin (switched off, or its audio engine stopped), so the UI can say why a chain isn't running
+    kParamAudioHeartbeat,
+
     kParamCount
 };
 

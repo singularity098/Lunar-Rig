@@ -266,6 +266,7 @@ private:
     MidiSounding fMidiSounding {};        // the notes each slot has sounding
     std::array<MidiMessage, kMidiQueue> fMidiQueue {}; // waiting for the host, in time order
     int fMidiQueued = 0;
+    uint64_t fHeartbeatSamples = 0;     // audio processed, for kParamAudioHeartbeat
     int64_t fTime = 0, fChunkTime = 0;    // samples since prepare(): the next buffer's start, the chunk's
     bool fMidiEndAll = false;             // end every sounding note (after prepare())
     Graph* fActive = nullptr;

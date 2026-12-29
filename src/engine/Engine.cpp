@@ -473,7 +473,12 @@ void Engine::process(const float* const* inputs, float* const* outputs, uint32_t
         done += n;
     }
     if (frames > 0)
+    {
         followLatency(frames);
+        fHeartbeatSamples += frames;
+        const auto beats = fHeartbeatSamples / static_cast<uint64_t>(fSampleRate * 0.5);
+        fParams[kParamAudioHeartbeat].store(static_cast<float>(1 + beats % 999), std::memory_order_relaxed);
+    }
     // a footswitch control a Program Change pressed has been seen held for a buffer: let it go
     if (fPressed >= 0 && frames > 0)
     {

@@ -364,6 +364,23 @@ TEST_CASE("chain edits on another thread while audio runs")
     CHECK(std::isfinite(rig.left()));
 }
 
+TEST_CASE("the audio heartbeat moves while audio is processed")
+{
+    Rig rig;
+    CHECK(rig.engine.getParameter(kParamAudioHeartbeat) == 0.0f);
+    rig.run(1);
+    const float first = rig.engine.getParameter(kParamAudioHeartbeat);
+    CHECK(first >= 1.0f);
+    // a second of audio is at least one step, whatever the host's rate and buffers
+    float moved = first;
+    for (int i = 0; i < 4000 && moved == first; ++i)
+    {
+        rig.run(1);
+        moved = rig.engine.getParameter(kParamAudioHeartbeat);
+    }
+    CHECK(moved != first);
+}
+
 TEST_CASE("the engine reports which slots are running")
 {
     Rig rig;

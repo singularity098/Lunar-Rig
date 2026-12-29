@@ -1972,3 +1972,10 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     the interval, since the bridge sleeps 33 ms a pass. So 120 Hz in Carla also needs its interval at 8 ms or less and, for
     the LV2, its UI bridges off. The seconds-long delay the owner saw didn't happen here (a new note showed in 0.1 to 0.2 s
     in both, on a software renderer and without Carla's own window).
+131. **"The audio engine hasn't started this chain" says which of two things it means** (owner, 2026-12-29: the banner,
+    blaming LV2 hosts, in the VST3 in Carla). Reproduced in Carla 2.5.8: the VST3 switched off there shows it for every
+    block, and switching it on starts the chain. Nothing remembers the format a plugin was: settings, presets and caches
+    are the same for both, and each instance has its own exchange files. A hidden output, Audio Heartbeat
+    (`kParamAudioHeartbeat`), steps every half second of audio; while it stands still (3 s) the banner says the plugin
+    isn't processing audio. What was edited before the instance ID arrived (it comes with the first audio) is no longer
+    replaced by the DSP's copy, which also threw away the undo history.

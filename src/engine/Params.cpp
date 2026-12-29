@@ -222,6 +222,7 @@ constexpr GlobalParamSpec kAfterPedalParams[] = {
     { "Hum Default", "hum_default", "", 0.0f, 16777215.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
     { "Latency Samples", "latency_samples", "", 0.0f, 65535.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
     { "Latency", "latency_ms", "ms", 0.0f, 1000.0f, 0.0f, kParamFlagOutput | kParamFlagHidden },
+    { "Audio Heartbeat", "audio_heartbeat", "", 0.0f, 999.0f, 0.0f, kParamFlagOutput | kParamFlagInteger | kParamFlagHidden },
 };
 static_assert(sizeof(kAfterPedalParams) / sizeof(kAfterPedalParams[0]) == kParamCount - kParamPedalMeterEnd);
 

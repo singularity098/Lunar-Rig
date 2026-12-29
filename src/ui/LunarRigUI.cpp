@@ -231,6 +231,7 @@ constexpr float kTunerInTuneCents = 2.0f;
 
 // How long the audio engine gets to start a changed chain before the UI reports blocks that aren't running
 constexpr auto kStatusGrace = std::chrono::milliseconds(2500);
+constexpr auto kHeartbeatTimeout = std::chrono::seconds(3); // the heartbeat steps every half second
 
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
@@ -974,8 +975,15 @@ protected:
             // The host may not have sent us the chain (Reaper's LV2 doesn't): read the DSP's copy. Only when the
             // instance becomes known: some hosts (jalv) report output parameters over and over, and reloading would
             // throw away the undo history each time.
+            // What was edited before the instance was known (the host wasn't processing audio yet) is newer than that
+            // copy: it stays, with its undo history, and goes to the DSP again
             if (!fGotChainState)
-                loadExchangeChain();
+            {
+                if (fUndo.canUndo())
+                    sendChain();
+                else
+                    loadExchangeChain();
+            }
         }
         if (index == kParamMidiCcCount && fLearnParam >= 0 && value != fLearnCcCount)
             finishMidiLearn();
@@ -995,6 +1003,12 @@ protected:
             fInClipLatched = true;
         if (index == kParamOutClip && value >= 0.5f)
             fOutClipLatched = true;
+        if (index == kParamAudioHeartbeat)
+        {
+            if (value != before)
+                fHeartbeatAt = std::chrono::steady_clock::now();
+            return; // nothing to draw: uiIdle() redraws when it stops or starts again
+        }
         // hosts repeat values that haven't changed, and the looper's waveform shows on its page only
         const bool looperCell = index >= kParamLooperCellBase && index < kParamLooperCellEnd;
         if (value != before && (!looperCell || fLooperPanel))
@@ -3059,6 +3073,12 @@ protected:
         // the hover help appears once the mouse has rested on a control
         if (fHelpKind >= 0 && !fHelpShown && now - fHelpSince >= kHelpDelay)
             repaint();
+
+        if (audioRunning() != fAudioShownRunning)
+        {
+            fAudioShownRunning = !fAudioShownRunning;
+            repaint();
+        }
 
         // redraw once the grace period ends, so blocks that didn't start get marked
         if (fStatusPending && statusSettled())
@@ -7751,6 +7771,9 @@ private:
 
     bool statusSettled() const { return std::chrono::steady_clock::now() - fChainChangedAt > kStatusGrace; }
 
+    // Whether the host is running audio through the plugin (kParamAudioHeartbeat moved lately)
+    bool audioRunning() const { return std::chrono::steady_clock::now() - fHeartbeatAt < kHeartbeatTimeout; }
+
     // Whether the audio engine reports a block running in this slot
     bool slotRunning(int slot) const
     {
@@ -11792,8 +11815,10 @@ private:
             anyRunning |= slotRunning(block.slot);
         if (count > 0 && !anyRunning && statusSettled())
             label(16.0f, kChainTop + l.height + 14.0f,
-                  "The audio engine hasn't started this chain. The host may not pass the plugin's UI messages "
-                  "to it (some LV2 hosts don't); try the VST3 version.",
+                  audioRunning() ? "The audio engine hasn't started this chain. Remove Lunar Rig in your host and add "
+                                   "it again."
+                                 : "Lunar Rig isn't processing audio. Check that it's switched on in your host and that "
+                                   "the host's audio is running.",
                   theme::bad, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
     }
 
@@ -16945,6 +16970,8 @@ private:
 
     std::chrono::steady_clock::time_point fChainChangedAt = std::chrono::steady_clock::now();
     bool fStatusPending = true;
+    std::chrono::steady_clock::time_point fHeartbeatAt {}; // when the audio heartbeat last moved
+    bool fAudioShownRunning = false;
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LunarRigUI)
 };
