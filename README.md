@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**A free, open source guitar rig plugin for Linux, Windows and macOS.** Load your [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) captures and cab IRs, put them in a chain with over 100 built-in pedals, synths and bass DI boxes, and play. VST3, plus AU on macOS.
+**A free, open source guitar rig plugin for Linux, Windows and macOS.** Load your [Neural Amp Modeler](https://github.com/sdatkinson/NeuralAmpModelerCore) captures and cab IRs, put them in a chain with over 100 built-in pedals, synths and bass DI boxes, and play. VST3 and LV2, plus AU on macOS.
 
 ![Lunar Rig](docs/images/screenshot.png)
 
@@ -87,7 +87,7 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 
 - **Linux or Windows**, 64-bit x86, or **macOS 11** (Big Sur) or later, on Apple Silicon or Intel.
 - **On x86 (including Intel Macs), a CPU with AVX2 and FMA**: Intel Haswell (2013) or newer, AMD Excavator or Zen or newer.
-- **A DAW that hosts VST3 or (on macOS) AU plugins.** Lunar Rig is mainly tested in [Reaper](https://www.reaper.fm/).
+- **A DAW that hosts VST3, LV2 or (on macOS) AU plugins.** Lunar Rig is mainly tested in [Reaper](https://www.reaper.fm/). In Reaper on Linux, the VST3 version redraws more smoothly than the LV2 one.
 
 ## Installing
 
@@ -95,11 +95,11 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 
 **By hand**, on any system: copy the plugin bundles (from a download, or built below, in `build/bin/`) to your plugin folders:
 
-| | VST3 | AU |
-| --- | --- | --- |
-| Linux | `~/.vst3/lunar-rig.vst3` | |
-| Windows | `C:\Program Files\Common Files\VST3\lunar-rig.vst3` | |
-| macOS | `~/Library/Audio/Plug-Ins/VST3/lunar-rig.vst3` | `~/Library/Audio/Plug-Ins/Components/lunar-rig.component` |
+| | VST3 | LV2 | AU |
+| --- | --- | --- | --- |
+| Linux | `~/.vst3/lunar-rig.vst3` | `~/.lv2/lunar-rig.lv2` | |
+| Windows | `C:\Program Files\Common Files\VST3\lunar-rig.vst3` | `C:\Program Files\Common Files\LV2\lunar-rig.lv2` | |
+| macOS | `~/Library/Audio/Plug-Ins/VST3/lunar-rig.vst3` | `~/Library/Audio/Plug-Ins/LV2/lunar-rig.lv2` | `~/Library/Audio/Plug-Ins/Components/lunar-rig.component` |
 
 Then rescan plugins in your DAW and add **Lunar Rig** to a track.
 
@@ -155,7 +155,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-The plugins are written to `build/bin/` (`lunar-rig.vst3`, `lunar-rig.lv2` (not in the downloads), and `lunar-rig.component` on macOS). If you cloned without `--recursive`, run `git submodule update --init --recursive` first.
+The plugins are written to `build/bin/` (`lunar-rig.vst3` and `lunar-rig.lv2`, and `lunar-rig.component` on macOS). If you cloned without `--recursive`, run `git submodule update --init --recursive` first.
 
 To run the tests: `ctest --test-dir build --output-on-failure`.
 

@@ -16,7 +16,7 @@ This plan covers version 1 as scoped in [Requirements.md](Requirements.md): loca
 | Font | Jost Light and Regular (embedded; `resources/fonts`, `tools/embed_font.py`) | OFL |
 | Build | CMake (DPF's `dpf_add_plugin`), dependencies as git submodules under `deps/` | — |
 
-Targets: Linux and Windows, x86-64 with AVX2/FMA required (`-mavx2 -mfma` / `/arch:AVX2`), and macOS 11+ as a universal binary (arm64, and x86_64 with AVX2/FMA through `-Xarch_x86_64`). VST3, plus AU on macOS; an LV2 is built too, for development, and not shipped (decisions log 125); no standalone app for now. Compilers: GCC/Clang on Linux, MSVC on Windows, Apple Clang on macOS. The few CPU-specific bits (flushing denormals, the spin-wait hint) are in `src/engine/CpuHints.hpp`.
+Targets: Linux and Windows, x86-64 with AVX2/FMA required (`-mavx2 -mfma` / `/arch:AVX2`), and macOS 11+ as a universal binary (arm64, and x86_64 with AVX2/FMA through `-Xarch_x86_64`). VST3 and LV2, plus AU on macOS; no standalone app for now. Compilers: GCC/Clang on Linux, MSVC on Windows, Apple Clang on macOS. The few CPU-specific bits (flushing denormals, the spin-wait hint) are in `src/engine/CpuHints.hpp`.
 
 ## 2. Repository layout
 
@@ -1961,3 +1961,6 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     tree (mostly the white renders, 127), and old versions of the source files data is embedded in. The files of the newest
     commit didn't change, but commit ids did, so an older clone must be cloned afresh, never merged or pushed. The history
     packs to about 127 MB, from 174 MB.
+129. **The LV2 is shipped again** (owner, 2026-12-29, the same day as 125: in Carla on Linux the VST3's window was slow to
+    update, the tuner showing a note seconds late). The downloads hold it once more, and the Windows installer offers it, unticked,
+    and updates one that's already there. 125 is history.
