@@ -1964,3 +1964,11 @@ M2–M3 and M4 can overlap, as can M8 and M9.
 129. **The LV2 is shipped again** (owner, 2026-12-29, the same day as 125: in Carla on Linux the VST3's window was slow to
     update, the tuner showing a note seconds late). The downloads hold it once more, and the Windows installer offers it, unticked,
     and updates one that's already there. 125 is history.
+130. **The UI at 120 Hz** (owner, 2026-12-29: the tuner lagging in Carla with the VST3, and "I have 120Hz and I like to see that
+    super smooth tuner at that framerate ... in either plugin format"). The tuner is drawn once per UI tick. DPF asks a VST3
+    host for a 16 ms timer, so the VST3 never passed 60 a second; it now asks for 4 ms (Linux). Measured in Carla 2.5.8 on a
+    headless display, counting frames without drawing them: VST3 at Carla's refresh interval of 20, 8 and 5 ms: about 45, 100
+    and 145 a second; LV2 without a UI bridge the same at 8 and 5 ms; LV2 in Carla's UI bridge (its default) 28 whatever
+    the interval, since the bridge sleeps 33 ms a pass. So 120 Hz in Carla also needs its interval at 8 ms or less and, for
+    the LV2, its UI bridges off. The seconds-long delay the owner saw didn't happen here (a new note showed in 0.1 to 0.2 s
+    in both, on a software renderer and without Carla's own window).

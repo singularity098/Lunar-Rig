@@ -480,6 +480,13 @@ dpf_add_plugin(lunar-rig
     src/ui/WebpImage.cpp
     src/ui/LunarRigUI.cpp)
 
+# The VST3 UI runs on a host timer, which DPF asks for at 16 ms: no more than 60 frames a second. The tuner and the
+# treadles are drawn every tick, so ask for 4 ms (owner, 2026-12-29: 120 Hz); a host may still run it slower. 4 and not
+# 8: Carla only calls a timer once more than its interval has gone by, so 8 would skip every other 8 ms pass.
+if(UNIX AND NOT APPLE)
+  target_compile_definitions(lunar-rig-vst3 PRIVATE DPF_VST3_TIMER_INTERVAL=4)
+endif()
+
 target_include_directories(lunar-rig PUBLIC src src/plugin)
 
 # MSVC has no glext.h; use our copy instead of the one DPF downloads at configure time
