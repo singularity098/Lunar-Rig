@@ -2,6 +2,7 @@
 // Copyright (c) 2026 singularity098
 
 #include "state/ChainState.hpp"
+#include "state/Ink.hpp"
 
 #include "engine/BlockRegistry.hpp"
 
@@ -55,6 +56,8 @@ std::string ChainState::toJson() const
             blocksJson.back()["branch"] = block.branch;
         if (!block.image.empty())
             blocksJson.back()["image"] = block.image;
+        if (!block.look.empty())
+            blocksJson.back()["look"] = block.look;
         if (block.latched != 0)
             blocksJson.back()["latched"] = block.latched;
     }
@@ -110,6 +113,10 @@ std::optional<ChainState> ChainState::fromJson(std::string_view text, std::strin
             block.bypass = item.value("bypass", false);
             block.branch = jsonInt(item, "branch", 0);
             block.image = item.value("image", std::string());
+            // one of the bases' names, else it follows the window
+            block.look = item.value("look", std::string());
+            if (std::find(ink::kBaseNames.begin(), ink::kBaseNames.end(), block.look) == ink::kBaseNames.end())
+                block.look.clear();
             block.latched = jsonInt(item, "latched", 0u);
             if (const auto params = item.find("params"); params != item.end())
             {

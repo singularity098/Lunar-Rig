@@ -9,13 +9,18 @@ Units: cm; x right, z up, the face toward -y.
     python3 tools/blender/decal_pedals.py render OUTDIR [--only ID ...] [--samples N] [--skip-done] [--shard K/N]
     python3 tools/blender/decal_pedals.py install OUTDIR [--only ID ...]     # into resources/ and PedalFaces.cpp
     python3 tools/blender/decal_pedals.py picture OUTDIR --only ID ... [--samples N]   # one lit still each
-    ... --white: the same pedals in white, for the Light base (owner, 2026-12-28), into resources/white/: only the unlit picture and
-        a treadle's frames, at the same size; the pointers and the lights are the dark set's
+    python3 tools/blender/decal_pedals.py paint OUTDIR [--only ID ...] [--shard K/N] [--skip-done]   # the paint layers
+    python3 tools/blender/decal_pedals.py install-paint OUTDIR [--only ID ...]                        # into resources/paint/
 
 An image is the pedal unlit, with no knob pointers and no names (the plugin prints those). Beside it go "-pointer" (a knob's
 pointer, or an EQ's slider cap), "-glow" (what the LED adds) and "-lights" (what everything else lit adds), the last two
 divided by the LED's colour, which the plugin multiplies back; and a treadle's rocking frames. The
-boards of treadles have no glyph. Needs bpy, Pillow, NumPy, SciPy, Shapely and fontTools.
+boards of treadles have no glyph.
+
+The Dark, Light and Lighter bases don't have pictures of their own (owner, 2026-12-28: they took too much of the binary):
+the plugin repaints the dark one (src/ui/PedalPaint.hpp) with a small "paint layer", gray, twice the picture's height:
+above, how a white pedal is shaded, with where the paint is as its alpha; below, where the glyph is (how strongly it's
+printed), with the ticks round the knobs as its alpha. A change to a pedal needs both rendered. Needs bpy, Pillow, NumPy, SciPy, Shapely and fontTools.
 """
 import argparse
 import json
@@ -27,6 +32,7 @@ import sys
 
 import bpy
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 from mathutils import Vector
 from PIL import Image, ImageFilter
 
@@ -160,7 +166,7 @@ SHAPES = {  # width, length, depth, the front edge's radius, corner radius, pixe
 TREADLES = ("volume", "treadle", "sidetreadle")
 SIDE_TREADLE_W = 10.4                       # the board's part of a sidetreadle (the UI's Hit::Treadle knows it)
 ROCK_FRAMES, ROCK_HEEL, ROCK_TOE = 9, 12.0, -7.0   # kRockFrames in BlockImages.hpp; degrees, positive toe up
-WHITE = False                               # --white: the same pedals in white (white_*() below)
+WHITE = False                               # the paint layers: the same pedals in white (white_*() below)
 TILT = 20.0                                 # treadles are seen from this much lower, from the heel (owner, 2026-12-10)
 
 
@@ -209,8 +215,7 @@ def pedal_specs():
 
 
 # ---- in white, for the Light base (owner, 2026-12-28: "more of a real white", of a first try that looked cream): the paint, the
-# light and the picture's curve all neutral, the glyph printed in its colour, the ticks and the hardware black. Only the unlit
-# picture (and the treadles' frames): the pointers and lights are the dark pedal's, as everything is where it is on that one
+# light and the picture's curve all neutral. Only for the paint layers' shading: the plugin colours it
 
 
 def white_paint(paint, brushed):
@@ -376,14 +381,10 @@ class Pedal(pedal_hardware.Hardware):
         def paint(b, base, metal, rough, light, strength):
             for k, v in (("Base Color", (*base, 1)), ("Metallic", metal), ("Roughness", rough), ("Emission Color", (*light, 1)), ("Emission Strength", strength)):
                 b.inputs[k].default_value = v
-        if WHITE:      # pale colours print deeper, so they show
-            g = min(1, .30 / float(np.dot(self.light, (.2126, .7152, .0722))))
-            paint(ink, [.10 + .42 * v * g for v in self.light], 0, .4, self.light, 0)
-            paint(col, [.004 + .34 * v * g for v in self.light], 0, .4, self.light, 0)
-        else:
-            paint(ink, [.004 + .055 * v for v in self.light], 0, .4, self.light, .14)   # the soft tone
-            paint(col, [.005 + .16 * v for v in self.light], 0, .4, self.light, .62)
+        paint(ink, [.004 + .055 * v for v in self.light], 0, .4, self.light, .14)   # the soft tone
+        paint(col, [.005 + .16 * v for v in self.light], 0, .4, self.light, .62)
         self.glows += [ink, col]
+        self.inks = (ink, col)
         for a, b in ((tex[0].outputs[0], m1.inputs[0]), (clear.outputs[0], m1.inputs[1]), (ink.outputs[0], m1.inputs[2]), (tex[1].outputs[0], m2.inputs[0]),
                      (m1.outputs[0], m2.inputs[1]), (col.outputs[0], m2.inputs[2]), (m2.outputs[0], o.inputs[0])): nt.links.new(a, b)
         ob.data.materials.append(m)
@@ -771,7 +772,7 @@ def render(mid, spec, out):
     for q in p.pointers:
         for o in q: o.hide_render = True
     has_led = p.led_at is not None
-    if has_led and not WHITE: lit_and_lights(p, path["on"], path["light"])
+    if has_led: lit_and_lights(p, path["on"], path["light"])
     was = [b.inputs["Emission Strength"].default_value for b in p.glows]
     for b in p.glows: b.inputs["Emission Strength"].default_value = 0
     shoot(p, path["off"])
@@ -786,15 +787,10 @@ def render(mid, spec, out):
             p.rock(ROCK_HEEL + (ROCK_TOE - ROCK_HEEL) * k / (ROCK_FRAMES - 1))
             f = os.path.join(raw, f"{mid}-rock{k}.png")
             shoot(p, f)
-            eight(load(f, size)[y0:y1, x0:x1], "RGBA").save(os.path.join(out, f"{mid}-rock{k}.webp"), "WEBP", quality=90 if WHITE else 94, method=6, exact=True)
+            eight(load(f, size)[y0:y1, x0:x1], "RGBA").save(os.path.join(out, f"{mid}-rock{k}.webp"), "WEBP", quality=94, method=6, exact=True)
         p.rock(ROCK_HEEL)
     for b, v in zip(p.glows, was): b.inputs["Emission Strength"].default_value = v
-    eight(off[y0:y1, x0:x1], "RGBA").save(os.path.join(out, f"{mid}.webp"), "WEBP", quality=92 if WHITE else 96, method=6, exact=True)
-    if WHITE:
-        with open(os.path.join(out, f"{mid}.json"), "w") as o: json.dump(dict(kind="pedal", id=mid, size=[w, h]), o)
-        for v in os.listdir(raw):
-            if v.startswith(mid + "-") and not KEEP: os.remove(os.path.join(raw, v))
-        return print("rendered", mid, w, h, flush=True)
+    eight(off[y0:y1, x0:x1], "RGBA").save(os.path.join(out, f"{mid}.webp"), "WEBP", quality=96, method=6, exact=True)
     f = lambda *v: ", ".join(f"{q:.4f}f" for q in v)
     # the pointer: a square round the first knob's centre, an odd number of pixels
     half, knobs, sliders = 0.0, [], []
@@ -820,7 +816,7 @@ def render(mid, spec, out):
             (X, T), (_, B) = p.at(x, y, t), p.at(x, y, b)
             sliders.append(f'{{ "", {f(fx(round(X)), fy(T), fy(B), p.kr / .62 * p.px / w)} }}')
     sx, sy = p.at(*p.switch[:3])
-    face = f'{{ "{mid}",\n  {{ {", ".join(knobs)} }},\n  {{}}, {{ {f(fx(sx), fy(sy), p.switch[3] * p.px / w)} }}, {{}}'
+    face = f'{{ "{mid}",\n  {{ {", ".join(knobs)} }},\n  {{ {f(fx(sx), fy(sy), p.switch[3] * p.px / w)} }}'
     face += f',\n  {{ {", ".join(sliders)} }} }},' if sliders else " },"
     glow, name, ink = (0, 0, 0, 0), (0, 0, 0, 0), "0x000000u"
     if has_led:
@@ -845,6 +841,132 @@ def render(mid, spec, out):
     for v in os.listdir(raw):
         if v.startswith(mid + "-") and not KEEP: os.remove(os.path.join(raw, v))
     print("rendered", mid, w, h, flush=True)
+
+
+def flat(name, colour):
+    """A material that is just its colour, for the passes that say what is where"""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    e, o = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeOutputMaterial")
+    e.inputs[0].default_value = (*colour, 1)
+    nt.links.new(e.outputs[0], o.inputs[0])
+    return m
+
+
+def layers(mid, spec, out):
+    """A pedal's paint layer (and a treadle's frames'): see the module's docstring. Two passes: the white pedal without its
+    glyph and ticks, for the shading; then red where the paint is, the glyph in green, the ticks in blue, and everything
+    else a holdout"""
+    global WHITE
+    raw = os.path.join(out, "raw")
+    os.makedirs(raw, exist_ok=True)
+    p = Pedal(mid, spec)
+    p.studio()
+    s = p.scene
+    size = tuple(round(v / SS) for v in (s.render.resolution_x, s.render.resolution_y))
+    for q in p.pointers:
+        for o in q: o.hide_render = True
+    for b in p.glows: b.inputs["Emission Strength"].default_value = 0
+    objects = [o for o in s.objects if o.type in ("MESH", "CURVE") and not o.name.startswith("softbox")]
+    decals = [o for o in objects if o.name.startswith("decal")]
+    ticks = [o for o in objects if o.name.startswith("tick")]
+    frames = [None] + (list(range(ROCK_FRAMES)) if p.pivot else [])
+
+    def pose(k):
+        if p.pivot: p.rock(ROCK_HEEL if k is None else ROCK_HEEL + (ROCK_TOE - ROCK_HEEL) * k / (ROCK_FRAMES - 1))
+
+    def passes(kind):
+        files = {}
+        for k in frames:
+            pose(k)
+            files[k] = os.path.join(raw, f"{mid}-{kind}{'' if k is None else k}.png")
+            shoot(p, files[k])
+        return files
+
+    for o in decals + ticks: o.hide_render = True
+    was = s.render.resolution_percentage, s.cycles.samples   # the shading is smooth: fewer pixels and rays do
+    s.render.resolution_percentage, s.cycles.samples = round(100 / SS), 8
+    shading = passes("shade")
+    s.render.resolution_percentage, s.cycles.samples = was
+    for o in decals + ticks: o.hide_render = False
+
+    red, blue = flat("paint", (1, 0, 0)), flat("ticks", (0, 0, 1))
+    for o in objects:
+        if o in decals: continue
+        if o in ticks: mat = blue
+        elif any(slot.material == p.body for slot in o.material_slots): mat = red
+        else:
+            o.is_holdout = True
+            continue
+        for slot in o.material_slots: slot.material = mat
+    for b, level in zip(p.inks if decals else (), (.45, 1.0)):
+        for name, value in (("Base Color", (0, 0, 0, 1)), ("Specular IOR Level", 0), ("Roughness", 1), ("Emission Color", (0, 1, 0, 1)), ("Emission Strength", level)):
+            b.inputs[name].default_value = value
+    s.view_settings.view_transform, s.view_settings.look, s.view_settings.exposure = "Raw", "None", 0
+    s.cycles.use_denoising, s.cycles.use_adaptive_sampling, s.cycles.samples = False, False, 16
+    masks = passes("mask")
+
+    # the crop of the dark picture, which this one must lie on to the pixel: its size, found by its outline
+    dark = np.asarray(Image.open(os.path.join(ROOT, "resources", "pedals", f"{mid}.webp")).convert("RGBA"))[..., 3] / 255.0
+    h, w = dark.shape
+    off = load(shading[None], size)
+    alpha = np.pad(off[..., 3], 16)
+    ys, xs = np.nonzero(off[..., 3] > .002)
+    at = min(((float(np.abs(alpha[16 + y:16 + y + h, 16 + x:16 + x + w] - dark).sum()), x, y)
+              for y in range(max(0, ys.min() - 4) - 5, max(0, ys.min() - 4) + 6)
+              for x in range(max(0, xs.min() - 4) - 5, max(0, xs.min() - 4) + 6)))
+    _, x0, y0 = at
+    crop = lambda a: np.pad(a, ((16, 16), (16, 16), (0, 0)))[16 + y0:16 + y0 + h, 16 + x0:16 + x0 + w]
+    for k in frames:
+        shade = crop(load(shading[k], size))
+        WHITE = False                       # the masks are numbers, not pictures: no curve
+        mask = crop(load(masks[k], size))
+        WHITE = True
+        a = mask[..., 3]
+        cover = mask[..., :3] * a[..., None]  # premultiplied: red + green-ish + blue = what's paint
+        ticked = np.clip(cover[..., 2], 0, 1)
+        glyph = np.clip(cover[..., 1], 0, 1)
+        gray = shade[..., :3] @ np.array((.2126, .7152, .0722), np.float32)
+        # under the edges of what stands on the paint, the paint's shading, not the edge of the thing
+        solid = (a > .99) & (cover[..., 2] < .01)
+        if solid.any():
+            _, (iy, ix) = distance_transform_edt(~solid, return_indices=True)
+            gray = gray[iy, ix]
+        def stepped(v): return np.round(np.clip((v - .03) / .94, 0, 1) * 16) / 16    # without the render's noise: far smaller
+        a, glyph, ticked = stepped(a), stepped(glyph), stepped(ticked)
+        top = np.dstack([gray, gray, gray, a])
+        bottom = np.dstack([glyph, glyph, glyph, ticked])
+        eight(np.concatenate([top, bottom]), "RGBA").save(os.path.join(out, f"{mid}{'' if k is None else f'-rock{k}'}.webp"), "WEBP",
+                                                          quality=75, alpha_quality=100, method=6, exact=True)
+    with open(os.path.join(out, f"{mid}.json"), "w") as o: json.dump(dict(kind="paint", id=mid, size=[w, h]), o)
+    for v in os.listdir(raw):
+        if v.startswith(mid + "-") and not KEEP: os.remove(os.path.join(raw, v))
+    print("painted", mid, w, h, flush=True)
+
+
+def install_paint(mids, out):
+    paint, pedals = os.path.join(ROOT, "resources", "paint"), os.path.join(ROOT, "resources", "pedals")
+    os.makedirs(os.path.join(paint, "thumbs"), exist_ok=True)
+    for mid in mids:
+        if not os.path.exists(os.path.join(out, f"{mid}.json")):
+            print("not rendered:", mid)
+            continue
+        for k in [None, *range(ROCK_FRAMES)]:
+            src = os.path.join(out, f"{mid}{'' if k is None else f'-rock{k}'}.webp")
+            if not os.path.exists(src): continue
+            name = f"{mid}{'' if k is None else f'-{k}'}.webp"
+            shutil.copyfile(src, os.path.join(paint, name))
+            # the thumbnail's size is the dark thumbnail's, to the pixel
+            tw, th = Image.open(os.path.join(pedals, "thumbs" if k is None else os.path.join("rock", "thumbs"), name)).size
+            im = Image.open(src).convert("RGBA")
+            w, h = im.width, im.height // 2
+            small = Image.new("RGBA", (tw, th * 2))
+            for i in range(2):   # each channel on its own: the alphas are masks, not transparency
+                half = im.crop((0, i * h, w, (i + 1) * h))
+                small.paste(Image.merge("RGBA", [c.resize((tw, th), Image.LANCZOS) for c in half.split()]), (0, i * th))
+            small.save(os.path.join(paint, "thumbs", name), "WEBP", quality=75, alpha_quality=100, method=6, exact=True)
 
 
 def picture(mid, spec, out):
@@ -873,7 +995,6 @@ def picture(mid, spec, out):
 
 def install(mids, out):
     pedals, parts = os.path.join(ROOT, "resources", "pedals"), os.path.join(ROOT, "resources", "amps", "parts")
-    if WHITE: pedals = os.path.join(ROOT, "resources", "white")
     infos = []
     def thumb(src, dst):
         im = Image.open(src)
@@ -888,10 +1009,7 @@ def install(mids, out):
         src = os.path.join(out, f"{mid}.webp")
         shutil.copyfile(src, os.path.join(pedals, f"{mid}.webp"))
         thumb(src, os.path.join(pedals, "thumbs", f"{mid}.webp"))
-        if WHITE:
-            dark = Image.open(os.path.join(ROOT, "resources", "pedals", f"{mid}.webp")).size
-            if max(abs(a - b) for a, b in zip(dark, infos[-1]["size"])) > 2: sys.exit(f"{mid}: {infos[-1]['size']}, the dark one {dark}")
-        for part in () if WHITE else ("pointer", "glow", "lights", "on"):
+        for part in ("pointer", "glow", "lights", "on"):
             a, b = os.path.join(out, f"{mid}-{part}.webp"), os.path.join(parts, f"{mid}-{part}.webp")
             if os.path.exists(a): shutil.copyfile(a, b)
             elif os.path.exists(b): os.remove(b)
@@ -903,10 +1021,9 @@ def install(mids, out):
         for k in range(ROCK_FRAMES):
             a = os.path.join(out, f"{mid}-rock{k}.webp")
             if os.path.exists(a):
-                rock = pedals if WHITE else os.path.join(pedals, "rock")
+                rock = os.path.join(pedals, "rock")
                 shutil.copyfile(a, os.path.join(rock, f"{mid}-{k}.webp"))
                 thumb(a, os.path.join(rock, "thumbs", f"{mid}-{k}.webp"))
-    if WHITE: return
     ra.write_faces(infos)
     path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")   # which pedal each block type shows
     with open(path) as f: src = f.read()
@@ -917,7 +1034,7 @@ def install(mids, out):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["render", "install", "picture"])
+    ap.add_argument("action", choices=["render", "install", "paint", "install-paint", "picture"])
     ap.add_argument("out")
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--samples", type=int, default=12)
@@ -925,10 +1042,9 @@ if __name__ == "__main__":
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--shard", default="0/1", help="K/N: every Nth pedal from the Kth, to run N at once")
     ap.add_argument("--skip-done", action="store_true")
-    ap.add_argument("--white", action="store_true", help="the white set, for the Light base, into resources/white/")
     ap.add_argument("--keep", action="store_true", help="keep the passes")
     args = ap.parse_args()
-    WHITE = args.white
+    WHITE = args.action == "paint"
     SAMPLES, SS, THREADS, KEEP = args.samples, args.scale, args.threads, args.keep
     OUT = os.path.abspath(args.out)
     CACHE = os.path.join(OUT, "cache")
@@ -936,8 +1052,9 @@ if __name__ == "__main__":
     specs = pedal_specs()
     ids = [m for m, s in specs.items() if not args.only or m in args.only or s["art"] in args.only]
     if args.action == "install": install(ids, OUT)
+    elif args.action == "install-paint": install_paint(ids, OUT)
     else:
         k, n = map(int, args.shard.split("/"))
         for m in ids[k::n]:
             if args.skip_done and os.path.exists(os.path.join(OUT, f"{m}.json")): continue
-            (render if args.action == "render" else picture)(m, specs[m], OUT)
+            {"render": render, "paint": layers, "picture": picture}[args.action](m, specs[m], OUT)

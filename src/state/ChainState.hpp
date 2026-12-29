@@ -72,6 +72,7 @@ struct BlockState {
     int branch = kBranchA;                         // which branch, for blocks inside the split; 0 elsewhere
     std::string image {};                          // the user's own image for it (UserImages.hpp), "" for the stock one
     uint32_t latched = 0;                          // latched footswitches (Block::latched()): bit i = parameter i
+    std::string look {};                           // its picture's own base (ink::kBaseNames), "" to follow the window's
 
     bool operator==(const BlockState&) const = default;
 };

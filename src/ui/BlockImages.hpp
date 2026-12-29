@@ -52,12 +52,17 @@ BuiltinImage builtinPedalRockImage(const char* name);
 BuiltinImage builtinPedalRockThumb(const char* name);
 const std::vector<std::string>& builtinPedalRockIds();
 
-// The pedals (with their treadles' frames), amps and cabinets in white (owner, 2026-12-28), which the Light base shows in
-// place of the dark ones, by the same ids: WhiteImages.cpp (resources/white/), generated the same way. Only the pictures: they
-// lie just where the dark ones do, so their faces, pointers and lights are those. The amps and cabinets that are white or orange
-// anyway have none.
+// The amps and cabinets in white (owner, 2026-12-28), which the Light and Lighter bases show in place of the dark ones, by
+// the same ids: WhiteImages.cpp (resources/white/), generated the same way. Only the pictures: they lie just where the dark
+// ones do, so their faces, pointers and lights are those. The ones that are white or orange anyway have none.
 BuiltinImage builtinWhiteImage(const char* id);
 BuiltinImage builtinWhiteThumb(const char* id);
 const std::vector<std::string>& builtinWhiteIds();
+
+// The pedals' paint layers (with their treadles' frames'), which repaint the dark pictures for the other bases
+// (PedalPaint.hpp): PaintImages.cpp (resources/paint/), generated the same way (tools/blender/decal_pedals.py)
+BuiltinImage builtinPaintImage(const char* id);
+BuiltinImage builtinPaintThumb(const char* id);
+const std::vector<std::string>& builtinPaintIds();
 
 } // namespace lunarrig

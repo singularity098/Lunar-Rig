@@ -6,8 +6,11 @@ Architecture decisions log 62 to 64): heads, a combo (two 12s, or one) and a hal
     python3 tools/blender/gear_space.py render OUTDIR [--only ID ...] [--drafts] [--skip-done] [--shard K/N] [--samples N] [--scale S]
     python3 tools/blender/gear_space.py sheet OUTDIR PICTURE ID ... [--cols N] [--cell W H] [--channel green|amber|red|blue]
     python3 tools/blender/gear_space.py install OUTDIR [--only ID ...]
-    ... --white: the same amps and cabinets with a white covering, for the Light base (owner, 2026-12-28; WHITED), into
-        resources/white/: only the picture, as the lights and the pointer are the dark one's; those already white or orange stay
+    ... --white [--from DIR]: the same amps and cabinets with a white covering, for the Light and Lighter bases (owner,
+        2026-12-28; WHITED), into resources/white/: not a picture but a paint layer, how the white covering is shaded and,
+        as its alpha, where it is; the plugin lays it over the dark picture (white, or in Light tinted with the amp's
+        colour). --from: the white pictures of an earlier run, for only where the covering is to be rendered again. Those
+        already white or orange stay as they are
 
 ids: lhead-<n>, lcombo-<n>, lstack-<n>, lfull-<n> (n: the amp's place in AMPS), l<size>-<n> (CABS). An amp is a plain dark enclosure with
 one idea out of space, lit in one colour, as a pedal has its glyph; the first seven are one clean face without a handle, the
@@ -30,7 +33,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 
-import gear_lineup as gl  # noqa: E402
 import gear_studio as gs  # noqa: E402
 import render_amp as ra  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
@@ -44,6 +46,7 @@ RADIUS = {"10": 12.2, "12": 14.4, "15": 18.2}      # a speaker's, by its inches
 WHITE = (.86, .85, .82)      # the white amps: a little warm, and dull enough for a dark window
 PURE = (.93, .935, .94)      # the Light base's: a real white (owner, 2026-12-28: a warm or grey one reads as cream beside the window)
 WHITED = False      # --white: every covering white; fronts, cloths and lights as they are (a white amp's grille is dark on its cabinet too)
+FROM = None      # --from
 SEEN = .987      # how big it looks from the front, being a little behind it
 
 
@@ -197,6 +200,22 @@ def ground(X, Z, seed, n, small, big, rough=.10, avoid=()):
     return h
 
 
+# ---- coverings and cloths -------------------------------------------------------------------------------------------
+
+COVERINGS = {   # texture, colour, tile (cm), bump, roughness in the creases and on the grain, depth, coat
+    "levant": ("levant", "09090a", 12.0, .8, (.72, .36), .035, 0), "coarse": ("levant", "0d0d0e", 19.0, 1.0, (.75, .4), .06, 0),
+    "charcoal": ("levant", "17181a", 13.0, .9, (.75, .42), .04, 0), "croc": ("croc", "0a0a0b", 30.0, 1.0, (.6, .2), .09, .25),
+    "snake": ("snake", "0d0d0e", 17.0, 1.0, (.7, .3), .07, .1), "quilt": ("quilt", "0a0a0b", 11.0, .9, (.7, .36), .04, 0),
+    "carpet": ("carpet", "151516", 13.0, 1.0, (.95, .85), .09, 0), "paint": ("paint", "0c0c0d", 15.0, .8, (.62, .5), .035, 0),
+    "wood": ("grain", "0d0c0c", 34.0, .55, (.6, .34), .03, .25),
+}
+CLOTHS = {   # texture, tile, see-through all over, at its holes, metal
+    "jute": ("jute", 14.0, .11, .5, False), "ash": ("ash", 15.0, .07, .5, False), "graphite": ("graphite", 13.0, .08, .5, False),
+    "stripe": ("stripe", 16.0, .09, .5, False), "basket": ("basket", 13.0, .09, .5, False), "lattice": ("lattice", 21.0, .08, .4, False),
+    "punched": ("punched", 13.0, 0, 1.0, True), "wire": ("wire", 14.0, 0, 1.0, True),
+}
+
+
 # ---- a piece of gear ------------------------------------------------------------------------------------------------
 
 
@@ -216,6 +235,7 @@ class Rig(gs.Bench):
         self.coat = self.grain("coat", (.0062, .0064, .0072), .46, .10)          # the enclosures' powder coat
         self.char = self.grain("char", (.0125, .0128, .0142), .50, .10)           # ... a shade up: charcoal
         if WHITED: self.coat, self.char = self.grain("coat", PURE, .46, .10), self.grain("char", tuple(v * .94 for v in PURE), .50, .10)
+        self.painted = {self.coat, self.char}      # the coverings: what --white makes white
         self.face = p("face", (.0022, .0023, .0027), roughness=.40)
         ra.bsdf(self.face).inputs["Specular IOR Level"].default_value = .26
         self.cap = p("cap", (.030, .031, .035), metallic=1.0, roughness=.34)
@@ -496,13 +516,15 @@ class Rig(gs.Bench):
 
     def cover(self, name):
         if name == "coat": return self.coat
-        t, col, size, bump, rough, depth, coat = {**gl.SKINS, **SKINS}[name]
+        t, col, size, bump, rough, depth, coat = {**COVERINGS, **SKINS}[name]
         if WHITED: col = "f7f8f9"
-        return gs.vinyl(self.tex, col, size, bump, t, rough, depth, coat)
+        covering = gs.vinyl(self.tex, col, size, bump, t, rough, depth, coat)
+        self.painted.add(covering)
+        return covering
 
     def cloth(self, name, open_=None, value=1.0):
         """A grille's material; value: how light its threads are"""
-        t, tile, o, holes, metal = gl.CLOTHS[name]
+        t, tile, o, holes, metal = CLOTHS[name]
         m = gs.cloth_material(self.tex, t, tile, o if open_ is None else open_, holes, .0 if metal else .12 * value, metal)
         if value != 1.0:
             nt, base = m.node_tree, ra.bsdf(m).inputs["Base Color"]
@@ -716,7 +738,7 @@ class Rig(gs.Bench):
         if self.low: return (box[1] + box[2]) / 2      # the speakers' cloth is all of it
         ow, gb, top, y, r_in, cut = box
         h, cz = top - gb - inset, (top + gb) / 2
-        steel = gl.CLOTHS[look["cloth"]][4]
+        steel = CLOTHS[look["cloth"]][4]
         self.grille(ow - inset, h, .5, False, y, cz, self.cloth(look["cloth"], None if steel else .02))
         if look.get("trim"): self.rim(ow - .55, h - .2, .5, False, y - .15, cz, .13, self.trim)
         return cz
@@ -1520,7 +1542,7 @@ FRONTS = {"night": lambda g, c: g.cloth(c, .05, .38), "dusk": lambda g, c: g.clo
 
 
 
-# the coverings gear_lineup.py hasn't
+# white and orange, the real colours (those above are all dark)
 SKINS = {"white": ("levant", "f0ede4", 12.0, .8, (.70, .40), .035, 0), "orange": ("levant", "c2470a", 12.0, .8, (.70, .38), .035, 0)}
 
 # The amps: the colour each lights in, its cabinet's front, its corners (radius, or cut off), covering, grille, knobs, trim. The
@@ -1593,7 +1615,7 @@ def every_id(drafts=False):
 # ---- rendering ------------------------------------------------------------------------------------------------------
 
 
-def shoot(scene, path, samples=None, only=None):
+def shoot(scene, path, samples=None, only=None, flat=False):
     """only: just these pixels (x0, y0, x1, y1), the rest left empty"""
     s = scene
     s.render.use_border, s.render.use_crop_to_border = only is not None, False
@@ -1606,8 +1628,9 @@ def shoot(scene, path, samples=None, only=None):
     s.render.film_transparent, s.render.resolution_percentage = True, 100
     s.render.threads_mode, s.render.threads = "FIXED", THREADS
     s.view_settings.view_transform, s.view_settings.look = "AgX", "AgX - Punchy"
+    if flat: s.view_settings.view_transform, s.view_settings.look, s.cycles.use_denoising = "Raw", "None", False
     s.render.image_settings.file_format, s.render.image_settings.color_mode, s.render.image_settings.color_depth = "PNG", "RGBA", "16"
-    if WHITED:      # neutral light, and a little more of it
+    if WHITED and not flat:      # neutral light, and a little more of it
         s.view_settings.exposure = .4
         for o in s.objects:
             if o.type == "LIGHT" and o.name.split(".")[0] in ("key", "fill"): o.data.color = (.985, .993, 1)
@@ -1635,14 +1658,52 @@ def blurred(a, sizes):
     return sum(w * np.stack([gaussian_filter(b[..., c], q) for c in range(3)], -1) for q, w in sizes)
 
 
-def save(a, path, mode="RGB", **kw):
+def to_image(a, mode="RGBA"):
     from PIL import Image
-    Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8), mode).save(path, "WEBP", method=6, exact=True, **kw)
+    return Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8), mode)
+
+
+def save(a, path, mode="RGB", **kw):
+    to_image(a, mode).save(path, "WEBP", method=6, exact=True, **kw)
 
 
 def crop_of(a):
     ys, xs = np.nonzero(a[..., 3] > .002)
     return tuple(int(v) for v in (max(0, xs.min() - 4), max(0, ys.min() - 4), min(a.shape[1], xs.max() + 5), min(a.shape[0], ys.max() + 5)))
+
+
+def paint_layer(rig, mid, white, out):
+    """--white: the white picture's shading where the covering is, and where that is (rendered flat: the covering red, all
+    else black) as the alpha; rig's materials are spoiled by it"""
+    from PIL import Image
+    s = rig.scene
+    def flat(name, colour):
+        m = bpy.data.materials.new(name)
+        m.use_nodes = True
+        nodes = m.node_tree.nodes
+        nodes.clear()
+        e, end = nodes.new("ShaderNodeEmission"), nodes.new("ShaderNodeOutputMaterial")
+        e.inputs["Color"].default_value = (*colour, 1)
+        m.node_tree.links.new(e.outputs[0], end.inputs[0])
+        return m
+    paint, rest = flat("flat-paint", (1, 0, 0)), flat("flat-rest", (0, 0, 0))
+    done = set()      # shared meshes once
+    for o in s.objects:
+        if o.type not in ("MESH", "CURVE", "FONT") or o.data in done: continue
+        done.add(o.data)
+        if not o.material_slots: o.data.materials.append(rest)
+        for slot in o.material_slots: slot.material = paint if slot.material in rig.painted else rest
+    png = os.path.join(out, f"{mid}-mask-raw.png")
+    shoot(s, png, samples=8, flat=True)
+    mask = load(png)
+    os.remove(png)
+    x0, y0, x1, y1 = crop_of(mask)
+    cover = (mask[..., 0] * mask[..., 3])[y0:y1, x0:x1]
+    if max(abs(white.width - (x1 - x0)), abs(white.height - (y1 - y0))) > 2: sys.exit(f"{mid}: the picture {white.size}, the mask {(x1 - x0, y1 - y0)}")
+    shade = np.asarray(white.convert("RGB").resize((x1 - x0, y1 - y0), Image.LANCZOS)).astype(np.float32) @ (.2126, .7152, .0722) / 255
+    cover = np.round(cover * 15) / 15      # in steps: far smaller
+    shade = np.where(cover > 0, shade, 0)
+    save(np.dstack([shade, shade, shade, cover]), os.path.join(out, f"{mid}.webp"), "RGBA", quality=75, alpha_quality=100)
 
 
 def render_cab(mid, tex, out):
@@ -1654,12 +1715,16 @@ def render_cab(mid, tex, out):
         gs.strap_handle(1.4 + H, 18, rig.m, gs.vinyl(tex, "060606", 7.0, .3), rig.m.gunmetal, depth=2.6, rise=1.7)
     ra.WIDTH_PX = int(900 * SCALE * min(1, W / (H + 4)))
     gs.studio(rig.scene, None, 0, 0, None)
+    if FROM:
+        from PIL import Image
+        return paint_layer(rig, mid, Image.open(os.path.join(FROM, f"{mid}.webp")), out)
     png = os.path.join(out, f"{mid}-raw.png")
     shoot(rig.scene, png)
     a = load(png, None, True)
     x0, y0, x1, y1 = crop_of(a)
-    save(a[y0:y1, x0:x1], os.path.join(out, f"{mid}.webp"), "RGBA", quality=92 if WHITED else 94)
     os.remove(png)
+    if WHITED: return paint_layer(rig, mid, to_image(a[y0:y1, x0:x1]), out)
+    save(a[y0:y1, x0:x1], os.path.join(out, f"{mid}.webp"), "RGBA", quality=94)
 
 
 def render_amp(mid, tex, out):
@@ -1714,13 +1779,18 @@ def render_amp(mid, tex, out):
     # the amp unlit, no pointers
     hide(turning)
     light(False)
+    if FROM:
+        from PIL import Image
+        return paint_layer(rig, mid, Image.open(os.path.join(FROM, f"{mid}.webp")), out)
     shoot(s, raw_["off"])
     off = load(raw_["off"], size, True)
     x0, y0, x1, y1 = crop_of(off)
     w, h = x1 - x0, y1 - y0
     fx, fy = (lambda x: (x - x0) / w), (lambda y: (y - y0) / h)
-    save(off[y0:y1, x0:x1], os.path.join(out, f"{mid}.webp"), "RGBA", quality=92 if WHITED else 95)
-    if WHITED: return os.remove(raw_["off"])      # it lights as the dark one does, and lies just where it does
+    if WHITED:      # it lights as the dark one does, and lies just where it does
+        os.remove(raw_["off"])
+        return paint_layer(rig, mid, to_image(off[y0:y1, x0:x1]), out)
+    save(off[y0:y1, x0:x1], os.path.join(out, f"{mid}.webp"), "RGBA", quality=95)
     # the first knob's pointer: a square round its centre, an odd number of pixels
     half, kr = 0.0, rig.knobs[0][3]
     if rig.pointers:
@@ -1762,7 +1832,7 @@ def render_amp(mid, tex, out):
     knobs = [(name, fx(round(at(p)[0]) + .5), fy(round(at(p)[1]) + .5), p[3] * k * cm / w) for name, p in zip(KNOBS, rig.knobs)]
     sx, sy = at(rig.power_at)
     on = (fx(gx0), fy(gy0), (gx1 - gx0) / w, (gy1 - gy0) / h)
-    face = f'{{ "{mid}",\n  {{ ' + ", ".join(f'{{ "{n}", {f(*v)} }}' for n, *v in knobs) + f' }},\n  {{}}, {{ {f(fx(sx), fy(sy), rig.power_at[3] * k * cm / w)} }}, {{}} }},'
+    face = f'{{ "{mid}",\n  {{ ' + ", ".join(f'{{ "{n}", {f(*v)} }}' for n, *v in knobs) + f' }},\n  {{ {f(fx(sx), fy(sy), rig.power_at[3] * k * cm / w)} }} }},'
     dots = kr * 1.36 * k * cm / w if rig.pointers else 0.0
     sprites = f'{{ "{mid}", {half:.5f}f, {f(*on)}, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 0x{CHANNELS["green"]}u, {dots:.4f}f, 0x{look["colour"]}u }},'
     with open(os.path.join(out, f"{mid}.json"), "w") as o:
@@ -1816,7 +1886,8 @@ def thumbnail(src, dst, long):
 
 
 def install_white(out, only=()):
-    """The white set's pictures into resources/white/, each checked to be as large as the dark one its lights go on"""
+    """The paint layers into resources/white/, each made just as large as the dark picture it goes over; and the cabinets'
+    colours, their amps', into PedalFaces.cpp"""
     from PIL import Image
     home = os.path.join(ROOT, "resources", "white")
     os.makedirs(os.path.join(home, "thumbs"), exist_ok=True)
@@ -1824,8 +1895,22 @@ def install_white(out, only=()):
         cab, src = m.split("-")[0] not in PX, os.path.join(out, f"{m}.webp")
         a, b = Image.open(src).size, Image.open(os.path.join(ROOT, "resources", "cabs" if cab else "amps", f"{m}.webp")).size
         if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 2: sys.exit(f"{m}: {a}, the dark one {b}")
-        shutil.copyfile(src, os.path.join(home, f"{m}.webp"))
-        thumbnail(src, os.path.join(home, "thumbs", f"{m}.webp"), 320 if cab else 384)
+        im = Image.open(src).convert("RGBA")
+        if im.size == b: shutil.copyfile(src, os.path.join(home, f"{m}.webp"))
+        else: im.resize(b, Image.LANCZOS).save(os.path.join(home, f"{m}.webp"), "WEBP", quality=75, alpha_quality=100, method=6, exact=True)
+        dark_thumb = Image.open(os.path.join(ROOT, "resources", "cabs" if cab else "amps", "thumbs", f"{m}.webp")).size
+        im.resize(dark_thumb, Image.LANCZOS).save(os.path.join(home, "thumbs", f"{m}.webp"), "WEBP", quality=75, alpha_quality=100, method=6, exact=True)
+    cab_colours()
+
+
+def cab_colours():
+    """What a cabinet's covering is tinted with in Light: its amp's colour (cabColour() in PedalFaces.cpp)"""
+    path = os.path.join(ROOT, "src", "ui", "PedalFaces.cpp")
+    with open(path) as f: src = f.read()
+    head = "// CAB-COLOURS-BEGIN\n"
+    i, j = src.index(head) + len(head), src.index("// CAB-COLOURS-END")
+    rows = "".join(f'        {{ "l{s}-{n + 1}", 0x{AMPS[a - 1]["colour"]}u }},\n' for s, of in CABS.items() for n, a in enumerate(of))
+    with open(path, "w") as f: f.write(src[:i] + rows + "        " + src[j:])
 
 
 def install(out, only=()):
@@ -1867,7 +1952,7 @@ def install(out, only=()):
 
 
 def main():
-    global SAMPLES, SCALE, THREADS, WHITED
+    global SAMPLES, SCALE, THREADS, WHITED, FROM
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=["render", "sheet", "install"])
     ap.add_argument("out")
@@ -1880,11 +1965,13 @@ def main():
     ap.add_argument("--shard", default="0/1", help="K/N: every Nth from the Kth, to run N at once")
     ap.add_argument("--skip-done", action="store_true")
     ap.add_argument("--drafts", action="store_true", help="the drafts, instead of the amps")
-    ap.add_argument("--white", action="store_true", help="the white set, for the Light base")
+    ap.add_argument("--white", action="store_true", help="the white coverings' paint layers, for the Light and Lighter bases")
+    ap.add_argument("--from", dest="pictures", help="with --white: take the white pictures from here, not rendering them")
     ap.add_argument("--cols", type=int, default=2)
     ap.add_argument("--cell", type=int, nargs=2, default=(1100, 480))
     args = ap.parse_args()
     SAMPLES, SCALE, THREADS, WHITED = args.samples, args.scale, args.threads, args.white
+    FROM = args.pictures and os.path.abspath(args.pictures)
     out = os.path.abspath(args.out)
     os.makedirs(os.path.join(out, "cache"), exist_ok=True)
     if args.action == "install": return install(out, args.only or ())

@@ -409,7 +409,18 @@ add_custom_command(
   DEPENDS ${LUNAR_RIG_AMP_PART_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
   COMMENT "Embedding the rendered amps' and pedals' parts"
   VERBATIM)
-# The pedals, amps and cabinets in white, for the Light base: resources/white/ (gear_space.py and decal_pedals.py --white)
+# The pedals' paint layers, which repaint them for the Dark, Light and Lighter bases: resources/paint/ (decal_pedals.py)
+file(GLOB LUNAR_RIG_PAINT_IMAGES CONFIGURE_DEPENDS resources/paint/*.webp resources/paint/thumbs/*.webp)
+lunar_rig_rebuild_on_removal(LUNAR_RIG_PAINT_IMAGES)
+set(LUNAR_RIG_PAINT_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/PaintImages.cpp)
+add_custom_command(
+  OUTPUT ${LUNAR_RIG_PAINT_IMAGES_CPP}
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/resources/paint -DOUT=${LUNAR_RIG_PAINT_IMAGES_CPP}
+          -DKIND=Paint -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  DEPENDS ${LUNAR_RIG_PAINT_IMAGES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedBlockImages.cmake
+  COMMENT "Embedding the pedals' paint layers"
+  VERBATIM)
+# The amps and cabinets in white, for the Light and Lighter bases: resources/white/ (gear_space.py --white)
 file(GLOB LUNAR_RIG_WHITE_IMAGES CONFIGURE_DEPENDS resources/white/*.webp resources/white/thumbs/*.webp)
 lunar_rig_rebuild_on_removal(LUNAR_RIG_WHITE_IMAGES)
 set(LUNAR_RIG_WHITE_IMAGES_CPP ${CMAKE_CURRENT_BINARY_DIR}/generated/WhiteImages.cpp)
@@ -447,13 +458,12 @@ dpf_add_plugin(lunar-rig
     ${LUNAR_RIG_AMP_IMAGES_CPP}
     ${LUNAR_RIG_AMP_PART_IMAGES_CPP}
     ${LUNAR_RIG_WHITE_IMAGES_CPP}
+    ${LUNAR_RIG_PAINT_IMAGES_CPP}
     ${LUNAR_RIG_PEDAL_ROCK_IMAGES_CPP}
     src/ui/FileLooks.cpp
     src/ui/FolderPicker.cpp
     src/ui/FontData.cpp
     src/ui/HttpGet.cpp
-    src/ui/KnobImages.cpp
-    src/ui/LedImages.cpp
     src/ui/LogoImage.cpp
     src/ui/LunarMagma.cpp
     src/ui/OpenUrl.cpp
@@ -461,6 +471,7 @@ dpf_add_plugin(lunar-rig
     src/ui/PedalFaces.cpp
     src/ui/LedFlare.cpp
     src/ui/AmpLight.cpp
+    src/ui/PedalPaint.cpp
     src/ui/TextEdit.cpp
     src/ui/Tone3000Logos.cpp
     src/ui/Tone3000Platform.cpp
@@ -563,12 +574,11 @@ if(LUNAR_RIG_BUILD_TESTS)
     tests/UpdateCheckTests.cpp
     tests/UserImageTests.cpp
     tests/WebpImageTests.cpp
+    tests/PedalPaintTests.cpp
     src/ui/BackgroundImage.cpp
     src/ui/BlockGlyphs.cpp
     src/ui/FileLooks.cpp
     src/ui/HttpGet.cpp
-    src/ui/KnobImages.cpp
-    src/ui/LedImages.cpp
     src/ui/LogoImage.cpp
     src/ui/OpenUrl.cpp
     src/ui/Tone3000Platform.cpp
@@ -576,6 +586,7 @@ if(LUNAR_RIG_BUILD_TESTS)
     src/ui/PedalFaces.cpp
     src/ui/LedFlare.cpp
     src/ui/AmpLight.cpp
+    src/ui/PedalPaint.cpp
     src/ui/RasterImage.cpp
     src/ui/TextEdit.cpp
     src/ui/WebpImage.cpp)
@@ -594,6 +605,7 @@ if(LUNAR_RIG_BUILD_TESTS)
   target_compile_options(lunar-rig-tests PRIVATE ${LUNAR_RIG_WARNINGS})
   target_compile_definitions(lunar-rig-tests PRIVATE LUNAR_RIG_EXAMPLE_MODELS="${NAM_DIR}/example_models"
     LUNAR_RIG_RECORDINGS="${CMAKE_CURRENT_SOURCE_DIR}/tests/recordings" LUNAR_RIG_TEST_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/tests/samples" LUNAR_RIG_RECORDINGS_WAV="${CMAKE_BINARY_DIR}/recordings"
+    LUNAR_RIG_PAINT_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/paint"
     LUNAR_RIG_WHITE_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/white"
     LUNAR_RIG_CAB_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/cabs"
     LUNAR_RIG_PEDAL_IMAGES="${CMAKE_CURRENT_SOURCE_DIR}/resources/pedals"

@@ -37,7 +37,7 @@ TEST_CASE("every built-in cab image and thumbnail decodes, at its size")
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // all rendered (gear_lineup.py, "r<size>-<n>"), at their rendered size, at least 600
+        // all rendered (gear_space.py, "l<size>-<n>"), at their rendered size, at least 600
         // px long; their thumbnails 320 px on the long side
         const bool rendered = true;
         for (const auto& [path, longest] : { std::pair { entry.path(), 896u },
@@ -66,7 +66,7 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
             continue;
         CAPTURE(entry.path().filename().string());
         ++count;
-        // all rendered (gear_lineup.py), at their rendered size, at least 700 px
+        // all rendered (gear_space.py), at their rendered size, at least 700 px
         // high, and some (the round and wide ones) about as wide; their thumbnails 384 px high
         // A rack unit (the 15-band EQ; owner, 2026-12-11) is the exception: 2U by 19 inches, at least 2000 px wide
         // and its thumbnail 768 px wide
@@ -99,10 +99,10 @@ TEST_CASE("every built-in generic pedal image and thumbnail decodes, at its heig
     CHECK(count >= 49);
 }
 
-TEST_CASE("the gear in white is the dark gear's size, so faces, pointers and lights fit it")
+TEST_CASE("the amps' and cabinets' white coverings are the dark pictures' size, so faces, pointers and lights fit them")
 {
     const std::filesystem::path white = LUNAR_RIG_WHITE_IMAGES;
-    const std::filesystem::path pedals = LUNAR_RIG_PEDAL_IMAGES, amps = LUNAR_RIG_AMP_IMAGES, cabs = LUNAR_RIG_CAB_IMAGES;
+    const std::filesystem::path amps = LUNAR_RIG_AMP_IMAGES, cabs = LUNAR_RIG_CAB_IMAGES;
     const auto decode = [](const std::filesystem::path& path) {
         const std::vector<unsigned char> data = readFile(path);
         RgbaImage img;
@@ -118,7 +118,7 @@ TEST_CASE("the gear in white is the dark gear's size, so faces, pointers and lig
         CAPTURE(name.string());
         ++count;
         std::filesystem::path dark;
-        for (const std::filesystem::path& folder : { pedals, pedals / "rock", amps, cabs })
+        for (const std::filesystem::path& folder : { amps, cabs })
             if (std::filesystem::exists(folder / name))
                 dark = folder;
         REQUIRE(!dark.empty());
@@ -129,15 +129,41 @@ TEST_CASE("the gear in white is the dark gear's size, so faces, pointers and lig
             CHECK(std::abs(int(a.height) - int(b.height)) <= 2);
         }
     }
-    CHECK(count >= 300);
-    // every pedal has one, its treadle's frames too
-    for (const std::filesystem::path& folder : { pedals, pedals / "rock", cabs })
+    CHECK(count >= 100);
+    for (const auto& entry : std::filesystem::directory_iterator(cabs))
+        if (entry.path().extension() == ".webp")
+        {
+            CAPTURE(entry.path().filename().string());
+            CHECK(std::filesystem::exists(white / entry.path().filename()));
+        }
+}
+
+TEST_CASE("every pedal and treadle frame has its paint layer, twice its height")
+{
+    const std::filesystem::path paint = LUNAR_RIG_PAINT_IMAGES, pedals = LUNAR_RIG_PEDAL_IMAGES;
+    const auto decode = [](const std::filesystem::path& path) {
+        const std::vector<unsigned char> data = readFile(path);
+        RgbaImage img;
+        REQUIRE(decodeWebp(data.data(), data.size(), img));
+        return img;
+    };
+    int count = 0;
+    for (const std::filesystem::path& folder : { pedals, pedals / "rock" })
         for (const auto& entry : std::filesystem::directory_iterator(folder))
-            if (entry.path().extension() == ".webp")
+        {
+            if (entry.path().extension() != ".webp")
+                continue;
+            const std::filesystem::path name = entry.path().filename();
+            CAPTURE(name.string());
+            ++count;
+            for (const char* sub : { "", "thumbs" })
             {
-                CAPTURE(entry.path().filename().string());
-                CHECK(std::filesystem::exists(white / entry.path().filename()));
+                const RgbaImage a = decode(folder / sub / name), b = decode(paint / sub / name);
+                CHECK(b.width == a.width);
+                CHECK(b.height == 2 * a.height);
             }
+        }
+    CHECK(count >= 150);
 }
 
 TEST_CASE("the background image decodes, and other data isn't taken for a WebP")

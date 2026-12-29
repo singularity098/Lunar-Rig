@@ -80,7 +80,7 @@ Delay times and modulation rates can sync to your DAW's tempo, and synced LFOs l
 - Every block control can be automated in your DAW and mapped to MIDI (right-click → MIDI Learn). Automation and MIDI follow the block when you move it.
 - MIDI footswitches that send Program Change work too: learn one onto any switch, or assign one to a preset in **Manage Presets** to load it, even with the plugin window closed.
 - Hover over any knob, button or pedal for a plain-English explanation of what it does.
-- A resizable, HiDPI-aware, interface in three bases, Darker, Dark and Light, each in a choice of colors. It scales down evenly to fit small screens, and a touch mode suits a touchscreen on a pedalboard.
+- A resizable, HiDPI-aware, interface in four bases, Darker, Dark, Light and Lighter, each in a choice of colors, and any one pedal or amp can be shown in another. It scales down evenly to fit small screens, and a touch mode suits a touchscreen on a pedalboard.
 - A notice in the top bar when a newer build is out, from releases or from the development builds (checked at most once a day; turn it off, pick the channel or Check Now in About). Lunar Rig never updates itself.
 
 ## Requirements

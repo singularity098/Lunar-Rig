@@ -16,23 +16,9 @@ struct FaceKnob {
     float x, y, radius;
 };
 
-// An LED on a block's image: drawn lit while the block is on and dark while it's bypassed, over the image's own
-// (x and the radius are fractions of the image's width, y of its height; the colour is the lit one)
-struct FaceLed {
-    float x, y, radius;
-    unsigned char r, g, b;
-};
-
 // The image's latching footswitch (for a treadle, its toe): clicking it turns the block on or off
 struct FaceSwitch {
     float x, y, radius;
-};
-
-// The colour of the face knobs' glowing rim, tinted from the blue-rim knob (resources/knobs/rim.png); all zero:
-// plain black knobs (knob.png)
-struct FaceRim {
-    unsigned char r, g, b;
-    bool lit() const { return r != 0 || g != 0 || b != 0; }
 };
 
 // A slider on a block's image (owner, 2026-12-11: the EQ pedals, every band on the face): its cap slides between
@@ -47,9 +33,7 @@ struct FaceSlider {
 struct PedalFace {
     const char* typeId;
     std::vector<FaceKnob> knobs;
-    std::vector<FaceLed> leds;
     FaceSwitch footswitch;
-    FaceRim rim;
     std::vector<FaceSlider> sliders = {}; // a slider pedal's (its knobs are none)
 };
 
@@ -78,6 +62,10 @@ const std::vector<PedalFace>& renderedPedalFaces();
 // "lcombo-<n>", "lstack-<n>", "lfull-<n>", "ltwin-<n>"): five knobs turning the NAM block's Input, Bass, Middle, Treble and Output, and the power
 // switch, which turns the block on or off. No LEDs: what lights is the render's (AmpSprites). nullptr for an unknown id.
 const PedalFace* ampHeadFace(const char* id);
+
+// What a cabinet's (resources/cabs/) white covering is tinted with in the Light base: its amp's colour (0xrrggbb; 0 for an
+// unknown id)
+unsigned cabColour(const char* id);
 const std::vector<PedalFace>& renderedAmpFaces();
 
 // What moves and lights on a rendered amp or pedal, rendered with it (resources/amps/parts/):

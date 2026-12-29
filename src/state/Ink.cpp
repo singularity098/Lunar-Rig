@@ -13,39 +13,39 @@ namespace lunarrig::ink {
 const std::vector<Theme>& themes()
 {
     using M = Mode;
-    // name, style, the paint's colours, accent, text, dim text, glows (top right, bottom left), scanlines, the logo's
-    // own colours (wordmark, ring) if any; then for the Dark and Light bases the hue, the paint in each, the accent in each
+    // name, style, the paint's colours, accent, text, dim text, glows (top right, bottom left), the logo's
+    // own colours (wordmark, ring) if any; then for the other bases the hue, the paint in each, the accent in each
     static const std::vector<Theme> list = {
         // the default (owner, 2026-12-23, and from 2026-12-09 to 10); the owner's (2026-12-09; owner, 2026-12-10: its blue clearer, the wordmark white again, the circle a
         // paler blue; 2026-12-21: its palest blues bluer, they read as white), Kaia's colours otherwise
         { "Glacier", M::Splotch, { { 0xbc, 0xdc, 0xff }, { 0x92, 0xc2, 0xff }, { 0x6e, 0xa8, 0xf4 } },
-          { 0x92, 0xc2, 0xff }, { 0xe6, 0xee, 0xf7 }, { 0x87, 0x96, 0xa8 }, 0x0faad2ff, 0x08ffffff, false, true,
+          { 0x92, 0xc2, 0xff }, { 0xe6, 0xee, 0xf7 }, { 0x87, 0x96, 0xa8 }, 0x0faad2ff, 0x08ffffff, true,
           { 0xff, 0xff, 0xff }, { 0x6c, 0xb0, 0xff },
           -1.0, { { 0x92, 0xc2, 0xff } },
           { { 0x0f, 0x65, 0xc4 } }, { 0x92, 0xc2, 0xff }, { 0x0f, 0x65, 0xc4 } },
         // Lunar Rig's first look (the default until 2026-12-23): the owner's colours (2026-10-30), Splotchy; the text and
         // accent as they've always been
         { "Iris", M::Splotch, { { 0x72, 0x78, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xa8, 0x5e, 0xea } },
-          { 0xff, 0xff, 0xff }, { 0xe6, 0xe6, 0xea }, { 0x8a, 0x8a, 0x94 }, 0, 0, false, false, {}, {},
+          { 0xff, 0xff, 0xff }, { 0xe6, 0xe6, 0xea }, { 0x8a, 0x8a, 0x94 }, 0, 0, false, {}, {},
           292.0, { { 0x8a, 0x8f, 0xfe }, { 0xc6, 0x88, 0xd6 }, { 0xb2, 0x72, 0xee } },
           { { 0x4a, 0x4f, 0xe0 }, { 0xa0, 0x44, 0x9a }, { 0x7a, 0x2e, 0xd6 } }, { 0xff, 0xff, 0xff }, { 0x5a, 0x35, 0xc8 } },
         // Kaia's themes (its inkA, inkB, inkC; colours too dark for the window are lifted when drawn, ink::lighten()). Ember,
         // Synthwave, Gold Leaf, Graphite and Oxide went when the bases came (owner, 2026-12-28); settings that name one
         // get the default
         { "Abyss", M::Splotch, { { 0x7f, 0xf5, 0xe0 }, { 0x2e, 0xc8, 0xe8 }, { 0x3a, 0x7b, 0xff } },
-          { 0x7f, 0xf5, 0xe0 }, { 0xd8, 0xea, 0xf0 }, { 0x7f, 0x99, 0xa5 }, 0x1200c8dc, 0x0f285aff, false, false, {}, {},
+          { 0x7f, 0xf5, 0xe0 }, { 0xd8, 0xea, 0xf0 }, { 0x7f, 0x99, 0xa5 }, 0x1200c8dc, 0x0f285aff, false, {}, {},
           212.0, { { 0x7f, 0xf5, 0xe0 }, { 0x3f, 0xd0, 0xea }, { 0x5b, 0x95, 0xff } },
           { { 0x0a, 0x8a, 0x8f }, { 0x0a, 0x76, 0xa8 }, { 0x24, 0x56, 0xd6 } }, { 0x7f, 0xf5, 0xe0 }, { 0x08, 0x6b, 0x80 } },
         { "Phosphor", M::Splotch, { { 0xb8, 0xff, 0xc8 }, { 0x4d, 0xff, 0x88 }, { 0x22, 0xd3, 0x6a } },
-          { 0xb8, 0xff, 0xc8 }, { 0x9c, 0xf0, 0xb0 }, { 0x5f, 0x9c, 0x6c }, 0x123cff78, 0, true, false, {}, {},
+          { 0xb8, 0xff, 0xc8 }, { 0x9c, 0xf0, 0xb0 }, { 0x5f, 0x9c, 0x6c }, 0x123cff78, 0, false, {}, {},
           150.0, { { 0xb8, 0xff, 0xc8 }, { 0x4d, 0xff, 0x88 }, { 0x22, 0xd3, 0x6a } },
           { { 0x1a, 0x8a, 0x42 }, { 0x0f, 0x72, 0x36 }, { 0x0a, 0x80, 0x60 } }, { 0xb8, 0xff, 0xc8 }, { 0x0f, 0x72, 0x36 } },
         { "Aurora", M::Splotch, { { 0x8d, 0xff, 0xc3 }, { 0x2f, 0xd6, 0xc3 }, { 0x9a, 0x6b, 0xff } },
-          { 0x8d, 0xff, 0xc3 }, { 0xdc, 0xef, 0xe8 }, { 0x82, 0x98, 0x8f }, 0x123cffaa, 0x14965aff, false, false, {}, {},
+          { 0x8d, 0xff, 0xc3 }, { 0xdc, 0xef, 0xe8 }, { 0x82, 0x98, 0x8f }, 0x123cffaa, 0x14965aff, false, {}, {},
           178.0, { { 0x8d, 0xff, 0xc3 }, { 0x3f, 0xdc, 0xcb }, { 0xab, 0x85, 0xff } },
           { { 0x0a, 0x8a, 0x66 }, { 0x0a, 0x82, 0x90 }, { 0x6a, 0x3b, 0xd6 } }, { 0x8d, 0xff, 0xc3 }, { 0x08, 0x70, 0x5a } },
         { "Blood Moon", M::Splotch, { { 0xff, 0x9a, 0xa4 }, { 0xe0, 0x26, 0x3f }, { 0xa3, 0x12, 0x3a } },
-          { 0xff, 0x9a, 0xa4 }, { 0xee, 0xdc, 0xde }, { 0x9b, 0x82, 0x85 }, 0x1ac81428, 0x0f780028, false, false, {}, {},
+          { 0xff, 0x9a, 0xa4 }, { 0xee, 0xdc, 0xde }, { 0x9b, 0x82, 0x85 }, 0x1ac81428, 0x0f780028, false, {}, {},
           12.0, { { 0xff, 0x9a, 0xa4 }, { 0xf2, 0x4a, 0x60 }, { 0xdc, 0x44, 0x78 } },
           { { 0xd0, 0x26, 0x3f }, { 0xa3, 0x12, 0x3a }, { 0xb8, 0x24, 0x6a } }, { 0xff, 0x9a, 0xa4 }, { 0xb0, 0x18, 0x2f } },
     };
@@ -163,19 +163,21 @@ Look lookOf(const Theme& theme, Base base)
     Look look { base, theme.mode, theme.colors, theme.accent, theme.text, theme.textDim };
     if (base == Base::Darker)
         return look;
-    // The two mock-ups the owner picked, in Glacier's blue: from, to, glass, lines, text, dim text. Another theme keeps
+    // The mock-ups the owner picked (Light added between them, 2026-12-28), in Glacier's blue: from, to, glass, lines, text, dim text. Another theme keeps
     // their lightness and takes its own hue. Dark has 55% of its mock-up's colour in its surfaces (owner, 2026-12-28:
     // "closer to a colored charcoal"), and the text about half that much less.
     constexpr Rgb kDark[] = { { 0x28, 0x52, 0x7f }, { 0x0d, 0x1f, 0x36 }, { 0x04, 0x0d, 0x18 },
                               { 0x8f, 0xc0, 0xf5 }, { 0xe9, 0xf2, 0xfc }, { 0x92, 0xab, 0xc6 } };
-    constexpr Rgb kLight[] = { { 0xd3, 0xe8, 0xfd }, { 0xa6, 0xcf, 0xf5 }, { 0xff, 0xff, 0xff },
+    constexpr Rgb kMid[] = { { 0xa6, 0xc5, 0xe4 }, { 0x82, 0xa6, 0xcc }, { 0xdc, 0xec, 0xfc },
+                             { 0x16, 0x3f, 0x68 }, { 0x03, 0x10, 0x1f }, { 0x17, 0x2f, 0x4a } };
+    constexpr Rgb kLighter[] = { { 0xd3, 0xe8, 0xfd }, { 0xa6, 0xcf, 0xf5 }, { 0xff, 0xff, 0xff },
                                { 0x2b, 0x62, 0x99 }, { 0x0f, 0x2c, 0x49 }, { 0x47, 0x68, 0x87 } };
     constexpr double kSofter = 0.55;
-    const bool light = base == Base::Light;
+    const bool light = base == Base::Light || base == Base::Lighter;
     Rgb* const into[] = { &look.from, &look.to, &look.glass, &look.line, &look.text, &look.textDim };
     for (int i = 0; i < 6; ++i)
     {
-        Lch lch = toLch(light ? kLight[i] : kDark[i]);
+        Lch lch = toLch(base == Base::Light ? kMid[i] : base == Base::Lighter ? kLighter[i] : kDark[i]);
         if (!light)
             lch.c *= i < 3 ? kSofter : i == 3 ? 1.0 : (1.0 + kSofter) / 2.0;
         if (theme.hue >= 0.0)
@@ -184,6 +186,17 @@ Look lookOf(const Theme& theme, Base base)
     }
     look.colors = light ? theme.lightColors : theme.darkColors;
     look.accent = light ? theme.lightAccent : theme.darkAccent;
+    if (base == Base::Light) // on a mid tone the deep colours need to be deeper still
+    {
+        const auto deeper = [](Rgb c) {
+            Lch lch = toLch(c);
+            lch.l -= 0.09;
+            return fromLch(lch);
+        };
+        for (Rgb& c : look.colors)
+            c = deeper(c);
+        look.accent = deeper(look.accent);
+    }
     if (look.colors.size() < 2)
         look.mode = Mode::Solid;
     return look;
@@ -214,8 +227,10 @@ void tintBackground(std::vector<uint8_t>& rgba, int width, int height, const Loo
     {
         const double t = std::clamp((static_cast<double>(v) - low) / (high - low), 0.0, 1.0);
         smoke[v] = (90.0 + 165.0 * std::pow(t, 0.8)) / 255.0;
-        if (look.base == Base::Light) // half as much of it
+        if (look.base == Base::Lighter) // half as much of it
             smoke[v] += (1.0 - smoke[v]) * 0.533;
+        else if (look.base == Base::Light)
+            smoke[v] += (1.0 - smoke[v]) * 0.45;
     }
     const double dx = std::sin(160.0 * 3.14159265358979 / 180.0), dy = -std::cos(160.0 * 3.14159265358979 / 180.0);
     const double length = width * std::fabs(dx) + height * std::fabs(dy);

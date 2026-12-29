@@ -3,8 +3,6 @@
 
 #include <doctest/doctest.h>
 
-#include "ui/KnobImages.hpp"
-#include "ui/LedImages.hpp"
 #include "ui/RasterImage.hpp"
 
 #include <cstdlib>
@@ -139,18 +137,5 @@ TEST_CASE("damaged, unknown and oversized images don't decode")
     {
         const std::vector<unsigned char> header = pngHeader(w, h);
         CHECK_FALSE(decodeRaster(header.data(), header.size(), image));
-    }
-}
-
-TEST_CASE("the built-in knob and LED images decode")
-{
-    for (const BuiltinImage builtin : { knobImage(), knobPointerImage(), knobSheenImage(), rimKnobImage(),
-                                        rimKnobPointerImage(), rimKnobColourImage(), ledOffImage(),
-                                        ledOffColourImage(), ledLensImage(), ledLensColourImage(), ledBloomImage(),
-                                        ledBloomColourImage(), ledGlassImage() })
-    {
-        RgbaImage image;
-        CHECK(decodeRaster(builtin.data, builtin.size, image));
-        CHECK(image.width > 0);
     }
 }

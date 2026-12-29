@@ -18,9 +18,8 @@
 #include "HttpGet.hpp"
 #include "BeatRing.hpp"
 #include "LampMeter.hpp"
+#include "PedalPaint.hpp"
 #include "ItemGrid.hpp"
-#include "KnobImages.hpp"
-#include "LedImages.hpp"
 #include "OpenUrl.hpp"
 #include "ParamHelp.hpp"
 #include "LedFlare.hpp"
@@ -96,9 +95,11 @@ namespace {
 // grey outline (surface()).
 namespace theme {
 // How dark the window is (Settings::themeBase, ink::Base; owner, 2026-12-28). What's below is Darker, as the window always
-// was; for Dark and Light applyLook() sets it from the theme's ink::Look: tinted charcoal, and pale.
+// was; for the others applyLook() sets it from the theme's ink::Look: tinted charcoal, and pale.
 ink::Base base = ink::Base::Darker;
-bool isLight() { return base == ink::Base::Light; }
+// the pale bases, with dark text: Light and Lighter
+bool isLight(ink::Base of) { return of == ink::Base::Light || of == ink::Base::Lighter; }
+bool isLight() { return isLight(base); }
 const Color background(0x00, 0x00, 0x00);
 // Everything in the window is translucent black over the background image (the owner's choice, 2026-10-29: 50%, after
 // 90% let next to nothing of the dark background through)
@@ -135,7 +136,7 @@ Color capTop(0x12, 0x12, 0x14), capBottom(0x05, 0x05, 0x06);
 Color lineColor(1.0f, 1.0f, 1.0f);
 float lineGain = 1.0f;
 Color hair(float alpha) { return lineColor.withAlpha(std::min(1.0f, alpha * lineGain)); }
-// What's printed on the pedals' faces in white (tools/blender/decal_pedals.py --white)
+// What's printed on the pedals' faces where they're repainted light (PedalPaint.hpp)
 const Color whiteInk(0x22, 0x23, 0x28);
 const Color faceLabel(255, 255, 255, 0.55f); // knob names on pedal images
 const Color led(0xff, 0x2a, 0x1c);            // the drawn pedals' and amps' LEDs, lit
@@ -425,6 +426,7 @@ enum class MenuAction {
     PresetExport, // a copy anywhere, with its files (system dialog)
     PresetLoad,   // arg = index in fMenuPresets (the preset folder's presets)
     SetChoice,    // arg = the choice (steps from the spec's min) for fMenuParam
+    SetLook,      // arg = the base the block fMenuTile's picture is shown in, -1 to follow the window's
     SetLookahead, // arg = index in kLookaheads, for the block fMenuTile
     SetNoteValue, // arg = index in kNoteValues
     SetGrouping,  // arg = index in allGroupings()
@@ -1176,7 +1178,6 @@ protected:
         if (fDialog != Dialog::Tour)
             drawHumLearning(); // over the tooltip its button shows (owner, 2026-12-21)
         drawTouchRing();
-        drawScanlines();
         if (fShowFps)
             drawFps(drawStart);
 
@@ -5281,7 +5282,20 @@ private:
                 entries.push_back({ "MIDI Learn (expression pedal)", MenuAction::MidiLearn });
                 if (const MidiMapping* mapping = fChain.midiMappingFor(*param))
                     entries.push_back({ "Clear MIDI " + ccText(*mapping), MenuAction::MidiClear });
+                addLookSubmenu(entries, hit->index);
                 entries.push_back({ "Image…", MenuAction::CabImage });
+                openMenu(x, y, std::move(entries));
+                return true;
+            }
+            // the built-in picture can be shown in a base of its own (owner, 2026-12-28); a user's own can't
+            if (std::vector<MenuEntry> looks = lookEntries(hit->index); !looks.empty())
+            {
+                fMenuTile = hit->index;
+                fMenuParam = kNoParam;
+                std::vector<MenuEntry> entries { { "Look", MenuAction::None } };
+                entries.insert(entries.end(), looks.begin(), looks.end());
+                entries.push_back({ "Image…", MenuAction::CabImage });
+                entries.back().divider = true;
                 openMenu(x, y, std::move(entries));
                 return true;
             }
@@ -5317,6 +5331,7 @@ private:
             entries.push_back({ "Replace", MenuAction::ReplaceBlock });
             entries.push_back({ "Remove", MenuAction::RemoveBlock });
             entries.push_back({ "Image…", MenuAction::CabImage });
+            addLookSubmenu(entries, hit->index);
             entries.push_back({ "Copy", MenuAction::CopyBlock });
             if (gBlockClipboard)
                 entries.push_back({ "Paste after", MenuAction::PasteBlock });
@@ -5335,6 +5350,48 @@ private:
             return true;
         }
         return false;
+    }
+
+    // The bases a block's built-in picture can be shown in, the one it's in marked: a pedal all four, an amp or cabinet
+    // dark or white. None for a user's own picture, or an amp that's white or orange anyway.
+    std::vector<MenuEntry> lookEntries(int index)
+    {
+        if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
+            return {};
+        const BlockState& block = fChain.blocks[index];
+        NanoImage* const img = blockImage(block);
+        const std::string key = img != nullptr ? keyOf(*img) : std::string();
+        std::vector<std::pair<std::string, int>> choices;
+        if (key.starts_with(kPedalKey))
+            for (size_t b = 0; b < ink::kBaseNames.size(); ++b)
+                choices.emplace_back(ink::kBaseNames[b], static_cast<int>(b));
+        else if ((key.starts_with(kAmpKey) && whiteData(gearId(key, kAmpKey), true).data != nullptr)
+                 || (key.starts_with(kCabKey) && whiteData(gearId(key, kCabKey), true).data != nullptr))
+            choices = { { "Dark", static_cast<int>(ink::Base::Darker) },
+                        { "Light", static_cast<int>(ink::Base::Light) },
+                        { "Lighter", static_cast<int>(ink::Base::Lighter) } };
+        else
+            return {};
+        std::vector<MenuEntry> entries { { "Follow theme", MenuAction::SetLook, -1, block.look.empty() } };
+        for (const auto& [name, base] : choices)
+            entries.push_back({ name, MenuAction::SetLook, base,
+                                !block.look.empty() && ink::baseNamed(block.look) == static_cast<ink::Base>(base) });
+        return entries;
+    }
+
+    void addLookSubmenu(std::vector<MenuEntry>& entries, int index)
+    {
+        std::vector<MenuEntry> looks = lookEntries(index);
+        if (looks.empty())
+            return;
+        MenuEntry folder { "Look", MenuAction::None };
+        folder.submenu = "look";
+        entries.push_back(folder);
+        for (MenuEntry& entry : looks)
+        {
+            entry.parent = "look";
+            entries.push_back(entry);
+        }
     }
 
     // A dropdown of a choice parameter's choices, under its button
@@ -5538,6 +5595,14 @@ private:
         case MenuAction::CabImage:
             openImagesDialog(fMenuTile);
             break;
+        case MenuAction::SetLook:
+            if (fMenuTile >= 0 && fMenuTile < static_cast<int>(fChain.blocks.size()))
+            {
+                beginEdit();
+                fChain.blocks[fMenuTile].look = arg < 0 ? std::string() : std::string(ink::kBaseNames[static_cast<size_t>(arg)]);
+                sendChain();
+            }
+            break;
         case MenuAction::SetLookahead:
             if (fMenuTile >= 0 && fMenuTile < static_cast<int>(fChain.blocks.size()))
             {
@@ -5650,6 +5715,25 @@ private:
             break;
         case ink::Base::Light:
         {
+            theme::panelFill = glass.withAlpha(0.42f);
+            theme::buttonFill = glass.withAlpha(0.4f);
+            theme::itemFill = glass.withAlpha(0.5f);
+            theme::wellFill = glass.withAlpha(0.3f);
+            theme::popupFill = mix(glass, from, 0.72f).withAlpha(0.98f);
+            theme::popupItemFill = mix(glass, from, 0.85f);
+            theme::tile = line.withAlpha(0.12f);
+            theme::tileHover = line.withAlpha(0.17f);
+            theme::inset = line.withAlpha(0.2f);
+            theme::overlay = theme::text.withAlpha(0.42f);
+            theme::textFaint = theme::textDim;
+            theme::capTop = mix(glass, from, 0.9f);
+            theme::capBottom = mix(glass, from, 0.45f);
+            theme::lineColor = line;
+            theme::lineGain = 2.7f;
+            break;
+        }
+        case ink::Base::Lighter:
+        {
             ink::Lch cap = ink::toLch({ 0xd3, 0xe3, 0xf3 });
             cap.h = ink::toLch(look.line).h;
             theme::panelFill = glass.withAlpha(0.54f);
@@ -5677,6 +5761,14 @@ private:
         theme::bad = light ? Color(0xc6, 0x24, 0x2c) : Color(0xe5, 0x48, 0x4d);
         theme::meterHot = light ? Color(0xe0, 0x6a, 0x0c) : Color(0xff, 0x94, 0x40);
         theme::meterHotter = light ? Color(0xd2, 0x44, 0x10) : Color(0xff, 0x6a, 0x2c);
+        if (look.base == ink::Base::Light) // deeper on the mid tone
+        {
+            theme::good = Color(0x0b, 0x4f, 0x28);
+            theme::warn = Color(0x66, 0x3a, 0x00);
+            theme::bad = Color(0x94, 0x0d, 0x16);
+            theme::meterHot = Color(0xa8, 0x48, 0x00);
+            theme::meterHotter = Color(0x9a, 0x2a, 0x08);
+        }
     }
 
     void applySettings()
@@ -6153,30 +6245,40 @@ private:
 
     // A block's own built-in image: IR blocks show their cab image (cabImageFor()), NAM pedal captures a generic
     // pedal (pedalImageFor()), the others their type's (typeImage())
+    // The base a block's picture is shown in: its own (right-click its picture; owner, 2026-12-28), else the window's
+    static ink::Base lookFor(const BlockState& block)
+    {
+        return block.look.empty() ? theme::base : ink::baseNamed(block.look);
+    }
+
     NanoImage* stockImage(const BlockState& block, bool thumb)
     {
         // a tone from TONE3000: its own image
         if (NanoImage* img = toneImage(block))
             return img;
         if (block.typeId == kIrBlockDescriptor.typeId)
-            return cabImage(cabImageFor(block), thumb);
+            return cabImage(cabImageFor(block), thumb, lookFor(block));
         if (isNamPedal(block))
-            return pedalImage(pedalImageFor(block), thumb);
+            return pedalImage(pedalImageFor(block), thumb, lookFor(block));
         if (isNamAmp(block))
-            return ampImage(ampImageFor(block), thumb);
-        return typeImage(BlockRegistry::builtin().find(block.typeId), thumb);
+        {
+            const std::string id = ampImageFor(block);
+            return ampImage(id, thumb, lookFor(block),
+                            ampTint(id, block.config.value("hash", std::string()), block.config.value("path", std::string())));
+        }
+        return typeImage(BlockRegistry::builtin().find(block.typeId), thumb, lookFor(block));
     }
 
     // A block type's built-in image: its own alien pedal (alienTypePedal(); owner, 2026-12-10), or the one
     // the user picked for the type (Settings::pedalImages["type:<typeId>"]); a pedal without one shows a generic pedal
     // picked by its typeId. NAM and IR blocks have none of their own.
-    NanoImage* typeImage(const BlockDescriptor* type, bool thumb)
+    NanoImage* typeImage(const BlockDescriptor* type, bool thumb, ink::Base look = theme::base)
     {
         if (type == nullptr || type == &kNamBlockDescriptor || type == &kIrBlockDescriptor)
             return nullptr;
-        if (NanoImage* img = pedalImage(typePedalImageFor(type->typeId), thumb))
+        if (NanoImage* img = pedalImage(typePedalImageFor(type->typeId), thumb, look))
             return img;
-        return pedalImage(defaultPedalImage(type->typeId, sparePedalIds()), thumb);
+        return pedalImage(defaultPedalImage(type->typeId, sparePedalIds()), thumb, look);
     }
 
     // What a pedal type's picked image is kept under in Settings::pedalImages
@@ -6214,11 +6316,11 @@ private:
     }
 
     // A built-in generic pedal image (resources/pedals/), or its thumbnail; cached with the block types' images
-    NanoImage* pedalImage(const std::string& id, bool thumb)
+    NanoImage* pedalImage(const std::string& id, bool thumb, ink::Base look = theme::base)
     {
         if (id.empty())
             return nullptr;
-        const std::string key = std::string(kPedalKey) + id;
+        const std::string key = gearKey(kPedalKey, id, look);
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
@@ -6236,11 +6338,11 @@ private:
     }
 
     // A built-in amp head image (resources/amps/), or its thumbnail; cached with the block types' images
-    NanoImage* ampImage(const std::string& id, bool thumb)
+    NanoImage* ampImage(const std::string& id, bool thumb, ink::Base look, uint32_t tint)
     {
         if (id.empty())
             return nullptr;
-        const std::string key = std::string(kAmpKey) + id;
+        const std::string key = gearKey(kAmpKey, id, look, tint);
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
@@ -6257,6 +6359,15 @@ private:
             return {};
         const auto pick = fSettings.ampColours.find(ampKey(hash, path));
         return pick != fSettings.ampColours.end() ? pick->second : std::string();
+    }
+
+    // What an amp's white covering is tinted with in the Light base: the colour its face lights in
+    uint32_t ampTint(const std::string& id, const std::string& hash, const std::string& path) const
+    {
+        const AmpSprites* sprites = ampSprites(id.c_str());
+        if (sprites == nullptr)
+            return 0;
+        return ampFaceColour(ampColourPick(hash, path), shortenHomePath(path), sprites->accent);
     }
 
     // The amp a NAM amp shows: the one the user picked for that amp (Settings::ampImages), else the one its path or hash gives
@@ -6342,11 +6453,11 @@ private:
     }
 
     // A built-in cab image (resources/cabs/), or its thumbnail; cached with the block types' images
-    NanoImage* cabImage(const std::string& id, bool thumb)
+    NanoImage* cabImage(const std::string& id, bool thumb, ink::Base look = theme::base)
     {
         if (id.empty())
             return nullptr;
-        const std::string key = std::string(kCabKey) + id;
+        const std::string key = gearKey(kCabKey, id, look);
         return thumb ? builtinThumb(key) : builtinImage(key);
     }
 
@@ -6402,6 +6513,15 @@ private:
         const BuiltinImage data = builtinData(tint || white ? std::string(kLightsKey) + id : key, thumb);
         if (data.data == nullptr)
             return;
+        if (key.starts_with(kPedalKey))
+            return loadPainted(img, data, gearId(key, kPedalKey), gearId(key, kPedalKey), gearLook(key), thumb);
+        if (key.starts_with(kCabKey) && theme::isLight(gearLook(key)))
+        {
+            const std::string cab = gearId(key, kCabKey);
+            return loadCovered(img, data, cab, gearLook(key), cabColour(cab.c_str()), thumb);
+        }
+        if (key.starts_with(kAmpKey) && theme::isLight(gearLook(key)))
+            return loadCovered(img, data, gearId(key, kAmpKey), gearLook(key), gearTint(key), thumb);
         if (!tint && !white)
             return loadImage(img, data.data, data.size);
         const AmpSprites* sprites = ampSprites(id.c_str());
@@ -6471,21 +6591,9 @@ private:
         glow(look.glowB, 0.0f, fHeight, fWidth * 0.5f);
     }
 
-    // Phosphor's faint CRT scanlines, over everything
-    void drawScanlines()
-    {
-        if (!ink::themeNamed(fSettings.theme).scanlines)
-            return;
-        beginPath();
-        for (float y = 0.0f; y < fHeight; y += 3.0f)
-            rect(0.0f, y, fWidth, 1.0f);
-        NanoVG::fillColor(theme::isLight() ? theme::text.withAlpha(0.045f) : Color(0, 0, 0, 0.16f));
-        fill();
-    }
-
     // The built-in images are cached by typeId, the cab images by kCabKey and their id, the generic pedal images by
     // kPedalKey and theirs
-    static constexpr float kWhiteLights = 0.3f; // how much of a pedal's lit glyph is added to a white one's printed glyph
+    static constexpr float kWhiteLights = 0.3f; // how much of a pedal's lit glyph is added to a light one's printed glyph
     static constexpr std::string_view kCabKey = "cab:";
     static constexpr std::string_view kPedalKey = "pedal:";
     static constexpr std::string_view kAmpKey = "amp:";
@@ -6493,35 +6601,72 @@ private:
     static constexpr std::string_view kTintKey = "tint:";     // of an amp's, what's of its colour, in white (AmpLight.hpp)
     static constexpr std::string_view kWhiteKey = "white:";   // ... and what's white in it
 
-    // The white set's image of a pedal, amp or cabinet, which the Light base shows (owner, 2026-12-28); none for those
-    // that are white or orange anyway
-    static BuiltinImage whiteData(const char* id, bool thumb)
+    // A gear image's cache key: its kind and id, and after '@' its base's number where that isn't Darker (the dark picture)
+    // An amp in the Light base has its tint after '#' too.
+    static std::string gearKey(std::string_view kind, const std::string& id, ink::Base look, uint32_t tint = 0)
     {
-        if (!theme::isLight())
-            return { nullptr, 0 };
-        return thumb ? builtinWhiteThumb(id) : builtinWhiteImage(id);
+        std::string key = std::string(kind) + id;
+        if (kind != kPedalKey && !theme::isLight(look))
+            look = ink::Base::Darker; // amps and cabinets are dark or white
+        if (look != ink::Base::Darker)
+            key += "@" + std::to_string(static_cast<int>(look));
+        if (kind == kAmpKey && look == ink::Base::Light)
+            key += "#" + std::to_string(tint);
+        return key;
     }
 
+    static uint32_t gearTint(const std::string& key)
+    {
+        const size_t at = key.find('#');
+        return at == std::string::npos ? 0u : static_cast<uint32_t>(std::strtoul(key.c_str() + at + 1, nullptr, 10));
+    }
+
+    static std::string gearId(const std::string& key, std::string_view kind)
+    {
+        return key.substr(kind.size(), key.find('@') - kind.size());
+    }
+
+    static ink::Base gearLook(const std::string& key)
+    {
+        const size_t at = key.find('@');
+        return at == std::string::npos ? ink::Base::Darker : static_cast<ink::Base>(key[at + 1] - '0');
+    }
+
+    // The white covering's paint layer of an amp or cabinet, which the pale bases show (owner, 2026-12-28); none for those that are
+    // white or orange anyway
+    static BuiltinImage whiteData(const std::string& id, bool thumb)
+    {
+        return thumb ? builtinWhiteThumb(id.c_str()) : builtinWhiteImage(id.c_str());
+    }
+
+    // The dark picture of an amp or cabinet with its white covering over it, for the pale bases; as it is if it can't be
+    void loadCovered(NanoImage& img, BuiltinImage dark, const std::string& id, ink::Base look, uint32_t tint, bool thumb)
+    {
+        const BuiltinImage white = whiteData(id, thumb);
+        RgbaImage picture, layer;
+        if (white.data == nullptr || !decodeWebp(dark.data, dark.size, picture) || !decodeWebp(white.data, white.size, layer))
+            return loadImage(img, dark.data, dark.size);
+        paintGear(picture, layer, look, tint);
+        loadImage(img, picture);
+    }
+
+    // The dark picture of a cache key
     static BuiltinImage builtinData(const std::string& key, bool thumb)
     {
-        for (const std::string_view kind : { kCabKey, kPedalKey, kAmpKey })
-            if (key.starts_with(kind))
-                if (const BuiltinImage white = whiteData(key.c_str() + kind.size(), thumb); white.data != nullptr)
-                    return white;
         if (key.starts_with(kCabKey))
         {
-            const char* const id = key.c_str() + kCabKey.size();
-            return thumb ? builtinCabThumb(id) : builtinCabImage(id);
+            const std::string id = gearId(key, kCabKey);
+            return thumb ? builtinCabThumb(id.c_str()) : builtinCabImage(id.c_str());
         }
         if (key.starts_with(kPedalKey))
         {
-            const char* const id = key.c_str() + kPedalKey.size();
-            return thumb ? builtinPedalThumb(id) : builtinPedalImage(id);
+            const std::string id = gearId(key, kPedalKey);
+            return thumb ? builtinPedalThumb(id.c_str()) : builtinPedalImage(id.c_str());
         }
         if (key.starts_with(kAmpKey))
         {
-            const char* const id = key.c_str() + kAmpKey.size();
-            return thumb ? builtinAmpThumb(id) : builtinAmpImage(id);
+            const std::string id = gearId(key, kAmpKey);
+            return thumb ? builtinAmpThumb(id.c_str()) : builtinAmpImage(id.c_str());
         }
         if (key.starts_with(kLightsKey))
         {
@@ -6529,6 +6674,21 @@ private:
             return thumb ? builtinAmpPartThumb(name.c_str()) : builtinAmpPartImage(name.c_str());
         }
         return { nullptr, 0 };
+    }
+
+    // A pedal picture repainted for a base with its paint layer `name` (PedalPaint.hpp) and loaded; `dark` as it is if it
+    // can't be
+    void loadPainted(NanoImage& img, BuiltinImage dark, const std::string& name, const std::string& id, ink::Base look,
+                     bool thumb)
+    {
+        const BuiltinImage paint = thumb ? builtinPaintThumb(name.c_str()) : builtinPaintImage(name.c_str());
+        const AmpSprites* sprites = ampSprites(id.c_str());
+        RgbaImage picture, layer;
+        if (look == ink::Base::Darker || sprites == nullptr || paint.data == nullptr
+            || !decodeWebp(dark.data, dark.size, picture) || !decodeWebp(paint.data, paint.size, layer))
+            return loadImage(img, dark.data, dark.size);
+        paintPedal(picture, layer, look, sprites->led);
+        loadImage(img, picture);
     }
 
     // A built-in image by its cache key (one of the above and its id). Decoded when first
@@ -6582,42 +6742,37 @@ private:
         return it->second->isValid() ? it->second.get() : nullptr;
     }
 
-    // The face drawn over an image: a built-in pedal's or amp's, found by its id; none on a user's image
-    const PedalFace* faceOf(const NanoImage& img, const BlockDescriptor* type) const
+    // The cache key of a built-in image (full or thumbnail); "" for a user's
+    std::string keyOf(const NanoImage& img) const
     {
         for (const auto& [key, cached] : fBuiltinImages)
-        {
-            if (cached.image.get() == &img && key.starts_with(kPedalKey))
-                return genericPedalFace(key.c_str() + kPedalKey.size());
-            if (cached.image.get() == &img && key.starts_with(kAmpKey))
-                return ampHeadFace(key.c_str() + kAmpKey.size());
-        }
+            if (cached.image.get() == &img)
+                return key;
         for (const auto& [key, thumb] : fBuiltinThumbs)
-        {
-            if (thumb.get() == &img && key.starts_with(kPedalKey))
-                return genericPedalFace(key.c_str() + kPedalKey.size());
-            if (thumb.get() == &img && key.starts_with(kAmpKey))
-                return ampHeadFace(key.c_str() + kAmpKey.size());
-        }
+            if (thumb.get() == &img)
+                return key;
+        return {};
+    }
+
+    // The face drawn over an image: a built-in pedal's or amp's, found by its id; none on a user's image
+    const PedalFace* faceOf(const NanoImage& img, const BlockDescriptor*) const
+    {
+        const std::string key = keyOf(img);
+        if (key.starts_with(kPedalKey))
+            return genericPedalFace(gearId(key, kPedalKey).c_str());
+        if (key.starts_with(kAmpKey))
+            return ampHeadFace(gearId(key, kAmpKey).c_str());
         return nullptr;
     }
 
     // A rendered head's or pedal's moving parts (PedalFaces.hpp, AmpSprites), if the image is one (full or thumbnail)
     const AmpSprites* spritesOf(const NanoImage& img) const
     {
-        const auto of = [](const std::string& key) -> const AmpSprites* {
-            if (key.starts_with(kAmpKey))
-                return ampSprites(key.c_str() + kAmpKey.size());
-            if (key.starts_with(kPedalKey))
-                return ampSprites(key.c_str() + kPedalKey.size());
-            return nullptr;
-        };
-        for (const auto& [key, cached] : fBuiltinImages)
-            if (cached.image.get() == &img)
-                return of(key);
-        for (const auto& [key, thumb] : fBuiltinThumbs)
-            if (thumb.get() == &img)
-                return of(key);
+        const std::string key = keyOf(img);
+        if (key.starts_with(kAmpKey))
+            return ampSprites(gearId(key, kAmpKey).c_str());
+        if (key.starts_with(kPedalKey))
+            return ampSprites(gearId(key, kPedalKey).c_str());
         return nullptr;
     }
 
@@ -6766,34 +6921,33 @@ private:
     // One rocking frame of a rendered treadle, decoded once: full size for the block panel (the frames of one pedal at
     // a time are kept: only the selected block's treadle rocks there), thumbnails for the chain's tiles (owner,
     // 2026-12-11: they rock too; small, so every treadle's in the chain are kept)
-    NanoImage* rockFrame(const std::string& id, int k, bool thumb = false)
+    NanoImage* rockFrame(const std::string& id, int k, bool thumb, ink::Base look)
     {
-        if (!thumb && id != fRockId)
+        if (const std::string shown = gearKey(kPedalKey, id, look); !thumb && shown != fRockId)
         {
             fRockFrames.clear();
-            fRockId = id;
+            fRockId = shown;
         }
         auto& cache = thumb ? fRockThumbs : fRockFrames;
         const std::string name = id + "-" + std::to_string(k);
-        auto it = cache.find(name);
+        const std::string key = gearKey(kPedalKey, name, look);
+        auto it = cache.find(key);
         if (it != cache.end())
             return it->second->isValid() ? it->second.get() : nullptr;
         if (thumb && cache.size() >= kMaxRockThumbs)
             cache.clear(); // a long chain of treadles, or ones since removed: start again
         auto img = std::make_unique<NanoImage>();
-        BuiltinImage data = whiteData(name.c_str(), thumb);
-        if (data.data == nullptr)
-            data = thumb ? builtinPedalRockThumb(name.c_str()) : builtinPedalRockImage(name.c_str());
+        const BuiltinImage data = thumb ? builtinPedalRockThumb(name.c_str()) : builtinPedalRockImage(name.c_str());
         if (data.data != nullptr)
-            loadImage(*img, data.data, data.size);
-        it = cache.emplace(name, std::move(img)).first;
+            loadPainted(*img, data, name, id, look, thumb);
+        it = cache.emplace(key, std::move(img)).first;
         return it->second->isValid() ? it->second.get() : nullptr;
     }
 
     // Draws a treadle at `position` (0 heel down .. 1 toe down) in the rect: the nearest frames, the second faded in
     // by how far between them it is; returns where it went (where `img`, the pedal's own image, would go)
     Rect drawRockingTreadle(NanoImage& img, const char* id, float position, float x, float y, float w, float h,
-                            bool thumb = false)
+                            bool thumb, ink::Base look)
     {
         const Size<uint> size = img.getSize();
         if (size.getWidth() == 0 || size.getHeight() == 0)
@@ -6810,12 +6964,12 @@ private:
             fillPaint(imagePattern(r.x, r.y, r.w, r.h, 0.0f, *frame, alpha));
             fill();
         };
-        NanoImage* a = rockFrame(id, k0, thumb);
+        NanoImage* a = rockFrame(id, k0, thumb, look);
         if (a == nullptr)
             return drawImageFit(img, x, y, w, h, 0.0f);
         draw(a, 1.0f);
         if (t > 0.002f)
-            if (NanoImage* b = rockFrame(id, k0 + 1, thumb))
+            if (NanoImage* b = rockFrame(id, k0 + 1, thumb, look))
                 draw(b, t);
         return r;
     }
@@ -6880,7 +7034,7 @@ private:
     // chain) turn the same host parameters as the panel's knobs, so either turns both, and their footswitch turns the
     // block on or off. Its LEDs show `led` (Led::None: as the image has them).
     //
-    // A rendered pedal (render_gear.py; owner, 2026-12-09) shows any block: its knobs turn the block's face knobs
+    // A rendered pedal (decal_pedals.py) shows any block: its knobs turn the block's face knobs
     // (genericFaceParams()), and their names and `title` (the block's name) are printed on it in its ink.
     //
     // An amp's channel LED lights in the colour its file's path names (ampChannelColour(); owner, 2026-12-23): the
@@ -6898,13 +7052,15 @@ private:
         std::optional<uint32_t> treadle;
         if (block >= 0 && sprites != nullptr && hasRockFrames(sprites->id))
             treadle = treadleParam(block);
-        // a pedal in white (the Light base): what's printed on it is dark, and its light is colour, not brightness
-        const bool white = sprites != nullptr && sprites->accent == 0 && whiteData(sprites->id, true).data != nullptr;
+        // a pedal repainted light (the Light and Lighter bases): what's printed on it is dark, and its light is colour, not
+        // brightness
+        const ink::Base shown = gearLook(keyOf(img));
+        const bool white = sprites != nullptr && sprites->accent == 0 && theme::isLight(shown);
         if (theme::isLight())
             drawGearShadow(img, x, y, w, h);
         Rect r;
         if (treadle)
-            r = drawRockingTreadle(img, sprites->id, rockPosition(block, *treadle), x, y, w, h, !interactive);
+            r = drawRockingTreadle(img, sprites->id, rockPosition(block, *treadle), x, y, w, h, !interactive, shown);
         else
             r = drawImageFit(img, x, y, w, h, radius);
         const PedalFace* face = faceOf(img, type);
@@ -6919,7 +7075,7 @@ private:
         // the board, over a rocker's toe switch: a press that doesn't move is the switch's (onMouse())
         if (treadle && interactive)
         {
-            // a rocker is all board; a treadle with a column of knobs has its board on the left (gear_pedals.py's
+            // a rocker is all board; a treadle with a column of knobs has its board on the left (decal_pedals.py's
             // SIDE_TREADLE_W of its 15.4 cm)
             const float right = face->knobs.empty() ? 0.96f : 0.66f;
             fHits.push_back({ { r.x + r.w * 0.03f, r.y + r.h * 0.01f, r.w * (right - 0.03f), r.h * 0.98f }, Hit::Treadle,
@@ -6973,14 +7129,6 @@ private:
                 addLights(kLightsKey, ampLit ? full : white ? accent.withAlpha(kWhiteLights) : accent);
             if (const FlareSpot& spot = flareSpot(std::string(sprites->id) + "-glow"); spot.found)
                 drawLedFlare(ox + spot.x * ow, oy + spot.y * oh, flareRadius(spot.r * ow, r.w), colour, white);
-        }
-        if (led != Led::None)
-        {
-            for (const FaceLed& faceLed : face->leds)
-            {
-                const float cx = r.x + faceLed.x * r.w, cy = r.y + faceLed.y * r.h, lr = faceLed.radius * r.w;
-                drawFaceLed(cx, cy, lr, Color(faceLed.r, faceLed.g, faceLed.b), led == Led::On);
-            }
         }
         // a rendered pedal: the block's name where its name goes
         const bool printsNames = sprites != nullptr && sprites->nameH > 0.0f;
@@ -7049,14 +7197,9 @@ private:
             const ParamSpec& spec = type->params[param];
             const uint32_t index = slot >= 0 ? slotParam(slot, param) : 0;
             const float n = slot >= 0 ? normalized(index) : spec.toNormalized(spec.def);
-            if (sprites != nullptr)
-            {
-                drawPointer(n);
-                if (sprites->dots > 0.0f && kr >= (ampLit ? 5.0f : 8.0f))
-                    drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, accent, led == Led::On, white);
-            }
-            else
-                drawFaceKnob(cx, cy, kr, n, face->rim);
+            drawPointer(n);
+            if (sprites != nullptr && sprites->dots > 0.0f && kr >= (ampLit ? 5.0f : 8.0f))
+                drawKnobDots(cx, cy, sprites->dots * r.w * relative, n, accent, led == Led::On, white);
             // a rendered pedal's knob names, printed under them in its ink (its value while it's turned)
             if (printsNames && kr >= 6.0f)
             {
@@ -7226,7 +7369,7 @@ private:
                 continue;
             const ParamSpec& spec = type->params[param];
             const bool moving = interactive && slot >= 0 && fDragParam == static_cast<int>(index);
-            // its name under the track (where gear_pedals.py leaves room), while it's moved its value on a dark tab
+            // its name under the track (where the render leaves room), while it's moved its value on a dark tab
             const float labelY = bottom + cw * 1.16f;
             if (moving)
             {
@@ -7298,177 +7441,6 @@ private:
         circle(cx - r * 0.35f, cy - r * 0.35f, r * 0.28f);
         fillColor(Color(1.0f, 1.0f, 1.0f, lit ? 0.45f : 0.18f));
         fill();
-    }
-
-    // What a photo's colour part (LedImages.cpp, the rim knob) is tinted with to turn it `color`: the colour's hue at its
-    // saturation, white where it's grey
-    static Color photoTint(const Color& color)
-    {
-        const float hi = std::max({ color.red, color.green, color.blue });
-        const float lo = std::min({ color.red, color.green, color.blue });
-        if (hi - lo <= 1e-4f)
-            return Color(1.0f, 1.0f, 1.0f);
-        const float sat = (hi - lo) / hi;
-        return Color((color.red - lo) / (hi - lo) * sat + 1.0f - sat, (color.green - lo) / (hi - lo) * sat + 1.0f - sat,
-                     (color.blue - lo) / (hi - lo) * sat + 1.0f - sat);
-    }
-
-    // An LED on a pedal's face, over the image's own (radius r): the photographed LED (LedImages.cpp) in its chrome
-    // bezel, and while lit its lens, bloom and glass added over it. The photos are hot pink; their colour parts are
-    // tinted with `color`, so any colour works. Falls back to drawLed() if the images don't load.
-    void drawFaceLed(float cx, float cy, float r, const Color& color, bool lit)
-    {
-        if (!fLedImagesTried)
-        {
-            fLedImagesTried = true;
-            const BuiltinImage images[kLedLayers] = { ledOffImage(),  ledOffColourImage(),   ledLensImage(),
-                                                      ledLensColourImage(), ledBloomImage(), ledBloomColourImage(),
-                                                      ledGlassImage() };
-            for (int i = 0; i < kLedLayers; ++i)
-                loadImage(fLedImages[i], images[i].data, images[i].size);
-        }
-        for (const NanoImage& img : fLedImages)
-            if (!img.isValid())
-                return drawLed(cx, cy, r, color, lit);
-
-        // the bezel is larger than the image's LED, so the lens (kLensFraction of it) covers that
-        constexpr float kBezelScale = 1.45f, kLensFraction = 0.70f;
-        constexpr float kLensWhite = 0.25f, kLensColour = 1.2f, kBloom = 1.0f, kGlass = 0.3f;
-        const float br = r * kBezelScale, lensR = br * kLensFraction;
-
-        const Color tint = photoTint(color);
-
-        const auto layer = [&](int index, float half, const Color& paint, bool add) {
-            Paint p = imagePattern(cx - half, cy - half, half * 2.0f, half * 2.0f, 0.0f, fLedImages[index], 1.0f);
-            p.innerColor = p.outerColor = paint;
-            if (add)
-                nvgGlobalCompositeBlendFuncSeparate(getContext(), NVG_ONE, NVG_ONE, NVG_ZERO, NVG_ONE);
-            beginPath();
-            rect(cx - half, cy - half, half * 2.0f, half * 2.0f);
-            fillPaint(p);
-            fill();
-            if (add)
-                nvgGlobalCompositeOperation(getContext(), NVG_SOURCE_OVER);
-        };
-        const auto scaled = [](const Color& c, float k) { return Color(c.red * k, c.green * k, c.blue * k, 1.0f); };
-
-        // hide the image's own (lit) LED at full opacity, even when the image is dimmed, on a soft shadow
-        save();
-        globalAlpha(1.0f);
-        beginPath();
-        circle(cx, cy + br * 0.08f, br * 1.3f);
-        fillPaint(radialGradient(cx, cy + br * 0.08f, br * 0.9f, br * 1.3f, Color(0.0f, 0.0f, 0.0f, 0.6f),
-                                 Color(0.0f, 0.0f, 0.0f, 0.0f)));
-        fill();
-        beginPath();
-        circle(cx, cy, br * 0.98f);
-        fillColor(Color(0x05, 0x05, 0x05));
-        fill();
-        restore();
-
-        save();
-        layer(0, br, Color(1.0f, 1.0f, 1.0f), false);
-        layer(1, br, tint, true);
-        if (lit)
-        {
-            layer(2, lensR / 0.9f, scaled(Color(1.0f, 1.0f, 1.0f), kLensWhite), true);
-            layer(3, lensR / 0.9f, scaled(tint, kLensColour), true);
-            const float bloomHalf = lensR / 0.25f * 0.8f;
-            layer(4, bloomHalf, scaled(Color(1.0f, 1.0f, 1.0f), kBloom), true);
-            layer(5, bloomHalf, scaled(tint, kBloom), true);
-            layer(6, lensR, scaled(Color(1.0f, 1.0f, 1.0f), kGlass), true);
-            drawLedFlare(cx, cy, lensR * 0.45f, color);
-        }
-        restore();
-    }
-
-    // A knob on a pedal's face, on a soft shadow: the knob's body unrotated, so its reflections stay put like a real
-    // knob's, its pointer turned to the value (pointing up at the middle of the range, like the panel's knobs) and the
-    // sheen over both. With a lit `rim`, the knob with the glowing rim, the rim tinted that colour (like the face
-    // LEDs: the colour part added tinted); else black.
-    void drawFaceKnob(float cx, float cy, float r, float n, FaceRim rim = {})
-    {
-        if (!fKnobImagesTried)
-        {
-            fKnobImagesTried = true;
-            const auto load = [this](NanoImage& img, BuiltinImage data) {
-                loadImage(img, data.data, data.size);
-            };
-            load(fKnobImage, knobImage());
-            load(fKnobPointer, knobPointerImage());
-            load(fKnobSheen, knobSheenImage());
-            load(fRimKnob, rimKnobImage());
-            load(fRimKnobPointer, rimKnobPointerImage());
-            load(fRimKnobColour, rimKnobColourImage());
-        }
-        const bool rimmed = rim.lit() && fRimKnob.isValid() && fRimKnobPointer.isValid() && fRimKnobColour.isValid();
-        constexpr float kSheenStrength = 0.06f; // dim, to suit the dark room (owner, 2026-10-29; was 0.2)
-        const float drop = r * 0.08f;
-        beginPath();
-        circle(cx, cy + drop, r * 1.25f);
-        fillPaint(radialGradient(cx, cy + drop, r * 0.9f, r * 1.25f, Color(0.0f, 0.0f, 0.0f, 0.6f),
-                                 Color(0.0f, 0.0f, 0.0f, 0.0f)));
-        fill();
-
-        const float angle = (std::clamp(n, 0.0f, 1.0f) - 0.5f) * 1.5f * static_cast<float>(M_PI);
-        const auto image = [this](NanoImage& img, float x, float y, float half) {
-            beginPath();
-            rect(x - half, y - half, 2 * half, 2 * half);
-            fillPaint(imagePattern(x - half, y - half, 2 * half, 2 * half, 0.0f, img, 1.0f));
-            fill();
-        };
-        const auto pointer = [&](NanoImage& img, float half) {
-            save();
-            translate(cx, cy);
-            rotate(angle);
-            image(img, 0.0f, 0.0f, half);
-            restore();
-        };
-        if (rimmed)
-        {
-            const float half = r * kRimKnobGlow;
-            image(fRimKnob, cx, cy, half);
-            Paint p = imagePattern(cx - half, cy - half, 2 * half, 2 * half, 0.0f, fRimKnobColour, 1.0f);
-            p.innerColor = p.outerColor = photoTint(Color(rim.r, rim.g, rim.b));
-            nvgGlobalCompositeBlendFuncSeparate(getContext(), NVG_ONE, NVG_ONE, NVG_ZERO, NVG_ONE);
-            beginPath();
-            rect(cx - half, cy - half, 2 * half, 2 * half);
-            fillPaint(p);
-            fill();
-            nvgGlobalCompositeOperation(getContext(), NVG_SOURCE_OVER);
-            pointer(fRimKnobPointer, half);
-            return;
-        }
-        if (fKnobImage.isValid() && fKnobPointer.isValid())
-        {
-            image(fKnobImage, cx, cy, r);
-            pointer(fKnobPointer, r);
-        }
-        else
-        {
-            beginPath();
-            circle(cx, cy, r);
-            fillColor(theme::background);
-            fill();
-            save();
-            translate(cx, cy);
-            rotate(angle);
-            beginPath();
-            moveTo(0.0f, -r * 0.8f);
-            lineTo(0.0f, -r * 0.45f);
-            strokeColor(theme::text);
-            strokeWidth(std::max(1.0f, r * 0.08f));
-            stroke();
-            restore();
-        }
-
-        if (fKnobSheen.isValid())
-        {
-            beginPath();
-            circle(cx, cy, r);
-            fillPaint(imagePattern(cx - r, cy - r, 2 * r, 2 * r, 0.0f, fKnobSheen, kSheenStrength));
-            fill();
-        }
     }
 
     // Whether a block's file exists
@@ -8147,11 +8119,11 @@ private:
             return;
         fInkTheme = name;
         fInkBase = look.base;
-        // the window behind it all and, going to Light or from it, the gear's other set
+        // the window behind it all and, the base changed, the gear's pictures
         fBackgroundTried = false;
-        if (fWhiteGear != theme::isLight())
+        if (fGearBase != look.base)
         {
-            fWhiteGear = theme::isLight();
+            fGearBase = look.base;
             fBuiltinImages.clear();
             fBuiltinThumbs.clear();
             fRockFrames.clear();
@@ -8771,25 +8743,26 @@ private:
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size()) && isNamPedal(fChain.blocks[hit.index]))
                 return { "Pedal Image",
                          "The pedal shown for this NAM pedal capture. Each capture gets one of the built-in pedals "
-                         "from its file's content. Right-click it (or use Image…) to pick another or one of your own "
-                         "images: a built-in pick follows the file into every chain and preset, until you pick again "
+                         "from its file's content. Use Image… to pick another or one of your own images (right-click "
+                         "it to change its look too): a built-in pick follows the file into every chain and preset, until you pick again "
                          "or reset it to the default." };
             if (hit.index >= 0 && hit.index < static_cast<int>(fChain.blocks.size())
                 && fChain.blocks[hit.index].typeId == kIrBlockDescriptor.typeId)
                 return { "Cab Image",
                          "The speaker cabinet shown for this IR. Each IR gets one of the built-in cabs from its file's "
-                         "content (one of the size its name gives, like 4x12, if it gives one). Right-click it (or use "
-                         "Image…) to pick another or one of your own images: a built-in pick follows the IR file into "
+                         "content (one of the size its name gives, like 4x12, if it gives one). Use Image… (right-click "
+                         "it to show it dark or light too) to pick another or one of your own images: a built-in pick follows the IR file into "
                          "every chain and preset, until you pick again or reset it to the default. You can also "
                          "right-click an IR in Add Block." };
             if (treadleParam(hit.index))
                 return { "Pedal",
                          "This block's pedal. Right-click it and choose MIDI Learn, then rock your expression pedal "
                          "(or a MIDI wah or volume pedal): from then on it moves the pedal, as the Position or "
-                         "Volume knob. The same menu clears the mapping, and Image… shows one of your own images "
-                         "instead." };
+                         "Volume knob. The same menu clears the mapping, Look shows this one pedal darker or lighter "
+                         "than the rest, and Image… shows one of your own images instead." };
             return { "Block Image",
-                     "This block's image. Right-click it (or use Image…) to show one of your own images instead." };
+                     "This block's image. Right-click it to show this one darker or lighter than the rest (Look), or use "
+                     "Image… to show one of your own images instead." };
         case Hit::AmpColourPick:
             if (hit.index == -2)
                 return { "Auto",
@@ -9484,15 +9457,30 @@ private:
         label(cx, cy + 18.0f, text, theme::text, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
     }
 
-    // Gain-reduction style meter for a block (fills downward from the top), in dB
+    // Gain-reduction meter for a block, in dB: a row of small lamps like the IN and OUT meters' (owner, 2026-12-28),
+    // orange past two thirds of its range
     void drawBlockMeter(float cx, float cy, float db, float maxDb, const char* name)
     {
-        constexpr float w = 10.0f, h = 64.0f;
-        const float x = cx - w / 2, y = cy - h / 2 - 6.0f;
-        fillRect(x, y, w, h, theme::inset, 2.0f);
-        const float level = std::clamp(db / maxDb, 0.0f, 1.0f);
-        if (level > 0.0f)
-            fillRect(x, y, w, h * level, theme::warn, 2.0f);
+        constexpr float radius = 1.65f, w = 84.0f, y = -6.0f;
+        constexpr int lamps = 15;
+        const float step = (w - 2 * radius) / static_cast<float>(lamps - 1);
+        const float level = std::clamp(db / maxDb, 0.0f, 1.0f) * lamps;
+        for (int i = 0; i < lamps; ++i)
+        {
+            const float lx = cx - w / 2 + radius + step * static_cast<float>(i);
+            const auto lamp = [&](const Color& color) {
+                beginPath();
+                circle(lx, cy + y, radius);
+                fillColor(color);
+                fill();
+            };
+            lamp(theme::hair(0.1f));
+            const float lit = std::clamp(level - static_cast<float>(i), 0.0f, 1.0f);
+            if (lit <= 0.0f)
+                continue;
+            const Color& color = i < lamps * 2 / 3 ? theme::accent : i < lamps - 1 ? theme::meterHot : theme::meterHotter;
+            lamp(color.withAlpha(lit));
+        }
         label(cx, cy + kKnobRadius + 18.0f, name, theme::textDim, 12.0f, ALIGN_CENTER | ALIGN_MIDDLE);
         char text[24];
         if (db >= 0.05f)
@@ -13352,7 +13340,7 @@ private:
                                ? cabImage(cabImageFor(row.entry->hash, row.entry->path), true)
                            : namGear(row.entry->gearType, row.entry->path) == NamGear::Pedal
                                ? pedalImage(pedalImageFor(row.entry->hash, row.entry->path), true)
-                           : isAmp ? ampImage(ampId, true)
+                           : isAmp ? ampImage(ampId, true, theme::base, ampTint(ampId, row.entry->hash, row.entry->path))
                                    : nullptr;
             if (img)
                 drawBlockImage(*img, row.type, -1, r.x + 8.0f, r.y + 4.0f, thumbW, r.h - 8.0f, 3.0f, false, listLed(*img),
@@ -14281,7 +14269,7 @@ private:
                     const bool hover = r.contains(fMouseX, fMouseY) && fMouseY >= listY && fMouseY < listY + listH;
                     surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Item, hover);
                     // the amps and pedals with their knobs at the NAM block's defaults (a rendered one's pointers)
-                    if (NanoImage* img = amp ? ampImage(id, true) : pedal ? pedalImage(id, true) : cabImage(id, true))
+                    if (NanoImage* img = amp ? ampImage(id, true, theme::base, ampTint(id, fCabHash, fCabPath)) : pedal ? pedalImage(id, true) : cabImage(id, true))
                         drawBlockImage(*img,
                                        typePedal && block != nullptr ? BlockRegistry::builtin().find(block->typeId)
                                        : pedal                       ? &kNamBlockDescriptor
@@ -16610,7 +16598,7 @@ private:
     std::vector<uint8_t> fInkPixels; // its pixels (RGBA), for highlightAt()
     std::string_view fInkTheme;      // the theme fInkImage was made from (a name in ink::themes())
     ink::Base fInkBase = ink::Base::Darker; // ... and its base
-    bool fWhiteGear = false;         // the built-in images decoded so far are the white set's (the Light base)
+    ink::Base fGearBase = ink::Base::Darker; // the base the built-in images decoded so far are for
     float fFrameXform[6] = {};        // the frame's transform (logical to pixels), before anything is drawn
     Color fFillColor;                 // the colour of the last fillColor() call, and whether it was ink
     bool fFillIsInk = false;
@@ -16798,12 +16786,6 @@ private:
     float fTreadleRange = 1.0f;  // the pixels for the full rock (the board's height)
     float fTreadlePressX = 0.0f, fTreadlePressY = 0.0f;
     uint64_t fFrame = 0;
-    NanoImage fKnobImage, fKnobPointer, fKnobSheen; // the pedal faces' knob, its pointer and its lighting (KnobImages.cpp)
-    NanoImage fRimKnob, fRimKnobPointer, fRimKnobColour; // the knob with a glowing rim, tinted per pedal (KnobImages.cpp)
-    bool fKnobImagesTried = false;
-    static constexpr int kLedLayers = 7;
-    NanoImage fLedImages[kLedLayers]; // the pedal faces' LED, in layers (LedImages.cpp)
-    bool fLedImagesTried = false;
 
     // metronome
     bool fMetroPanel = false;

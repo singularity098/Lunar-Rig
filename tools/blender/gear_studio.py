@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 singularity098
 """The parts the amps and cabinets are built from (owner, 2026-12-22): textures, materials, geometry, the light and the
-camera. gear_lineup.py has the lineup, puts the parts together, renders and installs them.
+camera. gear_space.py puts the amps and cabinets together from them, renders and installs.
 
 The coverings, cloths and brushed metal are generated (exact repeats, so no seams); the cloth is stretched over its own
 baffle and lets the speakers behind it show faintly; corners are stamped caps with their screws, cut to the front's
@@ -18,7 +18,6 @@ import bpy  # noqa: E402
 import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
-import gear_common as gc  # noqa: E402
 import render_amp as ra  # noqa: E402
 
 hx = ra.hex_rgb

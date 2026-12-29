@@ -44,8 +44,6 @@ TEST_CASE("the themes offered, in order: Glacier first (the default), Iris, then
     CHECK(toHex(iris.text) == "#e6e6ea");
     CHECK(toHex(iris.textDim) == "#8a8a94");
     CHECK(iris.glowA == 0);
-    CHECK(!iris.scanlines);
-    CHECK(themeNamed("Phosphor").scanlines);
     CHECK(themeNamed("Blood Moon").name == "Blood Moon");
     for (const char* gone : { "Ember", "Synthwave", "Gold Leaf", "Graphite", "Oxide" }) // (owner, 2026-12-28)
         CHECK(themeNamed(gone).name == "Glacier");
@@ -151,6 +149,7 @@ TEST_CASE("the theme setting round-trips and defaults to Glacier")
     CHECK(Settings::fromJson(settings.toJson()).themeBase == "Light");
     CHECK(baseNamed("Light") == Base::Light);
     CHECK(baseNamed("Dark") == Base::Dark);
+    CHECK(baseNamed("Lighter") == Base::Lighter);
     CHECK(baseNamed("Darker") == Base::Darker);
     CHECK(baseNamed("Black") == Base::Darker); // unknown names get the default
 
@@ -188,7 +187,7 @@ TEST_CASE("every theme in every base: text and highlight read on the background,
         CHECK(darker.accent == theme.accent);
         CHECK(darker.text == theme.text);
         CHECK(darker.textDim == theme.textDim);
-        for (const Base base : { Base::Dark, Base::Light })
+        for (const Base base : { Base::Dark, Base::Light, Base::Lighter })
         {
             CAPTURE(kBaseNames[static_cast<size_t>(base)]);
             const Look look = lookOf(theme, base);
@@ -204,8 +203,12 @@ TEST_CASE("every theme in every base: text and highlight read on the background,
             CHECK(contrast(look.accent, look.glass) >= 3.0);
             for (const Rgb color : look.colors)
                 CHECK(contrast(color, look.glass) >= 2.5);
-            CHECK((relativeLuminance(look.from) > 0.5) == (base == Base::Light));
+            CHECK((relativeLuminance(look.from) > 0.3) == (base != Base::Dark));
         }
+        // Light is between Dark and Lighter
+        const auto top = [&](Base b) { return relativeLuminance(lookOf(theme, b).from); };
+        CHECK(top(Base::Light) > top(Base::Dark) + 0.2);
+        CHECK(top(Base::Light) < top(Base::Lighter) - 0.15);
     }
 }
 

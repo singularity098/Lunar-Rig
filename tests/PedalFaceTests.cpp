@@ -108,7 +108,6 @@ TEST_CASE("every amp image has five knobs for the NAM tone controls, a switch, a
             for (size_t j = i + 1; j < circles.size(); ++j)
                 CHECK(std::hypot(c.x - circles[j].x, c.y - circles[j].y) > c.r + circles[j].r);
         }
-        CHECK(face->leds.empty()); // what lights is the render's
         const AmpSprites* sprites = ampSprites(id.c_str());
         REQUIRE(sprites != nullptr);
         // a combo with its controls on top, facing up, shows no pointers or dots (owner, 2026-12-23)
@@ -138,6 +137,19 @@ TEST_CASE("every amp image has five knobs for the NAM tone controls, a switch, a
     }
     CHECK(count == static_cast<int>(renderedAmpFaces().size()));
     CHECK(count + static_cast<int>(renderedPedalFaces().size()) == static_cast<int>(allAmpSprites().size()));
+}
+
+TEST_CASE("every cabinet has a colour for its covering in Light")
+{
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(LUNAR_RIG_CAB_IMAGES))
+        if (entry.path().extension() == ".webp")
+        {
+            CAPTURE(entry.path().stem().string());
+            CHECK(cabColour(entry.path().stem().string().c_str()) != 0u);
+            ++count;
+        }
+    CHECK(count >= 40);
 }
 
 TEST_CASE("every built-in pedal image has a face, and every face an image")

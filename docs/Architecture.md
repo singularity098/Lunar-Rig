@@ -1933,3 +1933,26 @@ M2–M3 and M4 can overlap, as can M8 and M9.
     hold the VST3 (and on macOS the AU). The Windows installer removes an LV2 in Common Files\LV2, on install and uninstall,
     so none stays behind at an old version; an LV2 copied elsewhere by hand is left alone. Projects saved with the LV2 need the
     plugin added again as VST3.
+126. **A fourth base, pedals repainted, and a look per block** (owner, 2026-12-28: "a new Light theme which falls somewhere between Dark and
+    Lighter", a tint on the pedals in Light and Dark matching their glyph, the white pedals "taking so much more space in the binary", and an
+    override on single pedals and amps):
+    - `ink::Base` is Darker, Dark, Light, Lighter; the old Light is Lighter (a settings file saying "Light" gets the new one).
+    - The white pedal renders are gone. Each pedal and treadle frame has a small **paint layer** (`resources/paint/`, `decal_pedals.py
+      paint`): a white pedal's shading with the paint's coverage, and the glyph's and ticks' coverage. `paintPedal()` (`src/ui/PedalPaint.cpp`)
+      repaints the dark picture with it when it's loaded: a faint tint (Dark), a pastel with a deep glyph (Light) or white (Lighter); knobs,
+      switches and jacks are the dark render's. One dark render and one layer cover all four bases; a change of geometry needs both.
+      The mask and coverage are stepped to 16 levels, which takes the render's noise out and about halves a layer.
+    - Amps and cabinets keep their two renders (dark and white); Light shows the white ones too.
+    - `BlockState::look` (chain JSON "look"; empty follows the window) is a block's own base, set from the Look entries of its picture's and
+      tile's right-click menus. The cached image's key carries the base (`gearKey()`).
+    - Phosphor's scanlines are gone (owner: "not nice to look at").
+    - The block panel's gain-reduction meter is a row of lamps like the IN and OUT meters'.
+127. **White gear as layers, and dead assets gone** (owner, 2026-12-29: "shrink those too", "clean up any unused images or otherwise unused
+    large assets", and white amps and cabinets "colored too"):
+    - `resources/white/` holds a paint layer per amp and cabinet, not a white render: the white covering's shading with where it is as
+      alpha (`gear_space.py --white`, the covering found by a flat mask pass; the shading taken from the white renders made before).
+      About an eighth of the size. `paintGear()` lays it over the dark picture.
+    - In Light the covering takes a pastel of the amp's face colour (a cabinet its amp's), so a picked light colour tints it too;
+      Lighter stays white. An amp's or cabinet's Look menu offers Light and Lighter apart.
+    - Removed, as nothing drew them: the face knobs' and LEDs' photos (`resources/knobs/`, `resources/leds/`, their generated sources
+      and `FaceLed`, `FaceRim`); the render pipelines before `decal_pedals.py` and `gear_space.py`, with their fonts and glyph masks.
