@@ -90,9 +90,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: LunarRig-${{ steps.version.outputs.version }}-linux-x86_64
-          path: |
-            build/bin/lunar-rig.lv2
-            build/bin/lunar-rig.vst3
+          # (a wildcard, so the artifact holds the bundle's folder and not just what's in it)
+          path: build/bin/*.vst3
 
   windows:
     runs-on: windows-2022
@@ -152,7 +151,7 @@ jobs:
           pluginval\pluginval.exe --strictness-level 5 --validate-in-process --skip-gui-tests --timeout-ms 600000 build\bin\lunar-rig.vst3
           if %ERRORLEVEL% neq 0 exit /b 1
       # The installer (installer/windows/lunar-rig.nsi; NSIS comes with the runner, else it's fetched), then a silent
-      # install, an update with the LV2 there, and an uninstall. The plugin mustn't need Microsoft's C++ runtime, which
+      # install, an update over an old LV2 (which goes), and an uninstall. The plugin mustn't need Microsoft's C++ runtime, which
       # not every computer has
       - name: Installer
         shell: pwsh
@@ -172,15 +171,15 @@ jobs:
           function Setup { $p = Start-Process $setup '/S' -Wait -PassThru; if ($p.ExitCode) { throw "setup: $($p.ExitCode)" } }
           Setup
           if ((Get-FileHash $dll).Hash -ne (Get-FileHash build\bin\lunar-rig.vst3\Contents\x86_64-win\lunar-rig.vst3).Hash) { throw 'the VST3 is wrong' }
-          if (Test-Path $lv2) { throw 'the LV2 is only installed when asked for' }
           $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))
           if ($text -match '(?i)(vcruntime|msvcp)140[a-z0-9_]*\.dll') { throw "the plugin needs $($Matches[0])" }
           New-Item -ItemType Directory -Force $lv2 | Out-Null
+          Set-Content "$lv2\lunar-rig_dsp.dll" 'old'
           Setup
-          if (-not (Test-Path "$lv2\lunar-rig_dsp.dll")) { throw "the LV2 wasn't updated" }
+          if (Test-Path $lv2) { throw 'the old LV2 is still there' }
           # (_? makes the uninstaller run in place, so it can be waited for; it can't delete itself then)
           $p = Start-Process "$env:ProgramFiles\Lunar Rig\Uninstall.exe" "/S _?=$env:ProgramFiles\Lunar Rig" -Wait -PassThru
-          if ($p.ExitCode -or (Test-Path $vst3) -or (Test-Path $lv2)) { throw 'uninstalling left something' }
+          if ($p.ExitCode -or (Test-Path $vst3)) { throw 'uninstalling left something' }
       # (not named like the plugins' artifacts, which other tools find by their names)
       - uses: actions/upload-artifact@v4
         with:
@@ -189,9 +188,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: LunarRig-${{ steps.version.outputs.version }}-windows-x86_64
-          path: |
-            build/bin/lunar-rig.lv2
-            build/bin/lunar-rig.vst3
+          path: build/bin/*.vst3
 
   macos:
     runs-on: macos-15
@@ -250,7 +247,6 @@ jobs:
         run: |
           codesign --force --deep --sign - build/bin/lunar-rig.vst3
           codesign --force --deep --sign - build/bin/lunar-rig.component
-          codesign --force --sign - build/bin/lunar-rig.lv2/*.dylib
       - name: Validate the Audio Unit
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
@@ -262,7 +258,6 @@ jobs:
         with:
           name: LunarRig-${{ steps.version.outputs.version }}-macos-universal
           path: |
-            build/bin/lunar-rig.lv2
             build/bin/lunar-rig.vst3
             build/bin/lunar-rig.component
 
@@ -301,6 +296,6 @@ jobs:
           export APP_VERSION
           .github/scripts/publish-release.sh \
             "Windows installer (start here on Windows)=dist/*-windows-x86_64-setup.exe" \
-            "Linux (VST3, LV2)=dist/*-linux-x86_64.tar.gz" \
-            "Windows without the installer (VST3, LV2)=dist/*-windows-x86_64.zip" \
-            "macOS (VST3, LV2, Audio Unit)=dist/*-macos-universal.zip"
+            "Linux (VST3)=dist/*-linux-x86_64.tar.gz" \
+            "Windows without the installer (VST3)=dist/*-windows-x86_64.zip" \
+            "macOS (VST3, Audio Unit)=dist/*-macos-universal.zip"

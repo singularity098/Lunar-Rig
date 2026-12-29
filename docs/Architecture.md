@@ -16,7 +16,7 @@ This plan covers version 1 as scoped in [Requirements.md](Requirements.md): loca
 | Font | Jost Light and Regular (embedded; `resources/fonts`, `tools/embed_font.py`) | OFL |
 | Build | CMake (DPF's `dpf_add_plugin`), dependencies as git submodules under `deps/` | — |
 
-Targets: Linux and Windows, x86-64 with AVX2/FMA required (`-mavx2 -mfma` / `/arch:AVX2`), and macOS 11+ as a universal binary (arm64, and x86_64 with AVX2/FMA through `-Xarch_x86_64`). VST3 and LV2, plus AU on macOS; no standalone app for now. Compilers: GCC/Clang on Linux, MSVC on Windows, Apple Clang on macOS. The few CPU-specific bits (flushing denormals, the spin-wait hint) are in `src/engine/CpuHints.hpp`.
+Targets: Linux and Windows, x86-64 with AVX2/FMA required (`-mavx2 -mfma` / `/arch:AVX2`), and macOS 11+ as a universal binary (arm64, and x86_64 with AVX2/FMA through `-Xarch_x86_64`). VST3, plus AU on macOS; an LV2 is built too, for development, and not shipped (decisions log 125); no standalone app for now. Compilers: GCC/Clang on Linux, MSVC on Windows, Apple Clang on macOS. The few CPU-specific bits (flushing denormals, the spin-wait hint) are in `src/engine/CpuHints.hpp`.
 
 ## 2. Repository layout
 
@@ -1927,3 +1927,9 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       part of the lit glyph is added to the printed one (`kWhiteLights`).
     - The logo in Light is the moon as it looks by day (owner), its seas and craters where the real ones are, "shaded", and without the meteor
       ("it doesn't work so well in light theme"; `tools/make_day_moon.py`).
+125. **The LV2 is no longer shipped** (owner, 2026-12-29: not used, and it bloated the downloads). It was more than half of the
+    Linux package (its UI and DSP are two binaries, the UI with its own copy of the images). It's still built, and still checked
+    by CI (`lv2info`, lv2lint), since it's what `jalv` loads to drive the UI headless; the release archives and the installer
+    hold the VST3 (and on macOS the AU). The Windows installer removes an LV2 in Common Files\LV2, on install and uninstall,
+    so none stays behind at an old version; an LV2 copied elsewhere by hand is left alone. Projects saved with the LV2 need the
+    plugin added again as VST3.

@@ -1,8 +1,9 @@
 ; SPDX-License-Identifier: MIT
 ; Copyright (c) 2026 singularity098
 ;
-; The Windows installer (owner, 2026-12-25; NSIS 3): the VST3 and the LV2 into the folders every DAW looks in, and an
-; uninstaller in Windows' list of apps. Built by CI, and by hand on Windows or Linux from a finished Windows build:
+; The Windows installer (owner, 2026-12-25; NSIS 3): the VST3 into the folder every DAW looks in, and an
+; uninstaller in Windows' list of apps. An LV2 that an older installer (or a copy by hand) left is removed: it isn't
+; shipped any more (owner, 2026-12-29), and would stay behind at its old version. Built by CI, and by hand on Windows or Linux from a finished Windows build:
 ;
 ;   makensis -DVERSION=0.1.0 -DBUILD=123 -DBIN=<build/bin> -DOUT=<setup.exe> installer/windows/lunar-rig.nsi
 ;
@@ -44,7 +45,6 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 
 !include MUI2.nsh
 !include LogicLib.nsh
-!include Sections.nsh
 !include x64.nsh
 !include FileFunc.nsh
 
@@ -57,8 +57,6 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 !define MUI_WELCOMEPAGE_TITLE "Lunar Rig ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "This installs Lunar Rig, a guitar rig plugin for your DAW.$\r$\n$\r$\nClose your DAW first, so that an older version of the plugin can be replaced.$\r$\n$\r$\nClick Next to continue."
 !insertmacro MUI_PAGE_WELCOME
-!define MUI_COMPONENTSPAGE_SMALLDESC
-!insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "Lunar Rig is installed"
 !define MUI_FINISHPAGE_TEXT "Open your DAW, rescan its plugins if Lunar Rig isn't listed yet, and add Lunar Rig to a track.$\r$\n$\r$\nIt starts with a clean amp sound; more presets are in the preset menu, next to the logo."
@@ -108,17 +106,16 @@ Section "-Check"
   !insertmacro CHECK_FREE ""
 SectionEnd
 
-Section "VST3 plugin" SecVst3
+Section "VST3 plugin"
   ; older versions' files that are gone since go too
   RMDir /r "${VST3_DIR}\lunar-rig.vst3"
   SetOutPath "${VST3_DIR}\lunar-rig.vst3"
   File /r "${BIN}\lunar-rig.vst3\*"
 SectionEnd
 
-Section /o "LV2 plugin" SecLv2 ; not ticked, or DAWs that take both would list Lunar Rig twice
+Section "-Old LV2"
   RMDir /r "${LV2_DIR}\lunar-rig.lv2"
-  SetOutPath "${LV2_DIR}\lunar-rig.lv2"
-  File /r "${BIN}\lunar-rig.lv2\*"
+  RMDir "${LV2_DIR}" ; only if it's empty
 SectionEnd
 
 Section "-Uninstaller"
@@ -140,17 +137,8 @@ Section "-Uninstaller"
     ${GetSize} "${VST3_DIR}\lunar-rig.vst3" "/S=0K" $0 $2 $3
     IntOp $1 $1 + $0
   ${EndIf}
-  ${If} ${FileExists} "${LV2_DIR}\lunar-rig.lv2\*.*"
-    ${GetSize} "${LV2_DIR}\lunar-rig.lv2" "/S=0K" $0 $2 $3
-    IntOp $1 $1 + $0
-  ${EndIf}
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "EstimatedSize" $1
 SectionEnd
-
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecVst3} "For most DAWs: Reaper, Cubase, Ableton Live, FL Studio, Studio One, Bitwig..."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecLv2} "For DAWs that use LV2, like Ardour. If you're not sure, the VST3 is all you need."
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -160,17 +148,6 @@ Function .onInit
   ${EndIf}
   SetRegView 64
   SetShellVarContext all
-  ${If} ${FileExists} "${LV2_DIR}\lunar-rig.lv2\*.*" ; there from before: it's updated too
-    !insertmacro SelectSection ${SecLv2}
-  ${EndIf}
-FunctionEnd
-
-; at least one of the two
-Function .onSelChange
-  ${IfNot} ${SectionIsSelected} ${SecVst3}
-  ${AndIfNot} ${SectionIsSelected} ${SecLv2}
-    !insertmacro SelectSection ${SecVst3}
-  ${EndIf}
 FunctionEnd
 
 Function un.onInit
