@@ -4,6 +4,7 @@
 #include "engine/blocks/WahBlocks.hpp"
 
 #include "engine/TempoSync.hpp"
+#include "engine/blocks/ThresholdGate.hpp"
 #include "engine/dsp/Lfo.hpp"
 #include "engine/dsp/PeakHold.hpp"
 #include "engine/dsp/Smoother.hpp"
@@ -135,9 +136,20 @@ public:
         fMix.snap(1.0f);
     }
 
+    bool configure(const nlohmann::json& config) override
+    {
+        fGate.configure(config);
+        return true;
+    }
+
+    uint32_t latency() const override { return fGate.latency(); }
+
+    void setRigInput(const float* const* input, uint32_t numChannels) override { fGate.setRig(input, numChannels); }
+
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
+        fGate.prepare(sampleRate);
         fMix.prepare(sampleRate);
         fLfo.prepare(sampleRate);
         updateRate();
@@ -199,6 +211,9 @@ public:
             fSync = value >= 0.5f;
             updateRate();
             break;
+        case kAutoWahParamThreshold:
+            fGate.setThreshold(value);
+            break;
         }
     }
 
@@ -254,6 +269,7 @@ public:
 
         for (uint32_t i = 0; i < frames; ++i)
         {
+            const float gate = fGate.process(io, numChannels, i);
             float in = std::fabs(io[0][i]);
             if (numChannels > 1)
                 in = std::max(in, std::fabs(io[1][i]));
@@ -280,7 +296,9 @@ public:
             // (Down before the glide, or switching it would throw the filter across in one sample)
             fPosition.setTarget(fDown && fSource != AutoWahSource::Pedal ? 1.0f - target : target);
             const float position = fPosition.next();
-            fShown = position;
+            // (under the Threshold the treadle rests, unless it's your foot's)
+            const float rest = fSource == AutoWahSource::Pedal ? position : fDown ? 1.0f : 0.0f;
+            fShown = rest + (position - rest) * gate;
             const float mix = fMix.next(), wah = fWah.next();
             const float out[3] = { fOut[0].next(), fOut[1].next(), fOut[2].next() };
             const float low = fLowOct.next(), high = fHighOct.next(), sharp = fSharp.next();
@@ -295,7 +313,8 @@ public:
             }
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
-                float x = io[ch][i], wet = 0.0f;
+                const float dry = io[ch][i];
+                float x = dry, wet = 0.0f;
                 if (svf)
                 {
                     const Svf::Out f = fFilter[ch].process(x);
@@ -309,7 +328,7 @@ public:
                     if (mix < 0.9999f)
                         x += (fDry[ch].process(x, [](float y) { return y; }) - x) * wah;
                 }
-                io[ch][i] = x + (wet - x) * mix;
+                io[ch][i] = dry + (x + (wet - x) * mix - dry) * gate;
             }
         }
     }
@@ -321,6 +340,7 @@ public:
         fDry[0].reset();
         fDry[1].reset();
         fCircuit.reset();
+        fGate.reset();
         fPeak.reset();
         fEnvelope = 0.0f;
         fLfo.reset();
@@ -362,6 +382,7 @@ private:
     float fRateHz = 1.0f;
     bool fSync = false;
     double fBpm = 120.0;
+    ThresholdGate fGate;
     Svf fFilter[2];
     WahCircuit fCircuit;
     Oversampler2x fDry[2];
@@ -410,11 +431,16 @@ const BlockDescriptor kAutoWahBlockDescriptor = {
         ParamSpec { "Position", "%", 0.0f, 100.0f, 50.0f, ParamScale::Linear },
         ParamSpec { "Rate", "Hz", 0.05f, 10.0f, 1.0f, ParamScale::Log },
         ParamSpec { "Sync", "", 0.0f, 1.0f, 0.0f, ParamScale::Toggle },
+        kThresholdSpec,
     },
     [] { return std::unique_ptr<Block>(new AutoWahBlock()); },
     kAutoWahParamSync,
     kAutoWahParamRate,
     true, // syncedIsRate
+    nullptr,
+    24.0f,
+    MeterStyle::Reduction,
+    true, // lookahead
 };
 
 } // namespace lunarrig

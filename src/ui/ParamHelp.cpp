@@ -1290,9 +1290,10 @@ constexpr BlockHelp kBlockHelp[] = {
       "the note you play and falls), Liftoff (climbs up to it from far below), Scream (climbs away from it), Scoop, "
       "Tractor Beam, Warp. A hand on the bar: Dips, Flutter (the bar flicked, so the note shakes fast and settles) and "
       "Vibrato. Going round: Siren, Ray Gun, Sci-Fi, Droid, Ring Low. Steady: "
-      "Robot, Ring High, Octave Up, Octave Down, Fifth Up, Doubler. Slam: riff on the low notes and nothing happens; from "
-      "the Threshold note up the pedal slams down an octave up, and stays there until you come back down. Picking one "
-      "also sets Wait, Time, Rate, Shape, Depth, Random, Direction and Threshold to what it's made for." },
+      "Robot, Ring High, Octave Up, Octave Down, Fifth Up, Doubler. Slam: the pedal slams down an octave up and stays "
+      "there; set a Threshold and low notes don't move it, so it slams as you go over that note and comes back as you go "
+      "under it. Picking one also sets Wait, Time, Rate, Shape, Depth, Random and Direction to what it's made for, and turns "
+      "the Threshold off." },
     { "laserwhammy", "Position",
       "With Pedal: the pedal itself, heel (0%) to toe (100%); map an expression pedal to it with MIDI learn. "
       "Otherwise: where the pedal rests; every move goes from there. Leave it at 0% for the modes as they are." },
@@ -1305,7 +1306,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "don't move it; down if every note goes straight to the toe." },
     { "laserwhammy", "Threshold",
       "With Pick: only this note and higher ones move the pedal; lower ones go through untouched, so you can riff and "
-      "save the effect for the lead. G3 is the open G string. Off lets every note move it. The pitch takes a moment to "
+      "save the effect for the lead. Turn it and a fretboard shows which notes those are. Off lets every note move it. The pitch takes a moment to "
       "hear, so you get a hint of the note first; Lookahead shortens that. High power chords read an octave low." },
     { "laserwhammy", "Attack",
       "With Envelope: how fast the pedal goes down when you pick. Short is an instant zap on every note; long makes "
@@ -1464,6 +1465,11 @@ constexpr BlockHelp kBlockHelp[] = {
       "With LFO: how fast the filter sweeps, in cycles per second. Slow rates give a lazy, breathing wah; fast "
       "ones a wobbling, gurgling one." },
     { "autowah", "Sync", SYNC_HELP("rate") " The sweep starts from the bottom on the beat while the DAW plays." },
+    { "autowah", "Threshold",
+      "Only this note and higher ones go through the wah; lower ones sound as if the pedal were off, so you can riff "
+      "and save the wah for the lead. Turn it and a fretboard shows which notes those are. Off sends every note through "
+      "it. The pitch takes a moment to hear, so a high note starts dry; Lookahead shortens that. High power chords read "
+      "an octave low." },
 
     // Gated Fuzz
     { "gatedfuzz", "Drive",
@@ -1867,6 +1873,10 @@ constexpr BlockHelp kBlockHelp[] = {
     { "talkbox", "Drive",
       "How hard the driver blowing the sound up the tube is pushed. More is grittier, more even and easier to "
       "understand; less stays closer to your clean guitar." },
+    { "talkbox", "Threshold",
+      "Only this note and higher ones talk; lower ones sound as if the pedal were off, so you can riff and let the lead "
+      "do the talking. Turn it and a fretboard shows which notes those are. Off makes every note talk. The pitch takes a "
+      "moment to hear, so a high note starts dry; Lookahead shortens that. High power chords read an octave low." },
 
     // Super Saw
     { "supersaw", "Detune",

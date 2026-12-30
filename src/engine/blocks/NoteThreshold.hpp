@@ -3,12 +3,41 @@
 
 #pragma once
 
+#include "engine/Block.hpp"
 #include "engine/dsp/NoteTracker.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <string>
 
 namespace lunarrig {
+
+// The Threshold knob of the pedals that have one (Auto Whammy, Auto Wah, Talk Box): 0 is Off, then a step per semitone
+// from the low E string to its 24th fret two octaves over the high E, the whole of a guitar's neck
+inline constexpr int kThresholdFirstNote = 40, kThresholdLastNote = 88; // E2, E6
+inline constexpr int kThresholdSteps = kThresholdLastNote - kThresholdFirstNote + 1;
+inline constexpr ParamSpec kThresholdSpec { "Threshold", "", 0.0f, static_cast<float>(kThresholdSteps), 0.0f, ParamScale::Stepped };
+
+// Whether a control is one of these (and not a compressor's, in dB)
+inline bool isNoteThreshold(const ParamSpec& spec)
+{
+    return spec.scale == ParamScale::Stepped && std::strcmp(spec.name, kThresholdSpec.name) == 0;
+}
+
+// The lowest note (MIDI) a step lets through; 0: Off
+inline int thresholdNote(int step)
+{
+    return step <= 0 ? 0 : kThresholdFirstNote + std::min(step, kThresholdSteps) - 1;
+}
+
+// "G3", "Off"
+inline std::string thresholdText(int step)
+{
+    static constexpr const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const int note = thresholdNote(step);
+    return note <= 0 ? "Off" : names[note % 12] + std::to_string(note / 12 - 1);
+}
 
 // Whether what's played is up at a threshold note or over it (the Auto Whammy's Threshold; owner, 2026-12-27: "chug some
 // lower notes and riff away, and nothing happens... but as soon as you hit notes above that threshold note, the whammy

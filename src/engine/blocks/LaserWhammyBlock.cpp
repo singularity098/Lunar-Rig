@@ -47,8 +47,7 @@ constexpr LaserMode kModes[] = {
     { "Octave Down",  LaserMove::Hold,     0.0f, -12.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, true,  0.0f, 250.0f,  1.0f, 0, 0.0f },
     { "Fifth Up",     LaserMove::Hold,     0.0f,   7.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, true,  0.0f, 250.0f,  1.0f, 0, 0.0f },
     { "Doubler",      LaserMove::Hold,     0.0f,  -0.08f,    0.0f,    0.0f, 0.0f, 0.0f,  16.0f, true,  0.0f, 250.0f,  1.0f, 0, 0.0f },
-    // (owner, 2026-12-27: from the open G string up)
-    { "Slam",         LaserMove::Slam,     0.0f,  12.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.0f,  40.0f,  1.0f, 0, 0.0f, 55 },
+    { "Slam",         LaserMove::Slam,     0.0f,  12.0f,     0.0f,    0.0f, 0.0f, 0.0f,   0.0f, false, 0.0f,  40.0f,  1.0f, 0, 0.0f },
 };
 constexpr int kModeCount = sizeof(kModes) / sizeof(kModes[0]);
 constexpr const char* kModeNames[] = { "Laser",   "Pew Pew",  "Zap",          "Ray Gun", "Scream",   "Dive Bomb",
@@ -85,9 +84,6 @@ int fromOldSource(float normalized) { return kOldSources[std::clamp(static_cast<
 
 constexpr float kSensitivityDb = 15.0f; // the Envelope's (owner, 2026-12-11)
 constexpr float kMaxSensitivityDb = 40.0f;
-constexpr int kLaserLastNote = 88; // E6
-constexpr int kThresholdSteps = kLaserLastNote - kLaserFirstNote + 1;
-int thresholdStep(int note) { return note <= 0 ? 0 : std::clamp(note - kLaserFirstNote + 1, 0, kThresholdSteps); }
 constexpr const char* kSourceNames[] = { "Pick", "Envelope", "LFO", "Pedal" };
 constexpr const char* kDirectionNames[] = { "Normal", "Reverse" };
 constexpr const char* kShapeNames[] = { "Sine", "Triangle", "Ramp Up", "Ramp Down", "Square" };
@@ -296,7 +292,7 @@ public:
         case kLaserWhammyParamSensitivity: 
             fSensitivityDb = value;
             fStep = static_cast<int>(std::lround(value / kMaxSensitivityDb * kThresholdSteps));
-            fThreshold.setNote(laserThresholdNote(fThresholds ? fStep : 0));
+            fThreshold.setNote(thresholdNote(fThresholds ? fStep : 0));
             break;
         case kLaserWhammyParamAttack:
             fAttackMs = value;
@@ -491,7 +487,7 @@ private:
         fMode = !fMoves         ? fromOldMode(fModeValue / (kModeCount - 1))
                 : !fThresholds ? fromModesBeforeSlam(fModeValue / (kModeCount - 1))
                                : mode;
-        fThreshold.setNote(laserThresholdNote(fThresholds ? fStep : 0));
+        fThreshold.setNote(thresholdNote(fThresholds ? fStep : 0));
         fSource = fMoves ? source : fromOldSource(fSourceValue / 3.0f);
         if (fSource == kLaserSourcePick && (before != fSource || moved != fMode))
         {
@@ -653,23 +649,9 @@ void laserThresholdMigrate(std::array<float, kParamsPerSlot>& params)
         params[kLaserWhammyParamSensitivity] = 0.0f;
 }
 
-const ParamSpec kLaserThresholdSpec { "Threshold", "", 0.0f, static_cast<float>(kThresholdSteps), 0.0f, ParamScale::Stepped };
-
-int laserThresholdNote(int step)
-{
-    return step <= 0 ? 0 : kLaserFirstNote + std::min(step, kThresholdSteps) - 1;
-}
-
-std::string laserThresholdText(int step)
-{
-    static constexpr const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    const int note = laserThresholdNote(step);
-    return note <= 0 ? "Off" : names[note % 12] + std::to_string(note / 12 - 1);
-}
-
 const ParamSpec& laserSpec(int param, int source)
 {
-    return param == kLaserWhammyParamSensitivity && source == kLaserSourcePick ? kLaserThresholdSpec
+    return param == kLaserWhammyParamSensitivity && source == kLaserSourcePick ? kThresholdSpec
                                                                                : kLaserWhammyBlockDescriptor.params[static_cast<size_t>(param)];
 }
 
@@ -708,8 +690,7 @@ std::vector<std::pair<int, float>> laserModeSettings(int index)
              { kLaserWhammyParamDepth, 100.0f },
              { kLaserWhammyParamRandom, mode.random },
              { kLaserWhammyParamDirection, 0.0f },
-             // the Threshold, in its slot's own unit
-             { kLaserWhammyParamSensitivity, kMaxSensitivityDb * static_cast<float>(thresholdStep(mode.note)) / kThresholdSteps } };
+             { kLaserWhammyParamSensitivity, 0.0f } }; // the Threshold: Off, with every mode (owner, 2026-12-30)
 }
 
 bool laserUses(int param, int mode, int source)

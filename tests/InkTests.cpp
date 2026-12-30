@@ -149,6 +149,7 @@ TEST_CASE("the theme setting round-trips and defaults to Glacier")
     CHECK(Settings::fromJson(settings.toJson()).themeBase == "Light");
     CHECK(baseNamed("Light") == Base::Light);
     CHECK(baseNamed("Dark") == Base::Dark);
+    CHECK(baseNamed("Normal") == Base::Normal);
     CHECK(baseNamed("Lighter") == Base::Lighter);
     CHECK(baseNamed("Darker") == Base::Darker);
     CHECK(baseNamed("Black") == Base::Darker); // unknown names get the default
@@ -187,7 +188,7 @@ TEST_CASE("every theme in every base: text and highlight read on the background,
         CHECK(darker.accent == theme.accent);
         CHECK(darker.text == theme.text);
         CHECK(darker.textDim == theme.textDim);
-        for (const Base base : { Base::Dark, Base::Light, Base::Lighter })
+        for (const Base base : { Base::Dark, Base::Normal, Base::Light, Base::Lighter })
         {
             CAPTURE(kBaseNames[static_cast<size_t>(base)]);
             const Look look = lookOf(theme, base);
@@ -197,17 +198,19 @@ TEST_CASE("every theme in every base: text and highlight read on the background,
             for (const Rgb behind : { look.from, look.to, look.glass })
             {
                 CAPTURE(toHex(behind));
-                CHECK(contrast(look.text, behind) >= 6.0);
+                CHECK(contrast(look.text, behind) >= (base == Base::Normal ? 4.5 : 6.0)); // (a mid tone leaves less room)
                 CHECK(contrast(look.textDim, behind) >= 3.0);
             }
             CHECK(contrast(look.accent, look.glass) >= 3.0);
             for (const Rgb color : look.colors)
                 CHECK(contrast(color, look.glass) >= 2.5);
-            CHECK((relativeLuminance(look.from) > 0.3) == (base != Base::Dark));
+            CHECK((relativeLuminance(look.from) > 0.3) == (base == Base::Light || base == Base::Lighter));
         }
-        // Light is between Dark and Lighter
+        // Normal is between Dark and Light, and Light between Dark and Lighter
         const auto top = [&](Base b) { return relativeLuminance(lookOf(theme, b).from); };
         CHECK(top(Base::Light) > top(Base::Dark) + 0.2);
+        CHECK(top(Base::Normal) > 1.5 * top(Base::Dark));
+        CHECK(top(Base::Normal) < 0.5 * top(Base::Light));
         CHECK(top(Base::Light) < top(Base::Lighter) - 0.15);
     }
 }
@@ -224,7 +227,7 @@ TEST_CASE("Dark's and Light's background: the image's lights and darks, in the l
         const size_t i = static_cast<size_t>((y * w + x) * 4);
         return int(pixels[i]) + pixels[i + 1] + pixels[i + 2];
     };
-    for (const Base base : { Base::Dark, Base::Light })
+    for (const Base base : { Base::Dark, Base::Normal, Base::Light })
     {
         const Look look = lookOf(themes().front(), base);
         std::vector<uint8_t> tinted = image;

@@ -42,6 +42,9 @@ Paints paintsFor(ink::Base base, uint32_t led)
     case ink::Base::Darker:
     case ink::Base::Dark:
         return { colourOf(ink::fromLch({ 0.62, 0.11, own.h })), {}, {}, 0.07f };
+    case ink::Base::Normal:
+        return { colourOf(ink::fromLch({ 0.50, std::min(own.c, 0.055), own.h })), colourOf(ink::fromLch({ 0.24, std::min(own.c, 0.05), own.h })),
+                 { 200.0f, 202.0f, 208.0f } };
     case ink::Base::Light:
         return { colourOf(ink::fromLch({ 0.80, 0.045, own.h })), colourOf(ink::fromLch({ 0.48, std::min(own.c, 0.16), own.h })), tick };
     case ink::Base::Lighter:
@@ -102,13 +105,13 @@ bool paintGear(RgbaImage& picture, const RgbaImage& layer, ink::Base base, uint3
     if (count == 0 || layer.width != picture.width || layer.height != picture.height || picture.pixels.size() < count * 4
         || layer.pixels.size() < count * 4)
         return false;
-    if (base != ink::Base::Light && base != ink::Base::Lighter)
+    if (base == ink::Base::Darker || base == ink::Base::Dark)
         return true;
     std::array<float, 3> tint { 1.0f, 1.0f, 1.0f };
-    if (base == ink::Base::Light)
+    if (base != ink::Base::Lighter)
     {
         const ink::Lch own = lchOf(colour);
-        const Colour paint = colourOf(ink::fromLch({ 0.80, std::min(own.c, 0.045), own.h }));
+        const Colour paint = colourOf(ink::fromLch({ base == ink::Base::Normal ? 0.50 : 0.80, std::min(own.c, 0.045), own.h }));
         tint = { paint.r / kWhiteCovering, paint.g / kWhiteCovering, paint.b / kWhiteCovering };
     }
     for (size_t i = 0; i < count; ++i)

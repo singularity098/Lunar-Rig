@@ -40,6 +40,7 @@
 #include "engine/blocks/DelayBlock.hpp"
 #include "engine/blocks/IrBlock.hpp"
 #include "engine/blocks/LaserWhammyBlock.hpp"
+#include "engine/blocks/NoteThreshold.hpp"
 #include "engine/blocks/SamplerBlock.hpp"
 #include "engine/blocks/HumEliminatorBlock.hpp"
 #include "state/HumProfiles.hpp"
@@ -100,6 +101,8 @@ ink::Base base = ink::Base::Darker;
 // the pale bases, with dark text: Light and Lighter
 bool isLight(ink::Base of) { return of == ink::Base::Light || of == ink::Base::Lighter; }
 bool isLight() { return isLight(base); }
+// the bases whose amps and cabinets have their covering repainted, and whose gear throws a shadow: from Normal up
+bool isPainted(ink::Base of) { return of == ink::Base::Normal || isLight(of); }
 const Color background(0x00, 0x00, 0x00);
 // Everything in the window is translucent black over the background image (the owner's choice, 2026-10-29: 50%, after
 // 90% let next to nothing of the dark background through)
@@ -1189,6 +1192,7 @@ protected:
         else if (fDialog == Dialog::Tour)
             drawTour();
         drawHelp();
+        drawFretboard();
         if (fDialog != Dialog::Tour)
             drawHumLearning(); // over the tooltip its button shows (owner, 2026-12-21)
         drawTouchRing();
@@ -1326,6 +1330,7 @@ protected:
         switch (hit->kind)
         {
         case Hit::Knob:
+            showFretboard(static_cast<uint32_t>(hit->index), hit->rect);
             if (isSlotParam(hit->index))
                 beginEdit(); // one undo step per gesture
             if (doubleClick)
@@ -2824,6 +2829,7 @@ protected:
                 param = static_cast<int>(hit->value);
             if (param >= 0)
             {
+                showFretboard(static_cast<uint32_t>(param), hit->rect);
                 scrollKnob(static_cast<uint32_t>(param), static_cast<float>(ev.delta.getY()), ev.mod & kModifierShift);
                 return true;
             }
@@ -3070,6 +3076,12 @@ protected:
             repaint();
         }
 
+        // the fretboard goes a moment after its knob was let go
+        if (fFretboardParam >= 0 && fDragParam != fFretboardParam && now >= fFretboardUntil)
+        {
+            fFretboardParam = -1;
+            repaint();
+        }
         // the hover help appears once the mouse has rested on a control
         if (fHelpKind >= 0 && !fHelpShown && now - fHelpSince >= kHelpDelay)
             repaint();
@@ -3462,8 +3474,8 @@ private:
             const BlockDescriptor* type = block ? BlockRegistry::builtin().find(block->typeId) : nullptr;
             if (type && type->syncedParam == param && fParams[slotParam(slot, type->syncParam)] >= 0.5f)
                 return type->syncedIsRate ? rateNoteName(rateNoteIndex(fParams[index])) : noteName(timeNoteIndex(fParams[index]));
-            if (spec == &kLaserThresholdSpec)
-                return laserThresholdText(static_cast<int>(v));
+            if (isNoteThreshold(*spec))
+                return thresholdText(static_cast<int>(v));
             if (type == &kLaserWhammyBlockDescriptor && param == kLaserWhammyParamTime && v >= 1000.0f)
             {
                 std::snprintf(buf, sizeof(buf), "%.2f s", v / 1000.0f);
@@ -5372,8 +5384,8 @@ private:
         return false;
     }
 
-    // The bases a block's built-in picture can be shown in, the one it's in marked: a pedal all four, an amp or cabinet
-    // dark or white. None for a user's own picture, or an amp that's white or orange anyway.
+    // The bases a block's built-in picture can be shown in, the one it's in marked: a pedal all of them, an amp or cabinet
+    // dark or repainted. None for a user's own picture, or an amp that's white or orange anyway.
     std::vector<MenuEntry> lookEntries(int index)
     {
         if (index < 0 || index >= static_cast<int>(fChain.blocks.size()))
@@ -5388,6 +5400,7 @@ private:
         else if ((key.starts_with(kAmpKey) && whiteData(gearId(key, kAmpKey), true).data != nullptr)
                  || (key.starts_with(kCabKey) && whiteData(gearId(key, kCabKey), true).data != nullptr))
             choices = { { "Dark", static_cast<int>(ink::Base::Darker) },
+                        { "Normal", static_cast<int>(ink::Base::Normal) },
                         { "Light", static_cast<int>(ink::Base::Light) },
                         { "Lighter", static_cast<int>(ink::Base::Lighter) } };
         else
@@ -5733,6 +5746,23 @@ private:
             theme::lineColor = line;
             theme::lineGain = 1.8f;
             break;
+        case ink::Base::Normal:
+            theme::panelFill = glass.withAlpha(0.44f);
+            theme::buttonFill = glass.withAlpha(0.42f);
+            theme::itemFill = glass.withAlpha(0.5f);
+            theme::wellFill = glass.withAlpha(0.55f);
+            theme::popupFill = mix(glass, from, 0.80f).withAlpha(0.98f);
+            theme::popupItemFill = glass.withAlpha(0.6f);
+            theme::tile = line.withAlpha(0.13f);
+            theme::tileHover = line.withAlpha(0.19f);
+            theme::inset = mix(glass, Color(0, 0, 0), 0.7f).withAlpha(0.5f);
+            theme::overlay = mix(glass, Color(0, 0, 0), 0.6f).withAlpha(0.6f);
+            theme::textFaint = theme::textDim.withAlpha(0.85f);
+            theme::capTop = mix(glass, from, 0.35f);
+            theme::capBottom = glass;
+            theme::lineColor = line;
+            theme::lineGain = 2.2f;
+            break;
         case ink::Base::Light:
         {
             theme::panelFill = glass.withAlpha(0.42f);
@@ -5781,6 +5811,14 @@ private:
         theme::bad = light ? Color(0xc6, 0x24, 0x2c) : Color(0xe5, 0x48, 0x4d);
         theme::meterHot = light ? Color(0xe0, 0x6a, 0x0c) : Color(0xff, 0x94, 0x40);
         theme::meterHotter = light ? Color(0xd2, 0x44, 0x10) : Color(0xff, 0x6a, 0x2c);
+        if (look.base == ink::Base::Normal) // paler on it, as its highlight is
+        {
+            theme::good = Color(0x7f, 0xe6, 0xa4);
+            theme::warn = Color(0xff, 0xd4, 0x6a);
+            theme::bad = Color(0xff, 0x9a, 0x98);
+            theme::meterHot = Color(0xff, 0xae, 0x66);
+            theme::meterHotter = Color(0xff, 0x90, 0x5c);
+        }
         if (look.base == ink::Base::Light) // deeper on the mid tone
         {
             theme::good = Color(0x0b, 0x4f, 0x28);
@@ -6381,7 +6419,7 @@ private:
         return pick != fSettings.ampColours.end() ? pick->second : std::string();
     }
 
-    // What an amp's white covering is tinted with in the Light base: the colour its face lights in
+    // What an amp's white covering is tinted with in the Normal and Light bases: the colour its face lights in
     uint32_t ampTint(const std::string& id, const std::string& hash, const std::string& path) const
     {
         const AmpSprites* sprites = ampSprites(id.c_str());
@@ -6535,12 +6573,12 @@ private:
             return;
         if (key.starts_with(kPedalKey))
             return loadPainted(img, data, gearId(key, kPedalKey), gearId(key, kPedalKey), gearLook(key), thumb);
-        if (key.starts_with(kCabKey) && theme::isLight(gearLook(key)))
+        if (key.starts_with(kCabKey) && theme::isPainted(gearLook(key)))
         {
             const std::string cab = gearId(key, kCabKey);
             return loadCovered(img, data, cab, gearLook(key), cabColour(cab.c_str()), thumb);
         }
-        if (key.starts_with(kAmpKey) && theme::isLight(gearLook(key)))
+        if (key.starts_with(kAmpKey) && theme::isPainted(gearLook(key)))
             return loadCovered(img, data, gearId(key, kAmpKey), gearLook(key), gearTint(key), thumb);
         if (!tint && !white)
             return loadImage(img, data.data, data.size);
@@ -6622,15 +6660,15 @@ private:
     static constexpr std::string_view kWhiteKey = "white:";   // ... and what's white in it
 
     // A gear image's cache key: its kind and id, and after '@' its base's number where that isn't Darker (the dark picture)
-    // An amp in the Light base has its tint after '#' too.
+    // An amp in the Normal and Light bases has its tint after '#' too.
     static std::string gearKey(std::string_view kind, const std::string& id, ink::Base look, uint32_t tint = 0)
     {
         std::string key = std::string(kind) + id;
-        if (kind != kPedalKey && !theme::isLight(look))
-            look = ink::Base::Darker; // amps and cabinets are dark or white
+        if (kind != kPedalKey && !theme::isPainted(look))
+            look = ink::Base::Darker; // amps and cabinets are dark or repainted
         if (look != ink::Base::Darker)
             key += "@" + std::to_string(static_cast<int>(look));
-        if (kind == kAmpKey && look == ink::Base::Light)
+        if (kind == kAmpKey && (look == ink::Base::Normal || look == ink::Base::Light))
             key += "#" + std::to_string(tint);
         return key;
     }
@@ -6994,7 +7032,7 @@ private:
         return r;
     }
 
-    // The soft shadow gear throws on the Light base: the image's own outline, laid down a dozen times round a point a
+    // The soft shadow gear throws from the Normal base up: the image's own outline, laid down a dozen times round a point a
     // little below it. The rect is the one the image is fitted to.
     void drawGearShadow(NanoImage& img, float x, float y, float w, float h)
     {
@@ -7076,7 +7114,7 @@ private:
         // brightness
         const ink::Base shown = gearLook(keyOf(img));
         const bool white = sprites != nullptr && sprites->accent == 0 && theme::isLight(shown);
-        if (theme::isLight())
+        if (theme::isPainted(theme::base))
             drawGearShadow(img, x, y, w, h);
         Rect r;
         if (treadle)
@@ -7874,6 +7912,8 @@ private:
         if (fDragParam >= 0)
         {
             editParameter(static_cast<uint32_t>(fDragParam), false);
+            if (fDragParam == fFretboardParam)
+                fFretboardUntil = std::chrono::steady_clock::now() + kFretboardLinger;
             fDragParam = -1;
             fSliderRect = Rect {};
             fFaceSliderTravel = 0.0f;
@@ -9228,9 +9268,133 @@ private:
         label(fWidth - 12.0f, fHeight - 15.0f, fFpsText, theme::warn, 11.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
     }
 
+    // A Threshold knob (kThresholdSpec) is being turned: the fretboard shows by it, and stays a moment after
+    void showFretboard(uint32_t index, const Rect& knob)
+    {
+        const ParamSpec* spec = isSlotParam(index) ? slotSpec(index) : nullptr;
+        if (spec == nullptr || !isNoteThreshold(*spec))
+            return;
+        fFretboardParam = static_cast<int>(index);
+        fFretboardKnob = knob;
+        fFretboardUntil = std::chrono::steady_clock::now() + kFretboardLinger;
+        repaint();
+    }
+
+    // The neck, with every note the Threshold lets move the pedal lit where it's played (owner, 2026-12-30: "easy for all
+    // players to understand where the hotspots are"). The high E on top, as in a tab. Retune shifts what the pedals hear,
+    // so it moves the lit notes, and the notes carry the names they sound at, as the knob's value does.
+    void drawFretboard()
+    {
+        if (fFretboardParam < 0)
+            return;
+        const auto index = static_cast<uint32_t>(fFretboardParam);
+        const ParamSpec* const spec = slotSpec(index);
+        if (fDialog != Dialog::None || spec == nullptr || !isNoteThreshold(*spec))
+        {
+            fFretboardParam = -1;
+            return;
+        }
+        static constexpr int kOpen[] = { 64, 59, 55, 50, 45, 40 }; // E4 B3 G3 D3 A2 E2
+        static constexpr const char* kNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        constexpr int kStrings = 6, kFrets = 24;
+        constexpr float pad = 14.0f, header = 30.0f, footer = 38.0f, openW = 30.0f, fretW = 25.0f, stringH = 21.0f;
+        constexpr float boardW = kFrets * fretW, boardH = kStrings * stringH;
+        constexpr float width = pad + openW + boardW + pad, height = pad + header + boardH + footer + 6.0f;
+        const int threshold = thresholdNote(static_cast<int>(spec->toValue(fParams[index])));
+        const double shift = retuneSemitones();
+
+        const Rect& r = fFretboardKnob;
+        const float x = std::clamp(r.x + r.w / 2 - width / 2, 8.0f, std::max(8.0f, fWidth - width - 8.0f));
+        float y = r.y - height - 8.0f; // over the knob, so its value shows
+        if (y < 8.0f)
+            y = std::min(r.y + r.h + 8.0f, std::max(8.0f, fHeight - height - 8.0f));
+        beginPath();
+        roundedRect(x, y, width, height, 8.0f);
+        fillColor(theme::popupFill.withAlpha(1.0f));
+        fill();
+        strokeColor(theme::accent.withAlpha(0.45f));
+        strokeWidth(1.0f);
+        stroke();
+
+        const std::string title = threshold == 0 ? std::string("Threshold off: every note plays the pedal")
+                                                 : "Notes that play the pedal: " + valueText(index) + " and up";
+        label(x + pad, y + pad + 9.0f, title.c_str(), theme::accent, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+
+        const float nut = x + pad + openW, top = y + pad + header, bottom = top + boardH;
+        fillRect(nut, top, boardW, boardH, theme::inset, 2.0f);
+        // the inlays, then the frets, the nut and the strings, thicker towards the low E
+        for (const int fret : { 3, 5, 7, 9, 12, 15, 17, 19, 21, 24 })
+        {
+            const float cx = nut + (static_cast<float>(fret) - 0.5f) * fretW, middle = (top + bottom) / 2;
+            fillColor(theme::hair(0.16f));
+            beginPath();
+            if (fret % 12 == 0)
+            {
+                circle(cx, middle - stringH, 4.0f);
+                circle(cx, middle + stringH, 4.0f);
+            }
+            else
+            {
+                circle(cx, middle, 4.0f);
+            }
+            fill();
+            label(cx, bottom + 11.0f, std::to_string(fret).c_str(), theme::textDim, 9.0f, ALIGN_CENTER | ALIGN_MIDDLE);
+        }
+        for (int fret = 0; fret <= kFrets; ++fret)
+        {
+            const float fx = nut + static_cast<float>(fret) * fretW;
+            beginPath();
+            moveTo(fx, top);
+            lineTo(fx, bottom);
+            strokeColor(fret == 0 ? theme::textDim : theme::hair(0.18f));
+            strokeWidth(fret == 0 ? 3.0f : 1.0f);
+            stroke();
+        }
+        for (int s = 0; s < kStrings; ++s)
+        {
+            const float sy = top + (static_cast<float>(s) + 0.5f) * stringH;
+            beginPath();
+            moveTo(nut, sy);
+            lineTo(nut + boardW, sy);
+            strokeColor(theme::hair(0.3f));
+            strokeWidth(0.8f + 0.25f * static_cast<float>(s));
+            stroke();
+            for (int fret = 0; fret <= kFrets; ++fret)
+            {
+                const double heard = kOpen[s] + fret + shift;
+                const bool lit = threshold == 0 || heard >= threshold - 0.5; // (NoteThreshold's line)
+                const float cx = fret == 0 ? nut - openW / 2 : nut + (static_cast<float>(fret) - 0.5f) * fretW;
+                const char* const name = kNames[(static_cast<int>(std::lround(heard)) % 12 + 12) % 12];
+                if (lit)
+                {
+                    beginPath();
+                    circle(cx, sy, 9.0f);
+                    fillColor(theme::accent);
+                    fill();
+                }
+                if (lit || fret == 0) // (the open strings keep their names, to read the neck by)
+                    label(cx, sy + 0.5f, name, !lit ? theme::textDim : theme::isLight() ? Color(1.0f, 1.0f, 1.0f) : Color(0x0a, 0x10, 0x18), 7.5f,
+                          ALIGN_CENTER | ALIGN_MIDDLE);
+            }
+        }
+        std::string note = "Standard tuning";
+        if (std::fabs(shift) >= 0.005)
+        {
+            char text[48];
+            std::snprintf(text, sizeof(text), ", with Retune at %+.4g st", shift);
+            note += text;
+        }
+        label(x + width - pad, y + height - pad, note.c_str(), theme::textDim, 9.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
+    }
+
     void drawHelp()
     {
         const auto now = std::chrono::steady_clock::now();
+        if (fFretboardParam >= 0) // by the same knob: one at a time
+        {
+            fHelpKind = -1;
+            return;
+        }
         // touch mode has no hover: the help shows after a long press on something without a right-click menu
         const bool touch = fSettings.touchMode;
         const HitArea* hit = touch ? (fTouchHelp ? hitAt(fTouchHelpX, fTouchHelpY) : nullptr)
@@ -16380,17 +16544,20 @@ private:
     }
 
     // Retune is on and shifting: a semitone or more, or half a cent of Fine
-    bool retuneShifting() const
+    bool retuneShifting() const { return std::fabs(retuneSemitones()) >= 0.005; }
+
+    // How far Retune shifts the guitar, in semitones; 0 while it's off
+    double retuneSemitones() const
     {
         const int retune = pedalSlot(kRetunePedal);
         if (fParams[slotBypassParam(retune)] >= 0.5f)
-            return false;
+            return 0.0;
         auto real = [&](int param) {
             const uint32_t index = slotParam(retune, param);
             const ParamSpec* spec = slotSpec(index);
             return spec ? spec->toValue(fParams[index]) : 0.0f;
         };
-        return std::fabs(real(kRetuneParamShift)) >= 0.5f || std::fabs(real(kRetuneParamFine)) >= 0.5f;
+        return std::round(real(kRetuneParamShift)) + std::round(real(kRetuneParamFine)) / 100.0;
     }
 
     // The button beside a global pedal's controls that opens its popup (like the metronome's)
@@ -16854,6 +17021,10 @@ private:
 
     // hover help: the control under the mouse (kind -1: none with help) and since when
     static constexpr std::chrono::milliseconds kHelpDelay { 600 };
+    static constexpr std::chrono::milliseconds kFretboardLinger { 1500 };
+    int fFretboardParam = -1; // the Threshold knob being turned (showFretboard())
+    Rect fFretboardKnob {};
+    std::chrono::steady_clock::time_point fFretboardUntil;
     int fHelpKind = -1;
     uintptr_t fVsyncDrawable = 0;
 #ifdef _WIN32

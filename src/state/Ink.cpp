@@ -168,6 +168,9 @@ Look lookOf(const Theme& theme, Base base)
     // "closer to a colored charcoal"), and the text about half that much less.
     constexpr Rgb kDark[] = { { 0x28, 0x52, 0x7f }, { 0x0d, 0x1f, 0x36 }, { 0x04, 0x0d, 0x18 },
                               { 0x8f, 0xc0, 0xf5 }, { 0xe9, 0xf2, 0xfc }, { 0x92, 0xab, 0xc6 } };
+    // Normal, between Dark's and Light's: light enough to be a colour of its own, dark enough for light text
+    constexpr Rgb kNormal[] = { { 0x57, 0x74, 0x92 }, { 0x3b, 0x54, 0x6e }, { 0x28, 0x3b, 0x50 },
+                                { 0xb4, 0xd3, 0xf4 }, { 0xf6, 0xfa, 0xff }, { 0xc6, 0xd6, 0xe7 } };
     constexpr Rgb kMid[] = { { 0xa6, 0xc5, 0xe4 }, { 0x82, 0xa6, 0xcc }, { 0xdc, 0xec, 0xfc },
                              { 0x16, 0x3f, 0x68 }, { 0x03, 0x10, 0x1f }, { 0x17, 0x2f, 0x4a } };
     constexpr Rgb kLighter[] = { { 0xd3, 0xe8, 0xfd }, { 0xa6, 0xcf, 0xf5 }, { 0xff, 0xff, 0xff },
@@ -177,8 +180,8 @@ Look lookOf(const Theme& theme, Base base)
     Rgb* const into[] = { &look.from, &look.to, &look.glass, &look.line, &look.text, &look.textDim };
     for (int i = 0; i < 6; ++i)
     {
-        Lch lch = toLch(base == Base::Light ? kMid[i] : base == Base::Lighter ? kLighter[i] : kDark[i]);
-        if (!light)
+        Lch lch = toLch(base == Base::Normal ? kNormal[i] : base == Base::Light ? kMid[i] : base == Base::Lighter ? kLighter[i] : kDark[i]);
+        if (base == Base::Dark)
             lch.c *= i < 3 ? kSofter : i == 3 ? 1.0 : (1.0 + kSofter) / 2.0;
         if (theme.hue >= 0.0)
             lch.h = theme.hue;
@@ -186,16 +189,20 @@ Look lookOf(const Theme& theme, Base base)
     }
     look.colors = light ? theme.lightColors : theme.darkColors;
     look.accent = light ? theme.lightAccent : theme.darkAccent;
-    if (base == Base::Light) // on a mid tone the deep colours need to be deeper still
+    // nearer the middle a colour has less to stand out from: Light's deep ones are deeper still, Normal's clear ones paler
+    if (base == Base::Light || base == Base::Normal)
     {
-        const auto deeper = [](Rgb c) {
+        const auto further = [base](Rgb c) {
             Lch lch = toLch(c);
-            lch.l -= 0.09;
+            if (base == Base::Light)
+                lch.l -= 0.09;
+            else
+                lch.l = std::max(std::min(lch.l + 0.06, 0.93), 0.78);
             return fromLch(lch);
         };
         for (Rgb& c : look.colors)
-            c = deeper(c);
-        look.accent = deeper(look.accent);
+            c = further(c);
+        look.accent = further(look.accent);
     }
     if (look.colors.size() < 2)
         look.mode = Mode::Solid;
@@ -229,7 +236,7 @@ void tintBackground(std::vector<uint8_t>& rgba, int width, int height, const Loo
         smoke[v] = (90.0 + 165.0 * std::pow(t, 0.8)) / 255.0;
         if (look.base == Base::Lighter) // half as much of it
             smoke[v] += (1.0 - smoke[v]) * 0.533;
-        else if (look.base == Base::Light)
+        else if (look.base == Base::Light || look.base == Base::Normal)
             smoke[v] += (1.0 - smoke[v]) * 0.45;
     }
     const double dx = std::sin(160.0 * 3.14159265358979 / 180.0), dy = -std::cos(160.0 * 3.14159265358979 / 180.0);

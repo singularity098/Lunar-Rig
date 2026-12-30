@@ -12,6 +12,7 @@
 #include "engine/dsp/NoteTracker.hpp"
 #include "engine/dsp/PolyNoteFinder.hpp"
 #include "engine/dsp/PickFilter.hpp"
+#include "engine/blocks/NoteThreshold.hpp"
 #include "engine/dsp/PitchTracker.hpp"
 
 #include <doctest/doctest.h>
@@ -682,6 +683,9 @@ void dryOnly(const BlockDescriptor& type, Block& block)
             block.setParam(p, 0.0f);
         if (name == "Dry")
             block.setParam(p, 100.0f);
+        // (the Auto Wah's dry side is turned in phase to go with its filter: its Threshold, over every note, bypasses it)
+        if (isNoteThreshold(type.params[static_cast<size_t>(p)]))
+            block.setParam(p, kThresholdSpec.max);
     }
 }
 
@@ -728,7 +732,7 @@ TEST_CASE("pitch-following blocks: lookahead delays the dry signal by the latenc
             CHECK(block->latency() == 0);
         }
     }
-    CHECK(count == 33); // (with the Auto Whammy, 2026-12-27; with the Banjo, Harmonica and Organ, 2026-12-24, and Feedback and the Bass, 2026-12-25)
+    CHECK(count == 35); // (with the Auto Wah and Talk Box, for their Threshold, 2026-12-30; with the Auto Whammy, 2026-12-27; with the Banjo, Harmonica and Organ, 2026-12-24, and Feedback and the Bass, 2026-12-25)
 }
 
 TEST_CASE("with lookahead, a synth's notes start with the pick")

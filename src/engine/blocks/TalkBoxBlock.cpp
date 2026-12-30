@@ -3,6 +3,7 @@
 
 #include "engine/blocks/TalkBoxBlock.hpp"
 
+#include "engine/blocks/ThresholdGate.hpp"
 #include "engine/dsp/OnsetDetector.hpp"
 #include "engine/dsp/Oversampler.hpp"
 #include "engine/dsp/Smoother.hpp"
@@ -69,9 +70,20 @@ public:
         fLevel.snap(1.0f);
     }
 
+    bool configure(const nlohmann::json& config) override
+    {
+        fGate.configure(config);
+        return true;
+    }
+
+    uint32_t latency() const override { return fGate.latency(); }
+
+    void setRigInput(const float* const* input, uint32_t numChannels) override { fGate.setRig(input, numChannels); }
+
     void prepare(double sampleRate, uint32_t /*maxFrames*/) override
     {
         fSampleRate = sampleRate;
+        fGate.prepare(sampleRate);
         fMix.prepare(sampleRate);
         fLevel.prepare(sampleRate);
         fEnvelope.prepare(sampleRate, 5.0, 150.0);
@@ -101,6 +113,7 @@ public:
         case kTalkParamLevel:       fLevel.setTarget(dbToGain(value)); break;
         case kTalkParamHuman:       fHuman = value / 100.0f; break;
         case kTalkParamDrive:       fDrive = value / 100.0f; break;
+        case kTalkParamThreshold:   fGate.setThreshold(value); break;
         }
     }
 
@@ -117,6 +130,7 @@ public:
         const float even = 1.0f / std::tanh(push);
         for (uint32_t i = 0; i < frames; ++i)
         {
+            const float heard = fGate.process(io, numChannels, i);
             float in = std::fabs(io[0][i]);
             if (numChannels > 1)
                 in = std::max(in, std::fabs(io[1][i]));
@@ -132,7 +146,7 @@ public:
             const float loud = held * std::clamp(std::sqrt(0.16f / held), 0.5f, 4.0f) * kMouthLevel;
             const float mix = fMix.next();
             const float gain = fLevel.next();
-            fGain += (fGainTo - fGain) * 0.01f;
+            fVoiceGain += (fGainTo - fVoiceGain) * 0.01f;
             for (uint32_t ch = 0; ch < numChannels; ++ch)
             {
                 const float x = io[ch][i];
@@ -142,15 +156,19 @@ public:
                 for (Svf& formant : c.formants)
                     y = formant.process(y).low;
                 y += c.air.highPass(y) * kAir;
-                y = c.lips.lowPass(y) * fGain;
-                io[ch][i] = (x + (y - x) * mix) * gain;
+                y = c.lips.lowPass(y) * fVoiceGain;
+                io[ch][i] = x + ((x + (y - x) * mix) * gain - x) * heard;
             }
         }
     }
 
     // Where along the vowels it is (0..1): the UI rocks the treadle there (owner, 2026-12-10: a treadle, like the Auto
-    // Wah), whatever moves it
-    float meter() const override { return fShown; }
+    // Wah), whatever moves it. Under the Threshold the mouth rests, unless it's your foot's
+    float meter() const override
+    {
+        const float rest = fSource == 0 ? fShown : fSource == 1 ? fKnob : 0.0f;
+        return rest + (fShown - rest) * fGate.gate();
+    }
 
     void reset() override
     {
@@ -164,6 +182,7 @@ public:
             c.air.reset();
             c.driver.reset();
         }
+        fGate.reset();
         fEnvelope.reset();
         fDriver.reset();
         fOnset.reset();
@@ -226,7 +245,7 @@ private:
         // sharper resonances are louder ones: evened out, though an open mouth stays the louder
         fGainTo = (1.0f - 0.9f * fClosed) * std::pow(fNarrow, -0.7f);
         if (fSnapMouth)
-            fGain = fGainTo;
+            fVoiceGain = fGainTo;
         fSnapMouth = false;
     }
 
@@ -268,11 +287,12 @@ private:
     float fKnob = 1.0f, fSensitivity = 0.5f, fRateHz = 1.0f, fNarrow = 1.0f, fHuman = 0.6f, fDrive = 0.4f;
     int fPath = 0, fSource = 2;
 
+    ThresholdGate fGate;
     std::array<Channel, 2> fChannels;
     EnvelopeFollower fEnvelope, fDriver;
     OnsetDetector fOnset;
     Smoother fMix, fLevel;
-    float fShown = 0.0f, fClosed = 0.0f, fGain = 1.0f, fGainTo = 1.0f;
+    float fShown = 0.0f, fClosed = 0.0f, fVoiceGain = 1.0f, fGainTo = 1.0f;
     float fPhase = 0.0f, fSpeed = 1.0f, fReach = 1.0f, fStay = 0.3f, fWander = 0.0f, fWander2 = 0.37f;
     int fVowel = 0, fCount = 0;
     uint32_t fSeed = 0x7a1cu;
@@ -308,8 +328,16 @@ const BlockDescriptor kTalkBoxBlockDescriptor = {
         ParamSpec { "Level", "dB", -12.0f, 12.0f, 0.0f, ParamScale::Linear },
         ParamSpec { "Human", "%", 0.0f, 100.0f, 60.0f, ParamScale::Linear },
         ParamSpec { "Drive", "%", 0.0f, 100.0f, 40.0f, ParamScale::Linear },
+        kThresholdSpec,
     },
     [] { return std::unique_ptr<Block>(new TalkBoxBlock()); },
+    -1,
+    -1,
+    false,
+    nullptr,
+    24.0f,
+    MeterStyle::Reduction,
+    true, // lookahead
 };
 
 } // namespace lunarrig

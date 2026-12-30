@@ -11,7 +11,8 @@ namespace lunarrig {
 // real talk box, like a person is operating it"). Position moves through the chosen vowel path: it follows the Position knob
 // (an expression pedal through MIDI learn), your picking (Envelope), or the LFO, the default (owner), which speaks a syllable a
 // turn: Human is how much like a person. The driver runs at 4x, and the lips give the upper formants what speech has of them
-// (2026-12-25).
+// (2026-12-25). Threshold (2026-12-30), whatever the Source: only notes from there up talk, and under it the guitar goes
+// through as it is (ThresholdGate.hpp); 0 is Off, so it needs no migration. Config: "lookahead" (ms), for the Threshold.
 extern const BlockDescriptor kTalkBoxBlockDescriptor;
 
 enum TalkBoxParam {
@@ -25,6 +26,7 @@ enum TalkBoxParam {
     kTalkParamLevel,       // dB
     kTalkParamHuman,       // %, LFO (since 2026-12-24, like Drive: kTalkHumanKey)
     kTalkParamDrive,       // %
+    kTalkParamThreshold,   // kThresholdSpec: 0 is Off
     kTalkParamCount
 };
 

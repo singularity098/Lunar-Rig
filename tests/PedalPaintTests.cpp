@@ -41,7 +41,7 @@ TEST_CASE("a pedal is repainted only where its paint is, in each base")
 {
     const RgbaImage layer = layerOfFour();
     const uint32_t red = 0xd04030;
-    for (const ink::Base base : { ink::Base::Darker, ink::Base::Dark, ink::Base::Light, ink::Base::Lighter })
+    for (const ink::Base base : { ink::Base::Darker, ink::Base::Dark, ink::Base::Normal, ink::Base::Light, ink::Base::Lighter })
     {
         CAPTURE(static_cast<int>(base));
         RgbaImage picture = filled(4, 1, 20, 20, 22, 255);
@@ -57,6 +57,13 @@ TEST_CASE("a pedal is repainted only where its paint is, in each base")
             CHECK(sum(p) > 62); // a faint tint towards the glyph's colour
             CHECK(sum(p) < 100);
             CHECK(p[0] > p[2]);
+        }
+        else if (base == ink::Base::Normal)
+        {
+            CHECK(sum(p) > 200); // a mid tone of it
+            CHECK(sum(p) < 420);
+            CHECK(p[0] > p[2]);
+            CHECK(sum(p + 4) < sum(p) - 100); // the glyph dark in it, for its light to be added to
         }
         else
         {
@@ -89,7 +96,7 @@ TEST_CASE("an amp's white covering goes where its layer says: white in Lighter, 
 {
     RgbaImage layer = filled(2, 1, 242, 242, 242, 255);
     layer.pixels[7] = 0; // the second pixel isn't covering
-    for (const ink::Base base : { ink::Base::Darker, ink::Base::Dark, ink::Base::Light, ink::Base::Lighter })
+    for (const ink::Base base : { ink::Base::Darker, ink::Base::Dark, ink::Base::Normal, ink::Base::Light, ink::Base::Lighter })
     {
         CAPTURE(static_cast<int>(base));
         RgbaImage picture = filled(2, 1, 20, 20, 22, 255);
@@ -98,8 +105,11 @@ TEST_CASE("an amp's white covering goes where its layer says: white in Lighter, 
         CHECK(sum(p + 4) == 62);
         if (base == ink::Base::Darker || base == ink::Base::Dark)
             CHECK(sum(p) == 62);
-        else if (base == ink::Base::Light)
+        else if (base == ink::Base::Light || base == ink::Base::Normal)
+        {
             CHECK(p[2] > p[0] + 10);
+            CHECK((sum(p) < 420) == (base == ink::Base::Normal));
+        }
         else
             CHECK(sum(p) == 726);
     }

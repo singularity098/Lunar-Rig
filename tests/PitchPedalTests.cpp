@@ -14,6 +14,9 @@
 #include "engine/blocks/NoteStarts.hpp"
 #include "engine/blocks/PitchBlocks.hpp"
 #include "engine/blocks/PlayedBlocks.hpp"
+#include "engine/blocks/TalkBoxBlock.hpp"
+#include "engine/blocks/ThresholdGate.hpp"
+#include "engine/blocks/WahBlocks.hpp"
 #include "engine/dsp/ChordShifter.hpp"
 #include "state/ChainMigration.hpp"
 
@@ -396,8 +399,8 @@ namespace {
 // The Threshold at a MIDI note (0: Off), in its slot's unit
 float thresholdAt(int note)
 {
-    const float steps = kLaserThresholdSpec.max;
-    return kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity].max * (note ? static_cast<float>(note - kLaserFirstNote + 1) : 0.0f) / steps;
+    const float steps = kThresholdSpec.max;
+    return kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSensitivity].max * (note ? static_cast<float>(note - kThresholdFirstNote + 1) : 0.0f) / steps;
 }
 
 double midiHz(double note) { return 440.0 * std::exp2((note - 69.0) / 12.0); }
@@ -406,15 +409,15 @@ double midiHz(double note) { return 440.0 * std::exp2((note - 69.0) / 12.0); }
 
 TEST_CASE("auto whammy: the Threshold's notes")
 {
-    CHECK(laserThresholdText(0) == "Off");
-    CHECK(laserThresholdText(1) == "E2");
-    CHECK(laserThresholdText(16) == "G3");
-    CHECK(laserThresholdText(static_cast<int>(kLaserThresholdSpec.max)) == "E6");
-    // Slam starts at the open G string (owner, 2026-12-27), the other modes without one
+    CHECK(thresholdText(0) == "Off");
+    CHECK(thresholdText(1) == "E2");
+    CHECK(thresholdText(16) == "G3");
+    CHECK(thresholdText(static_cast<int>(kThresholdSpec.max)) == "E6");
+    // no mode comes with one, Slam neither (owner, 2026-12-30; it had the open G's)
     for (int m = 0; m < laserModeCount(); ++m)
     {
         const float n = laserDefault(kLaserWhammyParamSensitivity, m, kLaserSourcePick);
-        CHECK(laserThresholdText(static_cast<int>(kLaserThresholdSpec.toValue(n))) == (std::string(laserMode(m).name) == "Slam" ? "G3" : "Off"));
+        CHECK(thresholdText(static_cast<int>(kThresholdSpec.toValue(n))) == "Off");
     }
 }
 
@@ -425,6 +428,7 @@ TEST_CASE("auto whammy: Slam leaves the low notes alone, slams at the Threshold 
                                                          { 1.6, midiHz(64) }, { 2.1, midiHz(45) }, { 2.6, midiHz(40) } };
     const std::vector<float> x = plucks(notes, 3.1);
     auto block = laser("Slam");
+    block->setParam(kLaserWhammyParamSensitivity, thresholdAt(55));
     std::vector<float> y = x, pedal;
     for (size_t t = 0; t + 48 <= y.size(); t += 48)
     {
@@ -708,4 +712,75 @@ TEST_CASE("strum machine: every string has a pick of its own, in its turn")
     CHECK(levelAt(y, third, ms(first + 5), ms(first + 75)) > 3.0 * levelAt(y, fifth, ms(first + 5), ms(first + 75)));
     // the second one's pick: as strong as the played note's was, not a fade
     CHECK(levelAt(y, fifth, ms(second + 5), ms(second + 65)) > 0.75 * levelAt(y, fifth, ms(second + 100), ms(second + 160)));
+}
+
+TEST_CASE("the Threshold of the auto wah and the talk box: bypassed under the note, the pedal from it up, all of it when Off")
+{
+    // a low A, the E above the open G, a low G
+    const std::vector<float> x = plucks({ { 0.1, midiHz(45) }, { 0.6, midiHz(64) }, { 1.3, midiHz(43) } }, 1.9);
+    struct Pedal {
+        const BlockDescriptor* type;
+        int threshold, source;
+    };
+    for (const Pedal& pedal : { Pedal { &kAutoWahBlockDescriptor, kAutoWahParamThreshold, kAutoWahParamSource },
+                                Pedal { &kTalkBoxBlockDescriptor, kTalkParamThreshold, kTalkParamSource } })
+    {
+        const std::string name = pedal.type->displayName;
+        CAPTURE(name);
+        const ParamSpec& spec = pedal.type->params[static_cast<size_t>(pedal.threshold)];
+        CHECK(isNoteThreshold(spec));
+        CHECK(spec.def == 0.0f);
+        CHECK(spec.toValue(0.0f) == 0.0f); // what a block saved before it has there
+        CHECK(pedal.type->lookahead);
+        for (int source = 0; source < 3; ++source)
+        {
+            CAPTURE(source);
+            const auto run = [&](float threshold, double lookahead) {
+                auto block = testing::createWithDefaults(*pedal.type, kRate);
+                block->configure({ { TrackedInput::kConfigKey, lookahead } });
+                block->setParam(pedal.source, static_cast<float>(source));
+                block->setParam(pedal.threshold, threshold);
+                block->reset();
+                return std::pair { through(*block, x), block->latency() };
+            };
+            const std::vector<float> off = run(0.0f, 0.0).first;
+            const std::vector<float> on = run(static_cast<float>(55 - kThresholdFirstNote + 1), 0.0).first;
+            const auto differs = [&](const std::vector<float>& a, const std::vector<float>& b, size_t from, size_t to) {
+                double sum = 0.0, all = 0.0;
+                for (size_t i = from; i < to; ++i)
+                    sum += (a[i] - b[i]) * (a[i] - b[i]), all += b[i] * b[i];
+                return std::sqrt(sum / all);
+            };
+            // Off, even a low note goes through the pedal
+            CHECK(differs(off, x, ms(150), ms(550)) > 0.1);
+            // under it, not a sample is touched
+            for (size_t i = 0; i < ms(600); ++i)
+                REQUIRE(on[i] == x[i]);
+            for (size_t i = ms(1370); i < x.size(); ++i)
+                REQUIRE(on[i] == x[i]);
+            // over it, it's the pedal as it is without one: it ran all along
+            CHECK(differs(on, off, ms(680), ms(1280)) < 1e-4);
+            // no click as it comes and goes: nothing jumps more than either sound does
+            float step = 0.0f, most = 0.0f;
+            for (size_t i = 1; i < x.size(); ++i)
+            {
+                step = std::max(step, std::fabs(on[i] - on[i - 1]));
+                most = std::max({ most, std::fabs(x[i] - x[i - 1]), std::fabs(off[i] - off[i - 1]) });
+            }
+            CHECK(step < 1.2f * most);
+
+            // with Lookahead, the same, later, and the high note's start dry for less long
+            const auto [ahead, latency] = run(static_cast<float>(55 - kThresholdFirstNote + 1), 10.0);
+            REQUIRE(latency > 0);
+            for (size_t i = 0; i < ms(600); ++i)
+                REQUIRE(ahead[i + latency] == x[i]);
+            const auto dryFor = [&](const std::vector<float>& y, size_t late) {
+                size_t i = ms(600);
+                while (i < ms(1300) && y[i + late] == x[i])
+                    ++i;
+                return i - ms(600);
+            };
+            CHECK(dryFor(ahead, latency) < dryFor(on, 0));
+        }
+    }
 }

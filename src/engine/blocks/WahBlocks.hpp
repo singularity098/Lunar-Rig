@@ -29,7 +29,9 @@ enum class WahType { Classic, Vox, Wide, Bass };
 // pedal's circuit), low-pass, band-pass and high-pass (a state variable filter, as in the first envelope filters).
 // Type, Source, Position, Rate and Sync came later (2026-12-08): at 0, as blocks saved before them hold them, they're
 // Custom, Envelope and the rest unused, which is how those blocks sounded; kAutoWahSourceKey migrates them to their
-// defaults (state/ChainMigration.cpp). No other config.
+// defaults (state/ChainMigration.cpp). Threshold (2026-12-30), whatever the Source: only notes from there up are filtered,
+// and under it the guitar goes through as it is (ThresholdGate.hpp); 0 is Off, so it needs no migration. Config:
+// "lookahead" (ms), for the Threshold.
 extern const BlockDescriptor kAutoWahBlockDescriptor;
 
 enum AutoWahParam {
@@ -46,6 +48,7 @@ enum AutoWahParam {
     kAutoWahParamPosition,    // %, Pedal source: heel (Low) to toe (High)
     kAutoWahParamRate,        // Hz, LFO source
     kAutoWahParamSync,        // toggle: Rate as a note value
+    kAutoWahParamThreshold,   // kThresholdSpec: 0 is Off
     kAutoWahParamCount
 };
 

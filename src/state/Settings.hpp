@@ -34,7 +34,7 @@ struct Settings {
     // highlight style and colours ("accent", "accentColor", "highlightStyle", "highlightColors", "savedColors"),
     // which are ignored now.
     std::string theme = "Glacier";
-    // How dark the window is (ink::kBaseNames; owner, 2026-12-28): Darker, as it always was, Dark or Light
+    // How dark the window is (ink::kBaseNames; owner, 2026-12-28): Darker, as it always was, to Lighter
     std::string themeBase = "Darker";
     // (The gear type, "alienGear", and the pedal colour schemes, "pedalScheme", are gone, owner 2026-12-10: alien
     // pedals with real amps and cabinets only; their keys are ignored.)

@@ -40,18 +40,20 @@ struct Theme
     // the wordmark is white and the sliver takes the paint (Iris: the logo's own gradient)
     bool logoTint = false;
     Rgb logoText {}, logoMark {};
-    // In the Dark, Light and Lighter bases (Look): the window's hue (OKLCH degrees; below 0 the two bases' own blue, Glacier's), and
-    // the paint and accent, clearer on Dark's tinted glass and deep on Light's pale
+    // In the Dark, Normal, Light and Lighter bases (Look): the window's hue (OKLCH degrees; below 0 the two bases' own blue, Glacier's), and
+    // the paint and accent, clearer on Dark's tinted glass (a little paler still in Normal) and deep on Light's pale
     double hue = -1.0;
     std::vector<Rgb> darkColors, lightColors;
     Rgb darkAccent {}, lightAccent {};
 };
 
 // How dark the window is (owner, 2026-12-28), picked beside the theme: Darker, the look Lunar Rig always had; Dark, a
-// charcoal tinted in the theme's hue; Light, a soft mid tone; Lighter, pale. Every theme comes in all four.
-enum class Base : int { Darker = 0, Dark = 1, Light = 2, Lighter = 3 };
+// charcoal tinted in the theme's hue; Normal (owner, 2026-12-30), half way between Dark and Light, with light text; Light, a
+// soft pale tone with dark text; Lighter, paler. Every theme comes in all five. The numbers are only this session's: what's
+// saved is the names.
+enum class Base : int { Darker = 0, Dark = 1, Normal = 2, Light = 3, Lighter = 4 };
 // Their names, as Settings shows and stores them (Settings::themeBase): never rename one
-inline constexpr std::array<std::string_view, 4> kBaseNames = { "Darker", "Dark", "Light", "Lighter" };
+inline constexpr std::array<std::string_view, 5> kBaseNames = { "Darker", "Dark", "Normal", "Light", "Lighter" };
 // The base called `name`, or Darker for an unknown name
 Base baseNamed(std::string_view name);
 
@@ -62,12 +64,12 @@ struct Look
     Mode mode = Mode::Splotch;
     std::vector<Rgb> colors;
     Rgb accent, text, textDim;
-    // Dark, Light and Lighter only: the background's colours from top to bottom, the glass of bars, panels and tiles over it, and
+    // All but Darker: the background's colours from top to bottom, the glass of bars, panels and tiles over it, and
     // the hairlines round them (Darker: black glass and white lines over the background image as it is)
     Rgb from {}, to {}, glass {}, line {};
 };
 Look lookOf(const Theme& theme, Base base);
-// Turns the window's background image (RGBA pixels) into Dark's, Light's or Lighter's: its lights and darks as faint gray smoke, under
+// Turns the window's background image (RGBA pixels) into another base's: its lights and darks as faint gray smoke, under
 // the look's two colours running down it, a little to the right
 void tintBackground(std::vector<uint8_t>& rgba, int width, int height, const Look& look);
 
