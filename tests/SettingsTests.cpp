@@ -25,6 +25,8 @@ TEST_CASE("settings round-trip through JSON and a file")
     settings.irLevel = 3.0f;
     settings.theme = "Abyss";
     settings.themeBase = "Light";
+    settings.instrument = "bass5";
+    settings.tunings = { { "bass5", { 21, 28, 33, 38, 43 } }, { "guitar7", { 33, 40, 45, 50, 55, 59, 64 } } };
     settings.favorites = { "00112233445566778899aabbccddeeff", "ffeeddccbbaa99887766554433221100" };
     settings.embedFiles = false;
     settings.recentPresets = { "/a.lunar", "/b.lunar" };
@@ -48,6 +50,39 @@ TEST_CASE("settings round-trip through JSON and a file")
     std::filesystem::remove_all(path.parent_path());
     REQUIRE(settings.save(path));
     CHECK(Settings::load(path) == settings);
+}
+
+TEST_CASE("the instrument and its tuning")
+{
+    for (const Instrument& instrument : instruments())
+        for (const Tuning& tuning : instrument.tunings)
+        {
+            CHECK(validStrings(instrument, tuning.strings));
+            CHECK(tuningName(instrument, tuning.strings) == tuning.name);
+        }
+
+    Settings settings;
+    CHECK(settings.openStrings() == OpenStrings { 40, 45, 50, 55, 59, 64 });
+    settings.setOpenStrings({ 38, 45, 50, 55, 59, 64 });
+    CHECK(tuningName(instrumentNamed(settings.instrument), settings.openStrings()) == "Drop D");
+    settings.setOpenStrings({ 38, 45, 50, 55, 59 }); // a string short
+    CHECK(settings.openStrings().front() == 38);
+
+    // each instrument keeps its own tuning
+    settings.instrument = "bass4";
+    CHECK(settings.openStrings() == OpenStrings { 28, 33, 38, 43 });
+    settings.setOpenStrings({ 28, 33, 38, 44 });
+    CHECK(tuningName(instrumentNamed("bass4"), settings.openStrings()) == "Custom");
+    settings.instrument = "guitar6";
+    CHECK(settings.openStrings().front() == 38);
+
+    // broken values: the 6-string, and standard tuning
+    const Settings broken = Settings::fromJson(
+        R"({"instrument": "banjo", "tunings": {"guitar6": [1, 2], "guitar7": "x", "bass4": [28, 33, 38, 500], "bass5": [21, 28, 33, 38, 43]}})");
+    CHECK(broken.instrument == "guitar6");
+    CHECK(broken.tunings.size() == 1);
+    CHECK(broken.openStrings() == instruments().front().standard());
+    CHECK(Settings::fromJson(R"({"instrument": 7, "tunings": [3]})") == Settings::fromJson("{}"));
 }
 
 TEST_CASE("settings fall back to defaults for missing or broken values")

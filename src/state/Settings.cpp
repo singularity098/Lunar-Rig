@@ -36,6 +36,8 @@ std::string Settings::toJson() const
         { "parallel", parallel },
         { "theme", theme },
         { "themeBase", themeBase },
+        { "instrument", instrument },
+        { "tunings", tunings },
         { "favorites", favorites },
         { "embedFiles", embedFiles },
         { "defaultPreset", defaultPreset },
@@ -124,6 +126,28 @@ Settings Settings::fromJson(std::string_view text)
         get("parallel", settings.parallel);
         get("theme", settings.theme);
         get("themeBase", settings.themeBase);
+        get("instrument", settings.instrument);
+        settings.instrument = instrumentNamed(settings.instrument).id;
+        if (const auto tunings = root.find("tunings"); tunings != root.end() && tunings->is_object())
+        {
+            for (const Instrument& instrument : instruments())
+            {
+                const auto notes = tunings->find(instrument.id);
+                if (notes == tunings->end() || !notes->is_array())
+                    continue;
+                try
+                {
+                    OpenStrings strings;
+                    for (const json& note : *notes)
+                        strings.push_back(jsonInt<int>(note));
+                    if (validStrings(instrument, strings))
+                        settings.tunings[instrument.id] = std::move(strings);
+                }
+                catch (const json::exception&)
+                {
+                }
+            }
+        }
         get("favorites", settings.favorites);
         get("embedFiles", settings.embedFiles);
         get("defaultPreset", settings.defaultPreset);
@@ -196,6 +220,20 @@ void Settings::addRecentPreset(const std::string& path)
     recentPresets.insert(recentPresets.begin(), path);
     if (recentPresets.size() > kMaxRecentPresets)
         recentPresets.resize(kMaxRecentPresets);
+}
+
+const OpenStrings& Settings::openStrings() const
+{
+    const Instrument& played = instrumentNamed(instrument);
+    const auto tuned = tunings.find(played.id);
+    return tuned != tunings.end() && validStrings(played, tuned->second) ? tuned->second : played.standard();
+}
+
+void Settings::setOpenStrings(const OpenStrings& strings)
+{
+    const Instrument& played = instrumentNamed(instrument);
+    if (validStrings(played, strings))
+        tunings[played.id] = strings;
 }
 
 int Settings::programFor(const std::string& presetPath) const

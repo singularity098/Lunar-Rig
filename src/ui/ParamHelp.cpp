@@ -1306,7 +1306,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "don't move it; down if every note goes straight to the toe." },
     { "laserwhammy", "Threshold",
       "With Pick: only this note and higher ones move the pedal; lower ones go through untouched, so you can riff and "
-      "save the effect for the lead. Turn it and a fretboard shows which notes those are. Off lets every note move it. The pitch takes a moment to "
+      "save the effect for the lead. The fretboard shows which notes those are, on the instrument and tuning set in Settings. Off lets every note move it. The pitch takes a moment to "
       "hear, so you get a hint of the note first; Lookahead shortens that. High power chords read an octave low." },
     { "laserwhammy", "Attack",
       "With Envelope: how fast the pedal goes down when you pick. Short is an instant zap on every note; long makes "
@@ -1467,7 +1467,7 @@ constexpr BlockHelp kBlockHelp[] = {
     { "autowah", "Sync", SYNC_HELP("rate") " The sweep starts from the bottom on the beat while the DAW plays." },
     { "autowah", "Threshold",
       "Only this note and higher ones go through the wah; lower ones sound as if the pedal were off, so you can riff "
-      "and save the wah for the lead. Turn it and a fretboard shows which notes those are. Off sends every note through "
+      "and save the wah for the lead. The fretboard shows which notes those are, on the instrument and tuning set in Settings. Off sends every note through "
       "it. The pitch takes a moment to hear, so a high note starts dry; Lookahead shortens that. High power chords read "
       "an octave low." },
 
@@ -1875,7 +1875,7 @@ constexpr BlockHelp kBlockHelp[] = {
       "understand; less stays closer to your clean guitar." },
     { "talkbox", "Threshold",
       "Only this note and higher ones talk; lower ones sound as if the pedal were off, so you can riff and let the lead "
-      "do the talking. Turn it and a fretboard shows which notes those are. Off makes every note talk. The pitch takes a "
+      "do the talking. The fretboard shows which notes those are, on the instrument and tuning set in Settings. Off makes every note talk. The pitch takes a "
       "moment to hear, so a high note starts dry; Lookahead shortens that. High power chords read an octave low." },
 
     // Super Saw

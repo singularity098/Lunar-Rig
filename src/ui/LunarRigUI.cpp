@@ -313,6 +313,9 @@ enum class Hit {
     SettingsParallel,
     SettingsTheme,  // index = position in ink::themes()
     SettingsBase,   // index = ink::Base
+    SettingsInstrument, // index = position in instruments()
+    SettingsTuning, // opens the menu of the instrument's tunings
+    SettingsString, // index = 2 x string (0 the lowest), + 1 to tune it up
     SettingsUpdates, // the update check on/off
     SettingsCheckNow, // checks for a newer build at once (owner, 2026-12-24)
     SettingsChannel, // the update check's channel: index 0 releases, 1 dev builds
@@ -437,6 +440,7 @@ enum class MenuAction {
     SetSubdivision, // arg = MetroSubdivision
     CabImage,     // the Cab Image dialog for the IR block fMenuTile
     SaveLoop,     // arg 0 WAV, 1 FLAC
+    SetTuning,    // arg = index in the instrument's tunings
 };
 
 // The block copied with the right-click menu's Copy: its type, settings, values, bypass and image (not its MIDI
@@ -1170,7 +1174,11 @@ protected:
         else if (fDialog == Dialog::Settings)
             drawSettingsDialog();
         else if (fDialog == Dialog::Menu)
+        {
+            if (fMenuReturn == Dialog::Settings)
+                drawSettingsDialog(); // the menu is one of its dropdowns
             drawMenu();
+        }
         else if (fDialog == Dialog::SavePreset)
             drawSavePresetDialog();
         else if (fDialog == Dialog::Presets)
@@ -1191,6 +1199,7 @@ protected:
             drawAboutDialog();
         else if (fDialog == Dialog::Tour)
             drawTour();
+        placeFretboard();
         drawHelp();
         drawFretboard();
         if (fDialog != Dialog::Tour)
@@ -1843,6 +1852,34 @@ protected:
         case Hit::SettingsParallel:
             updateSettings([](Settings& settings) { settings.parallel = !settings.parallel; });
             sendChain(); // the DSP reads the setting when it builds the chain
+            return true;
+
+        case Hit::SettingsInstrument:
+            if (hit->index >= 0 && hit->index < static_cast<int>(instruments().size()))
+                updateSettings([id = instruments()[static_cast<size_t>(hit->index)].id](Settings& settings) {
+                    settings.instrument = id;
+                });
+            return true;
+
+        case Hit::SettingsTuning: {
+            const std::vector<Tuning>& tunings = instrumentNamed(fSettings.instrument).tunings;
+            std::vector<MenuEntry> entries;
+            for (size_t i = 0; i < tunings.size(); ++i)
+                entries.push_back({ tunings[i].name, MenuAction::SetTuning, static_cast<int>(i),
+                                    tunings[i].strings == fSettings.openStrings() });
+            fMenuParam = kNoParam;
+            openMenu(hit->rect.x, hit->rect.y + hit->rect.h + 4.0f, std::move(entries), 160.0f);
+            fMenuReturn = Dialog::Settings;
+            return true;
+        }
+
+        case Hit::SettingsString:
+            updateSettings([index = hit->index](Settings& settings) {
+                OpenStrings strings = settings.openStrings();
+                if (const size_t s = static_cast<size_t>(index / 2); s < strings.size())
+                    strings[s] += index % 2 == 0 ? -1 : 1;
+                settings.setOpenStrings(strings); // (past the end of the range: ignored)
+            });
             return true;
 
         case Hit::SettingsUpdates:
@@ -3076,8 +3113,8 @@ protected:
             repaint();
         }
 
-        // the fretboard goes a moment after its knob was let go
-        if (fFretboardParam >= 0 && fDragParam != fFretboardParam && now >= fFretboardUntil)
+        // the fretboard goes a moment after its knob was let go, unless the mouse rests on it
+        if (fFretboardParam >= 0 && !fFretboardHover && fDragParam != fFretboardParam && now >= fFretboardUntil)
         {
             fFretboardParam = -1;
             repaint();
@@ -5264,6 +5301,7 @@ private:
         fMenuScrolls.clear();
         fMenuPanels.clear();
         fPresetMenu = false;
+        fMenuReturn = Dialog::None;
         openDialog(Dialog::Menu);
     }
 
@@ -5661,6 +5699,13 @@ private:
         case MenuAction::SaveLoop:
             browseSaveLoop(arg == 1);
             break;
+        case MenuAction::SetTuning:
+            updateSettings([arg](Settings& settings) {
+                const std::vector<Tuning>& tunings = instrumentNamed(settings.instrument).tunings;
+                if (arg >= 0 && arg < static_cast<int>(tunings.size()))
+                    settings.setOpenStrings(tunings[static_cast<size_t>(arg)].strings);
+            });
+            break;
         }
     }
 
@@ -6048,6 +6093,13 @@ private:
         {
             // back to the pedal's popup it was opened from
             fDialog = Dialog::Pedal;
+            repaint();
+            return;
+        }
+        if (fDialog == Dialog::Menu && fMenuReturn != Dialog::None)
+        {
+            // back to the dialog whose dropdown it is
+            fDialog = std::exchange(fMenuReturn, Dialog::None);
             repaint();
             return;
         }
@@ -8370,9 +8422,8 @@ private:
     }
 
     // A value with its − and + in one outline: hits `index` (down) and `index` + 1 (up)
-    void drawStepper(const Rect& r, const char* value, Hit kind, int index)
+    void drawStepper(const Rect& r, const char* value, Hit kind, int index, float endW = 28.0f)
     {
-        const float endW = r.h;
         const Rect ends[2] = { { r.x, r.y, endW, r.h }, { r.x + r.w - endW, r.y, endW, r.h } };
         surface(r.x, r.y, r.w, r.h, 6.0f, Surface::Button, false);
         for (int i = 0; i < 2; ++i)
@@ -9137,7 +9188,7 @@ private:
             return { "Settings",
                      "Opens the settings: the folders for your NAM and IR files, the default NAM A2 size, volume "
                      "normalization for new blocks and the levels it brings NAM models and IRs to, parallel processing of a split on a second CPU core, the "
-                     "daily check for a new version, whether exported presets embed their files, touch mode for touchscreens, and the theme." };
+                     "instrument you play and its tuning, the daily check for a new version, whether exported presets embed their files, touch mode for touchscreens, and the theme." };
         case Hit::UpdateOpen:
             return { "New Build",
                      "A newer build of Lunar Rig is out. Click to open its release page in your web browser, where "
@@ -9166,6 +9217,19 @@ private:
                      "preset uses inside the preset file, so it works on another computer that doesn't have them. "
                      "When off, exported presets only name the files, which keeps them small. Presets saved with "
                      "Save never embed files. TONE3000 models are never embedded." };
+        case Hit::SettingsInstrument:
+            return { "Instrument",
+                     "What you play. The fretboard that shows at a Threshold knob has its strings. It doesn't change the "
+                     "sound, and each instrument keeps its own tuning." };
+        case Hit::SettingsTuning:
+            return { "Tuning",
+                     "How your instrument is tuned, for the fretboard that shows at a Threshold knob. Pick a common tuning "
+                     "here, or set each string with the − and + beside it. It doesn't change the sound: to shift what "
+                     "you play, use Retune." };
+        case Hit::SettingsString:
+            return { "String",
+                     "Tunes this string of the fretboard down or up a semitone, for a tuning that isn't in the list. The "
+                     "lowest string is on the left." };
         case Hit::SettingsUpdates:
             return { "Check for Updates",
                      "Once a day, Lunar Rig reads the latest build's number from GitHub and shows a notice in the top "
@@ -9280,34 +9344,75 @@ private:
         repaint();
     }
 
-    // The neck, with every note the Threshold lets move the pedal lit where it's played (owner, 2026-12-30: "easy for all
-    // players to understand where the hotspots are"). The high E on top, as in a tab. Retune shifts what the pedals hear,
-    // so it moves the lit notes, and the notes carry the names they sound at, as the knob's value does.
-    void drawFretboard()
+    static const char* noteClass(int note)
     {
+        static constexpr const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        return names[(note % 12 + 12) % 12];
+    }
+
+    static constexpr int kFretboardFrets = 24;
+    static constexpr float kFretboardPad = 14.0f, kFretboardHeader = 30.0f, kFretboardFooter = 38.0f, kFretboardOpenW = 30.0f,
+                           kFretW = 25.0f, kStringH = 21.0f;
+
+    // Before drawHelp(), which keeps clear of it: whether the fretboard shows, and where. It does while the knob is being
+    // turned (showFretboard()), and with the knob's help while the mouse rests on it.
+    void placeFretboard()
+    {
+        fFretboardRect = Rect {};
+        const HitArea* hit = fSettings.touchMode || mouseBusy() ? nullptr : hitAt(fMouseX, fMouseY);
+        const ParamSpec* hovered = hit != nullptr && hit->kind == Hit::Knob && isSlotParam(hit->index) ? slotSpec(hit->index) : nullptr;
+        const bool resting = fHelpKind == static_cast<int>(Hit::Knob) && hit != nullptr && fHelpIndex == hit->index
+                             && std::chrono::steady_clock::now() - fHelpSince >= kHelpDelay;
+        const bool hover = resting && hovered != nullptr && isNoteThreshold(*hovered);
+        if (hover)
+        {
+            fFretboardParam = hit->index;
+            fFretboardKnob = hit->rect;
+        }
+        else if (fFretboardHover && fDragParam != fFretboardParam && std::chrono::steady_clock::now() >= fFretboardUntil)
+            fFretboardParam = -1; // the mouse left: it goes with the help
+        fFretboardHover = hover;
         if (fFretboardParam < 0)
             return;
-        const auto index = static_cast<uint32_t>(fFretboardParam);
-        const ParamSpec* const spec = slotSpec(index);
+        const ParamSpec* const spec = slotSpec(static_cast<uint32_t>(fFretboardParam));
         if (fDialog != Dialog::None || spec == nullptr || !isNoteThreshold(*spec))
         {
             fFretboardParam = -1;
+            fFretboardHover = false;
             return;
         }
-        static constexpr int kOpen[] = { 64, 59, 55, 50, 45, 40 }; // E4 B3 G3 D3 A2 E2
-        static constexpr const char* kNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        constexpr int kStrings = 6, kFrets = 24;
-        constexpr float pad = 14.0f, header = 30.0f, footer = 38.0f, openW = 30.0f, fretW = 25.0f, stringH = 21.0f;
-        constexpr float boardW = kFrets * fretW, boardH = kStrings * stringH;
-        constexpr float width = pad + openW + boardW + pad, height = pad + header + boardH + footer + 6.0f;
-        const int threshold = thresholdNote(static_cast<int>(spec->toValue(fParams[index])));
-        const double shift = retuneSemitones();
-
+        const float width = 2 * kFretboardPad + kFretboardOpenW + kFretboardFrets * kFretW;
+        const float height = kFretboardPad + kFretboardHeader + static_cast<float>(fSettings.openStrings().size()) * kStringH
+                             + kFretboardFooter + 6.0f;
         const Rect& r = fFretboardKnob;
         const float x = std::clamp(r.x + r.w / 2 - width / 2, 8.0f, std::max(8.0f, fWidth - width - 8.0f));
         float y = r.y - height - 8.0f; // over the knob, so its value shows
         if (y < 8.0f)
             y = std::min(r.y + r.h + 8.0f, std::max(8.0f, fHeight - height - 8.0f));
+        fFretboardRect = { x, y, width, height };
+    }
+
+    // The neck, with every note the Threshold lets move the pedal lit where it's played (owner, 2026-12-30: "easy for all
+    // players to understand where the hotspots are"), on the instrument and tuning picked in Settings. The highest string
+    // on top, as in a tab. Retune shifts what the pedals hear, so it moves the lit notes, and the notes carry the names
+    // they sound at, as the knob's value does.
+    void drawFretboard()
+    {
+        if (fFretboardRect.w <= 0.0f || fFretboardParam < 0)
+            return;
+        const auto index = static_cast<uint32_t>(fFretboardParam);
+        const ParamSpec* const spec = slotSpec(index);
+        if (spec == nullptr)
+            return;
+        const OpenStrings& open = fSettings.openStrings();
+        const int strings = static_cast<int>(open.size());
+        constexpr int kFrets = kFretboardFrets;
+        constexpr float pad = kFretboardPad, header = kFretboardHeader, openW = kFretboardOpenW, fretW = kFretW, stringH = kStringH;
+        const float boardW = kFrets * fretW, boardH = static_cast<float>(strings) * stringH;
+        const auto [x, y, width, height] = fFretboardRect;
+        const int threshold = thresholdNote(static_cast<int>(spec->toValue(fParams[index])));
+        const double shift = retuneSemitones();
+
         beginPath();
         roundedRect(x, y, width, height, 8.0f);
         fillColor(theme::popupFill.withAlpha(1.0f));
@@ -9322,7 +9427,7 @@ private:
 
         const float nut = x + pad + openW, top = y + pad + header, bottom = top + boardH;
         fillRect(nut, top, boardW, boardH, theme::inset, 2.0f);
-        // the inlays, then the frets, the nut and the strings, thicker towards the low E
+        // the inlays, then the frets, the nut and the strings, thicker towards the lowest
         for (const int fret : { 3, 5, 7, 9, 12, 15, 17, 19, 21, 24 })
         {
             const float cx = nut + (static_cast<float>(fret) - 0.5f) * fretW, middle = (top + bottom) / 2;
@@ -9330,8 +9435,9 @@ private:
             beginPath();
             if (fret % 12 == 0)
             {
-                circle(cx, middle - stringH, 4.0f);
-                circle(cx, middle + stringH, 4.0f);
+                const float apart = strings % 2 == 0 ? stringH : 1.5f * stringH; // between strings
+                circle(cx, middle - apart, 4.0f);
+                circle(cx, middle + apart, 4.0f);
             }
             else
             {
@@ -9350,7 +9456,7 @@ private:
             strokeWidth(fret == 0 ? 3.0f : 1.0f);
             stroke();
         }
-        for (int s = 0; s < kStrings; ++s)
+        for (int s = 0; s < strings; ++s)
         {
             const float sy = top + (static_cast<float>(s) + 0.5f) * stringH;
             beginPath();
@@ -9361,10 +9467,10 @@ private:
             stroke();
             for (int fret = 0; fret <= kFrets; ++fret)
             {
-                const double heard = kOpen[s] + fret + shift;
+                const double heard = open[static_cast<size_t>(strings - 1 - s)] + fret + shift;
                 const bool lit = threshold == 0 || heard >= threshold - 0.5; // (NoteThreshold's line)
                 const float cx = fret == 0 ? nut - openW / 2 : nut + (static_cast<float>(fret) - 0.5f) * fretW;
-                const char* const name = kNames[(static_cast<int>(std::lround(heard)) % 12 + 12) % 12];
+                const char* const name = noteClass(static_cast<int>(std::lround(heard)));
                 if (lit)
                 {
                     beginPath();
@@ -9377,7 +9483,8 @@ private:
                           ALIGN_CENTER | ALIGN_MIDDLE);
             }
         }
-        std::string note = "Standard tuning";
+        const Instrument& played = instrumentNamed(fSettings.instrument);
+        std::string note = std::string(played.name) + ", " + tuningName(played, open) + " tuning";
         if (std::fabs(shift) >= 0.005)
         {
             char text[48];
@@ -9387,14 +9494,37 @@ private:
         label(x + width - pad, y + height - pad, note.c_str(), theme::textDim, 9.0f, ALIGN_RIGHT | ALIGN_MIDDLE);
     }
 
+    // Finds the help a place clear of the fretboard and of the knob both are for: under the knob, over, under or beside the
+    // fretboard; wider, so lower, where there's no room for it as it is (a small window). `heightAt` measures it at a width.
+    template <typename HeightAt>
+    Rect placeByFretboard(const Rect& knob, float width, HeightAt heightAt) const
+    {
+        const Rect& f = fFretboardRect;
+        Rect help {};
+        for (const float w : { width, f.w, fWidth - 16.0f })
+        {
+            const float h = heightAt(w);
+            const auto clear = [&](const Rect& a, float x, float y) {
+                return x >= a.x + a.w || x + w <= a.x || y >= a.y + a.h || y + h <= a.y;
+            };
+            const float centred = std::clamp(knob.x + knob.w / 2 - w / 2, 8.0f, fWidth - w - 8.0f);
+            const float level = std::clamp(f.y + f.h - h, 8.0f, std::max(8.0f, fHeight - h - 8.0f));
+            const std::pair<float, float> places[] = {
+                { centred, knob.y + knob.h + 6.0f }, { centred, f.y - h - 6.0f }, { centred, f.y + f.h + 6.0f },
+                { f.x - w - 6.0f, level },           { f.x + f.w + 6.0f, level },
+            };
+            for (const auto& [x, y] : places)
+                if (x >= 8.0f && x + w <= fWidth - 8.0f && y >= 8.0f && y + h <= fHeight - 8.0f && clear(f, x, y) && clear(knob, x, y))
+                    return { x, y, w, h };
+            // nowhere: at the end of the window the fretboard leaves more of
+            help = { centred, f.y > fHeight - f.y - f.h ? 8.0f : fHeight - h - 8.0f, w, h };
+        }
+        return help;
+    }
+
     void drawHelp()
     {
         const auto now = std::chrono::steady_clock::now();
-        if (fFretboardParam >= 0) // by the same knob: one at a time
-        {
-            fHelpKind = -1;
-            return;
-        }
         // touch mode has no hover: the help shows after a long press on something without a right-click menu
         const bool touch = fSettings.touchMode;
         const HitArea* hit = touch ? (fTouchHelp ? hitAt(fTouchHelpX, fTouchHelpY) : nullptr)
@@ -9416,20 +9546,30 @@ private:
         fHelpShown = true;
 
         // measure the wrapped text, then place the popup below the control (above it if there's no room)
-        constexpr float width = 440.0f, pad = 14.0f, titleSize = 14.0f, bodySize = 12.5f;
+        constexpr float pad = 14.0f, titleSize = 14.0f, bodySize = 12.5f;
+        const float titleH = titleSize * kFontScale; // drawn size
         fontSize(bodySize);
         textLineHeight(1.35f);
         textAlign(ALIGN_LEFT | ALIGN_TOP);
-        float bounds[4] = {};
-        textBoxBounds(0.0f, 0.0f, width - 2 * pad, help.body, nullptr, bounds);
-        const float bodyHeight = bounds[3] - bounds[1];
-        const float titleH = titleSize * kFontScale; // drawn size
-        const float h = pad + titleH + 6.0f + bodyHeight + pad;
+        const auto heightAt = [&](float w) {
+            float bounds[4] = {};
+            textBoxBounds(0.0f, 0.0f, w - 2 * pad, help.body, nullptr, bounds);
+            return pad + titleH + 6.0f + bounds[3] - bounds[1] + pad;
+        };
+        float width = 440.0f, h = heightAt(width);
         const Rect& r = hit->rect;
         float x = std::clamp(r.x + r.w / 2 - width / 2, 8.0f, fWidth - width - 8.0f);
         float y = r.y + r.h + 6.0f;
         if (y + h > fHeight - 8.0f)
             y = std::max(8.0f, r.y - h - 6.0f);
+        if (fFretboardRect.w > 0.0f)
+        {
+            const Rect place = placeByFretboard(r, width, heightAt);
+            x = place.x;
+            y = place.y;
+            width = place.w;
+            h = place.h;
+        }
 
         beginPath();
         roundedRect(x, y, width, h, 8.0f);
@@ -15886,7 +16026,7 @@ private:
         fillRect(0, 0, fWidth, fHeight, theme::overlay);
 
         const float w = std::min(800.0f, fWidth - 64.0f);
-        const float h = std::min(t3k::available() ? 616.0f : 576.0f, fHeight - 48.0f);
+        const float h = std::min(t3k::available() ? 696.0f : 656.0f, fHeight - 24.0f);
         const float x = (fWidth - w) / 2, y = (fHeight - h) / 2;
         surface(x, y, w, h, 12.0f, Surface::Popup);
         fHits.push_back({ { x, y, w, h }, Hit::DialogPanel, 0 });
@@ -15901,7 +16041,7 @@ private:
         const float controlW = x + w - 24.0f - controlX;
         float row = y + 64.0f;
         // closer together in a low window, so the last row stays above the buttons at the foot
-        const float rowH = std::min(40.0f, (h - 64.0f - 28.0f - 44.0f) / (t3k::available() ? 11.0f : 10.0f));
+        const float rowH = std::min(40.0f, (h - 64.0f - 28.0f - 44.0f) / (t3k::available() ? 13.0f : 12.0f));
         auto rowLabel = [&](const char* text) {
             label(labelX, row + 14.0f, text, theme::textDim, 13.0f, ALIGN_LEFT | ALIGN_MIDDLE);
         };
@@ -15930,6 +16070,23 @@ private:
                           models == 1 ? "" : "s", fIrLibrary.size(), fIrLibrary.size() == 1 ? "" : "s",
                           fSettings.favorites.size(), fSettings.favorites.size() == 1 ? "" : "s");
         label(controlX + 100.0f, row + 14.0f, status, theme::textDim, 12.0f, ALIGN_LEFT | ALIGN_MIDDLE);
+        row += rowH;
+
+        // What the fretboard shows: the instrument, then its tuning, from the list or string by string
+        rowLabel("Instrument");
+        const Instrument& played = instrumentNamed(fSettings.instrument);
+        for (size_t i = 0; i < instruments().size(); ++i)
+            drawButton({ controlX + static_cast<float>(i) * 114.0f, row, 108.0f, 28.0f }, instruments()[i].name,
+                       &instruments()[i] == &played, theme::accent, Hit::SettingsInstrument, static_cast<int>(i));
+        row += rowH;
+
+        rowLabel("Tuning");
+        const OpenStrings& strings = fSettings.openStrings();
+        drawDropdown({ controlX, row, 142.0f, 28.0f }, tuningName(played, strings).c_str(), Hit::SettingsTuning, 0);
+        const float stringStep = std::min(64.0f, (controlW - 150.0f + 4.0f) / static_cast<float>(strings.size()));
+        for (size_t s = 0; s < strings.size(); ++s)
+            drawStepper({ controlX + 150.0f + static_cast<float>(s) * stringStep, row, stringStep - 4.0f, 28.0f },
+                        noteClass(strings[s]), Hit::SettingsString, static_cast<int>(2 * s), 17.0f);
         row += rowH;
 
         rowLabel("Default A2 size");
@@ -16835,6 +16992,7 @@ private:
     std::vector<std::pair<std::string, float>> fMenuOpen; // the open submenus: their folder, and its row's top
     std::vector<float> fMenuScrolls;                      // each submenu's scroll (the menu itself uses fListScroll)
     std::vector<Rect> fMenuPanels;                        // the menu's panels, as last drawn
+    Dialog fMenuReturn = Dialog::None; // the dialog the open menu goes back to (Settings' tunings)
     bool fPresetMenu = false; // the open menu is the preset menu
     int fMenuTip = -1;        // the icon under the mouse in it (kPresetActions), or -1, and where its name goes
     float fMenuTipX = 0.0f, fMenuTipY = 0.0f;
@@ -17024,6 +17182,8 @@ private:
     static constexpr std::chrono::milliseconds kFretboardLinger { 1500 };
     int fFretboardParam = -1; // the Threshold knob being turned (showFretboard())
     Rect fFretboardKnob {};
+    Rect fFretboardRect {};       // where it's drawn; empty while it isn't
+    bool fFretboardHover = false; // the mouse rests on the knob, so its help is up too
     std::chrono::steady_clock::time_point fFretboardUntil;
     int fHelpKind = -1;
     uintptr_t fVsyncDrawable = 0;

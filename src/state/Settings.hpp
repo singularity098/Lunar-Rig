@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "state/Instrument.hpp"
+
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -38,6 +40,10 @@ struct Settings {
     std::string themeBase = "Darker";
     // (The gear type, "alienGear", and the pedal colour schemes, "pedalScheme", are gone, owner 2026-12-10: alien
     // pedals with real amps and cabinets only; their keys are ignored.)
+    // What the user plays (an Instrument's id), and each instrument's tuning, by id; one without an entry is in its
+    // standard tuning. A display setting: the fretboard's strings.
+    std::string instrument = "guitar6";
+    std::map<std::string, OpenStrings> tunings;
     std::set<std::string> favorites; // content hashes (XXH3-128, hex)
     bool embedFiles = true;      // exported presets carry the files they use (saved ones never do)
     std::string defaultPreset;   // loaded into new plugin instances; empty: the first built-in one (startupPreset())
@@ -73,6 +79,11 @@ struct Settings {
     // Programs are 0..127 as sent; at most one preset per program. A Program Change learned onto a control in the
     // chain's MIDI map wins over this.
     std::map<int, std::string> programPresets;
+
+    // The open strings of the instrument that's played, lowest first
+    const OpenStrings& openStrings() const;
+    // Tunes it; anything that can't be its strings is ignored
+    void setOpenStrings(const OpenStrings& strings);
 
     // The program a preset answers to, or -1
     int programFor(const std::string& presetPath) const;
