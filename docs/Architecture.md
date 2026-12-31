@@ -411,7 +411,7 @@ Tried and dropped: the Opto Leveler's cell for these (it overshot; since put rig
 
 **The Auto Whammy's Threshold and Slam** (2026-12-27, the owner: "a conditional auto whammy slam ... You can then chug some lower notes and riff away, and nothing happens... but as soon as you hit notes above that threshold note, the whammy pedal slams down, then it comes back to normal for lower notes again"; `blocks/NoteThreshold.hpp`; decisions log 122).
 
-- **Threshold** (Source: Pick; Off, or E2 to E6): only that note and higher ones move the pedal, in any mode. Under it the guitar goes through bit for bit (`fGate`), whatever the mode has at the heel (Robot, the harmonies); the voice stays on its tap behind that, so a move starts without a splice. A note picked while the last was high moves the pedal at once, on the guess that it's high too; coming from below, once its pitch is known.
+- **Threshold** (Source: Pick; Off, or A0 to E6; from E2 until 2026-12-31): only that note and higher ones move the pedal, in any mode. Under it the guitar goes through bit for bit (`fGate`), whatever the mode has at the heel (Robot, the harmonies); the voice stays on its tap behind that, so a move starts without a splice. A note picked while the last was high moves the pedal at once, on the guess that it's high too; coming from below, once its pitch is known.
 - **Slam** (the 24th mode; Threshold Off like every mode's since 2026-12-30, G3 before; Time 40 ms, an octave, two at Depth 200%): to the toe at the first note up there, and it stays there, not starting over with each note, until one is under the Threshold or the strings are muted. With the Threshold Off, every note slams.
 - `NoteThreshold`: going up takes 4 ms of a pitch over the line (halfway to the semitone below), coming down one estimate, 0.1 semitones of slack either side; a note the tracker loses holds it for up to 400 ms while it rings, 20 ms once it's muted.
 - It shares Sensitivity's slot (all 16 were taken, and only the Envelope used that one): `laserSpec()` says which it is, the UI's `slotSpec()` goes by it, and the UI sets the slot to the other's default when Source goes to or from Pick (`pickChoice()`). A host that automates Source itself doesn't. Saved ones (`kLaserThresholdKey`, `laserThresholdMigrate()`) get it Off. It has Lookahead too.
@@ -1994,4 +1994,8 @@ M2–M3 and M4 can overlap, as can M8 and M9.
       open strings' MIDI notes, so a tuning is a list entry or set string by string (then it's called Custom).
     - The fretboard draws it, and now shows on hover too, alongside the knob's help (owner). Settings' tuning menu is a dropdown
       in a dialog, so closing it goes back there (`fMenuReturn`).
-    - The Threshold still starts at E2 (`kThresholdFirstNote`), whatever the instrument: its steps are what presets store.
+    - The Threshold starts at A0 (`kThresholdFirstNote`; it was E2), a 5-string bass's lowest string in drop A and about the lowest the
+      tracker hears (owner, the same day: "extend the threshold range lower and convert presets"). Saved steps are brought to the same
+      note as a chain loads (`kThresholdLowKey`, `lowerThreshold()`), so presets and projects aren't rewritten until they're saved;
+      until the window has been opened the DSP reads a project's old values itself. The user's own defaults (`Settings::blockDefaults`)
+      follow too, once, by the settings file's version. A DAW's automation of the knob, and a MIDI CC's travel, can't be converted.

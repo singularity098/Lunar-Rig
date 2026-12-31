@@ -13,6 +13,7 @@
 #include "engine/blocks/LooperBlock.hpp"
 #include "engine/blocks/MidiOutBlock.hpp"
 #include "engine/blocks/NamBlock.hpp"
+#include "engine/blocks/NoteThreshold.hpp"
 #include "engine/blocks/OrganBlock.hpp"
 #include "engine/blocks/RetuneBlock.hpp"
 #include "engine/blocks/SynthBlocks.hpp"
@@ -23,6 +24,20 @@
 namespace lunarrig {
 
 namespace {
+
+// The Threshold's steps from E2 as those from A0, which start lower for basses and 7-strings (owner, 2026-12-31)
+template <int Param>
+void lowerThreshold(std::array<float, kParamsPerSlot>& params)
+{
+    params[Param] = thresholdFromE2(params[Param]);
+}
+
+// (the Auto Whammy's shares its slot with Sensitivity, which stays as it is; after the migrations that set its Source)
+void lowerLaserThreshold(std::array<float, kParamsPerSlot>& params)
+{
+    if (static_cast<int>(kLaserWhammyBlockDescriptor.params[kLaserWhammyParamSource].toValue(params[kLaserWhammyParamSource])) == kLaserSourcePick)
+        lowerThreshold<kLaserWhammyParamSensitivity>(params);
+}
 
 constexpr Migration kMigrations[] = {
     { &kNamBlockDescriptor, kNamToneKey, kNamParamBass, kNamParamTreble }, // NamBlock.hpp
@@ -39,6 +54,9 @@ constexpr Migration kMigrations[] = {
     { &kLaserWhammyBlockDescriptor, kLaserMovesKey, kLaserWhammyParamWait, kLaserWhammyParamRandom, laserMigrate }, // LaserWhammyBlock.hpp
     // (no controls of its own to set, only a changed list and a shared slot)
     { &kLaserWhammyBlockDescriptor, kLaserThresholdKey, 1, 0, laserThresholdMigrate },
+    { &kLaserWhammyBlockDescriptor, kThresholdLowKey, 1, 0, lowerLaserThreshold }, // NoteThreshold.hpp
+    { &kAutoWahBlockDescriptor, kThresholdLowKey, 1, 0, lowerThreshold<kAutoWahParamThreshold> },
+    { &kTalkBoxBlockDescriptor, kThresholdLowKey, 1, 0, lowerThreshold<kTalkParamThreshold> },
     { &kDistortionBlockDescriptor, kDriveBlendKey, kDistParamBlend, kDistParamBlend }, // DriveBlocks.hpp
     { &kFuzzBlockDescriptor, kDriveBlendKey, kFuzzParamBlend, kFuzzParamBlend },
     { &kEnvDriveBlockDescriptor, kDriveBlendKey, kEnvDriveParamBlend, kEnvDriveParamBlend },

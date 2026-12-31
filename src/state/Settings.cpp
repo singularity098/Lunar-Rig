@@ -3,6 +3,7 @@
 
 #include "state/Settings.hpp"
 
+#include "engine/blocks/NoteThreshold.hpp"
 #include "state/ChainState.hpp" // jsonFloat()
 #include "state/Paths.hpp"
 
@@ -83,6 +84,16 @@ void followRenamedModels(Settings& settings)
             pick.key() = "magnetar5420"; // ampKeyOf()
             picks->insert(std::move(pick));
         }
+}
+
+// Before version 2 the Threshold's steps began at E2: the user's own defaults keep their note
+void lowerThresholds(Settings& settings)
+{
+    for (const char* type : { "autowah", "talkbox", "laserwhammy" }) // (not the compressors', in dB)
+        if (const auto controls = settings.blockDefaults.find(type); controls != settings.blockDefaults.end())
+            if (const auto step = controls->second.find(kThresholdSpec.name); step != controls->second.end())
+                step->second = static_cast<float>(thresholdStepNow(
+                    static_cast<int>(std::lround(std::clamp(step->second, 0.0f, static_cast<float>(kThresholdOldSteps))))));
 }
 
 } // namespace
@@ -202,6 +213,10 @@ Settings Settings::fromJson(std::string_view text)
                         read[typeId][control] = jsonFloat(value);
                 }
                 settings.blockDefaults = std::move(read);
+                int version = 1;
+                get("version", version);
+                if (version < 2)
+                    lowerThresholds(settings);
             }
             catch (const json::exception&)
             {

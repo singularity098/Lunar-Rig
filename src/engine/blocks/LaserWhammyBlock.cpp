@@ -248,6 +248,8 @@ public:
         fMoves = config.is_object() && config.contains(kLaserMovesKey);
         updateRate();
         fThresholds = config.is_object() && config.contains(kLaserThresholdKey);
+        fThresholdLow = config.is_object() && config.contains(kThresholdLowKey);
+        updateStep();
         const double lookahead = config.is_object() ? config.value(TrackedInput::kConfigKey, 0.0) : 0.0;
         fInput.configure({ { "poly", false }, { TrackedInput::kConfigKey, lookahead } });
         fInput.setTrackRig(1.0f);
@@ -291,7 +293,7 @@ public:
             break;
         case kLaserWhammyParamSensitivity: 
             fSensitivityDb = value;
-            fStep = static_cast<int>(std::lround(value / kMaxSensitivityDb * kThresholdSteps));
+            updateStep();
             fThreshold.setNote(thresholdNote(fThresholds ? fStep : 0));
             break;
         case kLaserWhammyParamAttack:
@@ -477,6 +479,13 @@ private:
         return fStill > static_cast<int>(0.15 * fSampleRate);
     }
 
+    // The Threshold's step, from the slot it shares with Sensitivity
+    void updateStep()
+    {
+        const float n = fSensitivityDb / kMaxSensitivityDb;
+        fStep = fThresholdLow ? static_cast<int>(std::lround(n * kThresholdSteps)) : thresholdStepFromE2(n);
+    }
+
     // Mode and Source as saved: until the UI has brought an old block up to date (kLaserMovesKey) the host's values are
     // the old lists', which come here as the new ones' nearest
     void applyChoices()
@@ -612,6 +621,7 @@ private:
     float fMixes[kChunk] {}, fLevels[kChunk] {}, fRings[kChunk] {};
     bool fMoves = true; // the block has the controls and lists of 2026-12-25 (one configure() finds without isn't new)
     bool fThresholds = true; // ... and those of 2026-12-27
+    bool fThresholdLow = true; // ... and the Threshold's steps from A0 (kThresholdLowKey)
     float fModeValue = kDefaultMode, fSourceValue = 0.0f;
     int fMode = kDefaultMode;
     float fRest = 0.0f;

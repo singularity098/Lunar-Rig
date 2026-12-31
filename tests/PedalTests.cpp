@@ -904,7 +904,7 @@ TEST_CASE("auto wah: old blocks get Type and Source at their defaults, new ones 
     fresh.params[kAutoWahParamRate] = 0.9f;
     chain.blocks.push_back(fresh);
     const auto migrated = migrateBlocks(chain);
-    REQUIRE(migrated.size() == 1);
+    REQUIRE(migrated.size() == 2); // Type to Sync, then the Threshold's lower notes
     CHECK(migrated[0].slot == 0);
     const ParamSpec& rate = kAutoWahBlockDescriptor.params[kAutoWahParamRate];
     CHECK(chain.blocks[0].params[kAutoWahParamRate] == doctest::Approx(rate.toNormalized(rate.def)));

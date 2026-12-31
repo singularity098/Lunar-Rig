@@ -29,12 +29,14 @@ public:
         reset();
     }
 
-    // Non-RT: the lookahead from a block's config
+    // Non-RT: the lookahead from a block's config, and which steps its Threshold has (kThresholdLowKey)
     void configure(const nlohmann::json& config)
     {
+        fFromE2 = !(config.is_object() && config.contains(kThresholdLowKey));
         const double lookahead = config.is_object() ? config.value(TrackedInput::kConfigKey, 0.0) : 0.0;
         fInput.configure({ { "poly", false }, { TrackedInput::kConfigKey, lookahead } });
         fInput.setTrackRig(1.0f);
+        setThreshold(fKnob);
     }
 
     uint32_t latency() const { return fInput.latency(); }
@@ -45,7 +47,9 @@ public:
     // RT. The knob's step (thresholdNote())
     void setThreshold(float step)
     {
-        const int note = thresholdNote(static_cast<int>(step));
+        fKnob = step;
+        // (the old steps come as the nearest of the new ones, which are finer: none is lost)
+        const int note = thresholdNote(fFromE2 ? thresholdStepFromE2(step / kThresholdSpec.max) : static_cast<int>(step));
         if (note == fNote)
             return;
         // (turned on: what the tracker heard before it was turned off is long over)
@@ -95,6 +99,8 @@ private:
     TrackedInput fInput;
     NoteStarts fStarts;
     NoteThreshold fThreshold;
+    float fKnob = 0.0f;   // as set, in this block's steps
+    bool fFromE2 = false; // ... which are the old ones
     int fNote = 0; // MIDI; 0: Off
     float fGate = 1.0f, fStep = 1.0f;
     bool fSnap = true;

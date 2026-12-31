@@ -14,10 +14,34 @@
 namespace lunarrig {
 
 // The Threshold knob of the pedals that have one (Auto Whammy, Auto Wah, Talk Box): 0 is Off, then a step per semitone
-// from the low E string to its 24th fret two octaves over the high E, the whole of a guitar's neck
-inline constexpr int kThresholdFirstNote = 40, kThresholdLastNote = 88; // E2, E6
+// from the lowest string of a 5-string bass in drop A, about as low as the tracker hears, to the 24th fret of a guitar's
+// high E
+inline constexpr int kThresholdFirstNote = 21, kThresholdLastNote = 88; // A0, E6
 inline constexpr int kThresholdSteps = kThresholdLastNote - kThresholdFirstNote + 1;
 inline constexpr ParamSpec kThresholdSpec { "Threshold", "", 0.0f, static_cast<float>(kThresholdSteps), 0.0f, ParamScale::Stepped };
+
+// Until 2026-12-31 the steps began at a guitar's low E. The config of a block whose steps begin at A0 has this key;
+// thresholdFromE2() brings the others up to date (ChainMigration.cpp), and the DSP reads them that way until then.
+inline constexpr const char* kThresholdLowKey = "thresholdFromA0";
+inline constexpr int kThresholdOldFirstNote = 40, kThresholdOldSteps = kThresholdLastNote - kThresholdOldFirstNote + 1;
+
+// An old step as the one for the same note now; Off stays Off
+inline int thresholdStepNow(int oldStep)
+{
+    return oldStep <= 0 ? 0 : std::min(oldStep, kThresholdOldSteps) + kThresholdOldFirstNote - kThresholdFirstNote;
+}
+
+// The step of a host value (0..1) saved with the old steps
+inline int thresholdStepFromE2(float normalized)
+{
+    return thresholdStepNow(static_cast<int>(std::lround(std::clamp(normalized, 0.0f, 1.0f) * kThresholdOldSteps)));
+}
+
+// The same as a host value
+inline float thresholdFromE2(float normalized)
+{
+    return kThresholdSpec.toNormalized(static_cast<float>(thresholdStepFromE2(normalized)));
+}
 
 // Whether a control is one of these (and not a compressor's, in dB)
 inline bool isNoteThreshold(const ParamSpec& spec)

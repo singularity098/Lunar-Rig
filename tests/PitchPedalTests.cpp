@@ -294,7 +294,7 @@ TEST_CASE("auto whammy: a block saved before the moves keeps its mode and its so
     markMigrated(fresh);
     chain.blocks.push_back(fresh);
     const auto migrated = migrateBlocks(chain);
-    REQUIRE(migrated.size() == 2); // the moves, then the Threshold
+    REQUIRE(migrated.size() == 3); // the moves, the Threshold, then its lower notes
     CHECK(migrated[0].slot == 0);
     CHECK(migrated[1].slot == 0);
     const BlockState& now = chain.blocks[0];
@@ -410,8 +410,10 @@ double midiHz(double note) { return 440.0 * std::exp2((note - 69.0) / 12.0); }
 TEST_CASE("auto whammy: the Threshold's notes")
 {
     CHECK(thresholdText(0) == "Off");
-    CHECK(thresholdText(1) == "E2");
-    CHECK(thresholdText(16) == "G3");
+    CHECK(thresholdText(1) == "A0"); // a 5-string bass's lowest string in drop A
+    CHECK(thresholdText(3) == "B0");
+    CHECK(thresholdText(20) == "E2");
+    CHECK(thresholdText(35) == "G3");
     CHECK(thresholdText(static_cast<int>(kThresholdSpec.max)) == "E6");
     // no mode comes with one, Slam neither (owner, 2026-12-30; it had the open G's)
     for (int m = 0; m < laserModeCount(); ++m)
@@ -419,6 +421,118 @@ TEST_CASE("auto whammy: the Threshold's notes")
         const float n = laserDefault(kLaserWhammyParamSensitivity, m, kLaserSourcePick);
         CHECK(thresholdText(static_cast<int>(kThresholdSpec.toValue(n))) == "Off");
     }
+}
+
+TEST_CASE("the Threshold's steps from E2, as saved until 2026-12-31, keep their notes")
+{
+    CHECK(kThresholdOldSteps == 49);
+    struct Pedal {
+        const BlockDescriptor* type;
+        int threshold;
+        nlohmann::json config; // as saved then
+    };
+    const Pedal pedals[] = {
+        { &kAutoWahBlockDescriptor, kAutoWahParamThreshold, { { kAutoWahSourceKey, true } } },
+        { &kTalkBoxBlockDescriptor, kTalkParamThreshold, { { kTalkHumanKey, true } } },
+        { &kLaserWhammyBlockDescriptor, kLaserWhammyParamSensitivity, { { kLaserMovesKey, true }, { kLaserThresholdKey, true } } },
+    };
+    for (const Pedal& pedal : pedals)
+    {
+        const std::string name = pedal.type->typeId;
+        CAPTURE(name);
+        const auto slot = static_cast<size_t>(pedal.threshold);
+        for (int step = 0; step <= 49; ++step)
+        {
+            CAPTURE(step);
+            ChainState chain;
+            BlockState old;
+            old.typeId = name;
+            old.config = pedal.config;
+            for (int p = 0; p < pedal.type->numParams; ++p)
+                old.params[static_cast<size_t>(p)] = pedal.type->params[p].toNormalized(pedal.type->params[p].def);
+            old.params[slot] = static_cast<float>(step) / 49.0f;
+            chain.blocks.push_back(old);
+            REQUIRE(migrateBlocks(chain).size() == 1);
+            BlockState& now = chain.blocks[0];
+            const int note = step == 0 ? 0 : 39 + step; // 1 was E2
+            CHECK(thresholdNote(static_cast<int>(kThresholdSpec.toValue(now.params[slot]))) == note);
+            // only the once, and nothing else of it
+            CHECK(migrateBlocks(chain).empty());
+            now.params[slot] = old.params[slot];
+            CHECK(now.params == old.params);
+            // what the DSP makes of a host's old value until the window has been opened (its control's nearest step)
+            const float heard = pedal.type->params[slot].toValue(old.params[slot]) / pedal.type->params[slot].max;
+            CHECK(thresholdNote(thresholdStepFromE2(heard)) == note);
+        }
+    }
+
+    // the Auto Whammy's Sensitivity, in the same slot, isn't one
+    for (const int source : { kLaserSourceEnvelope, kLaserSourceLfo, kLaserSourcePedal })
+    {
+        ChainState chain;
+        BlockState old;
+        old.typeId = "laserwhammy";
+        old.config = pedals[2].config;
+        old.params[kLaserWhammyParamSource] = static_cast<float>(source) / 3.0f;
+        old.params[kLaserWhammyParamSensitivity] = 0.375f;
+        chain.blocks.push_back(old);
+        migrateBlocks(chain);
+        CHECK(chain.blocks[0].params == old.params);
+    }
+
+    // and they sound the same: old values read as they are, and brought up to date, whichever comes first
+    const std::vector<float> x = plucks({ { 0.1, midiHz(45) }, { 0.6, midiHz(55) }, { 1.1, midiHz(54) } }, 1.6);
+    for (const Pedal& pedal : pedals)
+    {
+        const std::string name = pedal.type->typeId;
+        CAPTURE(name);
+        BlockState old;
+        old.typeId = name;
+        old.config = pedal.config;
+        for (int p = 0; p < pedal.type->numParams; ++p)
+            old.params[static_cast<size_t>(p)] = pedal.type->params[p].toNormalized(pedal.type->params[p].def);
+        old.params[static_cast<size_t>(pedal.threshold)] = 16.0f / 49.0f; // G3
+        ChainState chain;
+        chain.blocks.push_back(old);
+        migrateBlocks(chain);
+        const auto run = [&](const BlockState& state, bool configFirst) {
+            auto block = pedal.type->create();
+            block->prepare(kRate, 512);
+            if (configFirst)
+                block->configure(state.config);
+            for (int p = 0; p < pedal.type->numParams; ++p)
+                block->setParam(p, pedal.type->params[p].toValue(state.params[static_cast<size_t>(p)]));
+            if (!configFirst)
+                block->configure(state.config);
+            block->reset();
+            return through(*block, x);
+        };
+        const std::vector<float> before = run(old, true);
+        CHECK(before != x); // the G plays it
+        for (size_t i = 0; i < ms(600); ++i)
+            REQUIRE(before[i] == x[i]); // the low A doesn't
+        CHECK(run(old, false) == before);
+        CHECK(run(chain.blocks[0], true) == before);
+        CHECK(run(chain.blocks[0], false) == before);
+    }
+}
+
+TEST_CASE("the Threshold on a bass: between its low strings")
+{
+    // a 5-string's low B, its open A, the B again; the Threshold at the low E
+    const std::vector<float> x = plucks({ { 0.1, midiHz(23) }, { 0.9, midiHz(33) }, { 1.7, midiHz(23) } }, 2.5);
+    auto block = make(kAutoWahBlockDescriptor);
+    block->setParam(kAutoWahParamThreshold, static_cast<float>(28 - kThresholdFirstNote + 1));
+    block->reset();
+    const std::vector<float> y = through(*block, x);
+    for (size_t i = 0; i < ms(900); ++i)
+        REQUIRE(y[i] == x[i]);
+    double changed = 0.0;
+    for (size_t i = ms(1100); i < ms(1650); ++i)
+        changed = std::max(changed, static_cast<double>(std::fabs(y[i] - x[i])));
+    CHECK(changed > 0.01);
+    for (size_t i = ms(2000); i < x.size(); ++i)
+        REQUIRE(y[i] == x[i]);
 }
 
 TEST_CASE("auto whammy: Slam leaves the low notes alone, slams at the Threshold and comes back under it")
@@ -518,7 +632,7 @@ TEST_CASE("auto whammy: a block saved before the Threshold sounds as it did")
             };
             ChainState chain;
             chain.blocks.push_back(old);
-            REQUIRE(migrateBlocks(chain).size() == 1);
+            REQUIRE(migrateBlocks(chain).size() == 2);
             const BlockState& now = chain.blocks[0];
             CHECK(static_cast<int>(specs[kLaserWhammyParamMode].toValue(now.params[kLaserWhammyParamMode])) == m);
             CHECK(now.params[kLaserWhammyParamSensitivity] == (source == kLaserSourcePick ? 0.0f : 15.0f / 40.0f));
@@ -737,7 +851,7 @@ TEST_CASE("the Threshold of the auto wah and the talk box: bypassed under the no
             CAPTURE(source);
             const auto run = [&](float threshold, double lookahead) {
                 auto block = testing::createWithDefaults(*pedal.type, kRate);
-                block->configure({ { TrackedInput::kConfigKey, lookahead } });
+                block->configure({ { TrackedInput::kConfigKey, lookahead }, { kThresholdLowKey, true } });
                 block->setParam(pedal.source, static_cast<float>(source));
                 block->setParam(pedal.threshold, threshold);
                 block->reset();

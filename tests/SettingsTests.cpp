@@ -52,6 +52,22 @@ TEST_CASE("settings round-trip through JSON and a file")
     CHECK(Settings::load(path) == settings);
 }
 
+TEST_CASE("a default Threshold from before its steps began at A0 keeps its note")
+{
+    const std::string defaults = R"("blockDefaults": {"autowah": {"Threshold": 16, "Mix": 50}, "talkbox": {"Threshold": 0},
+        "laserwhammy": {"Threshold": 49, "Sensitivity": 20}, "compressor": {"Threshold": -20}})";
+    const Settings old = Settings::fromJson("{\"version\": 1, " + defaults + "}");
+    CHECK(old.blockDefaults.at("autowah").at("Threshold") == 35.0f); // G3
+    CHECK(old.blockDefaults.at("autowah").at("Mix") == 50.0f);
+    CHECK(old.blockDefaults.at("talkbox").at("Threshold") == 0.0f); // Off
+    CHECK(old.blockDefaults.at("laserwhammy").at("Threshold") == 68.0f); // E6
+    CHECK(old.blockDefaults.at("laserwhammy").at("Sensitivity") == 20.0f);
+    CHECK(old.blockDefaults.at("compressor").at("Threshold") == -20.0f);
+    CHECK(Settings::fromJson(old.toJson()) == old); // once
+    CHECK(Settings::fromJson("{" + defaults + "}") == old);
+    CHECK(Settings::fromJson("{\"version\": 2, " + defaults + "}").blockDefaults.at("autowah").at("Threshold") == 16.0f);
+}
+
 TEST_CASE("the instrument and its tuning")
 {
     for (const Instrument& instrument : instruments())

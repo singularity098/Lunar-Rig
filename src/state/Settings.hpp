@@ -18,7 +18,7 @@ namespace lunarrig {
 // Global per-user settings and favorites, shared by every plugin instance: one JSON file in configDir().
 // Every open UI reloads it when it changes on disk.
 struct Settings {
-    static constexpr int kVersion = 1;
+    static constexpr int kVersion = 2; // 2: the Thresholds in blockDefaults are steps from A0 (NoteThreshold.hpp)
 
     std::string namDir;          // library folders (UTF-8), empty if not set
     std::string irDir;
